@@ -41,24 +41,13 @@ import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-/**
- * The inbox, in a palette (on the phone, a sheet): the agents of all
- * machines that need the user. Enter opens one, and it leaves the list, so
- * the shortcut and Enter go from each agent to the next one.
- *
- * The agents come from the agent sources of the sidebar (`inbox-feed.tsx`);
- * `inbox-model.ts` says which of them are in the list.
- */
-
 const INBOX_SHORTCUT = appShortcut("I")
-/** Takes a finished agent out of the inbox. */
 const DONE_SHORTCUT = appShortcut("E")
 const ALL_DONE = "all-done"
 
 type PaletteProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The machine of the shell behind it. */
   shownMachineId: string
 }
 
@@ -97,8 +86,6 @@ export function InboxPalette({
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      // It hangs from its top, so the first row stays in place when the list
-      // gets shorter.
       className="max-md:top-[12vh] max-md:translate-y-0 sm:max-w-xl"
       initialFocus={inputRef}
     >
@@ -107,7 +94,6 @@ export function InboxPalette({
   )
 }
 
-/** The live entries of some items, for the actions of their machine. */
 function itemEntries(
   source: SidebarAgentSource | undefined,
   items: ReadonlyArray<InboxItem>
@@ -184,13 +170,10 @@ function Panel({
       )
       return results.every(Boolean)
     })
-    // The highlight goes to the row that takes this place. After the rows
-    // changed: cmdk then changes the highlight by itself.
     const index = shown.findIndex((item) => ids.has(item.id))
     const rest = shown.filter((item) => !ids.has(item.id))
     const next = rest[Math.min(index, rest.length - 1)]
     requestAnimationFrame(() => setActive(next ? rowValue(next) : ""))
-    // Not on the phone: its keyboard would open.
     if (!isMobile) inputRef.current?.focus()
   }
 
@@ -207,7 +190,6 @@ function Panel({
     <div
       className="flex min-h-0 flex-col"
       onKeyDown={(event) => {
-        // The shortcuts of the app, also Escape, are not for this moment.
         const { altKey, ctrlKey, metaKey, key } = event
         if (altKey || ctrlKey || metaKey) {
           event.stopPropagation()
@@ -234,7 +216,6 @@ function Panel({
         onValueChange={setActive}
         className="h-auto min-h-0"
         onKeyDown={(event) => {
-          // Enter on a button is not for the highlighted row.
           if (event.key === "Enter" && event.target !== inputRef.current)
             event.stopPropagation()
         }}
@@ -305,7 +286,6 @@ function InboxRow({
   onDone,
 }: {
   item: InboxItem
-  /** The project, and the machine when it is not the hub. */
   place: string
   onOpen: () => void
   onDone?: () => void

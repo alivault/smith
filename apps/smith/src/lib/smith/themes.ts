@@ -110,7 +110,6 @@ export const THEME_DEFINITIONS = [
       dark: "theme-tokyo-night-dark",
     },
   },
-  // These have no light version.
   {
     id: "kanagawa",
     label: "Kanagawa",
@@ -156,14 +155,12 @@ export const THEME_DEFINITIONS = [
 type ThemeDefinition = ThemeDefinitionConfig
 
 type SmithThemeFamily = (typeof THEME_DEFINITIONS)[number]["id"]
-/** A theme of the user: a file on the hub, see `theme-colors.ts`. */
 type CustomThemeFamily = `custom:${string}`
 export type ThemeFamily = SmithThemeFamily | CustomThemeFamily
 
 export type BrokenThemeFile = { file: string; error: string }
 type CustomThemes = {
   themes: ReadonlyArray<CustomTheme>
-  /** Files that are not a theme, and why. */
   broken: ReadonlyArray<BrokenThemeFile>
 }
 
@@ -181,7 +178,6 @@ let customThemes: CustomThemes = { themes: [], broken: [] }
 let customDefinitions: ReadonlyArray<ThemeDefinition> = []
 const customListeners = new Set<() => void>()
 
-/** The user's own themes (`features/smith/custom-themes.tsx` loads them). */
 export function readCustomThemes() {
   return customThemes
 }
@@ -224,7 +220,6 @@ export function setCustomThemes(next: CustomThemes) {
   for (const listener of customListeners) listener()
 }
 
-/** The CSS of a theme of the user, for the script in index.html. */
 export function customThemeFamilyCss(family: ThemeFamily) {
   const theme = customThemes.themes.find(
     ({ id }) => customThemeFamily(id) === family
@@ -255,7 +250,6 @@ function isThemeFamily(value: string): value is ThemeFamily {
 function getThemeDefinition(theme: ThemeFamily): ThemeDefinition {
   return (
     THEME_DEFINITIONS.find((definition) => definition.id === theme) ??
-    // A theme of the user that is gone shows as Default.
     customDefinitions.find((definition) => definition.id === theme) ??
     THEME_DEFINITIONS[0]
   )
@@ -310,10 +304,6 @@ export function appliedThemeClassColorMode(
   return undefined
 }
 
-/**
- * A theme of before December 2026, when Smith had all themes of Shiki
- * ("shiki-catppuccin-mocha", "shiki-pair-one"), as its theme of today.
- */
 function currentThemeFamily(oldId: string) {
   if (!oldId.startsWith("shiki-")) return undefined
   const name = oldId.replace(/^shiki-(pair-)?/, "")
@@ -370,10 +360,6 @@ export function appliedThemeClass(
   return definition.classes[resolvedMode]
 }
 
-/**
- * The `prefers-color-scheme` of a theme: the theme's own mode, else the
- * chosen mode, where "auto" follows the system. The agent's browser uses it.
- */
 export function themeColorScheme(
   family: ThemeFamily,
   mode: ThemeColorMode,

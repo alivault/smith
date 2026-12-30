@@ -1,11 +1,3 @@
-/**
- * The Images tab: the images of the agent and its subagents, one turn at a
- * time, the newest first. A search and the star show images of all turns.
- *
- * The server has the list (`server/src/plugins/builtin/images.ts`); the tab
- * reads it again when the server says that it changed. A hidden tab does no
- * work.
- */
 import * as React from "react"
 import {
   keepPreviousData,
@@ -58,11 +50,8 @@ import { TurnView } from "@/features/smith/plugins/images-turn"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 
-/** The search starts when the user stops typing for this long. */
 const SEARCH_MS = 200
-/** The list of turns draws this many more at a time. */
 const TURN_ROWS = 50
-/** All images of a turn come at once: the server's limit. */
 const TURN_LIMIT = "2000"
 
 export function ImagesTab({
@@ -94,7 +83,6 @@ function ImagesPanel({
   const turnQuery = (id: string | undefined) => ({
     queryKey: [...api.key, "turn", id],
     queryFn: () => api.list({ request: id ?? "", limit: TURN_LIMIT }),
-    // The events of the server tell when to read it again.
     staleTime: Infinity,
   })
 
@@ -105,7 +93,6 @@ function ImagesPanel({
     staleTime: Infinity,
   })
   const turns = turnsRead.data?.turns ?? []
-  // Null follows the newest turn.
   const [turnId, setTurnId] = React.useState<string | null>(null)
   const index = Math.max(
     0,
@@ -115,10 +102,8 @@ function ImagesPanel({
   const shown = useQuery({
     ...turnQuery(turn?.id),
     enabled: active && turn !== undefined,
-    // The turn before stays until the images of this one come.
     placeholderData: keepPreviousData,
   })
-  // The turns beside it show at once.
   const ready = shown.isSuccess && !shown.isPlaceholderData
   const readNeighbors = React.useEffectEvent(() => {
     for (const neighbor of [turns[index - 1], turns[index + 1]])
@@ -133,7 +118,6 @@ function ImagesPanel({
       void queryClient.invalidateQueries({ queryKey: [...api.key, part] })
   }
   const onShow = React.useEffectEvent(() => {
-    // A tab that comes back missed the events; the first read is the query's.
     if (turnsRead.data) refresh()
   })
   React.useEffect(() => {
@@ -246,7 +230,6 @@ function ImagesPanel({
   )
 }
 
-/** A button of the header: larger on the phone. */
 function HeaderAction({
   className,
   ...props
@@ -280,7 +263,6 @@ function SearchField({
         type="search"
         autoFocus
         autoComplete="off"
-        // The field has its own button to close it.
         className="[&::-webkit-search-cancel-button]:appearance-none"
         aria-label="Search all images"
         placeholder="Search all images"
@@ -311,19 +293,16 @@ function SearchField({
   )
 }
 
-/** The day and time of the turn: its message is right below. */
 function turnTitle(turns: Array<Turn>, index: number) {
   const at = turns.at(index)?.at
   return at ? dayTime(at) : `Turn ${turns.length - index}`
 }
 
-/** Goes to the turn before or after, or to one of the list. */
 function TurnPager({
   index,
   onChoose,
   turns,
 }: {
-  /** The place of the shown turn; the newest is the first. */
   index: number
   onChoose: (id: string) => void
   turns: Array<Turn>
@@ -392,12 +371,10 @@ function TurnList({
   const [text, setText] = React.useState("")
   const [value, setValue] = React.useState(current ?? "")
   const found = turnsWith(turns, text)
-  // More come as the user scrolls: a thousand rows take half a second.
   const [limit, setLimit] = React.useState(
     () => turns.findIndex(({ id }) => id === current) + TURN_ROWS
   )
   const listRef = React.useRef<HTMLDivElement>(null)
-  // Opens at the shown turn.
   React.useEffect(() => {
     const frame = requestAnimationFrame(() =>
       listRef.current
@@ -439,7 +416,6 @@ function TurnList({
                 {turn.text.replace(/\s+/g, " ").trim() || "Image"}
               </span>
               <span
-                // Takes the place of the check mark.
                 data-slot="command-shortcut"
                 className="truncate text-xs font-normal text-muted-foreground tabular-nums"
               >

@@ -1,9 +1,3 @@
-/**
- * Quick actions on a pull request in the GitHub tab: the ⋯ menu of the
- * detail and the context menu of a row share their items. Also the
- * dialogs they open: assignees, reviewers, labels, close, and check out.
- * The keyboard shortcuts of the tab call the same actions.
- */
 import * as React from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import {
@@ -75,7 +69,6 @@ import { cn } from "@/lib/utils"
 
 type Scope = { viewerContextId: string; cwd: string }
 
-/** A pull request from the list, or the full one with its people. */
 export type QuickPr = GhPrSummary &
   Partial<Pick<ShownPr, "assignees" | "reviewRequests">>
 
@@ -118,7 +111,6 @@ function useGetJson<T>(
   })
 }
 
-/** Whether the repository allows rebase, for "Update with rebase". */
 export function useRebaseAllowed(
   scope: Scope,
   number: number,
@@ -133,9 +125,6 @@ export function useRebaseAllowed(
   )
   return info.data?.info.allowed.includes("rebase") ?? false
 }
-
-// ---------------------------------------------------------------------------
-// The actions
 
 export type PrQuickActions = ReturnType<typeof usePrQuickActions>
 
@@ -243,7 +232,6 @@ export function usePrQuickActions({
         await write("/api/gh-pr/state", { number: pr.number, open })
         return open ? `Reopened #${pr.number}` : `Closed #${pr.number}`
       }),
-    /** Close asks first; reopen does not. */
     toggleOpen: (pr: QuickPr) => {
       if (pr.state === "OPEN") openDialog({ kind: "close", number: pr.number })
       else if (pr.state === "CLOSED")
@@ -256,9 +244,6 @@ export function usePrQuickActions({
     copyUrl: (pr: QuickPr) => void copy(pr.url, "link"),
   }
 }
-
-// ---------------------------------------------------------------------------
-// Menu items
 
 export function PrMenuItems({
   parts,
@@ -273,7 +258,6 @@ export function PrMenuItems({
   repo: AvailableRepo
   actions: PrQuickActions
   rebaseAllowed: boolean
-  /** Show "Open" (in the list). */
   onOpen?: () => void
 }) {
   const { Item, Separator, Sub, SubTrigger, SubContent } = parts
@@ -381,7 +365,6 @@ export function PrMenuItems({
   )
 }
 
-/** The items of a row menu: they load the full pull request for its people. */
 export function PrRowMenuItems({
   scope,
   number,
@@ -401,9 +384,6 @@ export function PrRowMenuItems({
   const pr: QuickPr = full && !full.partial ? full : summary
   return <PrMenuItems {...rest} pr={pr} rebaseAllowed={rebaseAllowed} />
 }
-
-// ---------------------------------------------------------------------------
-// Dialogs
 
 function PeopleDialog({
   scope,
@@ -696,7 +676,6 @@ function CheckoutDialog({
       focusPromptOnClose={false}
       onOpenChange={(open) => !open && onClose()}
     >
-      {/* GitHub answers slowly, so the title stays where it is meanwhile. */}
       <DialogContent className="sm:top-[30vh] sm:max-w-md sm:translate-y-0">
         <DialogHeader>
           <DialogTitle>Check Out #{pr.number}</DialogTitle>
@@ -726,7 +705,6 @@ function CheckoutDialog({
           <Button
             type="button"
             variant={info && (blocked || onBranch) ? "default" : "outline"}
-            // A branch can be in one worktree only.
             disabled={!info || Boolean(info.worktree) || checkout.isPending}
             onClick={() => checkout.mutate("worktree")}
           >
@@ -753,7 +731,6 @@ function CheckoutDialog({
   )
 }
 
-/** The dialog that a menu item or a key opened. */
 export function PrQuickDialogs({
   scope,
   dialog,
@@ -772,8 +749,6 @@ export function PrQuickDialogs({
   })
   const pr = prQuery.data
   if (!dialog) return null
-  // The dialogs need the people and labels of the full pull request; they
-  // show when it loaded.
   if (!pr || pr.partial) return null
   switch (dialog.kind) {
     case "assignees":

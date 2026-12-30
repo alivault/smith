@@ -19,7 +19,6 @@ import { AgentMetaDoc, publicId } from "../src/core/agents.ts"
 import { imageKey } from "../src/services/original-images.ts"
 import { tempDir } from "./support.ts"
 
-// A 1×1 PNG.
 const IMAGE =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
@@ -104,9 +103,7 @@ void test("an open event stream follows agent selection and moves its live watch
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -157,7 +154,6 @@ void test("an open event stream follows agent selection and moves its live watch
     const selected = await nextState()
     assert.equal(selected.agentId, ids[1])
     assert.equal(selected.items?.length, 1)
-    // Images come as URLs, and the URL answers with the image bytes.
     const imageUrl = selected.items?.[0]?.images?.[0]?.url
     assert.match(imageUrl ?? "", /^\/api\/agent-image\//)
     const image = await fetch(`${url}${imageUrl}`)
@@ -169,8 +165,6 @@ void test("an open event stream follows agent selection and moves its live watch
     )
     const missing = await fetch(`${url}${imageUrl!.replace(/\/0$/, "/1")}`)
     assert.equal(missing.status, 404)
-    // `?size=full` answers with the kept original, and with the image
-    // itself when there is none.
     const original = join(
       data,
       "images",
@@ -198,8 +192,6 @@ void test("an open event stream follows agent selection and moves its live watch
     })
     assert.equal(renamed.status, 200)
     assert.equal((await nextState()).agentName, "Renamed second")
-    // A new draft sends its state at once. The tab waits for it before it
-    // follows the agent that the first prompt makes.
     const created = await fetch(`${url}/api/agent/new?context=browser`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -210,8 +202,6 @@ void test("an open event stream follows agent selection and moves its live watch
     const draft = await nextState()
     assert.equal(draft.draft, true)
     assert.equal(draft.agentKey, agentKey)
-    // Through a symlink: the state has the real path, and also the path
-    // that the tab sent, so that the tab can match it to its draft.
     const project = join(data, "project")
     const link = join(data, "link")
     await mkdir(project)

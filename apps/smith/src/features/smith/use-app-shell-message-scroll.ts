@@ -7,10 +7,6 @@ import {
   trackScrollMomentum,
 } from "@/features/smith/scroll-momentum"
 
-// Scroll behavior comes from the shadcn MessageScroller primitive. This module
-// adds the Smith extras on top of it: jumps to the previous or next user message and extra
-// "the reader is busy here" signals that stop follow-output.
-
 export type MessageJumpStateSnapshot = {
   hasPreviousMessageJumpTarget: boolean
   hasNextMessageJumpTarget: boolean
@@ -21,7 +17,6 @@ export type MessageJumpStateStore = {
   subscribe: (listener: () => void) => () => void
 }
 
-/** The space above a message after a jump. */
 const JUMP_OFFSET_PX = 8
 
 function createMessageJumpStateStore() {
@@ -107,16 +102,10 @@ function nextMessageJumpTop(viewport: HTMLElement) {
   return null
 }
 
-// The primitive stops follow-output on wheel, touch, and scroll keys. A
-// synthetic wheel event reuses that path for other reader signals.
 function releaseFollowOutput(viewport: HTMLElement) {
   viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
 }
 
-/**
- * Whether a new turn holds the top of the view: the scroller shows its
- * spacer below the reply, so the turn can start at the top.
- */
 export function newTurnHoldsTop(viewport: HTMLElement) {
   const spacer = viewport.querySelector<HTMLElement>(
     "[data-message-scroller-spacer]"
@@ -124,13 +113,6 @@ export function newTurnHoldsTop(viewport: HTMLElement) {
   return Boolean(spacer && !spacer.hidden)
 }
 
-/**
- * Stop follow-output for a reader signal (opening a tool row, a key, a
- * text selection). While a new turn holds the top, do nothing: the
- * scroller keeps the turn in place as the row opens. Freed there, it sees
- * the end of the reply in view, follows the bottom again, and its next
- * scroll to the end removes the spacer, so the view jumps.
- */
 function releaseFollowOutputForReader(viewport: HTMLElement) {
   if (newTurnHoldsTop(viewport)) return
   releaseFollowOutput(viewport)
@@ -144,7 +126,6 @@ function isOpeningToolCollapsibleTrigger(
   const selector = "[data-conversation-tool-collapsible-trigger='true']"
   const trigger =
     target.closest<HTMLElement>(selector) ??
-    // The whole line of a notice opens it, except the link to the agent.
     (target.closest("button")
       ? null
       : target
@@ -191,14 +172,6 @@ export function useAppShellMessageScroll() {
       }
     }
 
-    // The primitive ends follow-output on every wheel event. A trackpad
-    // fling sends its rest as wheel events also after the view reached the
-    // bottom; the last scroll event turned following on, and those wheel
-    // events turned it off again, with no scroll event after them. So a
-    // downward wheel that cannot move the view (it is at the bottom) does
-    // not reach the primitive. Every other wheel does: a downward wheel
-    // above the bottom is how the reader leaves a new turn that the
-    // scroller holds at the top.
     const handleDownwardWheel = (event: WheelEvent) => {
       if (event.deltaY <= 0 || !event.isTrusted) return
       const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
@@ -265,7 +238,6 @@ export function useAppShellMessageScroll() {
     })
   }
 
-  /** The first message from the top of the view on: a jump starts there. */
   const messageInView = () => {
     if (!viewport) return null
     const viewportTop = viewport.scrollTop + JUMP_OFFSET_PX - 1
@@ -275,13 +247,6 @@ export function useAppShellMessageScroll() {
       ) ?? null
     )
   }
-  /**
-   * Jump to the last message before `from`, or to the last one of all. The
-   * result is false when older messages must load first. `olderAtStart`:
-   * messages before the first row are not loaded. The row of a gap says it for
-   * the messages between the head and the tail (see
-   * `conversation-history-window.ts`).
-   */
   const jumpToMessageBefore = (
     from: HTMLElement | null,
     olderAtStart: boolean
@@ -324,7 +289,6 @@ export function useAppShellMessageScroll() {
     jumpStateStore: jumpStateStore as MessageJumpStateStore,
     jumpToElement: (element: HTMLElement) =>
       jumpTo(
-        // Below the headers of the open lines around it.
         (view) => anchorScrollTop(element, view) - traceHeadersAbove(element)
       ),
     jumpToNextMessage,

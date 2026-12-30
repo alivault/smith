@@ -92,8 +92,6 @@ type Job = AgentJob
 function statusClass(job: Job) {
   const prompt = jobPrompt(job)
   if (prompt && !prompt.quiet) return "animate-pulse bg-sky-500"
-  // The same colors as the job dots in the sidebar and the terminal tabs:
-  // green runs, gray ended, red failed. Only a wait for input pulses.
   if (job.status === "running") return "bg-success"
   if (job.status === "exited" && job.exitCode === 0)
     return "bg-muted-foreground/50"
@@ -101,7 +99,6 @@ function statusClass(job: Job) {
   return "bg-destructive"
 }
 
-/** The agent's turn ended on this job; it goes on when the job ends. */
 function agentWaitsOn(job: Job) {
   return job.status === "running" && Boolean(job.waitOnExit) && !jobPrompt(job)
 }
@@ -126,13 +123,6 @@ function statusText(job: Job, now: number) {
   }
 }
 
-/**
- * Open a dev server in a new browser tab (`tabRoute` in
- * preview-client.ts): from localhost when this browser runs on its
- * machine, from localhost on this computer when it is another machine of
- * the hub, from `smith forward` on this computer when it forwards the
- * port, else through the hub.
- */
 async function openInNewTab(
   machineId: string,
   address: { port: number; path: string }
@@ -142,7 +132,6 @@ async function openInNewTab(
     window.open(direct, "_blank", "noopener,noreferrer")
     return
   }
-  // Open the tab in the click, so the browser does not block it.
   const tab = window.open("", "_blank")
   try {
     navigateTab(tab, await devServerTabUrl(machineId, address))
@@ -164,11 +153,7 @@ function JobsSection({
   viewerContextId: string
 }) {
   const machineId = useMachineId()
-  // The Preview is part of the Browser tab.
   const previewAvailable = useMachineFeature("browser")
-  // Ask early which computer this browser runs on, and, when it is not a
-  // machine of the hub, whether `smith forward` runs there, so that a job
-  // link opens localhost in the click.
   React.useEffect(() => {
     void fetchPreviewClient().then((client) => {
       if (!clientIsMachine(client)) void checkForwardHelper()
@@ -176,7 +161,6 @@ function JobsSection({
   }, [machineId])
   const jobs = (state.jobs as Array<Job> | undefined) ?? []
   const now = useNow()
-  // The memory of each running job, with every process it started.
   const resources = useMachineResources(
     viewerContextId,
     jobs.some((job) => job.status === "running")
@@ -184,10 +168,8 @@ function JobsSection({
   const memoryOf = (jobId: string) =>
     resources.data?.jobs.find((item) => item.id === jobId)?.memory
   const [logJob, setLogJob] = React.useState<Job | null>(null)
-  // The jobs that the agent's running terminal waits wait on.
   const waits = useRunningTerminalWaits()
   const waitOn = (jobId: string) => waits.find((wait) => wait.jobId === jobId)
-  // A tap on a job in the conversation: scroll to its row and mark it.
   const listRef = React.useRef<HTMLDivElement>(null)
   const [revealed, setRevealed] = React.useState<string | null>(null)
   const [finishedOpen, setFinishedOpen] = React.useState(false)
@@ -240,7 +222,6 @@ function JobsSection({
         open: true,
       })
     }
-    // Each action is 1.75rem wide, with a 0.125rem gap between.
     const actions = (running ? 3 : 1) + (address ? 1 : 0)
     const wait = running ? waitOn(job.id) : undefined
     return (
@@ -260,7 +241,6 @@ function JobsSection({
               tabIndex: 0,
               "aria-label": `Open preview of ${job.name}`,
               onClick: (event: React.MouseEvent) => {
-                // The buttons of the row do their own work.
                 if ((event.target as Element).closest("button, a")) return
                 openPreview()
               },
@@ -281,7 +261,6 @@ function JobsSection({
               aria-label="The agent waits on this job now"
             />
           ) : agentWaitsOn(job) ? (
-            // The same clock as the agent's row in the sidebar.
             <ClockIcon
               className="size-3.5 text-success"
               aria-label="The agent waits for this job"
@@ -353,7 +332,6 @@ function JobsSection({
   }
   const active = jobs.filter((job) => job.status === "running")
   const finished = jobs.filter((job) => job.status !== "running")
-  // Waits on the jobs of other agents: they have no row of their own here.
   const otherWaits = waits.filter(
     (wait) => !active.some((job) => job.id === wait.jobId)
   )
@@ -398,7 +376,6 @@ function JobsSection({
   )
 }
 
-/** The mark of a job that the agent's running terminal wait waits on. */
 function AgentWaitingBadge({ wait }: { wait: RunningTerminalWait }) {
   return (
     <TitleTooltip
@@ -418,7 +395,6 @@ function AgentWaitingBadge({ wait }: { wait: RunningTerminalWait }) {
   )
 }
 
-/** A wait on the job of another agent, which has no row in this list. */
 function OtherJobWaitRow({ wait }: { wait: RunningTerminalWait }) {
   return (
     <Item
@@ -524,11 +500,6 @@ const InlineJobTerminal = React.lazy(
 
 type TerminalInput = (data: string) => boolean
 
-/**
- * A password field for a job that asks for a secret (echo off). What the
- * user types goes to the job's terminal, with Enter. It does not go to the
- * conversation or to the agent.
- */
 function JobSecretInput({
   prompt,
   inputRef,
@@ -541,7 +512,6 @@ function JobSecretInput({
   onShowTerminalChange: (show: boolean) => void
 }) {
   const [value, setValue] = React.useState("")
-  // The terminal does not echo a secret: show that the input went to it.
   const [sent, setSent] = React.useState(false)
   React.useEffect(() => {
     if (!sent) return
@@ -566,7 +536,6 @@ function JobSecretInput({
           />
           <Input
             type="password"
-            // Not a site login: do not offer to save it.
             autoComplete="off"
             data-1p-ignore
             data-lpignore="true"
@@ -611,7 +580,6 @@ function JobSecretInput({
   )
 }
 
-/** An interactive job_start call: its job's live terminal, while it runs. */
 function JobStartCard({ block, fallback }: ToolRendererProps) {
   const { viewerContextId, agentId } = useToolRenderContext()
   const interactive = toolArgs(block).interactive === true && block.running
@@ -664,7 +632,6 @@ function JobStartCard({ block, fallback }: ToolRendererProps) {
             )
           }
         >
-          {/* The terminal stays connected while the password field shows. */}
           <InlineJobTerminal
             jobId={job.id}
             hidden={secret && !showTerminal}
@@ -689,7 +656,6 @@ registerToolRenderer("job_start", {
   },
 })
 
-// The old job tools, in earlier transcripts.
 for (const name of ["job_status", "job_output", "job_stop"]) {
   registerToolRenderer(name, {
     summary(block) {

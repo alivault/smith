@@ -1,9 +1,3 @@
-/**
- * Deferred tools: requests do not offer them until the model loads them
- * with `load_tools` (or calls one); a loaded tool stays offered, also after
- * a restart; agents from before keep the deferred tools that they used; a
- * profile can load tools at once; a removed tool cannot be loaded.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -47,7 +41,6 @@ function fakeTool(name: string, description: string) {
   })
 }
 
-/** Fake tools: `browser` and `watch` deferred, `echo` not. */
 function fakeExtensions(defer = true): Extension[] {
   const tools = defineExtension({
     name: "fake",
@@ -64,12 +57,10 @@ function fakeExtensions(defer = true): Extension[] {
   ]
 }
 
-/** The newest tool result of a request. */
 function lastResult(messages: readonly Message[]) {
   return messages.findLast((message) => message.role === "toolResult")
 }
 
-/** The tools that each request offered, by name. */
 function recorder() {
   const requests: Array<{ tools: string[]; messages: readonly Message[] }> = []
   const record = (messages: readonly Message[]) =>
@@ -110,7 +101,6 @@ void test("deferred tools load with load_tools and stay loaded after a restart",
     await (
       await conversation.submit({ type: "input", content: "go" }, ctx)
     ).wait(ctx)
-    // Not offered at first, but listed in the section.
     assert.deepEqual(requests[0]!.tools.sort(), ["echo", "load_tools"])
     const system = JSON.stringify(
       requests[0]!.messages.filter((message) => message.role === "system")
@@ -118,7 +108,6 @@ void test("deferred tools load with load_tools and stay loaded after a restart",
     assert.match(system, /deferred_tools/)
     assert.match(system, /- browser: your own browser/)
     assert.match(system, /- watch: wait in the background/)
-    // The next request offers the loaded tool, and only it.
     assert.deepEqual(requests[1]!.tools.sort(), [
       "browser",
       "echo",
@@ -131,7 +120,6 @@ void test("deferred tools load with load_tools and stay loaded after a restart",
       JSON.stringify(lastResult(requests[2]!.messages)),
       /browser ran/
     )
-    // Loading changes no section: the section lists loaded tools too.
     const sectionUpdates = requests[2]!.messages.filter(
       (message) =>
         message.role === "system" &&
@@ -143,7 +131,6 @@ void test("deferred tools load with load_tools and stay loaded after a restart",
     await harness.close(ctx)
   }
 
-  // After a restart, the loaded tool is still offered.
   harness = await openHarness(database, fakeExtensions(), script)
   try {
     const conversation = await harness.conversation(id, ctx)
@@ -212,7 +199,6 @@ void test("an agent from before deferred tools keeps the ones it used", async ()
       return { tools: [{ name: "browser", arguments: { value: "a" } }] }
     return { text: "done" }
   }
-  // Before: nothing is deferred, and the model uses browser.
   let harness = await openHarness(database, fakeExtensions(false), script)
   let id
   try {
@@ -227,7 +213,6 @@ void test("an agent from before deferred tools keeps the ones it used", async ()
   } finally {
     await harness.close(ctx)
   }
-  // After: browser and watch are deferred; browser stays loaded.
   harness = await openHarness(database, fakeExtensions(), script)
   try {
     const conversation = await harness.conversation(id, ctx)
@@ -260,7 +245,6 @@ void test("profiles load deferred tools, and removed tools cannot load", async (
       { ownership: { kind: "ownerless" }, agent: { model: TEST_MODEL } },
       ctx
     )
-    // A custom profile loads web_search at once, and takes browser away.
     await applyProfile(
       conversation,
       registry,
@@ -278,19 +262,16 @@ void test("profiles load deferred tools, and removed tools cannot load", async (
       agent.deferred.map((tool) => tool.name),
       ["watch"]
     )
-    // browser is removed: load_tools does not load it.
     assert.deepEqual(planLoad(agent, ["browser", "watch", "web_search"]), {
       load: ["watch"],
       loaded: ["web_search"],
       unknown: ["browser"],
     })
     assert.doesNotMatch(deferredSectionText(agent) ?? "", /browser/)
-    // A profile without loadTools keeps the loaded tools.
     await applyProfile(conversation, registry, undefined, ctx)
     agent = await conversation.agent(ctx)
     assert.ok(agent.tools.some((tool) => tool.name === "web_search"))
     assert.ok(agent.deferred.some((tool) => tool.name === "browser"))
-    // The researcher profile loads the web tools.
     assert.deepEqual(findProfile("researcher")?.loadTools, [
       "web_search",
       "fetch_content",

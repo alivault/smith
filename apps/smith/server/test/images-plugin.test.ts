@@ -46,7 +46,6 @@ const user = (text: string, ...images: ReturnType<typeof image>[]) => ({
 })
 
 let calls = 0
-/** An assistant message with a tool call, and its result. */
 const tool = (
   name: string,
   args: Record<string, unknown>,
@@ -229,13 +228,11 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     await add(archived, user("Look"), ...read("sub.png"))
     nested = await agent("Nested", { parent: archived })
     await add(nested, user("Look"), ...read("nested.png"))
-    // A report is not a request: the images after it stay in the group.
     await add(
       main,
       user(`[Subagent ${archived}: done] Contrast\nAll good.`),
       ...read("three.png")
     )
-    // The details have the image of the content once more.
     await add(
       main,
       ...tool("browser", { action: "screenshot" }, [image()], {
@@ -334,7 +331,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       ["0", "1"]
     )
 
-    // Pages: together the same images, also when a page ends in an entry.
     const paged: string[] = []
     let next: string | undefined
     do {
@@ -352,7 +348,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       page.images.map(({ id }) => id)
     )
 
-    // The search: the file, the title, the subagent and the user message.
     const search = async (text: string, more = "") =>
       list(url, main, `&q=${encodeURIComponent(text)}${more}`)
     assert.deepEqual(names(await search("SHOTS/one")), ["one.png"])
@@ -366,7 +361,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     assert.deepEqual([none.total, none.all], [0, 11])
     assert.equal((await search("like this", "&limit=2")).images.length, 2)
 
-    // Every image of the list has data on the image route, also small.
     for (const { agentId, entryId, index } of page.images)
       for (const size of ["", "?size=thumb", "?size=full"]) {
         const response = await fetch(
@@ -380,7 +374,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       404
     )
 
-    // The message of an image is the one that called the tool.
     const place = (await (
       await fetch(
         `${url}/api/agent/locate?agent=${main}&entry=${page.images[8]!.entryId}`
@@ -408,7 +401,6 @@ void test("stars stay after a restart and an edit; the edit drops the images aft
   await withServer(data, async (url) => {
     const page = await list(url, main)
     assert.deepEqual(names(page), ["sub.png", "two.png", "one.png"])
-    // The clients that show the agent hear of a star.
     const abort = new AbortController()
     const events = await fetch(`${url}/events?context=page&agent=${main}`, {
       signal: abort.signal,
@@ -448,7 +440,6 @@ void test("stars stay after a restart and an edit; the edit drops the images aft
       page.images.map(({ starred }) => starred),
       [true, true]
     )
-    // The image route takes the shared entry from the replacement too.
     const kept = page.images[1]!
     assert.equal(kept.agentId, replacement)
     assert.equal(

@@ -27,11 +27,6 @@ import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-/**
- * The icon strip that stays when the left sidebar collapses on the desktop.
- * It is window UI, as the sidebar: one copy, with the same pinned and recent
- * agents. The shell of the shown machine fills its button slots.
- */
 export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
   const machines = useSidebarMachines(shownMachineId)
   const sources = useOrderedAgentSources(machines)
@@ -50,8 +45,6 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
     })
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center pt-[env(safe-area-inset-top)]">
-      {/* The window's sidebar button is over this row, which is as high as
-          the conversation header. */}
       <div className="h-12 w-full shrink-0 border-b border-border/70" />
       <div
         key={`strip-top:${shownMachineId}`}
@@ -81,10 +74,6 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
   )
 }
 
-/**
- * An agent in the strip: the icon of its project, or the initials of the
- * project in its color, with the state of the agent. A right click opens the menu of its row.
- */
 function StripAgent({
   entryKey,
   source,
@@ -111,7 +100,6 @@ function StripAgent({
   ]
     .filter(Boolean)
     .join(" · ")
-  // The question of a subagent also needs the user.
   const status = subagents?.asks ? "waiting" : agentRowStatus(entry, subagents)
   const statusText = STRIP_STATUS_TEXT[status]
   const title = entry.title || "Agent"
@@ -154,7 +142,6 @@ function StripAgent({
                 letters={initials(formatFolderName(project))}
                 className={cn(
                   "size-5.5 rounded-[5px] text-[10px]",
-                  // The place of the spinner or the dot below.
                   status === "working"
                     ? "cutout [--cutout-at:21px_1px] [--cutout-r:7px]"
                     : (status === "waiting" || status === "done") &&

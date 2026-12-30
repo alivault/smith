@@ -18,7 +18,6 @@ import { errorText } from "@/features/smith/agent/shared"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** The answer of `/api/resources` (see server/src/services/resources.ts). */
 export type MachineResources = {
   ok: true
   machine: {
@@ -30,7 +29,6 @@ export type MachineResources = {
   ptyHost?: { pid: number; rss: number }
   terminals: {
     backend: "host" | "local"
-    /** Why terminals run in the server although a pty-host was asked for. */
     fallback?: string
     shells: number
     jobs: number
@@ -43,9 +41,7 @@ export type MachineResources = {
     name: string
     agentId: string
     agentTitle?: string
-    /** The sidebar project of the job's agent. */
     project?: string
-    /** The job's agent is archived. */
     archived?: boolean
     pid?: number
     memory?: number
@@ -67,7 +63,6 @@ export function formatBytes(bytes: number | undefined) {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
-/** The resources of the machine that the shell shows, read again while open. */
 export function useMachineResources(
   viewerContextId: string,
   enabled: boolean,
@@ -117,12 +112,10 @@ function Section({
 
 type ResourceJob = MachineResources["jobs"][number]
 
-/** The last folder name of a project path. */
 function projectName(project: string | undefined) {
   return project?.replace(/\/+$/, "").split("/").pop() || undefined
 }
 
-/** The job, its agent, and the agent's project: where the job shows. */
 function jobLabel(job: ResourceJob) {
   const project = projectName(job.project)
   return [
@@ -132,7 +125,6 @@ function jobLabel(job: ResourceJob) {
   ].join(" · ")
 }
 
-/** Show a job: in its agent's Terminal tab, or in the archived agents. */
 function openResourceJob(job: ResourceJob) {
   if (job.archived) {
     emitSmithEvent("smith:open-archived-agents", {
@@ -270,7 +262,6 @@ function ResourcesDialog({
   )
 }
 
-/** Mounted once in the app shell; opens on the `smith:open-resources` event. */
 export function ResourcesDialogController({
   viewerContextId,
 }: {

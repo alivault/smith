@@ -4,7 +4,6 @@ import { motionsBetween, type Scene } from "@/features/smith/pane-motion"
 
 const area = { width: 1000, height: 600 }
 
-/** The conversation, and a tool pane of 400 px to the right of it. */
 function scene(alone?: string, width = 400): Scene {
   const part = (key: string, x: number, length: number) =>
     [

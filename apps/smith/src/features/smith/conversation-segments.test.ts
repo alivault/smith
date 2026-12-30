@@ -195,7 +195,6 @@ describe("groupConversationItemsForRender", () => {
       assistant("a3", [text("Thanks")]),
     ])
     expect(before.map((group) => group.key)).toEqual(["u1", "a1"])
-    // The question is a new row at the end, so the scroller anchors to it.
     expect(after.map((group) => group.key)).toEqual(["u1", "a1", "question:q1"])
     expect(continued.map((group) => group.key)).toEqual([
       "u1",

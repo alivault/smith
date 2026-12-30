@@ -1,11 +1,3 @@
-/**
- * The items that one event stream's client holds, so a `state_sync` can be a
- * small patch (`itemsPatch`) instead of all items. The client changes its
- * items with `conversation_delta` operations between two syncs; this copy
- * applies them the same way as the web client
- * (`applyConversationDelta` in `src/lib/smith/sync.ts`). When an operation is
- * unknown, the next sync sends all items.
- */
 import type {
   AssistantBlock,
   AssistantItem,
@@ -15,7 +7,6 @@ import type {
 
 type Operation = DeltaOperation | { op?: unknown }
 
-/** The tool block of `callId` in `blocks` with the update, or undefined. */
 function updateToolBlock(
   blocks: readonly AssistantBlock[],
   operation: Extract<DeltaOperation, { op: "updateTool" }>
@@ -41,7 +32,6 @@ function updateToolBlock(
   return next
 }
 
-/** Put `block` at its key, or insert it at `contentIndex`. */
 function placeBlock(
   blocks: readonly AssistantBlock[],
   block: AssistantBlock,
@@ -54,10 +44,6 @@ function placeBlock(
   return next
 }
 
-/**
- * Apply delta operations to the items as the web client does. Items that do
- * not change keep their identity. Undefined when an operation is unknown.
- */
 export function applyClientDelta(
   items: readonly ConversationItem[],
   operations: readonly Operation[]
@@ -111,7 +97,6 @@ export function applyClientDelta(
       const before = assistant.blocks.find(
         (block) => block.blockKey === operation.blockKey
       )
-      // As the client: the block keeps its other fields (times, label).
       const text =
         (before?.type === operation.blockType ? before.text : "") +
         operation.delta
@@ -150,7 +135,6 @@ export function applyClientDelta(
   return next
 }
 
-/** A state sync whose items are a splice against what the client has. */
 export function patchStateSync(
   previous: readonly unknown[],
   payload: Record<string, unknown>,
@@ -198,11 +182,6 @@ export function patchStateSync(
   return result
 }
 
-/**
- * The state syncs of one stream: the first sync for an agent, and each sync
- * after the history window moves, carries all items; the others carry a
- * patch against the client's items.
- */
 export class ClientItems {
   #items: unknown[] = []
   #agent: string | undefined
@@ -210,12 +189,10 @@ export class ClientItems {
   #historyOffset: unknown
   #stale = true
 
-  /** The agent of the last sync. */
   get agent() {
     return this.#agent
   }
 
-  /** The client got this full state (the bootstrap of the stream). */
   reset(payload: Record<string, unknown>) {
     this.#agent =
       typeof payload.agentId === "string" ? payload.agentId : undefined
@@ -225,7 +202,6 @@ export class ClientItems {
     this.#stale = false
   }
 
-  /** The payload to send for a state sync with all items. */
   sync(payload: Record<string, unknown>) {
     const items = payload.items as unknown[]
     const agent =
@@ -244,7 +220,6 @@ export class ClientItems {
     return patched
   }
 
-  /** The client applies these delta operations to its items. */
   delta(operations: readonly Operation[]) {
     if (this.#stale) return
     const next = applyClientDelta(this.#items as ConversationItem[], operations)

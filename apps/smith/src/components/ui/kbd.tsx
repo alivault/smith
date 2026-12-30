@@ -57,7 +57,6 @@ function ShortcutArrowIcon({ arrow }: { arrow: ShortcutArrow }) {
 }
 
 function ShortcutText({ value }: { value: string }) {
-  // Off macOS, the modifiers are words: "Alt+Shift+1".
   if (!kbdUsesSymbols) {
     const text = formatShortcutText(value, false)
     return text ? <span>{text}</span> : null
@@ -67,8 +66,6 @@ function ShortcutText({ value }: { value: string }) {
 
   if (tokens.length === 0) return null
 
-  // A shortcut can repeat a token, for example "Esc Esc", so the keys hold
-  // the position. The list is fixed for one value.
   return tokens.map((token, index) => {
     if (token.type === "modifier") {
       return (

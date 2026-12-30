@@ -1,7 +1,3 @@
-/**
- * The commands that the user chose last, in this browser. The command palette
- * shows them on top while the search is empty.
- */
 import {
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -9,7 +5,6 @@ import {
 
 const STORAGE_KEY = "smith-recent-commands"
 const SHOWN = 5
-/** More than what shows: not each command is there for each agent. */
 const KEPT = 20
 
 export function readRecentCommands(): Array<string> {
@@ -33,7 +28,6 @@ export function rememberCommand(id: string) {
   )
 }
 
-/** Takes the recent commands out of their groups, into one on top. */
 export function withRecentGroup<Item extends { id: string }>(
   groups: ReadonlyArray<[heading: string, items: Array<Item>]>,
   recentIds: ReadonlyArray<string>

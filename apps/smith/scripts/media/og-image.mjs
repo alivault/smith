@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Make the Open Graph image of the website (the preview in links on
- * social sites and chat apps): apps/website/site/og.png, 1200×630 at 2×.
- *
- *   pnpm og-image
- *
- * It uses the dark desktop screenshot of the website, so run it again after
- * `pnpm media --install`. Chromium draws the page below.
- */
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"

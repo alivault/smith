@@ -1,38 +1,14 @@
-/**
- * A full-text index of all conversations, for the search across agents.
- *
- * The index is its own SQLite file, `<data>/search.sqlite`, so it never
- * changes the schema of the durable database, and it can be deleted at any
- * time: it builds again. It holds one row for each entry with text: user
- * messages, assistant text with the tool calls in short, compaction
- * summaries, and the start of each tool result. It does not hold thinking
- * (narration thinking blocks count as assistant text, see `core/narration.ts`),
- * images, or the rest of long tool results.
- *
- * Entry IDs only grow, so the index reads the durable database from the
- * last entry that it has, in small batches between other work. It reads
- * through its own read-only connection; SQLite's WAL lets it read while the
- * server writes.
- *
- * The index knows conversations, not agents: `core/agent-search.ts` maps
- * hits to agents, and drops conversations that are not agents.
- */
 import { mkdirSync, rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { DatabaseSync, type StatementSync } from "node:sqlite"
 
 import { visiblePartText } from "../core/narration.ts"
 
-/** Change it when the rows change: a new version builds the index again. */
 const INDEX_VERSION = 2
 
-/** How much of a tool result the index keeps. */
 const TOOL_RESULT_CHARS = 1000
-/** How much of the arguments of a tool call the index keeps. */
 const TOOL_ARGS_CHARS = 300
-/** Rows read in one batch. A batch takes a few ms. */
 const BATCH_ROWS = 100
-/** The longest time of one indexing step, before it lets other work run. */
 const STEP_MS = 25
 
 export type IndexedKind = "user" | "assistant" | "tool" | "summary"
@@ -42,7 +18,6 @@ export type SearchHit = {
   conversation: number
   kind: IndexedKind
   ts: number | undefined
-  /** The text around the match; the match is between `\uE000` and `\uE001`. */
   snippet: string
   rank: number
 }
@@ -55,7 +30,6 @@ export type IndexedEntry = {
   text: string
 }
 
-/** The start and end markers of a match in a snippet. */
 export const MATCH_START = "\uE000"
 export const MATCH_END = "\uE001"
 
@@ -79,7 +53,6 @@ function textOf(content: unknown) {
     .join("\n")
 }
 
-/** A tool call in short: its name and the main argument. */
 function toolCallText(part: ContentPart) {
   const args =
     part.arguments && typeof part.arguments === "object"
@@ -94,11 +67,6 @@ function toolCallText(part: ContentPart) {
   return `[${part.name ?? "tool"}] ${clip(main ?? "", TOOL_ARGS_CHARS)}`
 }
 
-/**
- * The row of an entry, or undefined for an entry without text to search.
- * `data` is the entry record, or for a tool result the short object that
- * the batch query makes (see `readBatch`).
- */
 export function entryRow(
   data: string
 ): Omit<IndexedEntry, "entryId" | "conversation"> | undefined {
@@ -151,11 +119,6 @@ export function entryRow(
   }
 }
 
-/**
- * An FTS5 query from what a person types: each word or "quoted phrase"
- * must match. With `prefix`, the last word may be the start of a word.
- * `any` makes one match enough. Undefined when there is nothing to search.
- */
 export function matchQuery(
   input: string,
   options: { prefix?: boolean; any?: boolean } = {}
@@ -186,19 +149,13 @@ export class SearchIndex {
   #timer: NodeJS.Timeout | undefined
   #closed = false
   #error: string | undefined
-  /** The newest entry of the durable database when the index was last behind. */
   #target = 0
 
-  /**
-   * @param file the index file, for example `<data>/search.sqlite`
-   * @param source the durable database
-   */
   constructor(file: string, source: string) {
     this.#file = file
     this.#source = source
   }
 
-  /** Open the index and start to fill it. It never throws. */
   start() {
     try {
       this.#open()
@@ -208,7 +165,6 @@ export class SearchIndex {
       return
     }
     void this.catchUp()
-    // New entries come all the time: index them a few seconds later.
     this.#timer = setInterval(() => void this.catchUp(), 5000)
     this.#timer.unref()
   }
@@ -268,8 +224,6 @@ export class SearchIndex {
     )
     this.#db = db
     this.#durable = new DatabaseSync(this.#source, { readOnly: true })
-    // A tool result can be large: SQLite takes only its start, so the
-    // server does not parse it.
     this.#readBatch = this.#durable.prepare(`
       SELECT id, conversation_id AS conversation,
         CASE WHEN json_extract(record, '$.kind') = 'pi.tool-result'
@@ -283,12 +237,10 @@ export class SearchIndex {
     `)
   }
 
-  /** Why search does not work, when it does not. */
   get error() {
     return this.#error
   }
 
-  /** How far the index is: indexed up to `lastEntry` of `newestEntry`. */
   status() {
     return {
       ready: !this.#error && this.#lastEntry >= this.#target,
@@ -298,11 +250,6 @@ export class SearchIndex {
     }
   }
 
-  /**
-   * Index the new entries. Runs in steps of a few ms and lets other work run
-   * between them. With `budgetMs`, it returns after that time even when
-   * entries are left (a search uses it to be up to date, but not slow).
-   */
   catchUp(budgetMs?: number): Promise<void> {
     if (!this.#db || this.#closed) return Promise.resolve()
     const running = (this.#running ??= this.#run().finally(() => {
@@ -347,7 +294,6 @@ export class SearchIndex {
     }
   }
 
-  /** Index one batch; false when there were no rows. */
   #step() {
     const rows = this.#readBatch!.all(this.#lastEntry) as Array<{
       id: number
@@ -382,10 +328,6 @@ export class SearchIndex {
     return true
   }
 
-  /**
-   * The best hits for `query` (an FTS5 query; see `matchQuery`), best
-   * first. Throws when search does not work.
-   */
   search(query: string, limit: number): SearchHit[] {
     if (!this.#db) throw new Error(this.#error ?? "Search is not ready.")
     const rows = this.#db
@@ -401,7 +343,6 @@ export class SearchIndex {
     return rows.map((row) => ({ ...row, ts: row.ts ?? undefined }))
   }
 
-  /** An indexed entry, or undefined. */
   entry(entryId: number): IndexedEntry | undefined {
     const row = this.#db
       ?.prepare(
@@ -411,7 +352,6 @@ export class SearchIndex {
     return row ? { ...row, ts: row.ts ?? undefined } : undefined
   }
 
-  /** The indexed entries of a conversation around `entryId`, in order. */
   around(
     conversation: number,
     entryId: number,

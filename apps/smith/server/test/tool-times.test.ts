@@ -1,4 +1,3 @@
-/** Tool blocks and user messages carry their times. */
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -192,8 +191,6 @@ void test("a streaming message's calls have no start until they run", () => {
 })
 
 void test("a call without a result ends when a later assistant message exists", () => {
-  // The user closed a question with a chat message: its call has no result,
-  // and the agent works on a later turn.
   const items = itemsFromEntries(
     [
       assistant(1, ["ask"], { timestamp: 1_000, durationMs: 500 }),
@@ -280,7 +277,6 @@ void test("a report has the time when its work began", () => {
       call(4, "agents", send, 6_000),
       done(4, { agentId: "s2" }, 6_100),
       user(6, "[Subagent s2: done] T\nDone.", 9_000),
-      // It gets two messages, and answers the first one.
       call(7, "agents", send, 10_000),
       done(7, { agentId: "s2" }, 10_100),
       call(9, "agents", send, 19_000),
@@ -294,7 +290,6 @@ void test("a report has the time when its work began", () => {
         "[Watch] Up\n(watch 77: url, 3 check(s))\nLast check:\nok",
         40_000
       ),
-      // No call gave this work, and a prompt is no report.
       user(16, "[Subagent s9: done] T\nDone.", 41_000),
       user(17, "hi", 42_000),
     ] as never,

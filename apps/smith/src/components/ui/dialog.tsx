@@ -28,17 +28,10 @@ function blurFocusedElementOutsideDialog() {
   activeElement.blur()
 }
 
-/** How long a dialog waits for its first content. */
 const CONTENT_WAIT_MS = 300
 
-/**
- * Whether the dialog shows. A dialog is in the center of the page, so one that
- * opens with "Loading…" jumps when its content comes. It waits for the content
- * instead, but not long: then the user sees that it loads.
- */
 function useOpenWithContent(open: boolean | undefined, loading: boolean) {
   const [shown, setShown] = React.useState(false)
-  // Content that loads again does not hide a dialog that shows.
   const next = Boolean(open) && (shown || !loading)
   if (next !== shown) setShown(next)
   const waits = Boolean(open) && !next
@@ -56,7 +49,6 @@ function Dialog({
   focusPromptOnClose = true,
   ...props
 }: DialogPrimitive.Root.Props & {
-  /** The first content is on its way: the dialog waits for it for a moment. */
   loading?: boolean
   focusPromptOnClose?: boolean
 }) {

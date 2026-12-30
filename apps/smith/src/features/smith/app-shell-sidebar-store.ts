@@ -327,13 +327,6 @@ export function removeOptimisticSidebarAgentEntry(
   return changed ? next : current
 }
 
-/**
- * Give the optimistic entries of a project the identity of the agent that
- * the server made for the draft. A project index fetch keeps optimistic
- * entries until the server lists their ID. Without this step, the draft ID
- * never shows in the index, and the sidebar shows the placeholder next to the
- * real agent.
- */
 export function bindOptimisticSidebarAgentEntries(
   current: Record<string, ProjectAgentsIndexData>,
   agent: { cwd?: string; agentId?: string; agentPath?: string }
@@ -380,12 +373,6 @@ export function bindOptimisticSidebarAgentEntries(
   }
 }
 
-/**
- * Give one optimistic entry the identity of the agent that the server made
- * for it. The prompt response names this agent, so this step does not
- * depend on a state sync that shows the draft change into an agent. If the
- * project already lists the real agent, remove the placeholder.
- */
 export function bindOptimisticSidebarAgentEntryById(
   current: Record<string, ProjectAgentsIndexData>,
   optimisticId: string | undefined,
@@ -495,7 +482,6 @@ export function sameAgentEntryRecord(
   return true
 }
 
-/** The agents of a machine that have a row, in sidebar order. */
 export function getRenderedSidebarAgentKeys(machineId: string) {
   if (typeof document === "undefined") return []
 
@@ -624,7 +610,6 @@ export function mergeSidebarAgentStatusMap(
       lastMessagePreview: event.lastMessageAt
         ? event.lastMessagePreview
         : previous?.lastMessagePreview,
-      // The next turn must not start with the time of this one.
       turnStartedAt:
         event.streaming === false
           ? undefined
@@ -668,14 +653,12 @@ function applySidebarAgentStatus(
     typeof status.needsInput === "boolean"
       ? status.needsInput
       : entry.needsInput
-  // An empty string: the agent asks nothing.
   const nextQuestion =
     (nextNeedsInput &&
       (typeof status.question === "string"
         ? status.question
         : entry.question)) ||
     undefined
-  // The list has the last message too, and it can be the newer one.
   const newerMessage =
     status.lastMessageAt && status.lastMessageAt > (entry.lastMessageAt ?? "")
       ? {
@@ -687,12 +670,10 @@ function applySidebarAgentStatus(
     status.turnStartedAt && status.turnStartedAt > (entry.turnStartedAt ?? "")
       ? { turnStartedAt: status.turnStartedAt }
       : undefined
-  // An empty string: the agent waits on nothing.
   const nextWaiting =
     (typeof status.waiting === "string" ? status.waiting : entry.waiting) ||
     undefined
 
-  // An empty list: the agent has no jobs to show.
   const nextJobs = status.jobs
     ? status.jobs.length > 0
       ? status.jobs

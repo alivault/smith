@@ -29,7 +29,6 @@ describe("createConversationImageGalleryStore", () => {
       notified += 1
     })
 
-    // Closed: a change of the items builds nothing.
     items = [...items, user("u3", 1)]
     store.refresh()
     expect(builds).toBe(0)
@@ -40,13 +39,11 @@ describe("createConversationImageGalleryStore", () => {
     expect(store.getState()?.index).toBe(3)
     expect(store.getState()?.entries).toHaveLength(6)
 
-    // New images stream in while open: the current image stays.
     items = [...items, user("u4", 4)]
     store.refresh()
     expect(store.getState()?.entries).toHaveLength(10)
     expect(store.getState()?.index).toBe(3)
 
-    // Home and End, and the edges.
     store.setIndex(0)
     expect(store.getState()?.index).toBe(0)
     store.setIndex(-1)

@@ -6,13 +6,6 @@ import { Button } from "@/components/ui/button"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 
-/**
- * Code Block, from shadcn/ui
- * (https://ui.shadcn.com/docs/components/base/code-block): code, terminal
- * output, and diffs. Restyled for Smith: a muted box with a header bar for
- * code, and a smaller (`sm`) box for tool output. Smith highlights code on
- * the server, so the content takes highlighted children.
- */
 const codeBlockVariants = cva(
   "group/code-block not-prose relative flex w-full min-w-0 flex-col overflow-hidden border text-foreground has-[>[data-slot=code-block-content]:focus-visible]:ring-3 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=default]:rounded-xl data-[size=default]:bg-muted/40 data-[size=default]:text-[13px] data-[size=sm]:rounded-lg data-[size=sm]:bg-background/80 data-[size=sm]:text-xs",
   {
@@ -20,7 +13,6 @@ const codeBlockVariants = cva(
       variant: {
         default: "",
         destructive: "text-destructive",
-        // No box: the parent draws it.
         ghost: "rounded-none! border-0 bg-transparent!",
       },
     },
@@ -74,10 +66,6 @@ function CodeBlockTitle({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-/**
- * Buttons for the block. In the header they sit at its end. As a direct
- * child of the block they float in its top right corner and show on hover.
- */
 function CodeBlockActions({
   className,
   ...props
@@ -94,7 +82,6 @@ function CodeBlockActions({
   )
 }
 
-/** Copies `value`. With `label`, it says Copy, Copied, or Retry. */
 const CodeBlockCopyButton = React.memo(function CodeBlockCopyButton({
   className,
   label = false,
@@ -148,11 +135,6 @@ const CodeBlockCopyButton = React.memo(function CodeBlockCopyButton({
   )
 })
 
-/**
- * The code. A string child is wrapped in a `code` element (and split into
- * numbered lines with `lineNumbers`); other children, as highlighted code,
- * render as they are. `wrap` wraps long lines.
- */
 function CodeBlockContent({
   className,
   children,
@@ -227,7 +209,6 @@ function CodeBlockLine({
   children,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof codeBlockLineVariants>) {
-  // An empty line holds a newline so copying a selection keeps blank lines.
   const empty =
     children === undefined ||
     children === null ||

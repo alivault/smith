@@ -71,10 +71,6 @@ type TabViewContext = {
   viewerContextId: string
 }
 
-/**
- * The tab of the conversation. Its header has the title, so the tab has a
- * short name, and tells only whether the agent works.
- */
 function ConversationTab({
   active,
   agentStore,
@@ -95,7 +91,6 @@ function ConversationTab({
   )
 }
 
-/** One tab as the strip and the drag preview draw it. */
 export function SidebarTab({
   active,
   context: { agentStore, cwd, documents, support, viewerContextId },
@@ -191,10 +186,6 @@ export function SidebarTab({
 
 export type PaneActions = {
   onAdd: (item: SidebarTabItem) => void
-  /**
-   * Close tabs; the conversation stays. With `keep`, the pane then shows
-   * that tab.
-   */
   onClose: (items: Array<TabRowItem>, keep?: TabRowItem) => void
   onMoveToNextPane?: (item: TabRowItem) => void
   onOpenFileDialog: () => void
@@ -202,7 +193,6 @@ export type PaneActions = {
   onReveal: (path: string) => void
   onSelect: (item: TabRowItem) => void
   onSplit: (item: TabRowItem, side: PaneSide) => void
-  /** Whether a split at this side keeps the least size of a pane. */
   canSplit: (item: TabRowItem, side: PaneSide) => boolean
 }
 
@@ -215,7 +205,6 @@ function PaneStripTab({
 }: {
   actions: PaneActions
   context: TabViewContext
-  /** A tab of another pane would land before this tab. */
   dropBefore: boolean
   item: TabRowItem
   pane: LayoutPane
@@ -233,7 +222,6 @@ function PaneStripTab({
   return (
     <ContextMenu
       onOpenChange={(open) => {
-        // The size of the area is known at this time only.
         if (open)
           setSplits({
             right: actions.canSplit(item, "right"),
@@ -249,7 +237,6 @@ function PaneStripTab({
             style={{ transform: CSS.Translate.toString(transform), transition }}
             className={cn(
               "relative shrink-0",
-              // The tab leaves a gap where it lands in its own strip.
               isDragging && (over ? "opacity-0" : "opacity-40"),
               dropBefore &&
                 "before:absolute before:inset-y-0.5 before:-left-[5px] before:w-0.5 before:rounded-full before:bg-primary"
@@ -320,7 +307,6 @@ function PaneStripTab({
   )
 }
 
-/** The row of a pane: its tabs, the "+" button, and the button of its view. */
 export function PaneTabStrip({
   actions,
   addableTabs,
@@ -335,16 +321,12 @@ export function PaneTabStrip({
   actions: PaneActions
   addableTabs: ReadonlyArray<AddableTab>
   context: TabViewContext
-  /** Where a dragged tab of another pane would land in this strip. */
   drop?: { before?: TabRowItem }
   newAgentButton: React.ReactNode
   pane: LayoutPane
   row: PaneRow
 } & Omit<React.ComponentProps<"div">, "children" | "ref">) {
   const { element, hidesEnd, hidesStart, ref: stripRef } = useHiddenEnds()
-  // The tabs scroll to the edge of the pane, over the padding of the row, or
-  // to the buttons that start the row (`SidebarPaneRowStart`; closed, it has
-  // a margin of -1).
   const { hasStrip, state: sidebarState } = useSidebar()
   const toEdge =
     hasStrip || !row.corner
@@ -353,7 +335,6 @@ export function PaneTabStrip({
         ? "-ml-1"
         : "ml-0"
 
-  // A tab that starts to show is in view, also in a narrow pane.
   React.useEffect(() => {
     if (element) revealTabInStrip(element, pane.shown)
   }, [element, pane.shown])
@@ -376,8 +357,6 @@ export function PaneTabStrip({
           toEdge
         )}
       >
-        {/* The space before the first tab. It sticks to the left end, and the
-          tabs fade out under its gradient. */}
         <div
           aria-hidden="true"
           data-fade={hidesStart ? "" : undefined}
@@ -411,8 +390,6 @@ export function PaneTabStrip({
             className="-mr-0.5 -ml-1 h-7 w-0.5 shrink-0 rounded-full bg-primary"
           />
         ) : null}
-        {/* The "+" sticks to the right end of the tabs, which fade out under
-          a gradient at its left. */}
         <div
           data-fade={hidesEnd ? "" : undefined}
           className="sticky right-0 z-10 flex shrink-0 items-center self-stretch bg-background px-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
@@ -429,7 +406,6 @@ export function PaneTabStrip({
   )
 }
 
-/** Whether a sideways scroller hides content past its left and right ends. */
 function useHiddenEnds() {
   const [element, setElement] = React.useState<HTMLElement | null>(null)
   const [hidesStart, setHidesStart] = React.useState(false)
@@ -445,7 +421,6 @@ function useHiddenEnds() {
     update()
     const resize = new ResizeObserver(update)
     resize.observe(element)
-    // The tabs change without a size change of the strip.
     const mutation = new MutationObserver(update)
     mutation.observe(element, { childList: true, subtree: true })
     element.addEventListener("scroll", update, { passive: true })

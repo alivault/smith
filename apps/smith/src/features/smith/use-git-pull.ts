@@ -11,7 +11,6 @@ import type { GitActionResponse } from "@/lib/smith/api"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
-/** All pull buttons and the shortcut share the same pending state. */
 export function useGitPull(viewerContextId: string, cwd: string) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -33,7 +32,6 @@ export function useGitPull(viewerContextId: string, cwd: string) {
       ),
     onSuccess: (_response, directory) =>
       invalidateGitQueries({ queryClient, viewerContextId, cwd: directory }),
-    // Clear of the Pull button, for the next try.
     onError: (error) =>
       toast.error(error.message || "Failed to pull changes", {
         position: "bottom-right",
@@ -41,7 +39,6 @@ export function useGitPull(viewerContextId: string, cwd: string) {
   })
   return {
     pulling,
-    /** Whether it pulled. A second pull does not start. */
     pullChanges: async (directory: string) => {
       if (
         queryClient.isMutating({

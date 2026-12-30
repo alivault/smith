@@ -1,8 +1,3 @@
-/**
- * The promise of a subagent's report. A report task is a background task of
- * kind `smith.child-report` or `smith.remote-child-report`. A parent waits on
- * the reports that it has not received yet.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type {
   CommitChange,
@@ -13,7 +8,6 @@ import type {
 
 type Task = Extract<CommitChange, { type: "task" }>["value"]
 
-/** Only a promised report keeps the caller waiting, not the child itself. */
 export function isReport(task: Task) {
   return (
     task.background &&
@@ -24,7 +18,6 @@ export function isReport(task: Task) {
 
 const active = ["pending", "running", "waiting", "sleeping"] as const
 
-/** Track IDs, not task updates: one report can change phase many times. */
 export function updateReports(reports: Set<number>, task: Task) {
   if (
     !task.abortRequested &&
@@ -34,7 +27,6 @@ export function updateReports(reports: Set<number>, task: Task) {
   else reports.delete(task.id)
 }
 
-/** Restore all callers on startup, or check one caller from a report task. */
 export function activeReports(
   harness: Pick<Harness, "commit">,
   context: Context,

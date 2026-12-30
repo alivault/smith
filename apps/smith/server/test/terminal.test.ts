@@ -119,10 +119,8 @@ void test("two viewers of a job do not drop each other's input", async () => {
       assert.equal(ready?.type, "ready")
       if (ready?.type === "ready") assert.equal(ready.nextInputSeq, 1)
     }
-    // Both viewers send their first input with sequence 1.
     terminals.write("a", created.id, "one\r", 1, "viewer-1")
     terminals.write("b", created.id, "two\r", 1, "viewer-2")
-    // A retry of the same input is written once.
     terminals.write("b", created.id, "two\r", 1, "viewer-2")
     await waitFor(() => exited)
     assert.match(output, /got-one-two/)
@@ -177,7 +175,6 @@ void test("an exited job drops its backlog and replays its log", async () => {
     )
     assert.equal(fresh.initial.at(-1)?.type, "exit")
     fresh.unsubscribe()
-    // A viewer that has all the output gets no replay.
     const current = terminals.subscribe("scope", id, last, () => undefined)
     assert.ok(!current.initial.some((event) => event.type === "output"))
     current.unsubscribe()
@@ -230,7 +227,6 @@ void test("a screen shows what a person sees, and recent lines with scrollback",
       "five",
       "red and a line longer than twenty",
     ])
-    // A full-screen program draws on the alternate screen.
     screen.write("\x1b[?1049h\x1b[H\x1b[2Jmenu")
     const full = await screen.visible()
     assert.equal(full.alternate, true)
@@ -264,8 +260,6 @@ void test("agents read a live terminal's screen and type into it", async () => {
       }
     )
     terminals.writeForAgent(terminalId, "ping\r")
-    // Wait for the echo of the terminal and the output of cat. A fixed
-    // wait was too short on a slow CI runner.
     let recent = await terminals.readText(terminalId, "recent", 10)
     const deadline = Date.now() + 5000
     while (recent.lines.length < 2 && Date.now() < deadline) {
@@ -294,17 +288,14 @@ void test("a shared terminal takes the size of the viewer the user used last", a
     })
     terminals.resize("a", terminalId, 100, 20, "panel")
     assert.deepEqual(terminals.size(terminalId), { cols: 100, rows: 20 })
-    // A second viewer's size counts only when the user works in it.
     terminals.resize("b", terminalId, 60, 10, "inline")
     assert.deepEqual(terminals.size(terminalId), { cols: 100, rows: 20 })
     terminals.focus("b", terminalId, "inline")
     assert.deepEqual(terminals.size(terminalId), { cols: 60, rows: 10 })
-    // A resize of the panel now waits; input in the panel brings it back.
     terminals.resize("a", terminalId, 120, 30, "panel")
     assert.deepEqual(terminals.size(terminalId), { cols: 60, rows: 10 })
     terminals.write("a", terminalId, "x", 1, "panel")
     assert.deepEqual(terminals.size(terminalId), { cols: 120, rows: 30 })
-    // Let the write finish before the terminal closes.
     await new Promise((resolve) => setTimeout(resolve, 100))
   } finally {
     terminals.shutdown()

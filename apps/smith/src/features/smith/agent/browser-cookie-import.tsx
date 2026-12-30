@@ -1,10 +1,3 @@
-/**
- * Import cookies from the user's own browser into the agent's browser
- * (server/src/services/browser-cookie-import.ts), so that sites open signed
- * in, in every agent. A card in the Agent's browser offers it one time; the
- * settings have a Browser page with the status and the actions. The client
- * sees only sites and counts, never cookie values.
- */
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckIcon, CookieIcon, SearchIcon } from "lucide-react"
@@ -61,7 +54,6 @@ type BrowserProfile = {
   name: string
 }
 
-/** The computer that has the browsers, as the server tells it. */
 type ProfilesComputer = { name: string; platform: string }
 
 type SiteTag = "Email" | "Bank or payments" | "Sign-in provider"
@@ -100,7 +92,6 @@ function postJson<T>(url: string, body: unknown) {
   })
 }
 
-/** Whether cookies are imported on this machine. */
 export function useCookieImportStatus(enabled = true) {
   const machineId = useMachineId()
   return useQuery({
@@ -112,12 +103,9 @@ export function useCookieImportStatus(enabled = true) {
   })
 }
 
-/** Open the import dialog of a machine (its shell mounts the dialog). */
 export function openCookieImport(machineId: string) {
   emitSmithEvent("smith:open-cookie-import", { machineId })
 }
-
-// --- Browser icons ----------------------------------------------------------
 
 const BROWSER_COLORS: Record<BrowserId, string> = {
   chrome: "#4285F4",
@@ -128,7 +116,6 @@ const BROWSER_COLORS: Record<BrowserId, string> = {
   firefox: "#FF7139",
 }
 
-/** A small mark of a browser, in its color. */
 export function BrowserIcon({
   browser,
   className,
@@ -188,13 +175,6 @@ function TagChip({ tag }: { tag: SiteTag }) {
   )
 }
 
-// --- The dialog ---------------------------------------------------------------
-
-/**
- * What the dialog says under the profile: which computer has the browser,
- * and where a password prompt shows. The prompt shows on that computer's
- * screen, so a user at another computer cannot answer it.
- */
 export function cookieImportHint(options: {
   browserName: string | undefined
   firefox: boolean
@@ -396,8 +376,6 @@ function ChooseSitesStep({
           This profile has no cookies to import.
         </p>
       ) : (
-        // min-w-0: a long site name must not make the dialog's grid column
-        // wider than the dialog. The name truncates in its row.
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -507,8 +485,6 @@ function CookieImportDialog({
   })
   const list = profiles.data?.profiles ?? []
   const chosen = profileId ?? list[0]?.id ?? null
-  // Whether the user sits at the computer that has the browsers: only the
-  // hub's own machine can be this device.
   const remote = isRemoteMachine(machineId)
   const [sameDevice, setSameDevice] = React.useState<boolean | undefined>(
     remote ? false : undefined
@@ -531,7 +507,6 @@ function CookieImportDialog({
       }),
     onSuccess: (data) => {
       setSites(data)
-      // All sites start selected.
       setSelected(new Set(data.sites.map((site) => site.domain)))
     },
     onError: (error) => toast.error(errorText(error)),
@@ -566,7 +541,6 @@ function CookieImportDialog({
             onImport={() =>
               save.mutate({
                 profileId: sites.profile.id,
-                // In the order of the list.
                 domains: sites.sites
                   .map((site) => site.domain)
                   .filter((domain) => selected.has(domain)),
@@ -594,10 +568,6 @@ function CookieImportDialog({
   )
 }
 
-/**
- * Mounted once in each machine's shell; opens on `smith:open-cookie-import`
- * for its machine.
- */
 export function CookieImportDialogController() {
   const machineId = useMachineId()
   const [open, setOpen] = React.useState(false)
@@ -607,19 +577,12 @@ export function CookieImportDialogController() {
   return open ? <CookieImportDialog onOpenChange={setOpen} /> : null
 }
 
-// --- The card -----------------------------------------------------------------
-
 function dismissedKey(machineId: string) {
   return `smith-cookie-import-dismissed:${machineId}`
 }
 
-/** Machines where the user chose "Not now" in this page. */
 const notNow = new Set<string>()
 
-/**
- * The offer in the Agent's browser, one time: when nothing is imported and
- * the user did not dismiss it.
- */
 export function CookieImportCard() {
   const machineId = useMachineId()
   const readOnly = useMachineReadOnly()
@@ -699,8 +662,6 @@ export function CookieImportCard() {
     </div>
   )
 }
-
-// --- Settings -------------------------------------------------------------------
 
 function sourceText(status: ImportStatus) {
   if (!status.source) return undefined

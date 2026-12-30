@@ -9,35 +9,24 @@ export type PendingQueueMessage = {
   streamingBehavior: QueueLane
 }
 
-/** A row to save. */
 export type PendingQueueSaveRow = {
   pendingId: string
   text: string
   images: Array<PromptImage>
-  /** The prompt gets `images` in place of its own. */
   imagesChanged?: boolean
   streamingBehavior: QueueLane
 }
 
-/** A waiting message as the conversation shows it. */
 export type QueueRow = {
-  /** Stays the same when the server gives the message a new ID. */
   key: string
   pendingId: string
   text: string
   images: Array<PromptImage>
   lane: QueueLane
-  /**
-   * When the message left the server's queue without its place in the
-   * conversation. The row stays for a moment: a resume and a prompt that is
-   * on its way leave such a gap (see `QUEUE_GAP_MS`).
-   */
   leftAt?: number
-  /** The conversation has it, but the queue on this page is older. */
   sent?: boolean
 }
 
-/** A change of the user that the server does not have yet. */
 export type QueueChange =
   | { type: "remove"; key: string }
   | { type: "place"; key: string; lane: QueueLane; index: number }
@@ -49,16 +38,10 @@ export type QueueChange =
       imagesChanged: boolean
     }
 
-/** A user message that came into the conversation. */
 export type SentPrompt = { itemKey: string; text: string; imageCount: number }
 
-/** How long a row waits for its message in the conversation. */
 export const QUEUE_GAP_MS = 500
 
-/**
- * The server holds a paused queue out of the inbox. A held prompt keeps its
- * number: `pending:12` becomes `held:12`.
- */
 export function queueIdentity(pendingId: string) {
   return pendingId.replace(/^(pending|held):/, "")
 }
@@ -67,7 +50,6 @@ export function isHeldPendingId(pendingId: string) {
   return pendingId.startsWith("held:")
 }
 
-/** A prompt that the client shows before the server confirms it. */
 export function isOptimisticPendingId(pendingId: string) {
   return pendingId.startsWith("optimistic:")
 }
@@ -85,7 +67,6 @@ function newRow(message: PendingQueueMessage): QueueRow {
   }
 }
 
-/** Put the steering rows first and keep the order in each lane. */
 export function orderQueueRows<T extends { lane: QueueLane }>(
   rows: Array<T>
 ): Array<T> {
@@ -113,7 +94,6 @@ function sameImages(left: Array<PromptImage>, right: Array<PromptImage>) {
   )
 }
 
-/** The row with the server's message; the same object when nothing changed. */
 function updatedRow(row: QueueRow, message: PendingQueueMessage): QueueRow {
   const images = sameImages(row.images, message.images)
     ? row.images
@@ -137,17 +117,6 @@ function updatedRow(row: QueueRow, message: PendingQueueMessage): QueueRow {
   }
 }
 
-/**
- * Bring the rows up to date with the queue of the server. Each row keeps its
- * key, also when its message gets a new ID: a prompt queued just now gets its
- * first one, and each save or resume submits the prompts again.
- *
- * `sent` are the user messages that came into the conversation: a row that
- * left the queue goes at once when its message is one of them. While a save
- * runs, the page keeps its own queue, so there the message alone hides the
- * row. The result has the messages in `sent` that no row was for, and which
- * row each other message was.
- */
 export function reconcileQueueRows({
   rows,
   messages,
@@ -159,7 +128,6 @@ export function reconcileQueueRows({
   rows: Array<QueueRow>
   messages: Array<PendingQueueMessage>
   sent: Array<SentPrompt>
-  /** Rows that the user removed: they do not wait for anything. */
   removed: ReadonlySet<string>
   saving: boolean
   now: number
@@ -193,8 +161,6 @@ export function reconcileQueueRows({
     const identity = queueIdentity(row.pendingId)
     match(row, (message) => queueIdentity(message.pendingId) === identity)
   }
-  // The rows that still wait take a new ID first. A removed row takes one too:
-  // its removal can still wait for the save of an earlier change.
   const rank = (row: QueueRow) => (removed.has(row.key) ? 1 : row.sent ? 2 : 0)
   for (const turn of [0, 1, 2]) {
     for (const anyLane of [false, true]) {
@@ -236,7 +202,6 @@ export function reconcileQueueRows({
     (message) => byMessage.get(message) ?? newRow(message)
   )
 
-  // A row without a message stays below its last neighbor for a moment.
   rows.forEach((row, index) => {
     if (matched.has(row.key) || delivered.has(row.key)) return
     if (row.sent || removed.has(row.key)) return
@@ -257,11 +222,9 @@ export function reconcileQueueRows({
   }
 }
 
-/** The key of the message queued last: the highest server ID, or the last. */
 export function mostRecentQueueKey(rows: Array<QueueRow>) {
   let best: { key: string; id: number } | undefined
   for (const row of rows) {
-    // A prompt without a server ID is newer than each prompt with one.
     if (isOptimisticPendingId(row.pendingId)) continue
     const match = /^(?:pending|held):(\d+)$/.exec(row.pendingId)
     const id = match ? Number(match[1]) : Number.NaN
@@ -273,11 +236,6 @@ export function mostRecentQueueKey(rows: Array<QueueRow>) {
   return newest?.key ?? best?.key ?? rows.at(-1)?.key
 }
 
-/**
- * The place of a row after one step up or down. At the end of its lane, the
- * row goes to the other lane at the boundary: steer bottom to follow-up top,
- * and back. The index counts the rows of the lane without the row itself.
- */
 export function queueStep(
   rows: Array<QueueRow>,
   key: string,
@@ -297,10 +255,6 @@ export function queueStep(
   return null
 }
 
-/**
- * The place of a row that is dropped at `to` in the drawn list, which has a
- * line above each lane: `[steer, a, b, followUp, c]`.
- */
 export function queueDropPlace(
   slots: Array<{ lane: QueueLane } | { key: string }>,
   from: number,
@@ -320,10 +274,6 @@ export function queueDropPlace(
   return lane ? { lane, index } : null
 }
 
-/**
- * Put a row at `index` in `lane`. The index counts the rows of the lane
- * without the row itself.
- */
 export function placeQueueRow(
   rows: Array<QueueRow>,
   key: string,
@@ -346,7 +296,6 @@ export function placeQueueRow(
     : [...laneRows(rest, "steer"), ...target]
 }
 
-/** The rows with a change of the user. A change can apply more than once. */
 export function applyQueueChange(
   rows: Array<QueueRow>,
   change: QueueChange
@@ -367,10 +316,6 @@ export function applyQueueChange(
   )
 }
 
-/**
- * What to send for a change. Null when the message is not in the queue any
- * more: the server then has nothing to change.
- */
 export function queueSavePlan(
   rows: Array<QueueRow>,
   change: QueueChange

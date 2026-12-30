@@ -5,11 +5,9 @@ export type AssistantConversationBlock = Extract<
   { kind: "assistant" }
 >["blocks"][number]
 
-/** One row of an assistant message: each visible block has its own row. */
 export type AssistantBlockDescriptor = {
   key: string
   blockType: AssistantConversationBlock["type"]
-  /** A tool call that the user must see or act on, as a question. */
   standsOut?: boolean
 }
 
@@ -39,11 +37,6 @@ export function assistantBlockKey(block: AssistantConversationBlock) {
   }
 }
 
-/**
- * React keys for the visible blocks of a message group. Keys do not include
- * the block position, so a block keeps its key when blocks before it appear
- * or disappear. The position only separates duplicate keys.
- */
 export function assistantBlockRenderKeys(
   blocks: Array<AssistantConversationBlock>
 ) {
@@ -57,10 +50,6 @@ export function assistantBlockRenderKeys(
   })
 }
 
-/**
- * A tool call that is for the user, so "Hide tools" does not hide it: a
- * question, and a terminal in which the user must type.
- */
 export function isToolForUser(block: AssistantConversationBlock) {
   if (block.type !== "tool") return false
   if (block.name === "ask_user") return true
@@ -72,10 +61,6 @@ export function isToolForUser(block: AssistantConversationBlock) {
   )
 }
 
-/**
- * True when a block shows. A tool call shows as soon as it starts to
- * stream, also before its name or arguments are complete.
- */
 export function assistantBlockIsVisible({
   block,
   hideToolBlocks,
@@ -90,7 +75,6 @@ export function assistantBlockIsVisible({
     case "compaction":
       return true
     case "thinking":
-      // Hidden thinking shows as a collapsed row.
       return Boolean(block.text.trim())
     case "tool":
       return !hideToolBlocks || isToolForUser(block)
@@ -113,10 +97,6 @@ export function assistantBlockDescriptors(
   }))
 }
 
-/**
- * The rows of an assistant message: each run of steps (tool calls and hidden
- * thinking) is one row, and each other block has its own.
- */
 export function assistantBlockRuns(
   blocks: Array<AssistantBlockDescriptor>,
   hideThinking: boolean
@@ -148,11 +128,6 @@ function sameAssistantBlockDescriptor(
   )
 }
 
-/**
- * The next descriptors, with the previous objects where they did not change,
- * and the previous array when nothing changed. So rows do not render again
- * while the message streams.
- */
 export function reconcileAssistantBlockDescriptors(
   previousGroups: Array<AssistantBlockDescriptor>,
   nextGroups: Array<AssistantBlockDescriptor>

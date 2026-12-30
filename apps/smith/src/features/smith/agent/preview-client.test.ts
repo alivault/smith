@@ -44,14 +44,12 @@ describe("tabRoute", () => {
   it("opens localhost when the browser runs on the dev server's machine", () => {
     expect(route("local", HUB_DEVICE)).toBe("localhost")
     expect(route("m_air", AIR)).toBe("localhost")
-    // A loopback page is on the hub's machine.
     expect(route("local", undefined, "auto", "localhost")).toBe("localhost")
   })
 
   it("forwards to this computer when it is another machine of the hub", () => {
     expect(route("m_oasis", AIR)).toBe("client")
     expect(route("local", AIR)).toBe("client")
-    // The hub's own machine as the client, for a remote dev server.
     expect(route("m_oasis", HUB_DEVICE)).toBe("client")
     expect(route("m_oasis", HUB_DEVICE, "auto", "localhost")).toBe("client")
     expect(route("m_oasis", AIR, "client")).toBe("client")
@@ -67,9 +65,7 @@ describe("tabRoute", () => {
   it("asks smith forward when the computer is not a machine", () => {
     expect(route("m_oasis", STRANGER)).toBe("helper")
     expect(route("local", { sameDevice: false })).toBe("helper")
-    // The answer did not come yet.
     expect(route("m_oasis", undefined)).toBe("helper")
-    // A loopback page needs no helper.
     expect(route("m_oasis", undefined, "auto", "localhost")).toBe("hub")
   })
 
@@ -145,7 +141,6 @@ describe("framesFromClient", () => {
 
   it("loads localhost on this computer when it is another machine", () => {
     expect(frames("m_oasis", AIR)).toBe(true)
-    // The hub's own machine is a client for the dev servers of others.
     expect(frames("m_oasis", HUB_DEVICE)).toBe(true)
   })
 
@@ -168,7 +163,6 @@ describe("framesFromClient", () => {
   it("is only for Automatic", () => {
     expect(frames("m_oasis", AIR, { loadFrom: "tailscale" })).toBe(false)
     expect(frames("m_oasis", AIR, { loadFrom: "forward" })).toBe(false)
-    // "This computer" has its own way in the Preview.
     expect(frames("m_oasis", AIR, { loadFrom: "client" })).toBe(false)
   })
 })

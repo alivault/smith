@@ -1,36 +1,3 @@
-/**
- * Dev servers at `http://localhost:<port>` on the computer where the user
- * sits, when that computer is one of the hub's machines (the "client
- * machine"). No terminal: the hub asks the client machine's Smith to
- * listen, and pipes each connection through itself to the dev server.
- *
- * Only the hub dials. It reaches each machine's Smith over SSH
- * (`connection.socket()`), so the machines need no address of the hub:
- *
- *   hub → client   GET /api/preview-reverse/listen?port=<p>  (smith-reverse)
- *                  The client listens on 127.0.0.1:<p> and [::1]:<p>, and
- *                  keeps this socket as the control channel. For each new
- *                  connection it writes one line, `c <id>`.
- *   hub → client   GET /api/preview-reverse/accept/<id>       (smith-tcp)
- *                  The client pipes the waiting connection to this socket.
- *   hub → target   localhost:<p> on the hub, or
- *                  GET /api/preview-tunnel/<p> on a remote target
- *                  (`preview-tunnel.ts`)
- *
- * The bytes: browser → client 127.0.0.1:<p> → client Smith → SSH → hub →
- * (SSH → target Smith →) target localhost:<p>. When the client machine is
- * the hub itself, the hub listens in its own process.
- *
- * The hub reads the request heads on its side of the pipe: iframe
- * documents get the Preview's page script (`preview-frames.ts`), so the
- * Preview can load `http://localhost:<port>`. All else goes on unchanged.
- * The hub does it, not the client machine, because only the hub can open a
- * new connection to the target for such a request.
- *
- * A listener closes when the control socket closes (the hub or the SSH
- * connection went away), after an idle time without connections, when the
- * dev server is gone, or when the user turns the machine's setting off.
- */
 import { randomBytes } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import type { IncomingMessage } from "node:http"
@@ -56,33 +23,20 @@ import {
   type PreviewTunnels,
 } from "./preview-tunnel.ts"
 
-/** The capability of a server that can listen for the hub. */
 export const PREVIEW_REVERSE_FEATURE = "preview-reverse"
-/** The `Upgrade` protocol of the control channel: lines of text. */
 const CONTROL_PROTOCOL = "smith-reverse"
-/** A waiting connection closes when the hub does not take it in time. */
 const PENDING_MS = 10_000
 const MAX_PENDING = 64
-/** A listener without connections closes after this time. */
 export const DEFAULT_IDLE_MS = 30 * 60_000
-/** Smith's own ports: never a dev server. */
 const SMITH_PORTS = new Set([3141, 3142, 3149, 3150])
 
-/** The hosts of a listener: IPv4 and IPv6 loopback. */
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"]
 
-/**
- * Listen on a port of this machine's loopback addresses. A port that is in
- * use (also by a server on all addresses) is busy: an error, never another
- * port. IPv6 is skipped when the machine has no `::1`.
- */
 export async function listenLoopback(
   port: number,
   onConnection: (socket: Socket) => void,
   hosts: readonly string[] = LOOPBACK_HOSTS
 ) {
-  // A server on 0.0.0.0 or `*` does not always stop a bind to 127.0.0.1,
-  // so ask first.
   if (await isListening(port, 500)) throw busy(port)
   const servers: NetServer[] = []
   try {
@@ -123,7 +77,6 @@ function busy(port: number) {
   return new TunnelError(409, `Port ${port} is busy`)
 }
 
-/** `/api/preview-reverse/listen?port=<p>` or `/accept/<id>`. */
 function reverseRoute(url: string) {
   const parsed = new URL(url, "http://localhost")
   if (parsed.pathname === "/api/preview-reverse/listen")
@@ -140,10 +93,6 @@ function reverseRoute(url: string) {
 
 type Pending = { socket: Socket; timer: NodeJS.Timeout; port: number }
 
-/**
- * The machine side: the listeners that the hub asked for. Every Smith
- * server has one; the hub uses its own for the hub's machine.
- */
 export class ReverseListeners {
   readonly #listeners = new Map<number, { close(): void }>()
   readonly #pending = new Map<string, Pending>()
@@ -153,15 +102,10 @@ export class ReverseListeners {
     this.#hosts = options.hosts ?? LOOPBACK_HOSTS
   }
 
-  /** The ports that listen now. */
   get ports() {
     return [...this.#listeners.keys()]
   }
 
-  /**
-   * Listen on a port. `onConnection` gets each connection, paused.
-   * Throws a 409 `TunnelError` when the port is busy.
-   */
   async listen(port: number, onConnection: (socket: Socket) => void) {
     if (!validPort(port)) throw new TunnelError(400, "port must be a port")
     if (port < 1024 || SMITH_PORTS.has(port))
@@ -175,7 +119,6 @@ export class ReverseListeners {
       },
       this.#hosts
     )
-    // Two requests at one time: the second one lost the race.
     if (this.#listeners.has(port)) {
       listener.close()
       throw busy(port)
@@ -199,10 +142,6 @@ export class ReverseListeners {
     return handle
   }
 
-  /**
-   * The hub's upgrades: `listen` (the control channel) and `accept` (one
-   * connection). False when the request is not one.
-   */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const route = reverseRoute(request.url ?? "/")
     if (!route) return false
@@ -272,7 +211,6 @@ export class ReverseListeners {
           `Upgrade: ${CONTROL_PROTOCOL}\r\n` +
           "Connection: Upgrade\r\n\r\n"
       )
-      // The hub sends nothing; a close of the channel closes the listener.
       socket.resume()
       socket.once("end", () => socket.destroy())
       socket.once("close", () => handle.close())
@@ -286,10 +224,6 @@ export class ReverseListeners {
   }
 }
 
-/**
- * The machine setting "Open dev servers at localhost on this computer",
- * on by default. The hub keeps the machines where it is off, in a file.
- */
 export class LocalhostForwardSetting {
   readonly #file: string | undefined
   readonly #off = new Set<string>()
@@ -303,9 +237,7 @@ export class LocalhostForwardSetting {
       if (Array.isArray(value.off))
         for (const id of value.off)
           if (typeof id === "string") this.#off.add(id)
-    } catch {
-      /* On for all machines. */
-    }
+    } catch {}
   }
 
   enabled(machineId: string) {
@@ -341,27 +273,23 @@ type Forward = {
   clientId: string
   targetId: string
   port: number
-  /** Connections that are open now. */
   open: number
   openedAt: number
   lastUsed: number
   close(): void
 }
 
-/** A forward in the hub's list (`GET /api/preview/forwards`). */
 export type ReverseForwardInfo = {
   clientId: string
   clientLabel: string
   targetId: string
   targetLabel: string
   port: number
-  /** Connections that are open now. */
   connections: number
   openedAt: number
   lastUsedAt: number
 }
 
-/** The hub side: one forward for each client machine and port. */
 export class ReverseForwards {
   readonly #machines: Pick<MachineManager, "get">
   readonly #tunnels: Pick<PreviewTunnels, "target">
@@ -380,9 +308,7 @@ export class ReverseForwards {
     machines: Pick<MachineManager, "get">
     tunnels: Pick<PreviewTunnels, "target">
     setting: LocalhostForwardSetting
-    /** The listeners of the hub's own machine. */
     local: ReverseListeners
-    /** The hub's own label now (`machines/local-label.ts`). */
     localLabel: () => string
     idleMs?: number
     now?: () => number
@@ -410,7 +336,6 @@ export class ReverseForwards {
       : (this.#machines.get(machineId)?.profile.label ?? machineId)
   }
 
-  /** The forwards now, for the machines palette and tests. */
   list(): (ReverseForwardInfo & { open: number })[] {
     return [...this.#forwards.values()].map(
       ({ clientId, targetId, port, open, openedAt, lastUsed }) => ({
@@ -427,10 +352,6 @@ export class ReverseForwards {
     )
   }
 
-  /**
-   * Called when a forward opens or closes, and when its count of open
-   * connections changes. Not throttled.
-   */
   onChange(listener: () => void) {
     this.#listeners.add(listener)
     return () => {
@@ -447,10 +368,6 @@ export class ReverseForwards {
       }
   }
 
-  /**
-   * Close the forward of a port on a client machine: the client machine
-   * closes its listener. False when there is none.
-   */
   stop(clientId: string, port: number) {
     const forward = this.#forwards.get(`${clientId}:${port}`)
     if (!forward) return false
@@ -458,10 +375,6 @@ export class ReverseForwards {
     return true
   }
 
-  /**
-   * Make sure that the client machine listens on `localhost:<port>` and
-   * forwards it to the port of the target machine.
-   */
   async ensure(options: { clientId: string; targetId: string; port: number }) {
     const { clientId, targetId, port } = options
     if (!validPort(port)) throw new TunnelError(400, "port must be a port")
@@ -477,7 +390,6 @@ export class ReverseForwards {
       )
     if (port < 1024 || SMITH_PORTS.has(port))
       throw new TunnelError(403, `Port ${port} is not a dev server port.`)
-    // The target must answer now: an error before the tab loads.
     const probe = await this.#tunnels.target(targetId, port, true)
     probe.destroy()
     const key = `${clientId}:${port}`
@@ -496,9 +408,7 @@ export class ReverseForwards {
         )
       return { url: `http://localhost:${port}` }
     }
-    // The same port of another machine: this one takes it.
     existing?.close()
-    // A machine closes the listener of the old forward a moment later.
     const start = this.#start(clientId, targetId, port).catch(
       async (error: unknown) => {
         if (
@@ -615,11 +525,6 @@ export class ReverseForwards {
     return forward
   }
 
-  /**
-   * Pipe one connection of the client machine to the target. The bytes go
-   * on unchanged, but for iframe documents: they get the page script
-   * (`preview-frames.ts`), so the Preview can load `localhost:<port>`.
-   */
   #pipe(forward: Forward, client: Promise<Socket>) {
     forward.open += 1
     forward.lastUsed = this.#now()
@@ -636,7 +541,6 @@ export class ReverseForwards {
       this.#tunnels
         .target(forward.targetId, forward.port, true)
         .catch((error: unknown) => {
-          // The dev server is gone: the listener goes too.
           if (
             error instanceof TunnelError &&
             /Nothing listens/.test(error.message)
@@ -653,7 +557,6 @@ export class ReverseForwards {
     )
   }
 
-  /** Close the forwards that were not used for the idle time. */
   sweep() {
     const now = this.#now()
     for (const forward of [...this.#forwards.values()])
@@ -661,7 +564,6 @@ export class ReverseForwards {
         forward.close()
   }
 
-  /** Close all forwards to a client machine. */
   closeClient(clientId: string) {
     for (const forward of [...this.#forwards.values()])
       if (forward.clientId === clientId) forward.close()

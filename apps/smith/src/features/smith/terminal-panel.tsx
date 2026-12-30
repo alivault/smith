@@ -91,17 +91,13 @@ export type TerminalStatus =
 
 type TerminalTab = {
   id: string
-  /** The job's name, for a tab that shows a background job. */
   label?: string
-  /** The name that the user gave to the tab. */
   name?: string
   status: TerminalStatus
   terminalId: string | null
-  /** The job of a job tab, from the agent's state (not stored). */
   job?: AgentJob | undefined
 }
 
-/** A successful job tab closes this long after the user saw it finish. */
 const SEEN_JOB_TAB_CLOSE_MS = 5000
 
 const restrictToHorizontalAxis: Modifier = ({ transform }) => ({
@@ -110,7 +106,6 @@ const restrictToHorizontalAxis: Modifier = ({ transform }) => ({
 })
 const TERMINAL_TAB_DRAG_MODIFIERS = [restrictToHorizontalAxis]
 
-/** The ID of the job that a tab shows, if it is a job tab. */
 function tabJobId(tab: TerminalTab) {
   return tab.id.startsWith("job:") ? tab.id.slice(4) : undefined
 }
@@ -128,10 +123,6 @@ function jobTabSucceeded(tab: TerminalTab) {
   return tab.status.type === "exited" && tab.status.exitCode === 0
 }
 
-/**
- * A job tab whose job is lost or could not start, or whose record is gone
- * (pruned, or closed by the agent) and whose job ended.
- */
 function jobTabGone(tab: TerminalTab) {
   if (tab.job) return tab.job.status === "lost" || tab.job.status === "failed"
   return tab.status.type === "error" || tab.status.type === "exited"
@@ -149,15 +140,9 @@ type TerminalPanelProps = {
   active: boolean
   className?: string
   cwd?: string | undefined
-  /**
-   * The user asked for the terminal, so it takes the keyboard focus. When
-   * not given, it takes the focus each time it shows.
-   */
   focusRequested?: boolean
-  /** The last terminal closed itself. */
   onClose?: (() => void) | undefined
   onFocusTaken?: () => void
-  /** The shortcut inside the terminal (Control+`). */
   onHide?: (() => void) | undefined
   agentId?: string | undefined
   viewerContextId: string
@@ -166,11 +151,6 @@ type TerminalPanelProps = {
 type TerminalTabPaneProps = {
   active: boolean
   cwd: string
-  /**
-   * The terminal takes the keyboard focus when it can, then calls
-   * `onFocusTaken`. When not given, it takes the focus each time it is
-   * active or connects.
-   */
   focusRequested?: boolean
   onFocusTaken?: () => void
   onStatusChange: (tabId: string, status: TerminalStatus) => void
@@ -183,13 +163,7 @@ type TerminalTabPaneProps = {
   agentId?: string | undefined
   tabId: string
   viewerContextId: string
-  /** The job of a job tab: an empty terminal tells about it. */
   job?: AgentJob | undefined
-  /**
-   * Gets a function that types text into the terminal, for input that does
-   * not come from its keyboard, such as a password field. It returns false
-   * when the terminal is not connected or the machine is offline.
-   */
   inputRef?: React.Ref<((data: string) => boolean) | null>
 }
 
@@ -494,7 +468,6 @@ function buildTerminalWebSocketUrl(
   return url.toString()
 }
 
-/** An error from a server that restarts or a network that drops. */
 function isTransientError(error: unknown) {
   return /^5\d\d\b|failed to fetch|networkerror|load failed|restarting|JSON/i.test(
     errorMessage(error)
@@ -598,7 +571,6 @@ type TerminalSessionOptions = {
   agentId?: string | undefined
   tabId: string
   setStatus: (status: TerminalStatus) => void
-  /** Called once, at the first output (also replayed output). */
   onFirstOutput: () => void
   terminalRef: React.RefObject<XtermTerminal | null>
   terminalIdRef: React.RefObject<string | null>
@@ -611,11 +583,6 @@ type TerminalSessionOptions = {
   sendInputRef: React.RefObject<(data: string) => boolean>
 }
 
-/**
- * Start the terminal of a tab in `terminalElement` and connect it to the
- * server. Returns the cleanup. It is outside the component because the
- * React Compiler cannot compile `import()` and some `try` statements.
- */
 function startTerminalSession({
   terminalElement,
   machineId,
@@ -644,9 +611,6 @@ function startTerminalSession({
   let inputBuffer = ""
   let lastResizeKey = ""
   let lastOutputSeq = 0
-  // Replayed output can hold old terminal queries (colours, device
-  // attributes). xterm.js answers them, but the program does not wait for
-  // the answers, and its tty echoes them as text. Drop these answers.
   let replayUntilSeq = 0
   let replayWrites = 0
   let nextInputSeq = 1
@@ -660,8 +624,6 @@ function startTerminalSession({
     onFirstOutput()
   }
   const pendingInputs = new Map<number, string>()
-  // Input sequence numbers are per viewer on the server, so another tab
-  // or client on the same terminal never makes this one's input a duplicate.
   const viewerId = createTerminalTabId()
 
   const requestOptions = agentId
@@ -726,8 +688,6 @@ function startTerminalSession({
   const fitAndResize = () => {
     const terminal = terminalRef.current
     if (!terminal || !fitAddon) return
-    // A hidden terminal has no size. The addon would read "100%" as 100
-    // pixels and break the lines of the shell.
     if (terminalElement.clientWidth === 0) return
 
     try {
@@ -932,8 +892,6 @@ function startTerminalSession({
       terminal.loadAddon(fitAddon)
       terminal.open(terminalElement)
       terminalRef.current = terminal
-      // Let these shortcuts through to the app: one hides the terminal while
-      // it has focus, the others go to the tabs beside it.
       const appKeys = [
         appShortcut("J"),
         previousTabShortcut,
@@ -944,15 +902,12 @@ function startTerminalSession({
       terminal.attachCustomKeyEventHandler(
         (event) => !appKeys.some((keys) => matchesShortcutEvent(event, keys))
       )
-      // The terminal takes the size of the viewer that the user works in.
       terminal.textarea?.addEventListener("focus", () => {
         sendTerminalMessage({ type: "focus" })
       })
       inputDisposable = terminal.onData((data) => {
         if (!activeRef.current) return
-        // An answer to a query in replayed output.
         if (replayWrites > 0 && data.startsWith("\x1b")) return
-        // An offline machine is read-only: drop typing until it is back.
         if (machineOfflineLabel(machineId) !== undefined) return
 
         inputBuffer += data
@@ -961,8 +916,6 @@ function startTerminalSession({
 
       scheduleFitAndResize()
 
-      // While the server restarts, the request fails for a moment: try
-      // again (the pty-host keeps the terminal).
       let terminalResponse: TerminalCreateData | undefined
       for (let attempt = 0; ; attempt += 1) {
         try {
@@ -1126,7 +1079,6 @@ export function TerminalTabPane({
 
   const takeFocus = React.useEffectEvent(() => {
     const terminal = terminalRef.current
-    // The terminal of a new tab is not there yet: a status change follows.
     if (!terminal || focusRequested === false) return
     terminal.focus()
     onFocusTaken?.()
@@ -1163,17 +1115,12 @@ export function TerminalTabPane({
   )
 }
 
-/** The file that a job sends its output to, as an absolute path if known. */
 function jobOutputFile(job: AgentJob) {
   const file = redirectedOutputFile(job.command)
   if (!file || /^[/~]/.test(file) || !job.cwd) return file
   return `${job.cwd.replace(/\/+$/, "")}/${file.replace(/^\.\//, "")}`
 }
 
-/**
- * A line over the empty terminal of a job that has shown no output: the
- * user sees that the job runs, and where its output goes.
- */
 function JobNoOutputHint({
   job,
   agentId,
@@ -1262,7 +1209,6 @@ function TerminalTabButton({
   tab,
 }: TerminalTabButtonProps) {
   const [renaming, setRenaming] = React.useState(false)
-  // Escape ends the rename without the blur saving the text.
   const renameCancelledRef = React.useRef(false)
   const startRename = () => {
     renameCancelledRef.current = false
@@ -1297,7 +1243,6 @@ function TerminalTabButton({
       {...attributes}
       {...listeners}
       {...closeOnMiddleClick(onClose)}
-      // The tab holds its own buttons: it is not one button itself.
       role="presentation"
       tabIndex={-1}
     >
@@ -1377,7 +1322,6 @@ function TerminalTabButton({
   return (
     <ContextMenu>
       <ContextMenuTrigger render={tabElement} />
-      {/* The rename input takes the focus: the menu does not give it back. */}
       <ContextMenuContent className="w-40" finalFocus={false}>
         <ContextMenuItem onClick={startRename}>Rename</ContextMenuItem>
         {tab.name ? (
@@ -1411,7 +1355,6 @@ export function TerminalPanel({
   const [tabsState, setTabsState] = React.useState<TerminalTabsState>(() =>
     createTerminalTabsState(machineId, scopeKey)
   )
-  // A choice of a tab in this panel asks for the focus too.
   const [tabFocusRequested, setTabFocusRequested] = React.useState(false)
   const [statusDialogTabId, setStatusDialogTabId] = React.useState<
     string | null
@@ -1441,7 +1384,6 @@ export function TerminalPanel({
 
   const activeTab = tabs.find((tab) => tab.id === selectedTabId)
   const activeJobPrompt = activeTab ? jobPrompt(activeTab.job) : undefined
-  // A guessed wait shows only in the tab's status, not in a prompt bar.
   const activePrompt = activeJobPrompt?.quiet ? undefined : activeJobPrompt
   const activeStatus = activeTab?.status ?? { type: "idle" }
   const activeError =
@@ -1478,8 +1420,6 @@ export function TerminalPanel({
   const showJobTab = (jobId: string) => {
     const tabId = `job:${jobId}`
     setTabsState((current) => {
-      // A state of another scope is not loaded yet: start from the stored
-      // tabs of this scope, not from none.
       const base =
         current.scopeKey === scopeKey
           ? current
@@ -1501,11 +1441,9 @@ export function TerminalPanel({
   })
   React.useEffect(() => {
     for (const jobId of takePendingJobTerminals(agentId)) showJobTab(jobId)
-    // Read the queue once the panel shows a scope.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey])
 
-  // After the jobs that wait: with a job tab, no shell opens.
   React.useEffect(() => {
     if (
       !active ||
@@ -1516,7 +1454,6 @@ export function TerminalPanel({
       return
     }
 
-    // An update in the same batch (for example a job tab) may add a tab first.
     setTabsState((current) => {
       if (current.scopeKey === scopeKey && current.tabs.length > 0)
         return current
@@ -1527,8 +1464,6 @@ export function TerminalPanel({
     })
   }, [active, normalizedCwd, scopeKey, tabs.length, tabsState.scopeKey])
 
-  // A focus request (the terminal tool's focus action) shows its job's tab while it is open, also
-  // when the panel mounts after the request.
   const shownFocus = React.useRef(new Set<string>())
   const focusKey = agentJobs.jobs
     .filter((job) => job.status === "running" && job.focus && !job.focus.inline)
@@ -1586,8 +1521,6 @@ export function TerminalPanel({
     })
   }
 
-  // Job tabs close themselves: a gone job at once, a successful job some
-  // seconds after the user saw it finish. Failed and unseen jobs stay.
   const [seenJobTabs, setSeenJobTabs] = React.useState<ReadonlySet<string>>(
     () => new Set()
   )
@@ -1602,7 +1535,6 @@ export function TerminalPanel({
     )
   }, [active, activeJobTabFinished, selectedTabId])
   const closeJobTab = React.useEffectEvent((tabId: string) => {
-    // The last tab goes with the panel: no new shell opens in its place.
     if (tabs.length === 1 && tabs[0]?.id === tabId) onClose?.()
     closeTerminalTab(tabId)
   })

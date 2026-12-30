@@ -71,12 +71,10 @@ async function userEntries(conversation: Conversation) {
     .map((entry) => JSON.stringify(entry.model))
 }
 
-/** The text of an entry of `userEntries`. */
 function entryText(entry: string) {
   return userTexts(JSON.parse(entry) as Message[]).join("\n")
 }
 
-/** Bind a host with stub agents and real terminals. */
 function bindHost(host: HostBridge, harness: Harness, dataDir: string) {
   const terminals = new Terminals({ dataDir })
   host.bind({
@@ -145,7 +143,6 @@ void test("a background job runs, logs, and reports its exit", async () => {
     assert.match(entries.join("\n"), /second/)
     const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
     const job = Object.values(state!.items)[0]!
-    // The web client shows the notice as a job card.
     const notice = parseAgentNotice(
       entryText(entries.find((entry) => entry.includes("[Job finished]"))!)
     )
@@ -208,7 +205,6 @@ void test("a job that exits during job_start's wait gets no exit message", async
       return job?.status === "exited" ? value : undefined
     })
     assert.ok(state)
-    // Give a wrong exit message time to come.
     await new Promise((resolve) => setTimeout(resolve, 500))
     const users = await userEntries(conversation)
     assert.ok(!users.some((entry) => entry.includes("[Job finished]")))
@@ -289,7 +285,6 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
     join(dir, "db.sqlite"),
     [jobs.extension],
     (messages) => {
-      // A steer can come after a tool result: read the newest result.
       const toolResults = messages.filter(
         (message) => message.role === "toolResult"
       )
@@ -338,7 +333,6 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
           ],
         }
       if (result.startsWith("Asked the user")) {
-        // The user types the password into the job's tab.
         setTimeout(() => {
           void harness
             .snapshot(JobsDoc, conversationId!, ctx)
@@ -397,10 +391,8 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
     })
     assert.equal(state.items[jobId]?.focus, undefined)
     assert.equal(state.items[jobId]?.waiting, undefined)
-    // The steer about the wait did not come: job_wait reported it.
     const users = await userEntries(conversation)
     assert.ok(!users.some((entry) => entry.includes("[Job waits for input]")))
-    // job_wait saw the exit right after the match: no exit message either.
     assert.ok(results.some((result) => /exited with code 0/.test(result)))
     assert.ok(!users.some((entry) => entry.includes("[Job finished]")))
   } finally {
@@ -535,7 +527,6 @@ void test("the terminal tool opens, reads, types, refuses secrets, and closes", 
     assert.ok(list!.includes(ids.secret!))
     assert.match(unknown!, /Unknown keys: hyper\+q/)
     assert.equal(existsSync(join(dir, "jobs", `${ids.cat}.log`)), false)
-    // The ctrl+c result showed the exit: no exit message follows.
     const users = await userEntries(conversation)
     assert.ok(
       !users.some((entry) => entry.includes("[Job finished] echo back"))
@@ -587,7 +578,6 @@ void test("an interactive job_start ends with its job, also across a restart and
       )
     })
 
-  // A restart while the call waits: the call ends, and the job is lost.
   let server = await open()
   const conversation = await server.harness.createConversation(
     {
@@ -608,14 +598,12 @@ void test("an interactive job_start ends with its job, also across a restart and
     await server.host.started()
     server.harness.resume()
     await eventually(async () => (results.length > 0 ? true : undefined))
-    // The harness ends the call; it does not run it again.
     assert.match(results[0]!, /interrupted|does not start the command again/)
     const state = await server.harness.snapshot(JobsDoc, id, ctx)
     assert.equal(Object.keys(state?.items ?? {}).length, 1)
     assert.equal(state?.items[first.id]?.status, "lost")
     assert.equal(state?.items[first.id]?.focus, undefined)
 
-    // An abort ends the wait; the job goes on as a normal job.
     const again = (await server.harness.conversation(id, ctx))!
     await again.waitForIdle(ctx)
     await again.submit({ type: "input", content: "run" }, ctx)
@@ -680,7 +668,6 @@ void test("a running job that waits or has a focus request needs the user", () =
     })?.prompt,
     "Type your password"
   )
-  // A prompt-like line with echo on is only a guess: the user is not called.
   assert.equal(
     jobNeedingUser({
       items: {
@@ -743,7 +730,6 @@ void test("the scratchpad stores entries and spills large output", async () => {
       context.entries.find((item) => item.kind === "pi.tool-result")?.model
     )
     assert.match(result, /The full output \(601 lines/)
-    // The note names the file, for read.
     const path = /in the file (\S+\.txt)\./.exec(result)?.[1]
     assert.ok(path)
     assert.equal(await readFile(path, "utf8"), big)
@@ -876,7 +862,6 @@ void test("a pruned job record takes its log file with it", async () => {
       await writeFile(join(dir, "jobs", `${id}.log`), "output\n")
     const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
     await utimes(join(dir, "jobs", "jlive.log"), old, old)
-    // The restart makes jlive lost: 31 finished jobs, so the oldest goes.
     await host.started()
     const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
     assert.equal(state?.items.jdone0, undefined)
@@ -884,7 +869,6 @@ void test("a pruned job record takes its log file with it", async () => {
     assert.equal(existsSync(join(dir, "jobs", "jdone0.log")), false)
     assert.equal(existsSync(join(dir, "jobs", "jdone1.log")), true)
     assert.equal(existsSync(join(dir, "jobs", "jlive.log")), true)
-    // The end of the job set the time of its log: the age rule keeps it.
     assert.ok(
       (await stat(join(dir, "jobs", "jlive.log"))).mtimeMs > Date.now() - 60_000
     )

@@ -39,7 +39,6 @@ describe("parseGitCommitGraphLine", () => {
       `${head}\u001fa\u001fb\u001fc\u001f<dev@example.com>`
     )
     expect(parsed.email).toBe("dev@example.com")
-    // As before: the field before the email is a stats field.
     expect(parsed.stats).toBe("c")
     expect(parsed.subject).toBe("a\u001fb")
   })

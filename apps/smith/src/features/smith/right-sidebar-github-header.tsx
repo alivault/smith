@@ -1,8 +1,3 @@
-/**
- * The one row at the top of each list of the GitHub tab: the section (its
- * menu switches to another one), the search, and what the list adds. While
- * the search is open, its field is in the place of the section.
- */
 import * as React from "react"
 import {
   ChevronDownIcon,
@@ -34,7 +29,6 @@ export type GitHubSection = "issues" | "prs" | "actions"
 
 export interface GitHubSections {
   current: GitHubSection
-  /** The sections that this server has. */
   all: Array<{ value: GitHubSection; title: string; count?: number }>
   choose: (section: GitHubSection) => void
 }
@@ -114,7 +108,6 @@ function SectionMenu({ filtered }: { filtered: boolean }) {
 }
 
 export interface ListSearch {
-  /** What it searches, for example "pull requests". */
   what: string
   value: string
   open: boolean
@@ -130,9 +123,7 @@ export function GitHubListHeader({
 }: {
   search?: ListSearch
   loading?: boolean
-  /** The list shows only a part, so the number of all is not its number. */
   filtered?: boolean
-  /** The buttons of the list. */
   children?: React.ReactNode
 }) {
   const isMobile = useIsMobile()
@@ -140,7 +131,6 @@ export function GitHubListHeader({
   const close = () => {
     search?.onChange("")
     search?.onOpenChange(false)
-    // The button is back after this update.
     window.requestAnimationFrame(() => searchButton.current?.focus())
   }
   return (
@@ -155,7 +145,6 @@ export function GitHubListHeader({
             type="search"
             autoFocus
             autoComplete="off"
-            // The field has its own button to close it.
             className="[&::-webkit-search-cancel-button]:appearance-none"
             aria-label={`Search ${search.what}`}
             placeholder={`Search ${search.what}`}
@@ -204,7 +193,6 @@ export function GitHubListHeader({
   )
 }
 
-/** Back from one item to its list, in a narrow pane. */
 export function GitHubBackButton({
   title,
   onClick,

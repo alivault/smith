@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/trace"
 import type { TestSummary } from "@/lib/smith/tool-output-detect"
 
-/** "5 passed, 1 failed, 2 skipped". */
 function testCountsText(summary: TestSummary) {
   return [
     `${summary.passed} passed`,
@@ -22,11 +21,6 @@ function testCountsText(summary: TestSummary) {
     .join(", ")
 }
 
-/**
- * Test Results, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/test-results): the summary
- * of a test run as a Trace line, open to the tests that failed.
- */
 function TestResults({ summary }: { summary: TestSummary }) {
   const failed = summary.failed > 0
   const line = (
@@ -58,11 +52,7 @@ function TestResults({ summary }: { summary: TestSummary }) {
       <TraceCollapsibleContent>
         <Trace className="gap-1.5">
           {summary.failures.map((failure, index) => (
-            <div
-              key={`${failure.name}:${index}`}
-              // A column: Trace makes a child with a line a flex row.
-              className="min-w-0 flex-col"
-            >
+            <div key={`${failure.name}:${index}`} className="min-w-0 flex-col">
               <TraceLine status="error">
                 <TraceIcon>
                   <FlaskConicalIcon />
@@ -82,7 +72,6 @@ function TestResults({ summary }: { summary: TestSummary }) {
   )
 }
 
-/** The counts of a test run for a tool line, in color. */
 function TestResultsCounts({
   summary,
 }: {

@@ -24,7 +24,6 @@ describe("themeColorScheme", () => {
   it("follows the system in auto mode", () => {
     expect(themeColorScheme("flexoki", "auto", "dark")).toBe("dark")
     expect(themeColorScheme("flexoki", "auto", "light")).toBe("light")
-    // next-themes has no system theme before it reads matchMedia.
     expect(themeColorScheme("flexoki", "auto", undefined)).toBe("light")
   })
 
@@ -64,7 +63,6 @@ describe("the colors of each theme", () => {
     )
   })
 
-  /** 0 is red, 120 green, 240 blue (HSL). */
   function hue(hex: string) {
     const [red, green, blue] = [1, 3, 5].map((at) =>
       Number.parseInt(hex.slice(at, at + 2), 16)

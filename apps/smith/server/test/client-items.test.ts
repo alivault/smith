@@ -1,9 +1,3 @@
-/**
- * A stream keeps a copy of its client's items, so a `state_sync` after
- * streamed text (and tool output) is a small patch, not all items. End to
- * end: a Smith server with a fake OpenAI-compatible model that streams text,
- * calls a tool, and streams more text.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -138,7 +132,6 @@ void test("ClientItems sends all items first, then patches", () => {
   const committed = assistant("message:1", [
     { type: "text", blockKey: "t0", text: "Hello!" },
   ])
-  // The client has the streaming item: only the committed item replaces it.
   const patched = clientItems.sync({
     type: "state_sync",
     agentId: "s1",
@@ -151,7 +144,6 @@ void test("ClientItems sends all items first, then patches", () => {
     deleteCount: 1,
     items: [committed],
   })
-  // Unchanged items after the streamed text: an empty patch.
   clientItems.delta([{ op: "replaceItem", item: streamingItem as never }])
   const same = clientItems.sync({
     type: "state_sync",
@@ -164,7 +156,6 @@ void test("ClientItems sends all items first, then patches", () => {
     deleteCount: 0,
     items: [],
   })
-  // An unknown operation: the next sync sends all items.
   clientItems.delta([{ op: "somethingNew" }])
   const again = clientItems.sync({
     type: "state_sync",
@@ -173,9 +164,6 @@ void test("ClientItems sends all items first, then patches", () => {
   })
   assert.ok(Array.isArray(again.items))
 })
-
-// -----------------------------------------------------------------------------
-// End to end
 
 function lastUserText(body: {
   messages?: Array<{ role: string; content: unknown }>
@@ -190,10 +178,6 @@ function lastUserText(body: {
     .join("")
 }
 
-/**
- * A model that streams text for a STREAM message: text, a bash call, and
- * after the result more text. Other messages get "ok".
- */
 async function fakeModel(): Promise<Server> {
   const server = createServer((request, response) => {
     let raw = ""
@@ -343,7 +327,6 @@ async function startSmith(data: string, modelPort: number) {
 
 type Payload = Record<string, unknown> & { type?: string }
 
-/** Read the SSE of `url`; `onEvent` returns true to stop. */
 async function readEvents(
   url: string,
   onEvent: (payload: Payload) => boolean | void
@@ -373,7 +356,6 @@ async function readEvents(
   }
 }
 
-/** Apply an items patch as the web client does. */
 function applyPatch(items: unknown[], patch: Record<string, unknown>) {
   const start = patch.start as number
   const deleteCount = patch.deleteCount as number
@@ -411,7 +393,6 @@ void test("a state sync after streamed text is a patch, and the client items mat
           prompted = true
           void smith.cli(["send", started.id, "STREAM please"])
         } else syncs.push(payload)
-        // The end of the turn: the agent is idle and the last item is done.
         if (done && payload.streaming === false) return true
       }
       if (payload.type === "conversation_delta" && items) {
@@ -436,7 +417,6 @@ void test("a state sync after streamed text is a patch, and the client items mat
       "no state sync after the bootstrap sends all items"
     )
 
-    // A new stream's bootstrap has all items: the client got the same.
     let fresh: unknown[] | undefined
     await readEvents(eventsUrl, (payload) => {
       if (payload.type === "state_sync" && Array.isArray(payload.items)) {

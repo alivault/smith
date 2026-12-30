@@ -143,7 +143,6 @@ describe("numbers", () => {
     expect(
       text({}, { ...full, memory: { total: 100 * GB, available: 4 * GB } })
     ).toBe("Low memory")
-    // The old numbers of a machine that is down say nothing.
     const problem = { kind: "error" as const, message: "ssh: timed out" }
     expect(text({ state: "offline", problem }, lowDisk)).toBe(
       "The computer does not answer."

@@ -1,9 +1,3 @@
-/**
- * Timers (the `schedule` tool) and watches (the `watch` tool): the Agent
- * panel section, the chip above the composer, and the tool renderers. Old
- * transcripts have `schedule` calls with a `watch` action and a `check`
- * object; the renderers read both forms.
- */
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -56,7 +50,6 @@ function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
   return async (id: string) => {
     if (!agentId) return
     const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
-    // A read that is on its way still has the item as it was.
     await queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData<AgentExtensionState>(
       queryKey,
@@ -77,7 +70,6 @@ function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
     } catch (error) {
       toast.error(errorText(error))
     }
-    // Also after an error: then the item is still there.
     refreshAgentExtensions(queryClient, viewerContextId, agentId)
   }
 }
@@ -86,7 +78,6 @@ function cancelLabel(item: TimerItem) {
   return item.kind === "watch" ? "Stop watching" : "Cancel the timer"
 }
 
-/** One line, as a tool call in the conversation; the rest is in the open row. */
 function TimerRow({
   item,
   now,
@@ -112,8 +103,6 @@ function TimerRow({
         <span
           className={cn(
             "shrink-0 text-muted-foreground tabular-nums",
-            // The button to cancel takes this place; on a touch screen, it
-            // has its own.
             pending &&
               "group-hover/row:opacity-0 group-has-[[data-timer-cancel]_:focus-visible]/row:opacity-0 [@media(hover:none)]:mr-7"
           )}
@@ -207,7 +196,6 @@ function TimersSection({
 
 function watchSummary(block: ToolRendererProps["block"]) {
   const args = toolArgs(block)
-  // Old calls: schedule { action: "watch", check: { type, ... } }.
   const check =
     args.check && typeof args.check === "object"
       ? (args.check as Record<string, unknown>)
@@ -278,7 +266,6 @@ function TimersPanel({
   )
 }
 
-/** The timers and watches that wait. They do not run, so there is no dot. */
 function pendingTimers(
   state: Record<string, unknown>
 ): TabIndicator | undefined {

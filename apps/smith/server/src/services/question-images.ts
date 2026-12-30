@@ -1,11 +1,3 @@
-/**
- * The images of `ask_user` questions: the versions that the user chooses from.
- *
- * The agent names files. Smith copies them when it asks, because the user can
- * answer days later, when the agent changed or deleted its files. A copy goes
- * to `<data>/question-images/<SHA-256 of its bytes>.<ext>`, with the size cap
- * of `OriginalImages`; the user's page reads it at `/api/question-image/<key>`.
- */
 import { readFile, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { extname, resolve } from "node:path"
@@ -38,10 +30,6 @@ export class QuestionImages {
     })
   }
 
-  /**
-   * Copy the images at `paths` (from `cwd`, absolute, or from ~). Returns the
-   * copies by the path as it was given, or throws with a message for the model.
-   */
   async keep(
     cwd: string,
     paths: readonly string[]
@@ -76,7 +64,6 @@ export class QuestionImages {
     return { path, url: `/api/question-image/${key}`, ...imageSize(data) }
   }
 
-  /** The copy with this key, for the page. */
   async find(key: string) {
     return /^[0-9a-f]{64}$/.test(key) ? this.#store.findKey(key) : undefined
   }

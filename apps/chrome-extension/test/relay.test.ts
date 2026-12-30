@@ -13,7 +13,6 @@ import {
   type DebuggerApi,
 } from "../src/tab-session.ts"
 
-/** A stand-in for `chrome.debugger` and `chrome.tabs`. */
 class FakeChrome implements DebuggerApi {
   readonly calls: string[] = []
   readonly badges = new Map<number, boolean>()
@@ -120,7 +119,6 @@ void test("the session answers the browser commands and attaches the shared tab"
     method: "Target.setAutoAttach",
     params: { autoAttach: true, flatten: true },
   })
-  // The attach event comes before the response.
   const attachIndex = sent.findIndex(
     (message) => message.method === "Target.attachedToTarget"
   )
@@ -135,7 +133,6 @@ void test("the session answers the browser commands and attaches the shared tab"
     "attach 7",
     "Target.getTargetInfo 7",
   ])
-  // A tab command goes to the tab; a command with no session too.
   await tab.handle({ id: 3, method: "Page.enable", sessionId: "smith-tab-1" })
   assert.deepEqual(reply(3), {
     id: 3,
@@ -144,16 +141,13 @@ void test("the session answers the browser commands and attaches the shared tab"
   })
   await tab.handle({ id: 4, method: "Target.setDiscoverTargets" })
   assert.deepEqual(reply(4)?.result, {})
-  // A frame of the tab: Chrome's own session ID goes with the command.
   tab.debuggerEvent({ tabId: 7 }, "Target.attachedToTarget", {
     sessionId: "FRAME",
   })
   await tab.handle({ id: 5, method: "Runtime.enable", sessionId: "FRAME" })
   assert.ok(chrome.calls.includes("Runtime.enable 7 FRAME"))
-  // An unknown session is an error.
   await tab.handle({ id: 6, method: "Runtime.enable", sessionId: "OTHER" })
   assert.match((reply(6)?.error as { message: string }).message, /No tab found/)
-  // Events of the tab and its frames go to Playwright with their sessions.
   tab.debuggerEvent({ tabId: 7 }, "Page.loadEventFired", { timestamp: 1 })
   tab.debuggerEvent(
     { tabId: 7, sessionId: "FRAME" },
@@ -203,7 +197,6 @@ void test("the session refuses other tabs, the profile's cookies, and closing th
 void test("tabs that the shared tab opens belong to the session; other tabs do not", async () => {
   const { chrome, sent, tab, reply } = session()
   await tab.handle({ id: 1, method: "Target.setAutoAttach", params: {} })
-  // The agent opens a tab: a child of the shared tab.
   await tab.handle({
     id: 2,
     method: "Target.createTarget",
@@ -212,20 +205,16 @@ void test("tabs that the shared tab opens belong to the session; other tabs do n
   assert.ok(chrome.calls.includes("create https://example.com/two opener=7"))
   assert.deepEqual(reply(2)?.result, { targetId: "T50" })
   assert.deepEqual(tab.tabIds, [7, 50])
-  // A popup of the shared tab.
   tab.tabCreated({ id: 60, openerTabId: 7 })
-  // A tab of the user, not from the shared tab.
   tab.tabCreated({ id: 61, openerTabId: 3 })
   tab.tabCreated({ id: 62 })
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(tab.tabIds, [7, 50, 60])
   assert.ok(chrome.attached.has(60))
   assert.ok(!chrome.attached.has(61))
-  // Events of a tab outside the session do not go to Playwright.
   const before = sent.length
   tab.debuggerEvent({ tabId: 61 }, "Page.loadEventFired")
   assert.equal(sent.length, before)
-  // The agent may close a child tab.
   await tab.handle({
     id: 3,
     method: "Target.closeTarget",
@@ -248,10 +237,8 @@ void test("the session ends when the user closes the tab or the debugging bar", 
   closed.tab.tabRemoved(7)
   assert.deepEqual(closed.ended, ["The user closed the shared tab"])
   assert.equal(closed.tab.ended, true)
-  // The child tab stays open, without the debugger.
   assert.ok(closed.chrome.calls.includes("detach 60"))
   assert.equal(closed.chrome.badges.get(60), false)
-  // No more replies after the end.
   const count = closed.sent.length
   await closed.tab.handle({ id: 9, method: "Page.enable" })
   assert.equal(closed.sent.length, count)
@@ -264,7 +251,6 @@ void test("the session ends when the user closes the tab or the debugging bar", 
   assert.equal(bar.ended.length, 1)
 })
 
-/** A socket that the test drives as the hub. */
 class FakeSocket implements SocketLike {
   readyState = 0
   readonly sent: Array<Record<string, unknown>> = []
@@ -391,7 +377,6 @@ void test("the client says hello with its token and relays CDP for a bound share
       ),
     /shared already/
   )
-  // A CDP command before the bind gets an error.
   socket.hub({
     type: "cdp",
     shareId,
@@ -423,20 +408,17 @@ void test("the client says hello with its token and relays CDP for a bound share
         (message.message as CdpMessage).method === "Target.attachedToTarget"
     )
   )
-  // Events of the shared tab go out; events of other tabs do not.
   const before = socket.sent.length
   client.debuggerEvent({ tabId: 9 }, "Page.loadEventFired")
   assert.equal(socket.sent.length, before)
   client.debuggerEvent({ tabId: 7 }, "Page.loadEventFired")
   assert.equal(socket.sent.length, before + 1)
-  // A new title goes to the hub.
   client.tabUpdated(7, { title: "Invoice 2" })
   assert.deepEqual(socket.sent.at(-1), {
     type: "tab",
     shareId,
     tab: { title: "Invoice 2", url: "https://a.example/" },
   })
-  // Stop sharing: the debugger detaches and the hub hears it.
   client.unshare(7)
   assert.deepEqual(socket.sent.at(-1), {
     type: "unshare",
@@ -480,18 +462,15 @@ void test("Smith can end a share; the hub's refusal unpairs; a lost connection r
     shareId,
     reason: "The user clicked Stop in Smith",
   })
-  // The hub ended it: no unshare goes back.
   assert.equal(socket.sent.length, count)
   assert.equal(client.status().notice, "The user clicked Stop in Smith")
 
-  // A share that waits ends when the connection goes.
   client.share({ id: 8, title: "B", url: "https://b.example/" }, null)
   socket.close(1006, "")
   assert.equal(client.status().state, "offline")
   assert.equal(client.status().shares.length, 0)
   client.stop()
 
-  // 4401: the hub does not know the token any more.
   const second = hubClient({ hubUrl: "http://localhost:4000", token: "OLD" })
   await second.client.start()
   second.sockets[0]!.open()
@@ -531,7 +510,6 @@ void test("pairing sends the code and keeps the token", async () => {
     token: "NEW",
     extensionId: "e9",
   })
-  // A wrong code keeps the old pairing.
   const wrong = client.pair("https://hub.example.ts.net", "XXXX", "Laptop")
   sockets[1]!.open()
   sockets[1]!.hub({

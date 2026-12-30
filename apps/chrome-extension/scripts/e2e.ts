@@ -1,19 +1,3 @@
-/**
- * A real check of the unpacked extension: `pnpm --filter
- * @smith/chrome-extension e2e`. Not part of `pnpm check`: it opens a Chrome
- * window.
- *
- * It starts a small hub (the server's extension relay and user tabs, on a
- * random port), opens Chrome for Testing (Playwright's Chromium; branded
- * Chrome no longer loads unpacked extensions from the command line) with a
- * temp profile and `dist/` loaded, pairs on the options page, shares a tab
- * from the popup with an agent that asks, drives it with Playwright over
- * the relay, and stops it from the popup. Screenshots of the popup and the
- * options page, light and dark, go to `$SMITH_E2E_OUT` (default: a temp
- * folder).
- *
- * Never the user's Chrome profile, never Smith's ports, never ~/.smith.
- */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
@@ -53,7 +37,6 @@ const dist = join(root, "dist")
 
 const step = (text: string) => console.log(`• ${text}`)
 
-// A page of "the user's" site.
 const site = createServer((_request, response) => {
   response.writeHead(200, { "content-type": "text/html" })
   response.end(`<!doctype html><title>My bank</title><h1>Balance</h1>
@@ -62,7 +45,6 @@ const site = createServer((_request, response) => {
 await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve))
 const siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`
 
-// The hub: the extension socket, as in server.ts.
 const dataDir = mkdtempSync(join(tmpdir(), "smith-ext-e2e-hub-"))
 const userTabs = new UserTabs()
 const hub = new BrowserExtensionHub({
@@ -110,7 +92,6 @@ try {
   const extensionId = new URL(worker.url()).host
   step(`extension ${extensionId} loaded`)
 
-  // Pair on the options page.
   const { code } = hub.pairings.createCode()
   const options = await context.newPage()
   await options.goto(`chrome-extension://${extensionId}/options.html`)
@@ -128,7 +109,6 @@ try {
     await options.screenshot({ path: join(out, `options-${scheme}.png`) })
   }
 
-  // The user's tab.
   const page = await context.newPage()
   await page.goto(siteUrl)
   const tabId = (await options.evaluate(
@@ -137,7 +117,6 @@ try {
   )) as number
   assert.ok(tabId)
 
-  // An agent asks.
   let attached = false
   const cancel = userTabs.ask(
     {
@@ -173,7 +152,6 @@ try {
   )
   assert.equal(badge, "ON")
 
-  // The agent drives the real tab through the hub and chrome.debugger.
   const driver = await userTabs.driver(1)
   const { page: driven } = await driver.page()
   const snapshot = await driver.snapshot(driven)
@@ -186,7 +164,6 @@ try {
   assert.ok(shot.length > 1000)
   step("snapshot, fill, click, eval, and screenshot on the real tab")
 
-  // A tab that the agent opens is a child of the shared tab.
   const opened = await driver.open(1, [], `${siteUrl}?two`, true)
   assert.equal(await opened.page.title(), "My bank")
   const tabs = await driver.tabs()
@@ -194,7 +171,6 @@ try {
   await driver.closeTab(1, opened.id)
   step("a child tab opened and closed")
 
-  // Stop sharing in the popup.
   await popup.click("text=Stop sharing")
   await popup.waitForSelector("text=Share this tab with Smith")
   for (let i = 0; i < 50 && userTabs.attachment(1); i++)
@@ -209,7 +185,6 @@ try {
     ""
   )
   step("stopped from the popup; the agent learns why")
-  // A second client pairs once and grants exactly one pending request.
   const device = {
     extensionId: hub.status().extensions[0]!.id,
     token: randomBytes(32).toString("hex"),

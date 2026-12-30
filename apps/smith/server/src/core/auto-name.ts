@@ -1,11 +1,3 @@
-/**
- * Automatic agent names, ported from the `auto-session-name` Pi extension.
- *
- * When the first prompt of an unnamed agent arrives, the agent gets a
- * heuristic name at once. The agent's own model then refines it in the
- * background. A name the user set is never replaced. `generate()` also serves
- * the "generate name" request, Pi's `/auto-name` command.
- */
 import { basename } from "node:path"
 
 import type { Api, Model, Models } from "@earendil-works/pi-ai"
@@ -76,7 +68,6 @@ function truncateAgentName(text: string, maxLength = MAX_AGENT_NAME_LENGTH) {
   return `${cutoff.trimEnd()}…`
 }
 
-/** Clean a candidate name: first line, no markup or filler, at most six words. */
 export function cleanupCandidate(raw: string | undefined): string | undefined {
   if (!raw) return undefined
   let text = raw.split(/\r?\n/).find((line) => line.trim()) ?? raw
@@ -104,7 +95,6 @@ function simplifyPromptForHeuristic(text: string) {
   )
 }
 
-/** A name from the prompt text alone, available at once. */
 export function heuristicAgentName(
   text: string,
   imageCount: number
@@ -130,10 +120,6 @@ function buildTitlePrompt(prompt: string, cwd: string, imageCount: number) {
     .join("\n")
 }
 
-/**
- * Ask `model` for a name. Uses the agent's own model: a catalog entry does
- * not guarantee account access, notably with subscriptions.
- */
 export async function generateAgentName(
   models: Models,
   model: Model<Api>,
@@ -161,7 +147,6 @@ export async function generateAgentName(
     },
     { reasoning: "low", signal: combined }
   )
-  // Provider failures usually come back as messages, not as thrown errors.
   if (response.stopReason === "error" || response.stopReason === "aborted") {
     throw new Error(
       response.errorMessage || `Title generation ${response.stopReason}`

@@ -6,11 +6,6 @@ import { smithQueryKeys } from "@/features/smith/query-keys"
 const startsWith = (key: QueryKey, start: QueryKey) =>
   start.every((part, index) => key[index] === part)
 
-/**
- * True while the status, the files, the branches or the history of a folder
- * load. `useIsFetching` hashes the keys of all queries at each change of one:
- * with a query for each of some hundred changed files that takes a second.
- */
 export function useGitRefreshing(viewerContextId: string, cwd: string) {
   const queryClient = useQueryClient()
   const { subscribe, isRefreshing } = React.useMemo(() => {

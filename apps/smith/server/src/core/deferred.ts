@@ -1,26 +1,3 @@
-/**
- * Deferred tools: tools that every request does not send in full.
- *
- * Tool definitions go with every request, so a rarely used tool costs its
- * tokens each turn. Smith marks such tools `deferred` (pi-durable): the
- * model is not offered them until they are loaded. The `deferred_tools`
- * prompt section lists them with one line each, and `load_tools` loads
- * them by name. Loading writes the conversation's `modelTools` (pi-durable's
- * `control.addTools`), so a loaded tool stays offered for the rest of the
- * conversation: after a restart, a replay, and a compaction too. Scripts
- * (`codemode`) can call deferred tools at any time.
- *
- * A model can also call a listed tool before it loads it: the call does not
- * run, the tool loads, and the model calls it again. Agents from before
- * deferred tools keep the deferred tools that they used: `usedDeferredTools`
- * finds them before Smith sends a prompt.
- *
- * Caching: loading a tool changes the tool list one time. pi-ai sends the
- * change in place for Anthropic models with mid-conversation tool changes
- * (`tool_addition`), so the cached prefix stays; for other models the next
- * request writes the cache again, one time. The section text does not
- * change when a tool loads, so it does not break the cache.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type { Message } from "@earendil-works/pi-ai"
 import {
@@ -39,7 +16,6 @@ import Type from "typebox"
 
 import { textResult } from "./toolkit.ts"
 
-/** Tools that are deferred by default: rarely used, and large. */
 export const DEFERRED_TOOLS: readonly string[] = [
   "browser",
   "codemode",
@@ -54,7 +30,6 @@ export const DEFERRED_TOOLS: readonly string[] = [
 
 export const LOAD_TOOLS_NAME = "load_tools"
 
-/** One line for each deferred tool, in the section. */
 const SUMMARIES: Record<string, string> = {
   browser: "your own browser: open, read, click, fill, screenshot",
   codemode: "run JavaScript that calls tools: many calls, loops",
@@ -69,7 +44,6 @@ const SUMMARIES: Record<string, string> = {
   web_search: "search the web",
 }
 
-/** `extension` with the tools of `names` deferred. */
 export function deferTools(
   extension: Extension,
   names: readonly string[] = DEFERRED_TOOLS
@@ -84,7 +58,6 @@ export function deferTools(
   }
 }
 
-/** The first sentence of a description, for a tool without a summary. */
 function firstSentence(text: string) {
   const line = text.trim().split("\n")[0] ?? ""
   const end = line.search(/[.:;](\s|$)/)
@@ -97,10 +70,6 @@ export function summaryOf(
   return SUMMARIES[tool.name] ?? firstSentence(tool.description)
 }
 
-/**
- * The deferred tools of an agent, loaded or not, by name: the section
- * lists all of them, so its text does not change when one loads.
- */
 export function deferredToolsOf(agent: Pick<Agent, "tools" | "deferred">) {
   const byName = new Map<string, Agent["tools"][number]>()
   for (const tool of [...agent.tools, ...agent.deferred])
@@ -108,7 +77,6 @@ export function deferredToolsOf(agent: Pick<Agent, "tools" | "deferred">) {
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** The text of the `deferred_tools` section, or undefined without them. */
 export function deferredSectionText(agent: Pick<Agent, "tools" | "deferred">) {
   const tools = deferredToolsOf(agent)
   if (tools.length === 0) return undefined
@@ -123,7 +91,6 @@ export const deferredSection: PromptSection = section(
   (input) => deferredSectionText(input.agent)
 )
 
-/** What loading `names` does for an agent: what loads, and what does not. */
 export function planLoad(
   agent: Pick<Agent, "tools" | "deferred">,
   names: readonly string[]
@@ -149,7 +116,6 @@ export const loadToolsTool = defineTool({
   parameters: Type.Object({
     names: Type.Array(Type.String()),
   }),
-  // Loading changes what the model is offered; scripts call any tool.
   callers: ["model"],
   replay: "safe",
   async execute(args, api, context) {
@@ -173,7 +139,6 @@ export const loadToolsTool = defineTool({
   },
 })
 
-/** The agent of a hook, when the hook API has it (the tool runtime does). */
 async function hookAgent(api: HookApi, context: Context) {
   const withAgent = api as HookApi & {
     agent?: (context: Context) => Promise<Agent>
@@ -182,10 +147,6 @@ async function hookAgent(api: HookApi, context: Context) {
   return withAgent.agent(context)
 }
 
-/**
- * A model call to a deferred tool that is not loaded does not run: it loads
- * the tool, and the result tells the model to call it again.
- */
 export const loadOnCallHook = hook(ToolTask, {
   afterTool: async (call, result, api, context) => {
     if (call.parent) return undefined
@@ -210,17 +171,12 @@ export const loadOnCallHook = hook(ToolTask, {
   },
 })
 
-/** The parts of the `smith` extension for deferred tools. */
 export const deferredParts = {
   tools: [loadToolsTool],
   sections: [deferredSection],
   hooks: [loadOnCallHook],
 }
 
-/**
- * The deferred tools that the model called in `messages` and is not offered
- * now: for agents from before deferred tools, which keep them.
- */
 export function usedDeferredTools(
   messages: readonly Message[],
   agent: Pick<Agent, "deferred">
@@ -237,11 +193,6 @@ export function usedDeferredTools(
   return [...used]
 }
 
-/**
- * Load the deferred tools that the model of `conversation` called before
- * they were deferred, so an agent from before deferred tools keeps them.
- * Returns the loaded names.
- */
 export async function loadUsedDeferredTools(
   conversation: Pick<Conversation, "agent" | "context" | "configure">,
   context: Context

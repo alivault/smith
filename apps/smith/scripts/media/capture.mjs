@@ -1,46 +1,4 @@
 #!/usr/bin/env node
-/**
- * Take the screenshots and the demo video of the website and the README.
- *
- *   pnpm media                  # video and screenshots, into the output folder
- *   pnpm media --install        # and copy them into the website (the README uses its URLs)
- *   pnpm media --screenshots    # only the screenshots (the agent still runs)
- *   pnpm media --video          # only the video
- *   pnpm media --no-build       # use the built web and server as they are
- *   pnpm media --out DIR        # the output folder (default: <tmp>/smith-demo/out)
- *   pnpm media --install-only   # copy the files of the last run; take nothing
- *   pnpm media --dry            # only open the new agent page (dry-dark.png,
- *                               # dry-light.png); no model
- *
- * It makes the demo project (`demo-project.mjs`) and starts its own Smith,
- * with its own data folder and port, so your Smith and its agents are not
- * touched. A real model does the work: Smith uses your Pi credentials and
- * default model, so a run costs one agent task with two subagents, a few
- * minutes. It gets an agent folder of its own, with a link to your
- * `auth.json` and only the model lines of your `settings.json`, so your
- * AGENTS.md, skills, and extensions do not change what the agent does.
- * Chromium draws the pages, and ffmpeg makes the videos (and cwebp the
- * posters, when ffmpeg has no libwebp).
- *
- * The video is recorded two times from one run: a dark page and a light
- * page watch the same agent and do the same steps at the same time. Only
- * the dark page sends the prompt; the light page types it too, and then
- * opens the agent that the dark page made. So the model works one time,
- * and the two videos show the same story.
- *
- * The output folder gets:
- *   smith-workspace.png       desktop, dark (2898×1916)
- *   smith-workspace-alt.png   desktop, light
- *   smith-mobile.png          phone, dark (1170×2532)
- *   smith-mobile-alt.png      phone, light
- *   smith-child-sessions-demo-dark.mp4 and .webp (the poster)
- *   smith-child-sessions-demo-light.mp4 and .webp
- *   review.png               frames of the videos (dark above, light
- *                            below), to look at them fast
- *
- * To change the story, change PROMPT and the steps in `recordRun`. To
- * change what a screenshot shows, change `desktopShot` or `mobileShot`.
- */
 import { spawn, spawnSync } from "node:child_process"
 import {
   copyFileSync,
@@ -77,10 +35,6 @@ const MOBILE = {
   hasTouch: true,
 }
 
-/**
- * Where `--install` copies each file. The README uses the screenshots of the
- * website by URL, so they are in one place only.
- */
 const INSTALL = {
   "smith-workspace.png": ["apps/website/site/screenshots"],
   "smith-workspace-alt.png": ["apps/website/site/screenshots"],
@@ -92,11 +46,29 @@ const INSTALL = {
   "smith-child-sessions-demo-light.webp": ["apps/website/site/videos"],
 }
 
-/** The color schemes of the video; the first one drives the run. */
 const VIDEO_SCHEMES = ["dark", "light"]
+
+const HELP = `Take the screenshots and the demo video of the website and the README.
+
+pnpm media                 video and screenshots, into the output folder
+pnpm media --install       and copy them into the website
+pnpm media --install-only  copy the files of the last run; take nothing
+pnpm media --screenshots   only the screenshots (the agent still runs)
+pnpm media --video         only the video
+pnpm media --no-build      use the built web and server as they are
+pnpm media --dry           only open the new agent page; no model
+pnpm media --out DIR       the output folder (default: <tmp>/smith-demo/out)
+
+It has its own Smith, data folder and port. A real model does the work with
+your Pi credentials and default model: one agent task with two subagents.
+It needs ffmpeg, and cwebp when ffmpeg has no libwebp.`
 
 function parseOptions(argv) {
   const has = (flag) => argv.includes(flag)
+  if (has("--help")) {
+    console.log(HELP)
+    process.exit(0)
+  }
   const outIndex = argv.indexOf("--out")
   const onlyVideo = has("--video") && !has("--screenshots")
   const onlyShots = has("--screenshots") && !has("--video")
@@ -149,10 +121,6 @@ function freePort() {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-/**
- * A Pi agent folder for the demo: your credentials (a link, so a token
- * refresh reaches your own file) and your default model, nothing more.
- */
 function demoAgentDir(dir) {
   const source = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent")
   rmSync(dir, { recursive: true, force: true })
@@ -177,7 +145,6 @@ function demoAgentDir(dir) {
   return dir
 }
 
-/** Start a Smith of its own; returns its URL and a stop function. */
 async function startSmith(dataDir, agentDir) {
   const port = await freePort()
   const child = spawn(
@@ -218,7 +185,6 @@ async function startSmith(dataDir, agentDir) {
   }
 }
 
-/** True while the agent of the page works, or a sidebar agent works. */
 function busy(page) {
   return page.evaluate(
     () =>
@@ -229,7 +195,6 @@ function busy(page) {
   )
 }
 
-/** The ID of the first agent of the demo Smith; waits until it exists. */
 async function firstAgent(url) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const { agents } = await fetch(`${url}/api/machine/agents`).then((r) =>
@@ -241,7 +206,6 @@ async function firstAgent(url) {
   throw new Error("The agent did not start.")
 }
 
-/** Waits until the demo Smith has `count` agents. */
 async function waitForAgents(url, count) {
   for (let attempt = 0; attempt < 600; attempt += 1) {
     const { agents } = await fetch(`${url}/api/machine/agents`).then((r) =>
@@ -253,10 +217,6 @@ async function waitForAgents(url, count) {
   throw new Error(`The demo Smith did not get ${count} agents.`)
 }
 
-/**
- * Open the first subagent: with the Open button of its line in the
- * conversation, or, when the turn folded it, from the Agent tab.
- */
 async function openSubagent(page) {
   const line = page.getByRole("button", { name: "Open", exact: true })
   const row = page.locator('.group\\/row > button[aria-label^="Open "]')
@@ -264,7 +224,6 @@ async function openSubagent(page) {
   await target.first().click()
 }
 
-/** Open the Agent tab beside the conversation (desktop). */
 async function openAgentTab(page) {
   const tab = page.locator("button[aria-pressed]:visible", {
     hasText: /^Agent/,
@@ -281,7 +240,6 @@ async function openAgentTab(page) {
   await tab.first().click()
 }
 
-/** Record the screencast of a page into `framesDir`. */
 async function startRecording(view, framesDir, t0) {
   mkdirSync(framesDir, { recursive: true })
   const { page } = view
@@ -303,8 +261,6 @@ async function startRecording(view, framesDir, t0) {
     maxWidth: 2880,
     maxHeight: 1800,
   })
-  // A screencast sends frames only when the page changes; this keeps
-  // them coming, so the video has no long gaps.
   const tick = setInterval(() => {
     page
       .evaluate(() => (document.body.dataset.tick = String(Date.now())))
@@ -316,12 +272,6 @@ async function startRecording(view, framesDir, t0) {
   }
 }
 
-/**
- * Run the demo in a browser: type the prompt, show the subagents, open one,
- * and wait until all work ends. With `framesDir`, record a dark and a light
- * page that do the same steps (`framesDir/<scheme>`). Only the first page
- * sends the prompt; the others open the agent that it made.
- */
 async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
   const schemes =
     framesDir || dryDir ? VIDEO_SCHEMES : VIDEO_SCHEMES.slice(0, 1)
@@ -336,7 +286,6 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
     await all(async (page) => {
       await page.goto(url)
       await page.waitForSelector("textarea")
-      // A new agent in the demo project (the button shows on hover).
       const create = page.locator(
         `button[aria-label="Create an agent in ${project}"]`
       )
@@ -379,8 +328,6 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
     const agentId =
       (await prompted.then((response) => response.json()).catch(() => ({})))
         .agentId ?? (await firstAgent(url))
-    // The other pages leave their draft for the agent, in the app (as the
-    // Open button of a subagent does), so the page does not load again.
     await Promise.all(
       followers.map(({ page }) =>
         page.evaluate(
@@ -393,8 +340,6 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
       )
     )
     const parentUrl = `${url}/?agent=${agentId}`
-    // The parent and its two subagents. The page can fold the subagent
-    // lines into "Worked for" soon after, so do not wait for them there.
     await waitForAgents(url, 3)
     mark("spawned")
     await driver.page.waitForTimeout(3000)
@@ -410,7 +355,6 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
       if (page.url() !== parentUrl) await page.goto(parentUrl)
     })
     mark("parent-back")
-    // Done: nothing worked for 6 s in a row.
     let idleSince
     const start = Date.now()
     while (Date.now() - start < 20 * 60_000) {
@@ -449,11 +393,6 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
   }
 }
 
-/**
- * Make a video and its poster from the frames. The parent's planning plays
- * at 2× and the wait for the subagents at 4×. Returns the video path and
- * its length in seconds.
- */
 function encodeVideo(frames, marks, out, scheme) {
   const speed = (t) => {
     if (marks.sent + 1 < t && t < marks.spawned) return 2
@@ -511,10 +450,6 @@ function encodeVideo(frames, marks, out, scheme) {
   return { video, length: time }
 }
 
-/**
- * review.png: 16 frames of each video, spread over its length, one 4×4
- * grid per video, the grids one above the other.
- */
 function writeReview(videos, target) {
   const inputs = videos.flatMap(({ video }) => ["-i", video])
   const grids = videos.map(
@@ -540,7 +475,6 @@ function writeReview(videos, target) {
   ])
 }
 
-/** True if this ffmpeg can write WebP (some builds have no libwebp). */
 function ffmpegHasWebp() {
   const encoders = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], {
     encoding: "utf8",
@@ -548,7 +482,6 @@ function ffmpegHasWebp() {
   return encoders.stdout.includes("libwebp")
 }
 
-/** Write the frame at `time` of the video as a WebP poster. */
 function writePoster(video, time, target) {
   const frame = ["-loglevel", "error", "-y", "-ss", String(time), "-i", video]
   if (ffmpegHasWebp()) {
@@ -564,21 +497,18 @@ function writePoster(video, time, target) {
     ])
     return
   }
-  // Without libwebp: write a PNG, and let cwebp make the WebP.
   const png = `${target}.png`
   run("ffmpeg", [...frame, "-frames:v", "1", png])
   run("cwebp", ["-quiet", "-q", "80", png, "-o", target])
   rmSync(png)
 }
 
-/** Open the folded tool calls of the turn ("Worked for 38s"). */
 async function openWorkedFor(page) {
   const toggle = page.getByRole("button", { name: /^Worked for/ })
   if (await toggle.count()) await toggle.first().click()
   await page.waitForTimeout(800)
 }
 
-/** Scroll the conversation so the prompt is at the top. */
 function scrollToPrompt(page) {
   return page.evaluate(() => {
     for (const element of document.querySelectorAll("*"))
@@ -592,7 +522,6 @@ function scrollToPrompt(page) {
   })
 }
 
-/** Desktop: the conversation from the prompt, and the Agent tab. */
 async function desktopShot(browser, agentUrl, scheme, path) {
   const context = await browser.newContext({ ...DESKTOP, colorScheme: scheme })
   const page = await context.newPage()
@@ -607,7 +536,6 @@ async function desktopShot(browser, agentUrl, scheme, path) {
   await context.close()
 }
 
-/** Phone: the conversation at the subagent cards. */
 async function mobileShot(browser, agentUrl, scheme, path) {
   const context = await browser.newContext({ ...MOBILE, colorScheme: scheme })
   const page = await context.newPage()
@@ -639,7 +567,6 @@ async function mobileShot(browser, agentUrl, scheme, path) {
   await context.close()
 }
 
-/** Make a PNG smaller with a 256-color palette, as the website uses. */
 function compressPng(source, target) {
   run("ffmpeg", [
     "-loglevel",
@@ -653,7 +580,6 @@ function compressPng(source, target) {
   ])
 }
 
-/** Copy the files into the website (the README uses them by URL). */
 function install(out, names) {
   for (const name of names)
     for (const dir of INSTALL[name])
@@ -670,10 +596,6 @@ async function main() {
   need("ffmpeg")
   need("git")
   if (options.video && !ffmpegHasWebp()) need("cwebp")
-  // The real path: on macOS the temporary folder is a symlink
-  // (/var -> /private/var), and Smith keys a new agent's draft by the real
-  // path of its project. A sidebar project with a symlink in its path
-  // does not match it, and the page stays on the draft.
   const root = join(realpathSync(tmpdir()), "smith-demo")
   const project = join(root, "tiny-tasks")
   const dataDir = join(root, "data")
@@ -693,7 +615,6 @@ async function main() {
   console.log(`Demo Smith: ${smith.url} (data in ${dataDir})`)
   const browser = await chromium.launch({ executablePath: findChromium() })
   try {
-    // The sidebar shows the demo project.
     await fetch(`${smith.url}/api/sidebar-state`, {
       method: "POST",
       headers: { "content-type": "application/json" },

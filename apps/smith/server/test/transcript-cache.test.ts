@@ -1,8 +1,3 @@
-/**
- * The transcript cache under memory pressure, and the items of a long
- * history. A jump to the first message asks for the head page of a long
- * agent; it must not load the whole history from the store again each time.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -64,7 +59,6 @@ const user = (text: string) => ({
   model: [{ role: "user", content: [{ type: "text", text }], timestamp: 0 }],
 })
 
-/** `turns` turns of a user message, a tool call, and its result. */
 function turnDrafts(turns: number, prefix = "") {
   return Array.from({ length: turns }, (_, turn) => [
     user(`${prefix}question ${turn}`),
@@ -73,7 +67,6 @@ function turnDrafts(turns: number, prefix = "") {
   ]).flat()
 }
 
-/** A real `Agents` with `count` agents of `turns` turns each. */
 async function setup(count: number, turns: number, heap: HeapUsage) {
   const dir = await tempDir("smith-transcripts-test-")
   const harness = await Harness.open(
@@ -132,7 +125,6 @@ async function setup(count: number, turns: number, heap: HeapUsage) {
 }
 
 void test("under heap pressure, a load keeps its own transcript and the watched ones", async () => {
-  // The heap is always over its line: each load drops what it may.
   const { agents, ids } = await setup(3, 20, () => ({ used: 100, limit: 100 }))
   const [watched, other, loaded] = ids as [string, string, string]
   const stop = agents.watch(watched)
@@ -140,15 +132,12 @@ void test("under heap pressure, a load keeps its own transcript and the watched 
     const watchedTranscript = await agents.transcript(watched)
     const otherTranscript = await agents.transcript(other)
     const first = await agents.transcript(loaded)
-    // The load of `loaded` dropped `other`, not itself, not the watched one.
     assert.equal(await agents.transcript(loaded), first)
     assert.equal(await agents.transcript(watched), watchedTranscript)
-    // Head pages again and again: no load from the store.
     const page = await agents.history(loaded, { after: 0 }, 5)
     assert.equal(page.offset, 0)
     assert.equal(page.items.length, 5)
     assert.equal(await agents.transcript(loaded), first)
-    // `other` was dropped: it loads again.
     assert.notEqual(await agents.transcript(other), otherTranscript)
   } finally {
     stop()
@@ -164,7 +153,6 @@ void test("eviction under heap pressure stops when it freed enough", async () =>
   }))
   const loaded: unknown[] = []
   for (const id of ids.slice(0, 3)) loaded.push(await agents.transcript(id))
-  // Over the line by a little less than one transcript: drop only the oldest.
   const bytes = (loaded[0] as { bytes: number }).bytes
   over = bytes - 1
   const fourth = await agents.transcript(ids[3]!)
@@ -188,13 +176,11 @@ void test("history pages of a cached transcript share the built items", async ()
     head.items.map((item) => item.itemKey),
     again.items.map((item) => item.itemKey)
   )
-  // The same item objects: the items were not built again.
   assert.equal(head.items[0], again.items[0])
   const tail = await agents.history(id, {}, 4)
   assert.equal(tail.offset, 56)
   assert.equal(tail.hasMoreAfter, false)
 
-  // A new entry adds to the items; the old items stay the same objects.
   const conversationId = conversationIdOf(id)
   await harness.commit(async (tx) => {
     await tx.appendEntry(conversationId, user("one more") as never)
@@ -217,7 +203,6 @@ void test("the items builder adds entries like a full build, without changing a 
   }))
   const full = itemsFromEntries(drafts as never, "s1")
   const builder = new ItemsBuilder("s1")
-  // Split between a tool call and its result.
   builder.add(drafts.slice(0, 5) as never)
   const before = builder.items()
   const beforeJson = JSON.stringify(before)
@@ -225,7 +210,6 @@ void test("the items builder adds entries like a full build, without changing a 
   const after = builder.items()
   assert.equal(builder.entryCount, drafts.length)
   assert.deepEqual(after, full)
-  // The snapshot did not change: the result went into a copy of its item.
   assert.equal(JSON.stringify(before), beforeJson)
   const running = (items: ConversationItem[], index: number) => {
     const item = items[index]
@@ -237,7 +221,6 @@ void test("the items builder adds entries like a full build, without changing a 
   assert.equal(running(before, 3), "running")
   assert.equal(running(after, 3), "done")
   assert.notEqual(before[3], after[3])
-  // Items that did not change are the same objects.
   assert.equal(before[0], after[0])
   assert.equal(before[1], after[1])
 })

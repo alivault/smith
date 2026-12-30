@@ -2,9 +2,7 @@ import * as React from "react"
 
 import { queueDropPlace, type QueueLane } from "@/features/smith/pending-queue"
 
-/** How far a pointer moves before a press is a drag. */
 const DRAG_DISTANCE_PX = 5
-/** The part of the view, at its top and bottom, that scrolls in a drag. */
 const EDGE_PX = 56
 const EDGE_SPEED_PX = 9
 
@@ -15,7 +13,6 @@ function slotOf(element: HTMLElement) {
   return lane ? { lane } : { key: element.dataset.queueRow! }
 }
 
-/** The parts of a row that a mouse can take: not a field, link, or button. */
 function takesRow(target: Element, pointerType: string) {
   if (target.closest("[data-queue-grip]")) return true
   if (pointerType !== "mouse" || !target.closest("[data-queue-handle]"))
@@ -30,28 +27,17 @@ function takesRow(target: Element, pointerType: string) {
   )
 }
 
-/**
- * Drag a waiting message to another place. The mouse takes the message
- * itself. A finger takes the grip, so that it can scroll on the message.
- *
- * The rows keep their places in the page until the drop; only transforms
- * move them. All places are measured from the top of the list, in each
- * frame, so the row stays under the pointer while the conversation scrolls
- * or the answer above it grows.
- */
 export function useQueueDrag({
   listRef,
   onDrop,
   onSort,
 }: {
   listRef: React.RefObject<HTMLElement | null>
-  /** Commit the new place at once, with the transforms still on the rows. */
   onDrop: (
     key: string,
     place: { lane: QueueLane; index: number },
     clear: () => void
   ) => void
-  /** The drag starts or ends: the lane without messages shows its line. */
   onSort: (sorting: boolean) => void
 }) {
   const dragRef = React.useRef<{
@@ -98,13 +84,11 @@ export function useQueueDrag({
       const last = slots.at(-1)
       if (!own || !last) return
       const wanted = y - grab - list.getBoundingClientRect().top - own.top
-      // Below the first line, and not past the last message.
       const offset = Math.min(
         last.top + last.height - own.top - own.height,
         Math.max(slots[0]!.top + slots[0]!.height - own.top, wanted)
       )
       const middle = (slot: Slot) => slot.top + slot.height / 2
-      // It changes place with a neighbor when its edge passes the middle.
       to = from
       for (let index = from + 1; index < slots.length; index += 1) {
         if (own.top + own.height + offset > middle(slots[index]!)) to = index
@@ -135,7 +119,6 @@ export function useQueueDrag({
       frame = window.requestAnimationFrame(step)
       const view = viewport.getBoundingClientRect()
       const rect = list.getBoundingClientRect()
-      // Only as far as there are messages to pass.
       if (y < view.top + EDGE_PX && rect.top < view.top + EDGE_PX) {
         viewport.scrollTop -= EDGE_SPEED_PX
       } else if (y > view.bottom - EDGE_PX && rect.bottom > view.bottom) {
@@ -147,7 +130,6 @@ export function useQueueDrag({
       dragging = true
       const top = row.getBoundingClientRect().top
       onSort(true)
-      // The line of an empty lane came above the row: the view follows it.
       const moved = row.getBoundingClientRect().top - top
       if (moved) viewport.scrollTop += moved
       row.dataset.queueDragged = ""
@@ -185,7 +167,6 @@ export function useQueueDrag({
         stop()
         return
       }
-      // The press ends on the message, which would open a notice.
       const swallow = (click: MouseEvent) => {
         click.preventDefault()
         click.stopPropagation()
@@ -225,7 +206,6 @@ export function useQueueDrag({
     window.addEventListener("keydown", escape, { signal, capture: true })
     dragRef.current = {
       stop,
-      // Messages came or went during the drag.
       refresh: () => {
         if (!dragging) return
         if (!row.isConnected) {

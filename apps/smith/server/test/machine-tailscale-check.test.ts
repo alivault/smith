@@ -1,8 +1,3 @@
-/**
- * Tailscale SSH in check mode: SSH prints a login URL and waits until the
- * user approves the connection in a browser. Fakes only: a fake transport,
- * and a fake `ssh` program for the SSH transport.
- */
 import assert from "node:assert/strict"
 import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs"
 import { Agent, createServer, type Server } from "node:http"
@@ -35,9 +30,7 @@ void test("tailscaleCheck finds the check and its login URL", () => {
     url: URL_1,
     text: `# Tailscale SSH requires an additional check.\n# To authenticate, visit: ${URL_1}`,
   })
-  // Only the URL line, as the last line of an error.
   assert.equal(tailscaleCheck(`# To authenticate, visit: ${URL_1}`)?.url, URL_1)
-  // Only the first line: a check without a URL yet.
   assert.deepEqual(
     tailscaleCheck("# Tailscale SSH requires an additional check."),
     { text: "# Tailscale SSH requires an additional check." }
@@ -52,7 +45,6 @@ void test("tailscaleCheck finds the check and its login URL", () => {
   )
 })
 
-/** Timers that run only when the test says so. */
 function manualTimers() {
   let now = 1_000_000
   let next = 0
@@ -96,7 +88,6 @@ async function until(read: () => boolean, ms = 5000) {
   }
 }
 
-/** A remote Smith: the manifest, the summary, and the event stream. */
 async function remoteServer() {
   const server = createServer((request, response) => {
     if (request.url === "/api/machine/events") {
@@ -133,18 +124,12 @@ function stopServer(server: Server) {
   server.close()
 }
 
-/**
- * A transport like SSH with Tailscale SSH in check mode: each `connect`
- * prints a new login URL and waits until the test approves it, or fails
- * like SSH does after the timeout.
- */
 class CheckTransport implements SetupTransport {
   readonly #listeners = new Set<(check: TailscaleCheck) => void>()
   readonly #agent = new Agent()
   readonly #server: Server
   connects = 0
   aborted = 0
-  /** Once approved, Tailscale lets new connections in without a check. */
   approved = false
   #waiting:
     | { approve: () => void; fail: (error: Error) => void; url: string }
@@ -196,13 +181,11 @@ class CheckTransport implements SetupTransport {
     })
   }
 
-  /** The user approves the URL in the browser. */
   approve() {
     this.approved = true
     this.#waiting?.approve()
   }
 
-  /** SSH gives up: killed by the timeout (exit code 124). */
   timeOut() {
     const url = this.#waiting?.url ?? URL_1
     this.#waiting?.fail(
@@ -277,8 +260,6 @@ async function managerWith(transport: MachineTransport) {
 }
 
 void test("the old classification: a check that timed out was a network error", async () => {
-  // What the hub saw: SSH waited for the approval until the 45 s timeout
-  // killed it (exit code 124, not 255), and its last line was a comment.
   const transport: MachineTransport = {
     connect: () =>
       Promise.reject(
@@ -306,7 +287,6 @@ void test("the old classification: a check that timed out was a network error", 
     detail: CHECK_TEXT(URL_1).trim(),
     url: URL_1,
   })
-  // The attention schedule, not the fast network backoff.
   assert.deepEqual(clock.delays(), [30_000])
   await manager.close()
 })
@@ -318,7 +298,6 @@ void test("a check shows at once, keeps the attempt, and goes online after the a
   try {
     manager.start()
     await clock.runNext()
-    // SSH waits: the machine needs attention while the attempt continues.
     let info = manager.list()[0]!
     assert.equal(info.state, "attention")
     assert.equal(info.problem?.reason, "tailscale-check")
@@ -329,9 +308,7 @@ void test("a check shows at once, keeps the attempt, and goes online after the a
       "Tailscale SSH needs approval to reach asahi."
     )
     assert.equal(transport.waiting, URL_1)
-    // No retry timer while the attempt waits: no new login URLs.
     assert.deepEqual(clock.delays(), [])
-    // A change of the label does not stop the waiting attempt.
     manager.rename("asahi", "asahi-m1")
     await settle()
     assert.equal(transport.connects, 1)
@@ -363,15 +340,12 @@ void test("an expired check retries on the attention schedule, and Retry works a
     assert.equal(info.problem?.url, URL_1)
     assert.deepEqual(clock.delays(), [30_000])
 
-    // The next attempt prints a new URL; the state stays `attention`.
     await clock.runNext()
     info = manager.list()[0]!
     assert.equal(transport.connects, 2)
     assert.equal(info.state, "attention")
     assert.equal(info.problem?.url, URL_2)
 
-    // Retry while SSH waits: it stops the waiting attempt and starts a new
-    // one at once. After an approval, the new one connects without a check.
     transport.approved = true
     manager.retry("asahi")
     assert.equal(transport.aborted, 1)
@@ -389,8 +363,6 @@ void test("the SSH transport keeps a check alive and reports it", async () => {
   const dir = await tempDir("smith-tailscale-ssh-")
   const approved = join(dir, "approved")
   const ssh = join(dir, "fake-ssh")
-  // `-O check` succeeds only after the approval. The master and commands
-  // print the check, wait for the approval, and continue.
   writeFileSync(
     ssh,
     [
@@ -421,8 +393,6 @@ void test("the SSH transport keeps a check alive and reports it", async () => {
   assert.equal(checks.length, 1)
   assert.equal(checks[0]!.url, URL_1)
 
-  // A command (no master yet in a real case) also reports the check, and
-  // its short timeout does not kill it while it waits.
   checks.length = 0
   rmSync(approved)
   const result = await transport.exec(["true"], { timeoutMs: 100 })
@@ -476,7 +446,6 @@ void test("a setup job shows the approval and continues after it", async () => {
     assert.equal(job.approval, undefined)
     assert.equal(job.error, undefined)
 
-    // A check that nobody approves fails with the URL and the reason.
     const second = new CheckTransport(server)
     const jobs2 = new SetupJobs({
       machinesFile,

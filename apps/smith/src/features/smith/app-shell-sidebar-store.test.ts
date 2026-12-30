@@ -8,7 +8,6 @@ import type { AgentStatusEvent } from "@/lib/smith/api"
 
 const at = (minute: number) => `2026-01-01T10:0${minute}:00.000Z`
 
-/** A store with one agent; `load` replaces its list entry. */
 function storeWithAgent() {
   const store = createAppShellSidebarStore()
   const load = (turnStartedAt?: string) =>

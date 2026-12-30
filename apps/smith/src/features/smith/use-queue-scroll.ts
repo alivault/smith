@@ -3,7 +3,6 @@ import * as React from "react"
 import { useMessageScroller } from "@/components/ui/message-scroller"
 
 const END_THRESHOLD_PX = 8
-/** The space that a row keeps to the edge of the view. */
 const ROW_MARGIN_PX = 12
 
 const SCROLL_KEYS = new Set([
@@ -32,32 +31,12 @@ function hasSpacer(viewport: HTMLElement) {
 }
 
 export type QueueScroll = {
-  /**
-   * Keep the view still over a change of the queue that `commit` makes: at
-   * the end of the conversation, the view stays at the end.
-   */
   settle: () => void
-  /** Keep this still from now on, not from the next scroll or new line. */
   hold: (element: HTMLElement | null) => void
-  /** Bring a row into view, with the least movement. */
   reveal: (row: HTMLElement) => void
-  /** Bring a message that the user queued just now into view. */
   revealQueued: (row: HTMLElement) => void
 }
 
-/**
- * The scroller follows the end of the conversation, but one frame late: it
- * scrolls in the frame after the one that shows a new line of the answer.
- * Below the end there was nothing to see. The waiting messages are there
- * now, and each new line would push them down and pull them back. So follow
- * the end before the paint, with the same rules as the scroller: a reader
- * who scrolled up stays where he is, and a new turn at the top of the view
- * stays there too.
- *
- * `pinned` gives what must not move while the view does not follow the end,
- * below an answer that grows: the message that the user edits, or the list
- * while he drags in it.
- */
 export function useQueueScroll({
   autoScroll,
   listRef,
@@ -67,7 +46,6 @@ export function useQueueScroll({
   autoScroll: boolean
   listRef: React.RefObject<HTMLElement | null>
   pinned: () => HTMLElement | null
-  /** Whether the queue has rows. */
   shown: boolean
 }): QueueScroll {
   const { scrollToEnd } = useMessageScroller()
@@ -91,8 +69,6 @@ export function useQueueScroll({
         ? { row, top: row.getBoundingClientRect().top }
         : null
     }
-    // The rows of this commit can already be below the view: the scroller
-    // knows best whether it was at the end before them.
     followsRef.current =
       autoScroll &&
       !viewport.getAttribute("data-scrollable")?.split(" ").includes("end")
@@ -108,8 +84,6 @@ export function useQueueScroll({
       followsRef.current = false
     }
     const onWheel = (event: WheelEvent) => {
-      // A downward wheel at the end moves nothing (see
-      // `handleDownwardWheel` in `use-app-shell-message-scroll.ts`).
       if (event.deltaY > 0 && viewport.scrollTop >= maxScrollTop(viewport) - 1)
         return
       release()
@@ -164,7 +138,6 @@ export function useQueueScroll({
     const rect = row.getBoundingClientRect()
     const below = rect.bottom + ROW_MARGIN_PX - view.bottom
     const above = view.top + ROW_MARGIN_PX - rect.top
-    // The top wins for a row that is higher than the view.
     if (above > 0) viewport.scrollTop -= above
     else if (below > 0) viewport.scrollTop += Math.min(below, -above)
   }
@@ -175,7 +148,6 @@ export function useQueueScroll({
     const view = viewport.getBoundingClientRect()
     const rect = row.getBoundingClientRect()
     if (rect.top >= view.top && rect.bottom <= view.bottom) return
-    // At the end, the view follows the answer again, as after a send.
     scrollToEnd({ behavior: "auto" })
     reveal(row)
   }
@@ -183,10 +155,6 @@ export function useQueueScroll({
   return { hold, reveal, revealQueued, settle }
 }
 
-/**
- * Move the rows to their new places after `commit`, not at once. A row that
- * the user drags starts where he let it go.
- */
 export function animateQueueRows(list: HTMLElement | null, commit: () => void) {
   const places = () =>
     new Map(

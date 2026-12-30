@@ -1,14 +1,6 @@
-/**
- * Linear issue references in Markdown: `ABC-123` (for the team keys of the
- * connected workspace only) and Linear issue URLs. A remark plugin makes the
- * identifiers links; the anchor of the Markdown renderer shows a hover card
- * for each Linear issue link.
- */
-
 const ISSUE_URL_PATTERN =
   /^https:\/\/linear\.app\/([^/]+)\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#]|$)/
 
-/** The identifier of a Linear issue URL, such as `ABC-123`, or undefined. */
 export function linearIssueFromHref(href: string | undefined) {
   if (!href) return undefined
   const match = ISSUE_URL_PATTERN.exec(href)
@@ -23,7 +15,6 @@ function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
-/** The pattern of issue identifiers for these team keys; null without keys. */
 export function issueRefPattern(keys: ReadonlyArray<string>) {
   const clean = keys.filter((key) => /^[A-Za-z][A-Za-z0-9_]*$/.test(key))
   if (clean.length === 0) return null
@@ -35,7 +26,6 @@ export function issueRefPattern(keys: ReadonlyArray<string>) {
 
 export type TextPart = { text: string } | { identifier: string; text: string }
 
-/** Split text into plain parts and issue identifiers. */
 export function splitIssueRefs(text: string, pattern: RegExp | null) {
   if (!pattern) return [{ text }]
   const parts: Array<TextPart> = []
@@ -61,13 +51,8 @@ type MdNode = {
   children?: Array<MdNode>
 }
 
-/** Node types whose text must stay as it is. */
 const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "html"])
 
-/**
- * A remark plugin: issue identifiers of these team keys become links to
- * Linear. Text inside links and code stays as it is.
- */
 export function remarkLinearIssues(options: {
   keys: ReadonlyArray<string>
   urlKey: string

@@ -80,7 +80,6 @@ void test("the Seatbelt policy denies writes and the network, except where it al
     /\(deny file-write\* \(subpath "\/private\/tmp\/repo"\)\)/
   )
   assert.doesNotMatch(policy, /network/)
-  // A temp root itself is not denied, and a quote in a path is escaped.
   assert.doesNotMatch(
     seatbeltPolicy({ workDir: "/private/tmp" }),
     /deny file-write/
@@ -104,7 +103,6 @@ void test("the sandbox instructions name what each platform does", () => {
   )
 })
 
-/** Run `command` in the sandbox of `mode` in `cwd`; returns stdout. */
 async function sandboxed(command: string, cwd: string, mode: SandboxMode) {
   const execution = { command, cwd, env: {} as Record<string, string> }
   await sandboxExecution(execution, mode)
@@ -115,7 +113,6 @@ async function sandboxed(command: string, cwd: string, mode: SandboxMode) {
   return stdout
 }
 
-/** Whether this host reaches example.com, outside the sandbox. */
 async function online() {
   try {
     await run("curl", [
@@ -235,7 +232,6 @@ void test(
     assert.match(stdout, /created/)
     assert.match(stdout, /outside-refused/)
     assert.match(stdout, /no-network/)
-    // Nothing stays after the command ends.
     assert.equal((await run("cat", [join(dir, "file.txt")])).stdout, "before\n")
     assert.ok(!existsSync(join(dir, "created.txt")))
   }

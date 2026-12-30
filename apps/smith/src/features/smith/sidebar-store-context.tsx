@@ -1,8 +1,3 @@
-/**
- * The sidebar store of a shell, for parts that are far from the shell and
- * need to know its agents, for example the agent that works on the branch
- * of a pull request.
- */
 import * as React from "react"
 
 import { agentsWithWorkingSubagents } from "@/features/smith/agent-rows"
@@ -30,7 +25,6 @@ function workingParentsOf(snapshot: Partial<AppShellSidebarStoreSnapshot>) {
   return entries ? agentsWithWorkingSubagents(entries) : NO_IDS
 }
 
-/** The IDs of the agents with a subagent that works, at any level. */
 export function useWorkingParents() {
   const store = React.useContext(SidebarStoreContext)
   const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
@@ -40,11 +34,6 @@ export function useWorkingParents() {
   })
 }
 
-/**
- * What an agent waits on (a job, a timer, a watch or subagents), or "" while
- * it or one of its subagents works, it needs the user, or it waits on nothing.
- * The same rule as for the clock in its sidebar row.
- */
 export function useAgentWaiting(agentId: string | undefined) {
   const store = React.useContext(SidebarStoreContext)
   const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
@@ -60,7 +49,6 @@ export function useAgentWaiting(agentId: string | undefined) {
   })
 }
 
-/** What the sidebar knows about an agent, and whether it is pinned. */
 export function useSidebarAgent(key: string) {
   const store = React.useContext(SidebarStoreContext)
   const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
@@ -76,18 +64,11 @@ export function useSidebarAgent(key: string) {
 
 export type BranchAgent = { id: string; title: string }
 
-/** For a part outside a shell: no agents. */
 const EMPTY_STORE = createSmithStore<Partial<AppShellSidebarStoreSnapshot>>({})
 
-/**
- * The agents with their own worktree in the project of `cwd`, by branch.
- * The project is the sidebar project that is `cwd`, or that has an agent
- * in `cwd`.
- */
 export function useBranchAgents(cwd: string) {
   const store = React.useContext(SidebarStoreContext)
   const target = normalizeCwd(cwd)
-  // A string, so that the component renders again only when it changes.
   const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
   const serialized = useSelector(source, (snapshot) => {
     const indexes = snapshot.derived?.projectIndexes ?? {}

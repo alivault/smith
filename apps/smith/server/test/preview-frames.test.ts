@@ -39,10 +39,6 @@ const PAGE =
   "<!doctype html><html><head><title>App</title></head><body>hi</body></html>"
 const SCRIPT = "console.log('app')"
 
-/**
- * A dev server that speaks raw HTTP/1.1 with fixed answers, so that the
- * bytes can be compared. It keeps what each connection received.
- */
 async function devServer() {
   const received: string[] = []
   const sockets = new Set<Socket>()
@@ -74,7 +70,6 @@ async function devServer() {
         "Transfer-Encoding: chunked\r\n\r\n" +
         "5\r\n<html\r\n6\r\n>doc</\r\n5\r\nhtml>\r\n0\r\n\r\n"
       )
-    // A POST echoes its body.
     const body = /\r\n\r\n([\s\S]*)$/.exec(head)?.[1] ?? ""
     return `HTTP/1.1 200 OK\r\nContent-Length: ${body.length + 3}\r\n\r\nok ${body}`
   }
@@ -118,7 +113,6 @@ async function devServer() {
   return { port, received, close: () => close(server, sockets) }
 }
 
-/** The forward on its own port, as the client machine listens. */
 async function forward(devPort: number) {
   const sockets = new Set<Socket>()
   let connects = 0
@@ -142,7 +136,6 @@ async function forward(devPort: number) {
   }
 }
 
-/** A raw connection: write bytes, read answers. */
 function connection(port: number) {
   const socket = netConnect(port, "127.0.0.1")
   socket.on("error", () => {})
@@ -160,7 +153,6 @@ function connection(port: number) {
     closed = true
     wake()
   })
-  // A hung test fails, and its sockets do not keep the process open.
   socket.setTimeout(10_000, () => socket.destroy())
   socket.unref()
   const ready = new Promise<void>((resolve) => socket.once("connect", resolve))
@@ -170,7 +162,6 @@ function connection(port: number) {
       await ready
       socket.write(text)
     },
-    /** The bytes until there are `length` of them, or the close. */
     async read(length = Infinity) {
       while (data.length < length && !closed)
         await new Promise<void>((resolve) => waiters.push(resolve))
@@ -182,12 +173,10 @@ function connection(port: number) {
   }
 }
 
-/** The same request straight to the dev server, for the expected bytes. */
 async function direct(port: number, request: string) {
   const raw = connection(port)
   await raw.send(request)
   let answer = ""
-  // The head, then the body of its Content-Length.
   while (!answer.includes("\r\n\r\n")) answer += await raw.read(1)
   const length = Number(/\r\ncontent-length: *(\d+)/i.exec(answer)?.[1])
   answer += await raw.read(length)
@@ -256,7 +245,6 @@ void test("an iframe document gets the page script and the CSP hash; headers sta
   try {
     const client = connection(proxy.port)
     await client.send(IFRAME_REQUEST(dev.port))
-    // The answer has Connection: close, and the connection closes.
     const answer = headers(await client.read())
     assert.ok(client.closed())
     assert.equal(answer.status, "HTTP/1.1 200 OK")
@@ -274,14 +262,11 @@ void test("an iframe document gets the page script and the CSP hash; headers sta
     assert.ok(
       answer.body.endsWith("<title>App</title></head><body>hi</body></html>")
     )
-    // The dev server saw the browser's Host and Cookie, and its other
-    // headers, with their case.
     assert.equal(answer.get("x-seen-host"), `localhost:${dev.port}`)
     assert.equal(answer.get("x-seen-cookie"), "sid=abc; theme=dark")
     assert.match(dev.received[0] ?? "", /^GET \/page\?x=1 HTTP\/1\.1\r\n/)
     assert.match(dev.received[0] ?? "", /\r\nX-Custom-Case: Value\r\n/)
     assert.match(dev.received[0] ?? "", /\r\nSec-Fetch-Dest: iframe\r\n/)
-    // A chunked page arrives whole, with the script.
     const chunked = connection(proxy.port)
     await chunked.send(
       `GET /chunked HTTP/1.1\r\nHost: localhost:${dev.port}\r\nSec-Fetch-Dest: frame\r\n\r\n`
@@ -323,7 +308,6 @@ void test("documents, scripts and POSTs pass byte for byte on one keep-alive con
     ]
     dev.received.length = 0
     const client = connection(proxy.port)
-    // The body comes in a second write.
     await client.send(document)
     assert.equal(await client.read(expected[0]!.length), expected[0])
     await client.send(script)
@@ -332,9 +316,7 @@ void test("documents, scripts and POSTs pass byte for byte on one keep-alive con
     await client.send(post.slice(-4))
     assert.equal(await client.read(expected[2]!.length), expected[2])
     assert.ok(!expected[0]!.includes("data-smith-preview"))
-    // The dev server got the same bytes, on one connection.
     assert.deepEqual(dev.received, [document + script + post])
-    // Then an iframe document on the same connection: the script.
     await client.send(IFRAME_REQUEST(dev.port))
     const framed = headers(await client.read())
     assert.ok(framed.body.includes("data-smith-preview"))
@@ -364,7 +346,6 @@ void test("a WebSocket upgrade passes through as raw bytes", async () => {
         .length
     )
     assert.match(switched, /^HTTP\/1\.1 101 /)
-    // Bytes that look like a request head go on raw too.
     const frame = `GET /x HTTP/1.1\r\nSec-Fetch-Dest: iframe\r\n\r\n`
     await client.send(frame)
     assert.equal(await client.read(`echo:${frame}`.length), `echo:${frame}`)
@@ -388,7 +369,6 @@ void test("an iframe document with no dev server gets a 502", async () => {
     const answer = headers(await client.read())
     assert.equal(answer.status, "HTTP/1.1 502 Bad Gateway")
     assert.match(answer.body, /Nothing listens on port/)
-    // Other requests: the connection closes.
     const other = connection(proxy.port)
     await other.send(`GET / HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`)
     assert.equal(await other.read(), "")

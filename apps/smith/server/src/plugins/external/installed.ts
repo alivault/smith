@@ -1,10 +1,3 @@
-/**
- * Discovery of external plugins installed for this Smith data directory.
- *
- * A plugin is a folder under `<data>/plugins/<id>/` with `plugin.json` and an
- * entry module. Discovery reads only the manifest: plugin code runs only when
- * the host loads the plugin, and never when it is disabled.
- */
 import { readdir, readFile } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 

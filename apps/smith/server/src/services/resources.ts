@@ -1,12 +1,3 @@
-/**
- * What uses memory on this machine for Smith: the server, the pty-host, each
- * running job (with all its child processes), and the agent browser. The
- * machine API serves it (`/api/resources`), so a hub can show remote machines
- * too.
- *
- * `MemoryPressure` watches the kernel's pressure numbers (Linux) and frees
- * what Smith can give back without harm. It never stops a job.
- */
 import { freemem, totalmem } from "node:os"
 
 import type { BrowserManager } from "./browser.ts"
@@ -47,9 +38,7 @@ export type JobResource = {
   agentId: string
   startedAt: number
   pid?: number
-  /** The memory of the job and every process it started, in bytes. */
   memory?: number
-  /** The number comes from the job's own scope (exact). */
   scoped: boolean
   processes: number
 }
@@ -127,10 +116,8 @@ export async function collectResources(deps: ResourceDeps) {
 export type Resources = Awaited<ReturnType<typeof collectResources>>
 
 const CHECK_MS = 10_000
-/** Pressure starts when tasks wait for memory this share of the time. */
 const SOME_HIGH = 20
 const FULL_HIGH = 5
-/** And ends below this. */
 const SOME_LOW = 5
 const NOTIFY_EVERY_MS = 30 * 60 * 1000
 
@@ -150,16 +137,13 @@ export type PressureDeps = ResourceDeps & {
   dropTranscripts: () => number
   notifier?: Notifier | undefined
   agentLink: (agentId: string) => string
-  /** The title of a job's agent, so the user can find the job in Smith. */
   agentTitle?: (agentId: string) => string | undefined
 }
 
-/** At most `max` characters, with an ellipsis when cut. */
 function clip(text: string, max: number) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 
-/** Watches memory pressure and frees what Smith can give back. */
 export class MemoryPressure {
   readonly #deps: PressureDeps
   readonly #read: typeof memoryPressure
@@ -185,7 +169,6 @@ export class MemoryPressure {
     clearInterval(this.#timer)
   }
 
-  /** One check; returns what it did, for tests. */
   async check() {
     const pressure = await this.#read()
     if (!pressure) return undefined
@@ -199,7 +182,6 @@ export class MemoryPressure {
     return this.relieve()
   }
 
-  /** Free idle things, then tell the user which jobs use the most. */
   async relieve() {
     const freed = {
       browserContexts: 0,

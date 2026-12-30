@@ -1,8 +1,3 @@
-/**
- * Search across agents in the agents dialog: the messages of all agents
- * that match the query, from the full-text index of each machine (see
- * `server/src/core/agent-search.ts`).
- */
 import * as React from "react"
 import { useQueries } from "@tanstack/react-query"
 import { MessageSquareTextIcon } from "lucide-react"
@@ -13,11 +8,8 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import type { AgentSearchMatch, AgentSearchResponse } from "@/lib/smith/api"
 
-/** A search waits for this pause in the typing. */
 const SEARCH_DELAY_MS = 250
-/** Shorter queries match too much to help. */
 const MIN_QUERY_LENGTH = 3
-/** The most agents of one machine. */
 const MAX_AGENTS = 8
 
 export type MessageSearchItem = {
@@ -35,10 +27,6 @@ function useDelayedValue<T>(value: T, delayMs: number) {
   return delayed
 }
 
-/**
- * The message matches of each machine in `machineIds`, in that order.
- * Without enough text, or while the dialog is closed, there are none.
- */
 export function useAgentMessageSearch({
   open,
   query,
@@ -49,7 +37,6 @@ export function useAgentMessageSearch({
   open: boolean
   query: string
   machineIds: Array<string>
-  /** Only agents of this project, on the machine of the page. */
   project?: { machineId: string; path: string }
   viewerContextId: string
 }) {
@@ -84,7 +71,6 @@ export function useAgentMessageSearch({
           ),
         enabled,
         staleTime: 10_000,
-        // An older machine has no search; that is not worth a retry.
         retry: false,
       }
     }),
@@ -106,7 +92,6 @@ export function useAgentMessageSearch({
   return { items, loading, indexing, active: typed.length >= MIN_QUERY_LENGTH }
 }
 
-/** A snippet with its matches in bold. */
 function Snippet({ text }: { text: string }) {
   const parts = text.replace(/\s+/g, " ").split(/(\uE000[^\uE001]*\uE001)/)
   return (
@@ -133,7 +118,6 @@ function tildePath(value: string) {
     .replace(/^\/home\/[^/]+(?=\/|$)/, "~")
 }
 
-/** The "Messages" group of the agents dialog. */
 export function AgentMessageSearchGroup({
   items,
   loading,

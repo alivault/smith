@@ -63,16 +63,13 @@ import {
 import { cn } from "@/lib/utils"
 
 const RECENT_KEY = "smith-recent-models"
-/** The start of the value of a provider's row. */
 const PROVIDER = "provider:"
 const ROW_CLASS = "min-h-11 rounded-lg! md:min-h-8"
 
 export type ModelPickerActions = {
   onSelectModel: (key: string) => void
   onSelectThinkingLevel: (level: string) => void
-  /** Reads the models again; `force` also asks the providers. */
   onRefreshModels: (force: boolean) => Promise<void>
-  /** The app shortcuts stay off while the picker is open. */
   onModelPickerOpenChange: (open: boolean) => void
 }
 
@@ -83,12 +80,6 @@ type PickerProps = ModelPickerActions & {
   viewerContextId: string
 }
 
-/**
- * One button for the model and its effort. Its panel (on the phone, a sheet)
- * shows the recent models, the models of each provider, and the effort. A click
- * on a model keeps it open, so the user can also set the effort; Enter closes
- * it.
- */
 export function ComposerModelPicker({
   disabled,
   promptRef,
@@ -96,7 +87,6 @@ export function ComposerModelPicker({
   ...props
 }: PickerProps & {
   disabled: boolean
-  /** Gets the focus when the panel closes. */
   promptRef: React.RefObject<HTMLTextAreaElement | null>
   ref?: React.Ref<ModelPickerHandle>
 }) {
@@ -125,7 +115,6 @@ export function ComposerModelPicker({
   }
   React.useImperativeHandle(ref, () => ({ open: () => change(true) }))
 
-  // The shortcuts must come back when the picker goes away while it is open.
   const closed = React.useEffectEvent(() => onModelPickerOpenChange(false))
   React.useEffect(() => (shown ? () => closed() : undefined), [shown])
 
@@ -226,7 +215,6 @@ function ModelPickerPanel({
     <div
       className="flex min-h-0 flex-col"
       onKeyDown={(event) => {
-        // The app shortcuts are off while the picker is open.
         const native = event.nativeEvent
         if (matchesShortcutEvent(native, appShortcut("M"))) close()
         else if (matchesShortcutEvent(native, appShortcut("R"))) stepEffort(1)
@@ -299,26 +287,20 @@ function ModelList({
     saved: machineLocalStorageGetItem(machineId, RECENT_KEY),
   }))
   const first = firstModels(rows, current, opened)
-  /** The provider whose models show; empty: the recent models. */
   const [provider, setProvider] = React.useState("")
   const [query, setQuery] = React.useState("")
   const [active, setActive] = React.useState(current)
   const [refreshing, setRefreshing] = React.useState(false)
-  // Enter chooses and closes; a click only chooses.
   const byKeyboardRef = React.useRef(false)
 
-  // After the slider had it. Not on the phone: its keyboard would open.
   const focusInput = () => {
     if (!isMobile) inputRef.current?.focus()
   }
-  // After the rows changed: when the highlighted row goes, cmdk highlights
-  // the first one by itself.
   const highlight = (value: string) =>
     requestAnimationFrame(() => {
       setActive(value)
       showCommandItem(inputRef.current, value)
     })
-  /** The row to start at: the current model, or the first of the provider. */
   const startOf = (id: string) => {
     const models = rows.filter((row) => !id || row.provider === id)
     return (models.find((row) => row.key === current) ?? models[0])?.key ?? ""
@@ -336,7 +318,6 @@ function ModelList({
   }
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  // A search is in all models, also inside a provider.
   const searching = terms.length > 0
   const inside = searching || !!provider
   const groups = new Map<string, ModelRow[]>()
@@ -408,7 +389,6 @@ function ModelList({
         event.stopPropagation()
       }}
     >
-      {/* The input is there from the start, so typing starts a search. */}
       <div
         className={
           inside
@@ -416,7 +396,6 @@ function ModelList({
             : "sr-only"
         }
         onKeyDown={(event) => {
-          // Enter on a button must not also choose a model.
           if (event.key === "Enter" && event.target !== inputRef.current)
             event.stopPropagation()
         }}
@@ -457,13 +436,11 @@ function ModelList({
         ) : null}
       </div>
       <CommandList
-        // A click keeps the focus in the input, so typing still searches.
         onMouseDown={(event) => event.preventDefault()}
         className={cn(
           isMobile
             ? "max-h-[50svh]"
             : "max-h-[min(20rem,calc(var(--available-height)-10rem))]",
-          // The panel must not change its height with each letter.
           searching && "h-80"
         )}
       >
@@ -501,7 +478,6 @@ function ModelList({
   )
 }
 
-/** The effort as a scale: a stop for each level that the model has. */
 function EffortSlider({
   levels,
   level,
@@ -516,7 +492,6 @@ function EffortSlider({
   return (
     <Slider.Root
       data-effort
-      // A finger on the slider must not drag the sheet.
       data-vaul-no-drag
       className="shrink-0 border-t px-3 pt-2 pb-3"
       value={value}
@@ -532,8 +507,6 @@ function EffortSlider({
         <Slider.Label className="text-muted-foreground">Effort</Slider.Label>
         <span aria-hidden>{thinkingLabel(level)}</span>
       </div>
-      {/* The bar is half a thumb longer at each end, so the thumb and the
-          stops at the ends stay inside it. */}
       <Slider.Control className="mt-2 cursor-pointer rounded-full bg-foreground/10 px-3.5 md:px-2.5">
         <Slider.Track className="h-7 w-full touch-none md:h-5">
           <Slider.Indicator className="rounded-r-none bg-primary transition-[width] duration-150 before:absolute before:inset-y-0 before:-left-3.5 before:w-3.5 before:rounded-l-full before:bg-primary before:corner-round motion-reduce:transition-none md:before:-left-2.5 md:before:w-2.5" />
@@ -560,10 +533,6 @@ function EffortSlider({
   )
 }
 
-/**
- * Makes this choice the start of new agents. The row is always there: when it
- * came and went, the slider above it would move below the pointer.
- */
 function DefaultModelRow({
   agentStore,
   viewerContextId,
@@ -582,7 +551,6 @@ function DefaultModelRow({
     { compare: shallow }
   )
   const provider = model?.provider
-  // A model without effort says nothing about the effort of others.
   const level = levels.length > 1 ? thinkingLevel : undefined
   const isDefault =
     !!settings &&

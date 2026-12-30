@@ -1,8 +1,6 @@
-/** Icons of the Linear integration: the Linear mark and issue statuses. */
 import type { LinearState } from "@/features/smith/linear-data"
 import { cn } from "@/lib/utils"
 
-/** The Linear mark (Lucide has no brand icons). */
 export function LinearMarkIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -16,7 +14,6 @@ export function LinearMarkIcon({ className }: { className?: string }) {
   )
 }
 
-/** The status of an issue as Linear draws it, in its color. */
 export function LinearStateIcon({
   state,
   className,

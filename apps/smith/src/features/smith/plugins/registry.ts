@@ -12,7 +12,6 @@ const installed = new Set<string>()
 const tabs = new Map<RightSidebarPluginTab["id"], RightSidebarPluginTab>()
 const documentKinds = new Map<string, RightSidebarDocumentKind>()
 
-/** Install one of the web plugins compiled into Smith. */
 export function installSmithWebPlugin(plugin: SmithWebPlugin) {
   if (!PLUGIN_ID.test(plugin.id))
     throw new Error(`Invalid Smith web plugin id: ${plugin.id}`)
@@ -47,29 +46,24 @@ export function installSmithWebPlugin(plugin: SmithWebPlugin) {
   })
 }
 
-/** The tabs that available web plugins add to the right sidebar. */
 export function rightSidebarPluginTabs(): ReadonlyArray<RightSidebarPluginTab> {
   return [...tabs.values()]
 }
 
-/** The kinds of document tabs that web plugins add to the right sidebar. */
 export function rightSidebarDocumentKinds(): ReadonlyArray<RightSidebarDocumentKind> {
   return [...documentKinds.values()]
 }
 
-/** The tabs that go before Smith's own tools, in order. */
 export function leadingPluginTabIds() {
   return rightSidebarPluginTabs().flatMap((tab) => (tab.leading ? tab.id : []))
 }
 
-/** Load the code of the lazy tabs. */
 export function preloadPluginTabs() {
   return Promise.all(
     rightSidebarPluginTabs().map(async (tab) => tab.preload?.())
   )
 }
 
-/** The tab that the sidebar of the phone shows when no other tab does. */
 export function phoneHomeTab(): RightSidebarTabValue {
   return rightSidebarPluginTabs().find((tab) => tab.fixedOnPhone)?.id ?? "files"
 }

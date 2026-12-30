@@ -67,7 +67,6 @@ export type AppShellAgentContentProps = {
   onCreateAgent: (cwdOverride?: string) => void
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
   onUnloadHistory: (start: ConversationItem) => void
-  /** Load the first page before a jump to the first message needs it. */
   onPrefetchHistoryHead: () => void
   onOpenAddProjectDialog: () => void
   agentStore: SmithStore<AgentState>
@@ -76,14 +75,8 @@ export type AppShellAgentContentProps = {
   workingStateStore: SmithStore<AppShellWorkingState | null>
 }
 
-/** 48 px with the chip, 16 px without it (`--conversation-bottom`). */
 const CHIP_SPACE_PX = 32
 
-/**
- * Leaves space at the end of the conversation for the chip, so it does not
- * cover the last line. The end stays in view when the chip comes: the scroller
- * does not follow a change of padding.
- */
 function useChipSpace(
   rootRef: React.RefObject<HTMLElement | null>,
   hasChip: boolean
@@ -95,7 +88,6 @@ function useChipSpace(
     )
     if (!viewport) return
     const end = viewport.scrollHeight - viewport.clientHeight
-    // The view can be some pixels from the end while content still loads.
     if (end - viewport.scrollTop <= CHIP_SPACE_PX + 8) viewport.scrollTop = end
   }, [rootRef, hasChip])
 }
@@ -163,7 +155,6 @@ export function AppShellAgentContent({
     return (
       <div
         {...fileDrop.handlers}
-        // The composer is where it stays after the first message.
         className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
       >
         <NewAgentGreeting
@@ -202,7 +193,6 @@ export function AppShellAgentContent({
       data-smith-agent-content="true"
       className={cn(
         "relative flex min-h-0 flex-1 flex-col",
-        // Keeps the last line clear of the chip.
         hasChip && "[--conversation-bottom:48px]"
       )}
       ref={rootRef}
@@ -231,25 +221,19 @@ export function AppShellAgentContent({
         </UserMessageActionsContext.Provider>
 
         {toolRenderContext.agentId ? (
-          // They float over the end of the messages and take no space, left of
-          // the jump buttons.
           <div className="pointer-events-none relative z-10 h-0 shrink-0">
             <div
               className={cn(
                 "absolute bottom-2 flex gap-2 *:pointer-events-auto",
-                // It starts where the composer does. Without space for both,
-                // the waiting card is above.
                 hasChip
                   ? "right-16 left-[max(1rem,calc(50%-40ch))] flex-wrap-reverse"
                   : "inset-x-16 justify-center"
               )}
             >
               {hasChip ? (
-                // These two stay on one line: the second gets shorter.
                 <div className="flex max-w-full min-w-0 gap-2">
                   {hasSubagents ? (
                     <SubagentsButton
-                      // An open popup closes when another agent shows.
                       key={toolRenderContext.agentId}
                       agentId={toolRenderContext.agentId}
                       viewerContextId={viewerContextId}
@@ -282,15 +266,9 @@ export function AppShellAgentContent({
   )
 }
 
-/**
- * Files dropped anywhere on the conversation go to the composer. The
- * composer's own drop target handles a drop on it first.
- */
 function useConversationFileDrop(
   composerPanelRef: React.RefObject<ComposerPanelHandle | null>
 ) {
-  // Counts nested dragenter and dragleave events, so the overlay does not
-  // flicker when the pointer moves over child elements.
   const depthRef = React.useRef(0)
   const [dragging, setDragging] = React.useState(false)
   const reset = () => {

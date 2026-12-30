@@ -1,9 +1,3 @@
-/**
- * The writes of the pull requests in the GitHub tab: hand a pull request
- * to an agent, the draft review with its line comments (kept in this
- * browser until it is sent), and a POST helper that loads the pull request
- * again after a write.
- */
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -20,13 +14,8 @@ import { safeLocalStorageGetItem, safeLocalStorageSetItem } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
-/** The most failed checks whose logs go into a Fix CI prompt. */
 const MAX_LOGS = 5
 
-// ---------------------------------------------------------------------------
-// Writes
-
-/** POST to a pull request route; then load the pull request and lists again. */
 export function usePrPost(viewerContextId: string, cwd: string) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -51,7 +40,6 @@ export function usePrPost(viewerContextId: string, cwd: string) {
         queryClient.invalidateQueries({
           queryKey: ["smith", "gh-branch-prs", viewerContextId],
         }),
-        // The repository holds the open counts of the segment control.
         queryClient.invalidateQueries({
           queryKey: smithQueryKeys.ghRepo(viewerContextId, cwd),
         }),
@@ -60,9 +48,6 @@ export function usePrPost(viewerContextId: string, cwd: string) {
   )
   return { post, refresh, machineId }
 }
-
-// ---------------------------------------------------------------------------
-// Hand to an agent
 
 export type HandOffKind = "fix-ci" | "address" | "review" | "ask"
 
@@ -161,10 +146,6 @@ export function askPrompt(pr: ShownPr, question: string) {
   ].join("\n")
 }
 
-/**
- * The agent that a hand-off goes to: the server looks at worktrees and at
- * the branches that agent folders have checked out.
- */
 export function useHandOffAgent({
   viewerContextId,
   cwd,
@@ -201,10 +182,6 @@ export function useHandOffAgent({
   return query.data?.[0]
 }
 
-/**
- * Send a pull request to the agent on its branch, or start an agent in a
- * new worktree on the branch. Then open that agent.
- */
 export function useHandOff(viewerContextId: string, cwd: string) {
   const { post, machineId } = usePrPost(viewerContextId, cwd)
   const queryClient = useQueryClient()
@@ -255,8 +232,6 @@ export function useHandOff(viewerContextId: string, cwd: string) {
         {
           number: pr.number,
           message,
-          // A new agent that fixes CI or addresses comments hears of the
-          // next failure or comment (server github-watch.ts).
           wake: kind === "fix-ci" || kind === "address",
           ...(input.agentId ? { agentId: input.agentId } : {}),
         }
@@ -277,9 +252,6 @@ export function useHandOff(viewerContextId: string, cwd: string) {
       toast.error(getErrorMessage(error, "Could not hand the PR to an agent")),
   })
 }
-
-// ---------------------------------------------------------------------------
-// The draft review
 
 export type DraftComment = {
   id: string
@@ -309,11 +281,6 @@ function readDraft(key: string): ReviewDraft {
   }
 }
 
-/**
- * The review of a pull request that is not sent yet: its text and line
- * comments. It stays in this browser (local storage) until it is sent or
- * discarded, also after a reload.
- */
 export function useReviewDraft(cwd: string, number: number) {
   const machineId = useMachineId()
   const key = `smith.github.reviewDraft:${machineId}:${cwd}:${number}`

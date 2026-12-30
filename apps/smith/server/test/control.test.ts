@@ -1,9 +1,3 @@
-/**
- * The MCP server and the `agent` command, end to end: a Smith server with a
- * fake OpenAI-compatible model, which answers `echo: <the last user text>`.
- * A message with SLOW gets its answer only when the test calls
- * `releaseSlow()`, so a wait with a short timeout ends before the answer.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -30,13 +24,10 @@ function lastUserText(body: {
     .join("")
 }
 
-/** An OpenAI-compatible chat completions server that streams one answer. */
 async function fakeModel(): Promise<{
   server: Server
-  /** Let one SLOW answer finish, now or when it comes. */
   releaseSlow: () => void
 }> {
-  // One token for each releaseSlow(); a SLOW answer takes one, or waits.
   let tokens = 0
   const held: Array<() => void> = []
   const releaseSlow = () => {
@@ -144,7 +135,6 @@ async function startSmith(data: string, modelPort: number) {
   }
 }
 
-/** Run `smith-server agent …`; stdin is `input`. */
 function cli(
   data: string,
   env: NodeJS.ProcessEnv,
@@ -191,7 +181,6 @@ void test("the agent command parses arguments and states", () => {
     busy: false,
     needsInput: false,
   }
-  // Older servers send no state.
   assert.equal(stateOf({ ...base, idle: true, answer: "hi" }), "done")
   assert.equal(stateOf({ ...base, idle: false }), "working")
   assert.equal(stateOf({ ...base, idle: true, waiting: "job x" }), "waiting")
@@ -249,7 +238,6 @@ void test("the MCP server and the agent command start, message, and wait for age
       }
     }
 
-    // The protocol.
     const init = await rpc("initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -284,7 +272,6 @@ void test("the MCP server and the agent command start, message, and wait for age
       "wait_for_agent",
       "stop_agent",
     ])
-    // A browser page on another site cannot call it.
     assert.equal(
       (
         await fetch(`${smith.url}/mcp`, {
@@ -299,7 +286,6 @@ void test("the MCP server and the agent command start, message, and wait for age
       403
     )
 
-    // Start an agent and wait for its answer.
     const started = await call("start_agent", {
       goal: "hello from mcp",
       cwd: project,
@@ -313,13 +299,11 @@ void test("the MCP server and the agent command start, message, and wait for age
     const id = String(started.structuredContent?.id)
     assert.match(id, /^s\d+$/)
 
-    // The agent's project shows in the sidebar.
     const sidebar = (await (
       await fetch(`${smith.url}/api/sidebar-state`)
     ).json()) as { projects: string[] }
     assert.ok(sidebar.projects.length === 1, JSON.stringify(sidebar))
 
-    // A message, with the answer to that message.
     const sent = await call("send_message", {
       id,
       message: "second",
@@ -336,7 +320,6 @@ void test("the MCP server and the agent command start, message, and wait for age
     const unknownMachine = await call("list_agents", { machine: "nowhere" })
     assert.equal(unknownMachine.isError, true)
 
-    // A wait that ends before the answer; then the answer.
     const slow = await call("send_message", {
       id,
       message: "SLOW one",
@@ -349,7 +332,6 @@ void test("the MCP server and the agent command start, message, and wait for age
     assert.equal(waited.structuredContent?.state, "done")
     assert.equal(waited.structuredContent?.answer, "echo: SLOW one")
 
-    // Search finds the agent by its messages, and reads around a hit.
     const found = await call("search_agents", { query: "hello mcp" })
     const matches = found.structuredContent?.agents as Array<{
       agentId: string
@@ -365,7 +347,6 @@ void test("the MCP server and the agent command start, message, and wait for age
     const none = await call("search_agents", { query: "zebrafish" })
     assert.match(none.content[0]!.text, /No agent has messages/)
 
-    // The command.
     const env = smith.env
     const start = await cli(data, env, [
       "agent",
@@ -482,7 +463,6 @@ void test("a wait on an agent that waits in ask_user shows its question", () => 
   assert.match(full, /Open question \(ask_user, choice\):\nShip it\?/)
   assert.match(full, /- Yes — Now\n- Later/)
   assert.match(full, /Another answer is also allowed/)
-  // An older server sends only the prompt and the labels.
   const old = formatWaitResult("s1", {
     ...base,
     question: { id: "c1", prompt: "Ship it?", options: ["Yes", "Later"] },

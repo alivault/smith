@@ -1,29 +1,17 @@
-/**
- * The Linear settings of the hub, in `<data>/linear.json` (mode 0600): the
- * OAuth app of the user (client ID and secret), the webhook signing secret,
- * the tokens of the app user, the workspace, and the mappings from Linear
- * teams and projects to Smith projects. The secrets and tokens never go to
- * the web client: `publicStatus` in `linear-routes.ts` leaves them out.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
-/** A Linear team or project, and the Smith project that its issues use. */
 export type LinearMapping = {
   kind: "team" | "project"
-  /** The ID of the Linear team or project. */
   id: string
-  /** Its name, to show. */
   name: string
   machineId: string
-  /** The project folder on that machine. */
   cwd: string
 }
 
 export type LinearTokens = {
   accessToken: string
   refreshToken?: string
-  /** Milliseconds since the epoch. */
   expiresAt: number
   scope?: string
 }
@@ -31,21 +19,14 @@ export type LinearTokens = {
 export type LinearConfig = {
   clientId?: string
   clientSecret?: string
-  /** The signing secret of the app's webhook. */
   webhookSecret?: string
-  /** The port of the webhook listener on this machine. */
   webhookPort?: number
-  /** The HTTPS port of Tailscale Funnel: 443, 8443, or 10000. */
   funnelPort?: number
-  /** The redirect URL of the last install; the code exchange needs it. */
   redirectUrl?: string
-  /** The origin of the hub that the user connected from, for links. */
   hubUrl?: string
   tokens?: LinearTokens
   workspace?: { id: string; name: string; urlKey: string }
-  /** The app user: Smith in the workspace. */
   appUser?: { id: string; name: string }
-  /** The Linear user of the person who uses Smith ("My issues"). */
   me?: { id: string; name: string }
   mappings: LinearMapping[]
 }
@@ -79,7 +60,6 @@ export class LinearStore {
     return this.#data
   }
 
-  /** Change some fields; `undefined` removes a field. */
   update(patch: Partial<LinearConfig>) {
     const next: Record<string, unknown> = { ...this.#data }
     for (const [key, value] of Object.entries(patch)) {
@@ -113,10 +93,6 @@ export class LinearStore {
   }
 }
 
-/**
- * The Smith project of an issue: the mapping of its Linear project, else
- * the mapping of its team.
- */
 export function mappingFor(
   mappings: readonly LinearMapping[],
   issue: { team?: { id: string } | null; project?: { id: string } | null }
@@ -137,7 +113,6 @@ export function mappingFor(
   )
 }
 
-/** Clean mappings from a request; throws on a bad entry. */
 export function parseMappings(value: unknown): LinearMapping[] {
   if (!Array.isArray(value)) throw new Error("mappings must be a list")
   const seen = new Set<string>()

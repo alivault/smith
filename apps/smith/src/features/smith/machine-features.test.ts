@@ -8,7 +8,6 @@ import {
 } from "@/features/smith/machine-store"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 
-/** Whether the views show: Git, and a plugin that always was one. */
 const shows = (features: Array<string> | undefined) => ({
   git: hasServerFeature(features, GIT_FEATURE, GIT_FEATURE_MARKER),
   todo: hasServerFeature(features, "todo"),
@@ -24,7 +23,6 @@ describe("hasServerFeature", () => {
   })
 
   test("a server before the plugin has the git views", () => {
-    // 3.2.16: git features without a plugin. Before that: no plugins.
     expect(shows(["git-status", "git-history", "todo"])).toEqual({
       git: true,
       todo: true,
@@ -56,7 +54,6 @@ describe("featuresOf", () => {
     const start = { loaded: false, machines: [] }
     expect(featuresOf(start, last, LOCAL_MACHINE_ID)).toEqual(["git-plugin"])
     expect(featuresOf(start, {}, LOCAL_MACHINE_ID)).toBeUndefined()
-    // A remote machine that connects does not know its features yet.
     const connecting = { loaded: true, machines: [machine("far")] }
     expect(featuresOf(connecting, last, "far")).toEqual(["git"])
   })

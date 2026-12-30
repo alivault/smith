@@ -1,9 +1,3 @@
-/**
- * Small helpers shared by Smith's core and its first-party features.
- *
- * Plugin-facing code reaches these through `plugins/toolkit.ts`, which keeps
- * the plugin boundary explicit.
- */
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
@@ -15,7 +9,6 @@ import type {
   ToolExecutionResult,
 } from "@earendil-works/pi-durable"
 
-/** A tool result with one text item. */
 export function textResult(
   text: string,
   extra: Omit<ToolExecutionResult, "output"> = {}
@@ -30,17 +23,12 @@ export function errorResult(text: string, details?: JsonValue) {
   })
 }
 
-/** JSON-safe copy of a value, for documents and details. */
 export function json<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
 const POSIX_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"])
 
-/**
- * A shell for commands that models write: the user's shell when it speaks
- * POSIX sh, otherwise bash (fish, nushell, and others do not).
- */
 export function posixShell(preferred = process.env.SHELL) {
   const name = preferred?.split("/").pop() ?? ""
   if (preferred && POSIX_SHELLS.has(name)) return preferred
@@ -49,7 +37,6 @@ export function posixShell(preferred = process.env.SHELL) {
   return "/bin/sh"
 }
 
-/** The working directory of the calling conversation. */
 export async function cwdOf(api: ToolExecutionApi, context: Context) {
   const agentState = await api.agent(context)
   return agentState.cwd ?? api.env?.cwd ?? homedir()
@@ -60,14 +47,9 @@ export type CommandResult = {
   stdout: string
   stderr: string
   timedOut: boolean
-  /** Output was cut at `maxBytes`. */
   truncated: boolean
 }
 
-/**
- * Run a program without a shell (an argv array) or with the user's shell (a
- * string). Output is kept up to `maxBytes` for each stream.
- */
 export function runCommand(
   command: string | readonly string[],
   options: {
@@ -141,7 +123,6 @@ const UNIT_MS: Record<string, number> = {
   w: 604_800_000,
 }
 
-/** Parse `90s`, `20m`, `1h30m`, `2d`, or a plain number of seconds. */
 export function parseDuration(value: string | number): number | undefined {
   if (typeof value === "number")
     return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined
@@ -172,13 +153,11 @@ export function formatDuration(ms: number) {
   return `${Math.round(hours / 24)}d`
 }
 
-/** Text cut to `limit` characters, with a note of what was cut. */
 export function clip(text: string, limit: number) {
   if (text.length <= limit) return text
   return `${text.slice(0, limit)}\n… (${text.length - limit} more characters)`
 }
 
-/** The last `lines` lines of text. */
 export function tail(text: string, lines: number) {
   const all = text.split("\n")
   return all.length <= lines ? text : all.slice(-lines).join("\n")

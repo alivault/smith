@@ -64,7 +64,6 @@ async function eventually<T>(
   throw new Error("Timed out")
 }
 
-/** The texts of the user entries of a conversation. */
 async function userEntries(conversation: Conversation) {
   const context = await conversation.context(ctx)
   return context.entries
@@ -72,7 +71,6 @@ async function userEntries(conversation: Conversation) {
     .map((entry) => userTexts((entry.model ?? []) as Message[]).join("\n"))
 }
 
-/** Bind a host with stub agents. */
 function bindHost(host: HostBridge, harness: Harness, dataDir: string) {
   host.bind({
     agents: {
@@ -93,7 +91,6 @@ function extensions(host: HostBridge) {
   return [createScheduleExtension(time), createWatchExtension(time)]
 }
 
-/** A script that calls one tool for the first prompt, and answers text after it. */
 function callOnce(
   name: string,
   args: Record<string, unknown>,
@@ -142,7 +139,6 @@ void test("timer times: first fire, repeats, and cron", () => {
   assert.throws(() => firstFire({ in: "soon" }, now), /Not a duration/)
   assert.throws(() => firstFire({ cron: "nope" }, now), /Not a cron/)
   const input = { message: "", label: "", at: now, everyMs: 60_000 }
-  // The next run counts from now, not from the missed time.
   assert.equal(nextFire(input, 1, now + 3_600_000), now + 3_660_000)
   assert.equal(nextFire({ ...input, maxRuns: 1 }, 1, now), undefined)
   const cron = nextFire(
@@ -219,7 +215,6 @@ void test("a timer fires and wakes the agent with its message", async () => {
   try {
     const conversation = await start(harness, dir)
     const item = await itemWith(harness, conversation.id, () => true)
-    // On a slow machine the 1 s timer can fire before the first look.
     assert.ok(["pending", "done"].includes(item.status), item.status)
     assert.equal(item.kind, "timer")
     const done = await itemWith(
@@ -270,7 +265,6 @@ void test("a timer that came due while the server was down fires once", async ()
   } finally {
     await harness.close(ctx)
   }
-  // The server is down for two hours.
   clock.advance(2 * 3_600_000)
   harness = await open()
   try {
@@ -315,7 +309,6 @@ void test("a repeating timer runs once after a long downtime, then from now", as
   } finally {
     await harness.close(ctx)
   }
-  // Down for a day: 144 missed runs.
   clock.advance(24 * 3_600_000)
   harness = await open()
   try {
@@ -328,14 +321,12 @@ void test("a repeating timer runs once after a long downtime, then from now", as
       "the next run is 10m after the run that fired"
     )
     await conversation.waitForIdle(ctx)
-    // Give a flood a chance to show.
     await new Promise((done) => setTimeout(done, 300))
     const users = await userEntries(conversation)
     assert.equal(
       users.filter((text) => text.startsWith("[Timer, run")).length,
       1
     )
-    // The next run comes 10 minutes later.
     clock.advance(600_000)
     await itemWith(harness, id, (entry) => entry.runs === 2)
     await cancelConversationTimers(harness, id, ctx)
@@ -368,7 +359,6 @@ void test("a command watch wakes the agent when the command succeeds", async () 
   bindHost(host, harness, dir)
   try {
     const conversation = await start(harness, dir)
-    // The first check runs at once and fails.
     const first = await itemWith(harness, conversation.id, (item) =>
       Boolean(item.lastOutput)
     )

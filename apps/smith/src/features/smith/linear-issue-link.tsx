@@ -1,12 +1,3 @@
-/**
- * Links to Linear issues: in Markdown (identifiers such as `ABC-123` of the
- * workspace's teams, and Linear issue URLs) and in the agent header (the
- * ticket chip of an agent that works on an issue). A hover card shows the
- * title, the status, and the assignee.
- *
- * The team keys come from the hub one time per page (`/api/linear/keys`),
- * in a small store, so the Markdown renderer needs no query per message.
- */
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { TicketIcon } from "lucide-react"
@@ -36,7 +27,6 @@ let loadedAt = 0
 const listeners = new Set<() => void>()
 const KEYS_TTL_MS = 10 * 60_000
 
-/** Load the team keys again, for example after a new connection. */
 export function refreshLinearKeys() {
   loading = fetchJson<{ ok: true } & LinearKeys>(linearUrl("keys", "default"))
     .then(
@@ -61,7 +51,6 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-/** The team keys and the workspace URL key; empty until they load. */
 export function useLinearLinkKeys() {
   return React.useSyncExternalStore(
     subscribe,
@@ -116,7 +105,6 @@ function IssueCard({ identifier }: { identifier: string }) {
   )
 }
 
-/** A link to a Linear issue, with its card on hover. */
 export function LinearIssueAnchor({
   identifier,
   href,
@@ -152,7 +140,6 @@ export function LinearIssueAnchor({
   )
 }
 
-/** The ticket chip of the agent header: the agent's Linear issue. */
 export function HeaderLinearChip({
   viewerContextId,
   agentId,

@@ -1,11 +1,3 @@
-/**
- * The git that Smith needs also without the Git plugin, through the `git`
- * command: the status of a folder (the branch in the header), its branches,
- * and the switch to another branch (a new agent). The diffs, the history and
- * the other changes are in the plugin (`plugins/builtin/git`), which uses the
- * helpers of this file. Watched repositories are polled each second and
- * report `git_changed` events when HEAD or the work tree changes.
- */
 import { execFile } from "node:child_process"
 import { isAbsolute } from "node:path"
 
@@ -19,12 +11,10 @@ export type GitOutput = { stdout: string; stderr: string }
 
 const cache = new Map<string, { expiresAt: number; value: unknown }>()
 
-/** The next reads run git again: Smith or somebody else changed a repository. */
 export function clearGitCache() {
   cache.clear()
 }
 
-/** One answer for the requests of a moment, by key. */
 export async function cachedGit<T>(
   key: string,
   load: () => Promise<T | undefined>
@@ -237,7 +227,6 @@ export async function branches(cwd: string) {
   return { localBranches, remoteBranches }
 }
 
-/** The answer of `/api/git-changes` for a folder without a repository. */
 export const NO_CHANGES = {
   files: null,
   localBranches: null,
@@ -249,7 +238,6 @@ export const NO_CHANGES = {
   unpushedCommitHashes: null,
 }
 
-/** `/api/git-changes` with `gitScope=branches`: the other lists are empty. */
 export async function branchChanges(cwd: string) {
   if (!(await insideWorkTree(cwd))) return NO_CHANGES
   return (
@@ -282,7 +270,6 @@ export async function checkout(
   return output
 }
 
-/** Polls watched repositories and reports changes. */
 export class GitWatcher {
   readonly #hub: EventHub
   readonly #watched = new Map<string, { signature: string; lastUsed: number }>()
@@ -306,7 +293,6 @@ export class GitWatcher {
     this.#polling = true
     try {
       for (const [cwd, watched] of this.#watched) {
-        // Stop polling repositories no client asked about for ten minutes.
         if (Date.now() - watched.lastUsed > 10 * 60_000) {
           this.#watched.delete(cwd)
           continue
@@ -332,7 +318,6 @@ export class GitWatcher {
     }
   }
 
-  /** Report a change Smith made itself, at once. */
   mutated(cwd: string) {
     clearGitCache()
     this.#hub.push({
@@ -349,9 +334,6 @@ export class GitWatcher {
   }
 }
 
-// One status call gives HEAD (`branch.oid`), the upstream and the ahead and
-// behind counts (`branch.ab`, which changes after a push or a fetch), and the
-// changed and untracked files.
 async function signatureOf(cwd: string) {
   const status = await gitAllowFailure(
     cwd,

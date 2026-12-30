@@ -39,10 +39,6 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-/**
- * Deletes one entry (`id`) or all of them, and shows it at once. A failed
- * delete comes back with the next read.
- */
 function useScratchDelete(viewerContextId: string, agentId: string) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()

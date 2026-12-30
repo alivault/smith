@@ -1,8 +1,3 @@
-/**
- * Provider sign-in and API keys, on Pi's own credential store (`auth.json`),
- * and provider quota for the usage indicator. Login flows ask the browser for
- * input through UI requests.
- */
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -48,7 +43,6 @@ export type UiResponse = {
   cancelled?: boolean
 }
 
-/** Requests the browser answers with `/api/ui/:id`. */
 export class UiRequests {
   readonly #hub: EventHub
   readonly #pending = new Map<
@@ -93,7 +87,6 @@ export class UiRequests {
     pending.resolve(response)
   }
 
-  /** Cancels a request and closes its dialog in the browser. */
   dismiss(contextId: string | undefined, id: string) {
     const pending = this.#pending.get(id)
     if (pending) {
@@ -120,13 +113,10 @@ type UsageWindow = {
   label: string
   usedPercent: number
   resetsIn?: string
-  /** How much of the window passed: the pace marker on its bar. */
   elapsedPercent?: number
-  /** A limit for one model only, for example "Fable". */
   model?: string
 }
 
-/** A limit of `limits` in Anthropic's usage answer. */
 type AnthropicLimit = {
   kind?: string
   percent?: number
@@ -140,7 +130,6 @@ export class Auth {
   readonly #ui: UiRequests
   readonly #authPath: string
   readonly #activeLogins = new Map<string, AbortController>()
-  /** The last usage answer of each provider, and when it was asked for. */
   readonly #usageCache = new Map<string, { at: number; value: unknown }>()
 
   constructor(models: ModelRuntime, ui: UiRequests, agentDir: string) {
@@ -260,16 +249,12 @@ export class Auth {
     const abort = new AbortController()
     this.#activeLogins.set(provider, abort)
     const title = `Log in to ${oauth.name}`
-    // The login can end while its dialogs are still open, for example when
-    // the provider redirects back to the callback server. Close them then.
     const requestIds: string[] = []
     const ask = (payload: Record<string, unknown>, waitForResponse = true) => {
       const id = crypto.randomUUID()
       if (waitForResponse) requestIds.push(id)
       return this.#ui.request(contextId, payload, waitForResponse, id)
     }
-    // One toast for the login: each progress message replaces the last, and
-    // the browser replaces the last one with the result.
     const toastId = `auth:${provider}`
     let manualInput: Promise<UiResponse> | undefined
     try {
@@ -409,18 +394,10 @@ export class Auth {
             : {}),
         }
       }
-    } catch {
-      // Ignore malformed external credential files.
-    }
+    } catch {}
     return undefined
   }
 
-  /**
-   * The usage JSON of a provider. The usage endpoints rate limit (HTTP 429)
-   * when they are asked often, for example each time the agent menu opens on
-   * each machine. So ask at most one time a minute, and keep the last good
-   * answer when a request fails.
-   */
   async #usageJson(
     provider: string,
     request: () => Promise<Response | undefined>
@@ -466,7 +443,6 @@ export class Auth {
         const seconds = label === "5h" ? 5 * 3600 : 7 * 24 * 3600
         windows.push({
           label,
-          // Anthropic sends a percent (0 to 100), also when it is 1 or less.
           usedPercent: clampPercent(usage.utilization),
           ...(usage.resets_at
             ? {
@@ -476,8 +452,6 @@ export class Auth {
             : {}),
         })
       }
-      // Limits for one model (for example a weekly limit of "Fable"), next
-      // to the limits of all models above.
       for (const limit of Array.isArray(value.limits) ? value.limits : []) {
         const model = limit.scope?.model?.display_name?.trim()
         const percent = limit.percent_precise ?? limit.percent
@@ -548,7 +522,6 @@ export class Auth {
   }
 }
 
-/** How long a usage answer is used before the provider is asked again. */
 const USAGE_CACHE_MS = 60_000
 
 type CodexWindow = {
@@ -576,7 +549,6 @@ function formatResetTime(value: string | number) {
   return remainingHours ? `${days}d ${remainingHours}h` : `${days}d`
 }
 
-/** The part of a usage window that passed, from its reset time. */
 function elapsedPercent(resetAt: string | number, windowSeconds: number) {
   const reset = new Date(
     typeof resetAt === "number" ? resetAt * 1000 : resetAt

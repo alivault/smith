@@ -73,7 +73,6 @@ test("the Git plugin adds Changes, History and the commit diffs", () => {
   expect([changes?.title, history?.title]).toEqual(["Changes", "History"])
   const kinds = rightSidebarDocumentKinds()
   expect(kinds.map(({ kind }) => kind)).toEqual([GIT_COMMIT_DIFF_KIND])
-  // All of them show on a server that is older than the plugin.
   for (const view of [changes, history, ...kinds])
     expect(view).toMatchObject({ feature: "git", featureMarker: "git-plugin" })
 })

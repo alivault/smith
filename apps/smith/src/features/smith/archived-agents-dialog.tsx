@@ -54,27 +54,20 @@ function formatArchivedAt(value?: string) {
   return Number.isNaN(date.getTime()) ? "" : archivedDateFormat.format(date)
 }
 
-/** The rows that show at first, and that "Show more" adds: a machine can have
- * more than a thousand archived agents. The search finds all of them. */
 const PAGE_SIZE = 50
-/** The item that shows more rows. Not the ID of an agent. */
 const MORE = "show-more"
 
-/** The jobs of an archived agent that still run (or wait for input). */
 function runningJobs(agent: ArchivedAgentEntry): Array<AgentJob> {
   return (agent.jobs ?? []).filter((job) => job.state !== "failed")
 }
 
-/** What the dialog shows first, for example from the sidebar. */
 export type ArchivedAgentsView = { project?: string; jobs?: boolean }
 
 type ArchivedAgentsDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   viewerContextId: string
-  /** Show only the agents with running jobs, or of one project. */
   initialView?: ArchivedAgentsView
-  /** Called after a restore, so the sidebar can show the project. */
   onRestored?: (result: RestoreAgentData) => void
 }
 
@@ -121,7 +114,6 @@ export function ArchivedAgentsDialog({
       ),
     enabled: open && Boolean(viewerContextId),
     staleTime: 0,
-    // Jobs end while the dialog is open: read their state again.
     refetchInterval: (query) =>
       query.state.data?.agents.some((agent) => runningJobs(agent).length > 0)
         ? 3000
@@ -168,7 +160,6 @@ export function ArchivedAgentsDialog({
         }
       ),
     onSuccess: async (result, { next }) => {
-      // The restored agent leaves the list: go on at its neighbor.
       setSelected(next)
       onRestored?.(result)
       await Promise.all([
@@ -207,7 +198,6 @@ export function ArchivedAgentsDialog({
     (agent) => runningJobs(agent).length > 0
   ).length
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean)
-  // Agents with running jobs first: they still use the machine.
   const visibleAgents = agents
     .filter(
       (agent) =>
@@ -314,7 +304,6 @@ export function ArchivedAgentsDialog({
                             disabled={stopping.has(job.id)}
                             onKeyDown={keepEnter}
                             onClick={(event) => {
-                              // Not a click on the row, which restores.
                               event.stopPropagation()
                               void stopJob(agent, job)
                             }}
@@ -331,8 +320,6 @@ export function ArchivedAgentsDialog({
                   </ul>
                 ) : null}
               </div>
-              {/* What a click or Enter does. A touch screen has no highlight
-                  to follow, so there each row says it. */}
               <span
                 data-slot="command-shortcut"
                 className={cn(
@@ -355,7 +342,6 @@ export function ArchivedAgentsDialog({
           <CommandItem
             value={MORE}
             onSelect={() => {
-              // Go on at the first new row.
               setSelected(visibleAgents[limit]?.id ?? "")
               setLimit(limit + PAGE_SIZE)
             }}
@@ -375,7 +361,6 @@ export function ArchivedAgentsDialog({
       value={highlighted}
       onValueChange={setSelected}
       onKeyDown={(event) => {
-        // The list stays open: a held Enter would restore agent after agent.
         if (event.key === "Enter" && event.repeat) event.preventDefault()
       }}
     >
@@ -483,7 +468,6 @@ export function ArchivedAgentsDialog({
   )
 }
 
-/** Enter on a button in the list presses it, and does not restore the row. */
 function keepEnter(event: React.KeyboardEvent) {
   if (event.key === "Enter") event.stopPropagation()
 }

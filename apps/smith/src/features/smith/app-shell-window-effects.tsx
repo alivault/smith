@@ -36,7 +36,6 @@ function playSoundOf(event: AgentDoneEvent) {
   )
 }
 
-/** The desktop notification for a finished agent. */
 function showDoneNotice(
   event: AgentDoneEvent,
   machineId: string,
@@ -47,7 +46,6 @@ function showDoneNotice(
   void showDesktopNotice({
     title,
     body,
-    // The tag of the hub's push. It sends none for a compaction.
     tag:
       agentId && event.reason === "agent"
         ? `done-${machine}${agentId}`
@@ -59,16 +57,6 @@ function showDoneNotice(
   })
 }
 
-/**
- * What the agents of the shown machine do, for one symbol in front of the
- * window title. The most urgent state wins:
- * - "question" (❓): an agent waits for the user's answer. Only this needs
- *   the user, so it shows also while other agents work.
- * - "working": no symbol while an agent runs a turn.
- * - "waiting" (⏳): an agent waits on a job, a timer, or a watch, and no
- *   agent works: work continues later by itself.
- * - "idle": no symbol.
- */
 export type TitleActivity = "question" | "working" | "waiting" | "idle"
 
 export function titleActivity(
@@ -166,7 +154,6 @@ export function AppShellWindowEffectsHost({
       }),
       agentCwd: agentState.cwd,
       agentName: agentState.agentName,
-      // A question to the user keeps the turn open, but the agent waits.
       agentQuestion: Boolean(agentState.uiRequest),
       agentWorking: agentState.streaming && !agentState.uiRequest,
       firstMessage: agentState.firstMessage,
@@ -256,8 +243,6 @@ function AppShellWindowEffects({
   const sidebarUnreadVersion = useSelector(sidebarStore, (snapshot) =>
     snapshot.derived.sidebarAgents
       .flatMap((agent) => {
-        // Count only what the sidebar shows as unread: its row shows one
-        // state, and a question, work, or a wait hides the unread dot.
         if (
           !agent.unread ||
           agent.needsInput ||
@@ -271,7 +256,6 @@ function AppShellWindowEffects({
       .sort()
       .join("\n")
   )
-  // The open agent's own state counts too, so its symbol changes at once.
   const activity = useSelector(sidebarStore, (snapshot) =>
     titleActivity(snapshot.derived.sidebarAgents, {
       question: currentAgentQuestion,
@@ -346,7 +330,6 @@ function AppShellWindowEffects({
       consumedIds.push(event.id)
       if (processedAgentDoneEventIdsRef.current.has(event.id)) continue
       processedAgentDoneEventIdsRef.current.add(event.id)
-      // The agent goes on when its timer, watch, or job fires.
       if (event.waiting) continue
 
       const key = agentNotificationKey({

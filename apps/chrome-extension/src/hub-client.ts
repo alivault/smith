@@ -1,16 +1,3 @@
-/**
- * The connection of the extension to the Smith hub: one WebSocket that
- * reconnects, the pairing, and the shared tabs.
- *
- * Each shared tab is a share. A share waits for an agent (`target` null:
- * the next agent that asks), or goes at once to an agent that asked. When
- * the hub says `bound`, a `TabSession` relays CDP for the tab. The share
- * ends when the user stops it, closes the tab or Chrome's debugging bar,
- * or when Smith ends it (Stop in the web, or the agent let go).
- *
- * Chrome is behind `DebuggerApi` and `SocketFactory`, so tests run this
- * file in Node.
- */
 import {
   CLOSE_UNPAIRED,
   hubSocketUrl,
@@ -39,7 +26,6 @@ import {
   type RemoteApi,
 } from "./remote-tabs.ts"
 
-/** The part of the browser `WebSocket` that this file uses. */
 export interface SocketLike {
   readonly readyState: number
   send(data: string): void
@@ -56,7 +42,6 @@ export type StoredConfig = {
   hubUrl?: string
   token?: string
   extensionId?: string
-  /** Absent: off. Otherwise SHA-256 hashes of paired device tokens. */
   remoteDevices?: string[]
   name?: string
 }
@@ -77,9 +62,7 @@ export type ShareStatus = {
   shareId: string
   tabId: number
   tab: TabInfo
-  /** The agent that drives the tab. */
   agent?: AgentRef
-  /** The agent that the tab waits for; null: any agent. */
   waitingFor?: RequestKey | null
 }
 
@@ -93,7 +76,6 @@ export type ClientStatus = {
   codeExpires?: number
   requests: TabRequest[]
   shares: ShareStatus[]
-  /** Why the last share ended. */
   notice?: string
 }
 
@@ -155,7 +137,6 @@ export class HubClient {
     this.#version = options.version ?? "0"
   }
 
-  /** Read the stored hub and token, and connect when there are both. */
   async start() {
     this.#config = await this.#store.get()
     if (this.#config.hubUrl && this.#config.token) this.#connect()
@@ -203,10 +184,6 @@ export class HubClient {
     this.#changed()
   }
 
-  /**
-   * Pair with a hub: the code comes from Settings → Browser extension.
-   * Resolves when the hub gave a token.
-   */
   pair(hubUrl: string, code: string, name: string) {
     this.#pairing?.reject(new Error("Another pairing started"))
     this.#closeSocket()
@@ -221,7 +198,6 @@ export class HubClient {
     })
   }
 
-  /** Forget the hub and its token. */
   async forget() {
     this.#closeSocket()
     this.#config = {}
@@ -229,13 +205,11 @@ export class HubClient {
     this.#setState("unconfigured")
   }
 
-  /** Close the connection and do not connect again. */
   stop() {
     this.#stopped = true
     this.#closeSocket()
   }
 
-  /** Connect again now, for example from the options page. */
   reconnect() {
     if (!this.#config.hubUrl || !this.#config.token) return
     this.#failures = 0
@@ -256,7 +230,6 @@ export class HubClient {
       return
     }
     this.#socket = socket
-    // A socket for a pairing: its end never unpairs the stored hub.
     const forPairing = Boolean(this.#pairing)
     this.#setState("connecting")
     socket.onopen = () => {
@@ -426,7 +399,6 @@ export class HubClient {
         )
       } else failed("Invalid tab request.")
     } catch {
-      // Chrome errors can contain URLs, titles or internal IDs.
       failed(
         "The tab changed or is unavailable. Refresh the list or share from Chrome."
       )
@@ -454,7 +426,6 @@ export class HubClient {
       case "welcome":
         this.#failures = 0
         if (this.#ping) clearInterval(this.#ping)
-        // Messages keep the service worker and the connection alive.
         this.#ping = setInterval(() => {
           this.#remote.prune(this.#requests)
           this.#send({ type: "ping" })
@@ -464,7 +435,6 @@ export class HubClient {
         this.#announceRemote()
         return
       case "refused": {
-        // A wrong code keeps the stored pairing: see `#lost`.
         const pairing = this.#pairing
         this.#pairing = undefined
         pairing?.reject(new Error(message.reason))
@@ -538,7 +508,6 @@ export class HubClient {
     this.#changed()
   }
 
-  /** Forget a share; tell the hub unless the hub ended it. */
   #drop(share: Share, reason: string) {
     if (this.#shares.get(share.shareId) !== share) return
     this.#shares.delete(share.shareId)
@@ -552,7 +521,6 @@ export class HubClient {
     this.#changed()
   }
 
-  /** The connection is gone: so are the shares. */
   #endShares() {
     this.#remote.reset()
     this.#requests = []
@@ -573,7 +541,6 @@ export class HubClient {
       new Error(reason || "Could not reach the hub. Check the URL.")
     )
     if (forPairing && !this.#config.token) {
-      // The pairing failed: go back to the stored hub, if there is one.
       void this.#store.get().then((config) => {
         this.#config = config
         if (config.hubUrl && config.token) this.#connect()
@@ -582,7 +549,6 @@ export class HubClient {
       return
     }
     if (code === CLOSE_UNPAIRED) {
-      // The hub forgot this extension: pair again.
       this.#config = { ...this.#config }
       delete this.#config.token
       delete this.#config.remoteDevices
@@ -615,7 +581,6 @@ export class HubClient {
     }
   }
 
-  /** Share a tab, with one agent that asked or with the next one. */
   share(
     tab: { id: number; title: string; url: string },
     target: RequestKey | null
@@ -657,7 +622,6 @@ export class HubClient {
     return shareId
   }
 
-  /** Stop sharing a tab. */
   unshare(tabId: number, reason = "The user stopped sharing the tab") {
     const share = this.shareOf(tabId)
     if (!share) return
@@ -674,8 +638,6 @@ export class HubClient {
       share.session ? [share.session] : []
     )
   }
-
-  // The Chrome events, from `background.ts`.
 
   debuggerEvent(
     source: { tabId?: number; sessionId?: string },

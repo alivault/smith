@@ -2,10 +2,6 @@ import { useSmithEvent } from "@/features/smith/agent/events"
 import { openMachine } from "@/lib/smith/machine"
 import { uiShowPlan } from "@/features/smith/ui-show"
 
-/**
- * Follows `ui_show` (see `ui-show.ts`): goes to the agent, or starts a new
- * agent in the project. One for the page, in the route.
- */
 export function UiShowFollower({
   shownMachineId,
   shownAgentId,

@@ -35,7 +35,6 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
   await assert.rejects(readProjectFile(workspace, "escaped"), /inside/)
   await assert.rejects(readProjectFile(workspace, "binary"), /Binary/)
   assert.ok((await projectTree(workspace)).includes("readme.md"))
-  // An absolute path names a file outside the project on purpose.
   const outside = await readProjectFile(workspace, join(root, "secret"))
   assert.equal(outside.content, "outside")
   assert.equal(outside.path, join(root, "secret"))
@@ -49,7 +48,6 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
 
 void test("image files have a version for the viewer, and only images are served raw", async () => {
   const workspace = await tempDir("smith-files-test-")
-  // A 1×1 PNG.
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64"
@@ -62,14 +60,12 @@ void test("image files have a version for the viewer, and only images are served
   assert.deepEqual(read.image, { mimeType: "image/png", size: png.length })
   assert.equal(read.content, "")
   assert.ok(read.version)
-  // A change of the file changes the version, so the viewer loads it again.
   await writeFile(join(workspace, "dot.PNG"), Buffer.concat([png, png]))
   assert.notEqual(
     (await readProjectFile(workspace, "dot.PNG")).version,
     read.version
   )
 
-  // An SVG is text, and also an image.
   const svg = await readProjectFile(workspace, "icon.svg")
   assert.equal(svg.content, "<svg/>")
   assert.equal(svg.image, undefined)
@@ -139,7 +135,6 @@ void test("a project favicon is found in its folder, or in a monorepo app", asyn
   await mkdir(join(web, "public"))
   await writeFile(join(web, "public", "favicon.ico"), "ico")
   await writeFile(join(web, "public", "favicon.svg"), "<svg/>")
-  // An SVG comes before an ICO in the same folder.
   assert.equal((await projectFavicon(web))?.path, "public/favicon.svg")
 
   const monorepo = await tempDir("smith-files-test-")
@@ -153,7 +148,6 @@ void test("a project favicon is found in its folder, or in a monorepo app", asyn
   assert.match(favicon?.version ?? "", /^\d+-3$/)
 })
 
-/** A project folder with these files. */
 async function projectWith(files: Record<string, string>) {
   const root = await tempDir("smith-files-test-")
   for (const [path, content] of Object.entries(files)) {
@@ -176,7 +170,6 @@ void test("a project can have a favicon for each theme", async () => {
   assert.equal(both?.dark?.path, `${assets}/favicon-dark.svg`)
   assert.match(both?.dark?.version ?? "", /^\d+-7$/)
 
-  // The two can have different types; an SVG comes before a PNG.
   const mixed = await projectFavicon(
     await projectWith({
       "public/favicon-light.png": "png",
@@ -196,7 +189,6 @@ void test("one theme favicon is for both themes", async () => {
     assert.equal(favicon?.path, `public/${name}`)
     assert.equal(favicon?.dark, undefined)
   }
-  // A file over the size limit does not count.
   const large = await projectFavicon(
     await projectWith({
       "public/favicon-light.svg": "x".repeat(1_000_001),
@@ -219,7 +211,6 @@ void test("an exact favicon name comes before the theme names and public/assets"
     assert.equal(favicon?.dark, undefined)
     return favicon?.path
   }
-  // Also when the exact name is in a later folder, or in an app.
   for (const exact of [
     "public/favicon.ico",
     "www/apple-icon.png",
@@ -271,7 +262,6 @@ void test("resolveDirectory creates a missing folder only inside the home folder
   const previousHome = process.env.HOME
   process.env.HOME = home
   try {
-    // Check mode reports and makes nothing.
     assert.deepEqual(await checkDirectory("~/code/existing", "/"), {
       exists: true,
       path: join(realHome, "code", "existing"),
@@ -307,7 +297,6 @@ void test("resolveDirectory creates a missing folder only inside the home folder
       /Directory not found/
     )
 
-    // Create makes the nested folder; an existing folder is unchanged.
     const created = await resolveDirectory("~/code/new/deep", "/", {
       create: true,
     })

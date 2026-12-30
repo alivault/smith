@@ -1,20 +1,3 @@
-/**
- * Import cookies from the user's own browsers into the agent's browser.
- *
- * It finds the profiles of Chromium browsers (Chrome, Edge, Brave, Arc,
- * Chromium) and Firefox on macOS and Linux, and reads their cookie database
- * from a copy (the browser locks the file). Chromium encrypts the values:
- * on macOS the key comes from the Keychain (macOS asks the user), on Linux
- * from a fixed password or the keyring (`secret-tool`). Firefox keeps the
- * values in plain text. Safari is not supported.
- *
- * The imported cookies go to `<data>/browser/imported-cookies.json`. Each
- * context of the agent's browser gets them first, under the cookies of its
- * conversation (services/browser.ts).
- *
- * Cookie values never go to the log or to the client: the client gets only
- * sites, counts, and tags.
- */
 import { execFile } from "node:child_process"
 import { createDecipheriv, pbkdf2Sync } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
@@ -32,13 +15,11 @@ import { basename, dirname, isAbsolute, join } from "node:path"
 
 import { plainHostname } from "../machines/local-label.ts"
 
-/** A cookie as Playwright takes it. */
 export type ImportedCookie = {
   name: string
   value: string
   domain: string
   path: string
-  /** Seconds since 1970, or -1 for a session cookie. */
   expires: number
   httpOnly: boolean
   secure: boolean
@@ -56,13 +37,9 @@ export type BrowserId =
 type ChromiumVendor = {
   browser: Exclude<BrowserId, "firefox">
   name: string
-  /** The user data folder under `~/Library/Application Support`. */
   mac: string
-  /** The user data folder under `~/.config`. */
   linux?: string
-  /** The Keychain service of the key on macOS. */
   keychain: string
-  /** The `application` attribute of the key in the Linux keyring. */
   keyring?: string
 }
 
@@ -107,19 +84,15 @@ const CHROMIUM_VENDORS: ChromiumVendor[] = [
   },
 ]
 
-/** A profile of a browser on this computer. */
 export type BrowserProfile = {
-  /** `<browser>:<profile folder>`; the client sends it back. */
   id: string
   browser: BrowserId
   browserName: string
-  /** The name that the browser shows for the profile. */
   name: string
   cookiesPath: string
   vendor?: ChromiumVendor
 }
 
-/** A profile as the client sees it, without paths. */
 export function publicProfile(profile: BrowserProfile) {
   return {
     id: profile.id,
@@ -145,7 +118,6 @@ function readJson(path: string): unknown {
   }
 }
 
-/** Profile folders of a Chromium browser, with their cookie database. */
 function chromiumProfiles(vendor: ChromiumVendor, dir: string) {
   if (!isDirectory(dir)) return []
   const state = readJson(join(dir, "Local State")) as
@@ -185,7 +157,6 @@ function chromiumProfiles(vendor: ChromiumVendor, dir: string) {
   )
 }
 
-/** The `[Profile…]` sections of a Firefox `profiles.ini`. */
 export function parseProfilesIni(text: string) {
   const sections: Array<Record<string, string>> = []
   let current: Record<string, string> | undefined
@@ -231,7 +202,6 @@ function firefoxProfiles(root: string) {
       add(dir, section.Name || basename(dir))
     }
   }
-  // Profiles that profiles.ini does not name.
   for (const parent of [join(root, "Profiles"), root]) {
     if (!isDirectory(parent)) continue
     for (const entry of readdirSync(parent)) add(join(parent, entry), entry)
@@ -239,10 +209,6 @@ function firefoxProfiles(root: string) {
   return profiles
 }
 
-/**
- * The browser profiles with cookies. `home` is the home folder; tests set
- * `SMITH_BROWSER_PROFILES_DIR` to a fake one.
- */
 export function findBrowserProfiles(
   options: { home?: string; platform?: NodeJS.Platform } = {}
 ) {
@@ -272,18 +238,10 @@ export function findBrowserProfiles(
   return profiles
 }
 
-// --- Chromium values -------------------------------------------------------
-
-/** The AES key of Chromium cookies: PBKDF2-SHA1 with salt "saltysalt". */
 export function chromiumKey(password: string, iterations: number) {
   return pbkdf2Sync(password, "saltysalt", iterations, 16, "sha1")
 }
 
-/**
- * Decrypt a `v10` or `v11` value: AES-128-CBC, the IV is 16 spaces. Since
- * database version 24, the text starts with a SHA-256 of the host: with
- * `hashPrefix`, it is removed. Undefined when the key is wrong.
- */
 export function decryptChromiumValue(
   encrypted: Uint8Array,
   key: Buffer,
@@ -305,10 +263,8 @@ export function decryptChromiumValue(
   }
 }
 
-/** Microseconds since 1601-01-01, as Chromium keeps them. */
 const WINDOWS_EPOCH_SECONDS = 11_644_473_600n
 
-/** Chromium `expires_utc` as Playwright's `expires`: seconds, or -1. */
 export function chromiumExpires(value: bigint | number | null | undefined) {
   if (value === null || value === undefined) return -1
   const micros = typeof value === "bigint" ? value : BigInt(Math.trunc(value))
@@ -317,7 +273,6 @@ export function chromiumExpires(value: bigint | number | null | undefined) {
   return seconds > 0 ? seconds : -1
 }
 
-/** Firefox `expiry`: seconds, or milliseconds since Firefox 136. */
 export function firefoxExpires(value: bigint | number | null | undefined) {
   if (value === null || value === undefined) return -1
   const number = Number(value)
@@ -325,11 +280,6 @@ export function firefoxExpires(value: bigint | number | null | undefined) {
   return number > 100_000_000_000 ? Math.floor(number / 1000) : number
 }
 
-/**
- * The SameSite value for Playwright. Chromium: -1 unspecified, 0 none,
- * 1 lax, 2 strict. Firefox: 0 none, 1 lax, 2 strict. None needs Secure,
- * so None without Secure, and unknown values, become Lax.
- */
 export function mapSameSite(
   value: bigint | number | null | undefined,
   secure: boolean
@@ -340,9 +290,6 @@ export function mapSameSite(
   return "Lax"
 }
 
-// --- Sites -----------------------------------------------------------------
-
-/** Two-part public suffixes: a site is one label more. */
 const MULTI_PART_SUFFIXES = new Set([
   "co.uk",
   "org.uk",
@@ -399,7 +346,6 @@ const MULTI_PART_SUFFIXES = new Set([
   "ngrok-free.app",
 ])
 
-/** The site of a cookie host: the registrable domain (eTLD+1), roughly. */
 export function registrableDomain(host: string) {
   const name = host.trim().replace(/^\.+/, "").replace(/\.+$/, "").toLowerCase()
   if (!name || /^[\d.]+$/.test(name) || name.includes(":")) return name
@@ -412,7 +358,6 @@ export function registrableDomain(host: string) {
 export type SiteTag = "Email" | "Bank or payments" | "Sign-in provider"
 
 const SITE_TAGS: Record<string, SiteTag> = {
-  // Sign-in providers and password managers.
   "google.com": "Sign-in provider",
   "live.com": "Sign-in provider",
   "microsoft.com": "Sign-in provider",
@@ -429,7 +374,6 @@ const SITE_TAGS: Record<string, SiteTag> = {
   "1password.com": "Sign-in provider",
   "lastpass.com": "Sign-in provider",
   "dashlane.com": "Sign-in provider",
-  // Email.
   "gmail.com": "Email",
   "outlook.com": "Email",
   "fastmail.com": "Email",
@@ -444,7 +388,6 @@ const SITE_TAGS: Record<string, SiteTag> = {
   "gmx.com": "Email",
   "mail.com": "Email",
   "superhuman.com": "Email",
-  // Banks, payments, and trading.
   "stripe.com": "Bank or payments",
   "paypal.com": "Bank or payments",
   "venmo.com": "Bank or payments",
@@ -486,7 +429,6 @@ export function siteTag(domain: string): SiteTag | undefined {
 
 export type CookieSite = { domain: string; count: number; tag?: SiteTag }
 
-/** Cookies by site, the tagged sites first, then by count. */
 export function groupSites(cookies: Array<{ domain: string }>) {
   const counts = new Map<string, number>()
   for (const cookie of cookies) {
@@ -505,9 +447,6 @@ export function groupSites(cookies: Array<{ domain: string }>) {
   )
 }
 
-// --- Merge -----------------------------------------------------------------
-
-/** Cookies with the same key replace each other. */
 export function cookieKey(cookie: {
   name: string
   domain: string
@@ -516,10 +455,6 @@ export function cookieKey(cookie: {
   return `${cookie.name}\u0000${cookie.domain.toLowerCase()}\u0000${cookie.path}`
 }
 
-/**
- * The cookies of a new context: the imported cookies first, then the
- * conversation's own cookies, which win for the same name, domain, and path.
- */
 export function mergeCookies<Cookie extends ImportedCookie>(
   imported: ImportedCookie[],
   own: Cookie[]
@@ -528,11 +463,6 @@ export function mergeCookies<Cookie extends ImportedCookie>(
   return [...imported.filter((cookie) => !keys.has(cookieKey(cookie))), ...own]
 }
 
-/**
- * Cookies without the ones that are still the same as an imported cookie:
- * a conversation saves only its own cookies, so that the removal of the
- * imported cookies also removes them from the conversations.
- */
 export function withoutImported<Cookie extends ImportedCookie>(
   cookies: Cookie[],
   imported: ImportedCookie[]
@@ -545,8 +475,6 @@ export function withoutImported<Cookie extends ImportedCookie>(
     (cookie) => values.get(cookieKey(cookie)) !== cookie.value
   )
 }
-
-// --- Store -----------------------------------------------------------------
 
 export type ImportSource = {
   browser: BrowserId
@@ -586,15 +514,12 @@ export async function writeImportedCookies(
   const path = importedCookiesPath(dataDir)
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, JSON.stringify(store), { mode: 0o600 })
-  // The mode applies only to a new file.
   await chmod(path, 0o600)
 }
 
 export async function removeImportedCookieFile(dataDir: string) {
   await rm(importedCookiesPath(dataDir), { force: true })
 }
-
-// --- Reading ---------------------------------------------------------------
 
 type SqliteModule = typeof import("node:sqlite")
 type Database = InstanceType<SqliteModule["DatabaseSync"]>
@@ -607,14 +532,12 @@ async function loadSqlite(): Promise<SqliteModule> {
   }
 }
 
-/** Read a copy of a database: the browser locks the file. */
 async function readCopy<T>(path: string, read: (db: Database) => T) {
   const sqlite = await loadSqlite()
   const dir = await mkdtemp(join(tmpdir(), "smith-cookies-"))
   try {
     const copy = join(dir, "cookies.db")
     await copyFile(path, copy)
-    // Recent changes can still be in the write-ahead log.
     if (existsSync(`${path}-wal`)) await copyFile(`${path}-wal`, `${copy}-wal`)
     const db = new sqlite.DatabaseSync(copy)
     try {
@@ -674,19 +597,16 @@ function run(command: string, args: string[], timeout: number) {
   })
 }
 
-/** The password of a Chromium key store; undefined when there is none. */
 export type SecretReader = (
   vendor: ChromiumVendor,
   platform: NodeJS.Platform
 ) => Promise<string | undefined>
 
-/** `label` names this computer in the error (`machines/local-label.ts`). */
 const readSecret =
   (label: () => string): SecretReader =>
   async (vendor, platform) => {
     if (platform === "darwin") {
       try {
-        // macOS asks the user to allow this; give them time.
         const password = await run(
           "security",
           ["find-generic-password", "-w", "-s", vendor.keychain],
@@ -716,7 +636,6 @@ const readSecret =
 
 type ReadResult = {
   cookies: ImportedCookie[]
-  /** Cookies that could not be decrypted. */
   skipped: number
   warning?: string
 }
@@ -733,7 +652,6 @@ async function readChromium(
     const statement = db.prepare(
       "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies"
     )
-    // expires_utc is larger than a safe JavaScript number.
     statement.setReadBigInts(true)
     return { rows: statement.all() as ChromiumRow[], version }
   })
@@ -822,7 +740,6 @@ async function readFirefox(profile: BrowserProfile): Promise<ReadResult> {
   })
   const cookies: ImportedCookie[] = []
   for (const row of rows) {
-    // Containers and partitioned cookies are not the plain profile's.
     if (row.originAttributes) continue
     const secure = Number(row.isSecure) === 1
     const item = cookie({
@@ -840,14 +757,8 @@ async function readFirefox(profile: BrowserProfile): Promise<ReadResult> {
   return { cookies, skipped: 0 }
 }
 
-/** How long the cookies of a listed profile stay in memory for the import. */
 const CACHE_MS = 10 * 60 * 1000
 
-/**
- * Reads the cookies of local browser profiles. The cookies of the last
- * listed profile stay in memory for a short time, so that the import does
- * not ask macOS for the key again.
- */
 export class CookieImporter {
   readonly #home: string | undefined
   readonly #platform: NodeJS.Platform
@@ -861,7 +772,6 @@ export class CookieImporter {
       home?: string
       platform?: NodeJS.Platform
       secret?: SecretReader
-      /** The label of this machine, for messages. */
       label?: () => string
     } = {}
   ) {
@@ -903,7 +813,6 @@ export class CookieImporter {
     return result
   }
 
-  /** The sites with cookies in a profile. Reads the profile again. */
   async sites(profileId: string) {
     const profile = this.profile(profileId)
     const result = await this.#read(profileId, true)
@@ -916,7 +825,6 @@ export class CookieImporter {
     }
   }
 
-  /** The cookies of the chosen sites of a profile. */
   async cookies(profileId: string, domains: string[]) {
     const profile = this.profile(profileId)
     const result = await this.#read(profileId, false)

@@ -1,16 +1,3 @@
-/**
- * The `schedule` extension: durable timers.
- *
- * A timer is a background task owned by the conversation. It sleeps until its
- * time on the Harness clock, then sends its message to the agent (a steer when
- * the agent works, else a new turn; see `notifyAgent`). The sleep is a
- * checkpoint, so a timer survives a server restart, and a timer that came due
- * while the server was down fires once at startup. Repeating timers (`every`
- * or `cron`) compute the next time from the current time, so missed runs are
- * not sent many times.
- *
- * The `smith.timers` document (`timers.ts`) lists the timers.
- */
 import { Cron } from "croner"
 import Type from "typebox"
 import {
@@ -53,10 +40,8 @@ type TimerCheckpoint =
   | { phase: "sleep"; fireAt: number; runs: number }
   | { phase: "fire"; fireAt: number; runs: number }
 
-/** The shortest `every`. */
 export const MIN_EVERY_MS = 10_000
 
-/** The next time a repeating timer fires after `now`, or undefined. */
 export function nextFire(input: TimerInput, runs: number, now: number) {
   if (input.maxRuns !== undefined && runs >= input.maxRuns) return undefined
   if (input.everyMs) return now + input.everyMs
@@ -70,7 +55,6 @@ export function nextFire(input: TimerInput, runs: number, now: number) {
   return undefined
 }
 
-/** When a timer first fires: `at` (ISO time or epoch ms), `in` (a duration), now plus `every`, or the next cron time. */
 export function firstFire(
   args: {
     at?: string | undefined
@@ -123,7 +107,6 @@ export function firstFire(
   throw new Error("Give in, at, every, or cron.")
 }
 
-/** The message that a timer sends when it fires. */
 export function timerMessage(
   id: string,
   input: Pick<TimerInput, "message" | "label" | "everyMs" | "cron">,
@@ -142,7 +125,6 @@ function createTimerTask(host: TimeHost) {
     version: 1,
     initial: (input) => ({ phase: "sleep", fireAt: input.at, runs: 0 }),
     phases: {
-      // The first wait. Later waits sleep straight into `fire`.
       sleep: (task, runtime, context) => {
         const checkpoint = task.state.checkpoint
         return runtime.sleepUntil(
@@ -160,7 +142,6 @@ function createTimerTask(host: TimeHost) {
           `timer:${task.id}:${runs}`,
           context
         )
-        // From now, not from the missed time: one run after a long downtime.
         const now = runtime.now()
         const next = nextFire(input, runs + 1, now)
         await runtime.commit(async (tx) => {

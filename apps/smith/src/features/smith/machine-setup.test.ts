@@ -156,7 +156,6 @@ describe("machine setup", () => {
     expect(problemText(check.message)).toBe(
       "Tailscale SSH needs approval to reach box."
     )
-    // An older hub: raw lines, kind "error", state "connecting".
     const old = {
       kind: "error" as const,
       message: `# To authenticate, visit: ${url}`,

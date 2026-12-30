@@ -1,11 +1,3 @@
-/**
- * The `theme` extension: the deferred `theme` tool lets an agent make and
- * change the user's own themes (`services/themes.ts`). The user chooses a
- * theme in Smith; the tool never changes which one a window shows.
- *
- * `save` and `remove` are the profile action `theme.change`, so the reviewer
- * and read-only profiles can only look.
- */
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 

@@ -61,15 +61,7 @@ import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
 export type ConversationQueueHandle = {
-  /**
-   * Edit the message that the user queued last, or focus the open edit.
-   * False when there is none.
-   */
   beginEditing: () => boolean
-  /**
-   * Enter on an empty composer: start a paused queue, or send the oldest
-   * follow-up as a steer now. False when there is nothing to do.
-   */
   runEmptyEnter: () => boolean
 }
 
@@ -84,7 +76,6 @@ function laneTitle(lane: QueueLane) {
   return LANES.find((entry) => entry.lane === lane)!.title
 }
 
-/** A report of an agent, a job, a watch or a timer: not of the user. */
 function isNotice(row: { text: string; images: ReadonlyArray<unknown> }) {
   return row.images.length === 0 && parseAgentNotice(row.text) !== null
 }
@@ -96,18 +87,11 @@ type ConversationQueueProps = {
   className: string
   composerPanelRef: React.RefObject<ComposerPanelHandle | null>
   composerStore: SmithStore<AppShellComposerSnapshot>
-  /** The keys of the messages that waited here (see `queueSourceOf`). */
   deliveredKeys: Set<string>
   itemsStore: ConversationItemsStore
   ref?: React.Ref<ConversationQueueHandle>
 }
 
-/**
- * The waiting messages, at the end of the conversation, below the answer
- * that streams. Each one is a normal message, faded. A thin line with a name
- * is above the messages that wait the same way. Without messages, nothing
- * shows.
- */
 export function ConversationQueue(props: ConversationQueueProps) {
   const agentId = useSelector(
     props.agentStore,
@@ -115,7 +99,6 @@ export function ConversationQueue(props: ConversationQueueProps) {
   )
   return (
     <MessageScrollerTail>
-      {/* The queue, its edit and its keys belong to one agent. */}
       <AgentQueue key={agentId ?? ""} {...props} />
     </MessageScrollerTail>
   )
@@ -143,11 +126,9 @@ function sentAfter(
     if (itemKey === key) return sent.toReversed()
     sent.push({ itemKey, text: item.text, imageCount: item.images.length })
   }
-  // Another conversation, or the first message of a new one.
   return key === undefined ? sent.toReversed() : []
 }
 
-/** The queue of the shown agent, from the stores of the page. */
 function createAgentQueue({
   actionsRef,
   agentStore,
@@ -224,8 +205,6 @@ function AgentQueue({
       machineId,
     })
   )
-  // A layout effect: a hidden shell that shows again (`Activity`) has the
-  // present queue before the browser paints.
   React.useLayoutEffect(() => queue.attach(), [queue])
   const { rows, editKey, holding } = React.useSyncExternalStore(
     queue.subscribe,
@@ -239,13 +218,10 @@ function AgentQueue({
     (agentState) => Boolean(agentState.archived) && !agentState.draft
   )
   const canChange = !machineReadOnly && !archived
-  // A stop holds the messages. An open edit does too, but that is no pause:
-  // show what was true before it.
   const held = rows.some((row) => isHeldPendingId(row.pendingId))
   const [pausedBefore, setPausedBefore] = React.useState(held)
   if (!holding && pausedBefore !== held) setPausedBefore(held)
   const paused = holding ? pausedBefore : held
-  // A message that is sent during an edit must not start the held queue.
   React.useLayoutEffect(() => {
     if (!holding) return
     const actions = actionsRef.current
@@ -269,7 +245,6 @@ function AgentQueue({
     shown: rows.length > 0,
   })
 
-  // A message that the user queues comes into view. A report does not.
   const knownRef = React.useRef<Set<string> | null>(null)
   const revealNew = React.useEffectEvent((known: Set<string>) => {
     const queued = rows.findLast(
@@ -302,7 +277,6 @@ function AgentQueue({
   }, [rows])
 
   const focusComposer = () => {
-    // On a phone, the focus would open the keyboard again.
     if (!isTouchOnlyDevice())
       composerPanelRef.current?.focusPrompt({ preventScroll: true })
   }
@@ -326,7 +300,6 @@ function AgentQueue({
       scroll.settle()
       const row = rowElement(key)
       if (!row) return
-      // The page can take the focus from a row that moves.
       row
         .querySelector<HTMLElement>("[data-queue-grip]")
         ?.focus({ preventScroll: true })
@@ -375,7 +348,6 @@ function AgentQueue({
   const showEdit = () => {
     const row = rowElement(editKey)
     const viewport = row?.closest("[data-conversation-viewport]")
-    // The field of a very long message scrolls to its cursor by itself.
     if (row && viewport && row.offsetHeight < viewport.clientHeight)
       scroll.reveal(row)
   }
@@ -424,7 +396,6 @@ function AgentQueue({
       {LANES.map(({ lane, title }) => {
         const messages = laneRows(rows, lane)
         const steers = laneRows(rows, "steer")
-        // Without messages, the line is only there to drop one below it.
         if (messages.length === 0 && !sorting) return null
         return (
           <React.Fragment key={lane}>
@@ -471,19 +442,11 @@ function AgentQueue({
   )
 }
 
-/**
- * The space above a message, or above a line. The buttons below the bubble of
- * the user are a space of their own. Notices in a row stay close together.
- */
 function spaceBetween(above: QueueRow | undefined, row: QueueRow | undefined) {
   if (!above || !isNotice(above)) return "mt-1"
   return row && isNotice(row) ? "mt-1.5" : "mt-3"
 }
 
-/**
- * The line above the messages that wait the same way, in the color of the
- * messages of the user (user: gray was too subtle).
- */
 function QueueLine({
   className,
   lane,
@@ -508,7 +471,6 @@ function QueueLine({
     >
       <span className="flex items-center gap-2">
         <span className="flex items-center gap-1.5">
-          {/* The icon of the button that puts a message there. */}
           {lane === "steer" ? (
             <ListStartIcon aria-hidden="true" className="size-4" />
           ) : (
@@ -549,7 +511,6 @@ const QueuedMessage = React.memo(function QueuedMessage({
 }: {
   canChange: boolean
   className: string
-  /** No other message is edited. */
   editable: boolean
   editing: boolean
   onBeginEdit: (key: string) => boolean
@@ -579,7 +540,6 @@ const QueuedMessage = React.memo(function QueuedMessage({
       onStep={(direction) => onStep(row.key, direction)}
     />
   ) : (
-    // The same height as with the buttons.
     <MessageFooter className="-mt-0.5 h-6" />
   )
 
@@ -605,12 +565,6 @@ const QueuedMessage = React.memo(function QueuedMessage({
   )
 })
 
-/**
- * The buttons of a waiting message. With a mouse they show on hover and on
- * focus, and keep their space, so nothing moves. The mouse drags the message
- * itself, so there the grip shows only for the keyboard. On a touch screen
- * all of them show.
- */
 function QueuedMessageActions({
   editable,
   notice,
@@ -624,16 +578,13 @@ function QueuedMessageActions({
   onRemove: (byKeyboard: boolean) => void
   onStep: (direction: -1 | 1) => void
 }) {
-  // The touch target is higher than the line of the buttons.
   const size = "pointer-coarse:size-9 pointer-coarse:[&_svg]:size-4"
   return (
     <MessageFooter
       className={cn(
         "gap-1 px-0 transition-opacity duration-150 group-data-sorting/queue:opacity-0! pointer-coarse:gap-0 pointer-fine:opacity-0 pointer-fine:group-hover/queued:opacity-100 pointer-fine:focus-within:opacity-100",
         notice
-          ? // On a phone the buttons use the margin of the page, so that more
-            // of the title shows.
-            "h-[34px] max-w-none shrink-0 pointer-coarse:-mr-6 pointer-coarse:ml-auto"
+          ? "h-[34px] max-w-none shrink-0 pointer-coarse:-mr-6 pointer-coarse:ml-auto"
           : "-mt-0.5 mr-7 h-6"
       )}
     >
@@ -677,7 +628,6 @@ function QueuedMessageActions({
           size="icon-xs"
           className={cn("text-muted-foreground", size)}
           aria-label="Remove from queue"
-          // A click of the keyboard has no `detail`.
           onClick={(event) => onRemove(event.detail === 0)}
         >
           <Trash2Icon />

@@ -1,18 +1,3 @@
-/**
- * A fake OpenAI-compatible model for end-to-end tests and local trials. It
- * never calls a real model.
- *
- * - A user message `SPAWN: <goal>` makes it call `spawn_subagent` with the
- *   goal and the `ask_user` tool. A report of another agent (`[Subagent …`, `[Agent …`) gets an echo.
- * - A user message with `ASK` makes it call `ask_user` with a question.
- * - After the answer of `ask_user`, it answers with the answer, and with
- *   the URL of a pull request when the message had `PR`.
- * - A user message `SHOT: <url>` makes it open the URL in the browser tool
- *   and take a screenshot (`SHOT FULL: <url>`: a full-page one).
- * - Any other message gets `echo: <the last user text>` (cut).
- *
- * Run it alone: `node test/fixtures/fake-model.ts <port>`.
- */
 import { mkdir, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -78,8 +63,6 @@ export async function startFakeModel(
         )
         response.write(chunk({}, "tool_calls"))
       }
-      // The images of a tool result come in a user message after it, so
-      // find the SHOT prompt and the tool results after it.
       const shotAt = messages.findLastIndex(
         (m) => m.role === "user" && /^SHOT( FULL)?:/.test(textOf(m.content))
       )
@@ -212,7 +195,6 @@ export async function startFakeModel(
   }
 }
 
-/** Write a Pi agent folder whose only model is the fake one. */
 export async function writeFakeModelConfig(agentDir: string, port: number) {
   await mkdir(agentDir, { recursive: true })
   await writeFile(

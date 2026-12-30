@@ -1,8 +1,3 @@
-/**
- * The state of the sidebar in the phone (compact) layout: one shown tab, and
- * the file tabs of the folder. The desktop layout has its own state
- * (right-sidebar-layout-state.ts).
- */
 import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
 import {
   setStoreField,
@@ -27,12 +22,10 @@ export type OpenFileViewTabOptions = { pin?: boolean }
 
 export type PhoneSidebarState = {
   activeTab: RightSidebarTabValue
-  /** The shown document tab (the tabs are in the phone sidebar). */
   activeDocumentId: string
   fileActivePath: string
   filePreviewPath: string
   fileTabs: Array<string>
-  /** The folders of the file tree; null while it shows the agent's folder. */
   fileTreeHistory: FileTreeHistory | null
 }
 
@@ -43,21 +36,17 @@ export function setRightSidebarActiveTab(
   setStoreField(store, "activeTab", tab)
 }
 
-/** The sidebar of the phone layout starts on its last tab. */
 function readLastTab(): RightSidebarTabValue {
   const item = currentTabItem(
     safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
   )
   if (!isSidebarTabItem(item)) return phoneHomeTab()
   if (item.startsWith("file:")) return "files"
-  // The browser and the terminal are views of the page here, and a document
-  // tab does not last after a reload.
   if (item === "browser" || item === "terminal" || documentIdOfTabRowItem(item))
     return phoneHomeTab()
   return item as RightSidebarTabValue
 }
 
-/** Keep the shown tab for the next start of the phone layout. */
 export function rememberLastTab(state: PhoneSidebarState) {
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
@@ -80,7 +69,6 @@ export function createPhoneSidebarState(): PhoneSidebarState {
   }
 }
 
-/** Set the folder history of the file tree. */
 export function setRightSidebarFileTreeHistory(
   store: SmithStore<PhoneSidebarState>,
   history: FileTreeHistory | null
@@ -103,8 +91,6 @@ export function openRightSidebarFile(
   if (!path) return
 
   setStoreState(store, (state) => {
-    // Only an explicit pin (a double-click, as in VS Code) keeps a
-    // preview tab. Opening the preview file again does not pin it.
     const shouldPin = Boolean(options?.pin) || state.fileTabs.includes(path)
     const fileTabs = shouldPin
       ? state.fileTabs.includes(path)
@@ -127,7 +113,6 @@ export function openRightSidebarFile(
   })
 }
 
-/** Make the preview tab of `path` a pinned tab. Do not change the shown tab. */
 export function pinRightSidebarFile(
   store: SmithStore<PhoneSidebarState>,
   path: string

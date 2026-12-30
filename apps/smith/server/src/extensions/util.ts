@@ -1,6 +1,3 @@
-/**
- * Helpers that Smith's own extensions share.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type {
   ConversationHandle,
@@ -31,13 +28,6 @@ export {
   type StateProvider,
 } from "../core/agent-state.ts"
 
-/**
- * Send a background message (a job exit, a subagent's answer, a timer, a watch)
- * to the agent that owns `conversationId`, or to the agent that replaced
- * it through tree navigation. It is a steer: a busy agent gets it at its next
- * turn boundary, not only when its run ends. `requestId` makes a retry after a
- * restart find the same submission.
- */
 export async function notifyAgent(
   host: HostBridge,
   open: (id: ConversationId) => Promise<ConversationHandle | undefined>,
@@ -58,10 +48,6 @@ export async function notifyAgent(
   )
 }
 
-/**
- * An error result when the calling agent may not use `action` (for example
- * `browser.eval`): its profile or its limits remove it. Undefined when it may.
- */
 export function deniedAction(
   host: HostBridge,
   conversationId: ConversationId,

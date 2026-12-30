@@ -1,13 +1,3 @@
-/**
- * Live GitHub data and the agent wake (server `github-watch.ts`).
- *
- * - `useGitHubLive`: while the page shows GitHub data of a folder, tell the
- *   server about every minute. The server polls the repository and sends
- *   `github_changed` when its pull requests change. A hidden page does not
- *   tell it, so the server stops after a few minutes.
- * - `WakeMenu`: a bell that turns on the wake of an agent for the pull
- *   request of its branch; `WakeSubMenu` is the same in another menu.
- */
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { BellIcon, BellRingIcon } from "lucide-react"
@@ -42,7 +32,6 @@ function pageVisible() {
   )
 }
 
-/** Keep the server polling GitHub for `cwd` while this shows. */
 export function useGitHubLive({
   viewerContextId,
   cwd,
@@ -130,8 +119,6 @@ export function wakeTitle(events: GhWakeEvents | undefined) {
     : "Wake the agent on events of this pull request."
 }
 
-/** A bell with the wake events of an agent for pull request `number`. */
-/** What wakes an agent for one pull request, and a way to change it. */
 function useWakeEvents({
   viewerContextId,
   agentId,
@@ -203,7 +190,6 @@ function WakeItems({
   )
 }
 
-/** The bell of an agent for the pull request of its branch. */
 export function WakeMenu({
   viewerContextId,
   agentId,
@@ -241,7 +227,6 @@ export function WakeMenu({
   )
 }
 
-/** The same as a submenu, in the menu of the agent in the GitHub tab. */
 export function WakeSubMenu(props: {
   viewerContextId: string
   agentId: string

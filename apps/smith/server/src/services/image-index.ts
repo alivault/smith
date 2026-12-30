@@ -1,22 +1,3 @@
-/**
- * An index of the images in conversations, for the Images plugin.
- *
- * It answers "which images does this conversation have" without the image
- * data: one real conversation has 291 MB of it. For each image it keeps where
- * it is (entry and index, as in `imagePath` of `core/items.ts`), where it
- * comes from, its size in pixels, and for each user message its first text.
- *
- * The index is its own SQLite file, `<data>/image-index.sqlite`, so it never
- * changes the durable database, and it can be deleted at any time: it builds
- * again. As the search index, it reads the durable database through its own
- * read-only connection. It reads a conversation when somebody first asks for
- * it, one record at a time and in short steps, and later only the entries
- * that are new.
- *
- * Rows belong to the conversation that wrote the entry. A fork (also the
- * replacement after an edit of a message) shares the entries before its fork
- * point, so it needs no new rows for them.
- */
 import { mkdirSync, rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { DatabaseSync, type StatementSync } from "node:sqlite"
@@ -31,23 +12,16 @@ import {
 } from "../core/items.ts"
 import { imageSize } from "./image-size.ts"
 
-/** Change it when the rows change: a new version builds the index again. */
 const INDEX_VERSION = 1
-/** The longest time of one indexing step, before it lets other work run. */
 const STEP_MS = 25
-/** How much of a user message the index keeps. */
 const TEXT_CHARS = 2000
 
 export type IndexedImage = {
-  /** The history entry of the image. IDs only grow, over all conversations. */
   entry: number
-  /** Its index in the entry, or `details` (see `imagePath`). */
   index: string
   conversation: number
-  /** The message of a user has it, or a tool result. */
   kind: "user" | "tool"
   tool?: string
-  /** The `path` argument of the tool call, as the agent wrote it. */
   path?: string
   title?: string
   at?: number
@@ -56,10 +30,8 @@ export type IndexedImage = {
   height?: number
 }
 
-/** A user message: the start of a group of images. */
 export type IndexedRequest = { entry: number; text: string; at?: number }
 
-/** A part of a history: the entries of a conversation up to `upTo`. */
 type Segment = { conversation: number; upTo: number }
 
 type Message = Parameters<typeof messageImages>[0]
@@ -68,7 +40,6 @@ const REQUEST_COLUMNS = "entry, text, at"
 const IMAGE_COLUMNS =
   'entry, idx AS "index", conversation, kind, tool, path, title, at, mime AS mimeType, width, height'
 
-/** A row without its empty columns. */
 function present<T>(row: Record<string, unknown>) {
   return Object.fromEntries(
     Object.entries(row).filter(([, value]) => value !== null)
@@ -83,16 +54,11 @@ export class ImageIndex {
   #durable: DatabaseSync | undefined
   #closed = false
 
-  /**
-   * @param file the index file, for example `<data>/image-index.sqlite`
-   * @param source the durable database
-   */
   constructor(file: string, source: string) {
     this.#file = file
     this.#source = source
   }
 
-  /** Both databases; the first use opens them. */
   #open() {
     if (this.#closed) throw new Error("The image index is closed")
     if (this.#db && this.#durable)
@@ -144,10 +110,6 @@ export class ImageIndex {
     return { db, durable: this.#durable }
   }
 
-  /**
-   * The history of a conversation as segments, the newest first: its own
-   * entries, then those of each conversation before its fork point.
-   */
   segments(conversation: number): Segment[] {
     const parent = this.#open().durable.prepare(
       `SELECT json_extract(record, '$.parent.conversationId') AS conversation,
@@ -171,24 +133,20 @@ export class ImageIndex {
           ? undefined
           : {
               conversation: row.conversation,
-              // A fork of a fork can start before the fork point of its parent.
               upTo: Math.min(row.at, next.upTo),
             }
     }
     return segments
   }
 
-  /** The images of a conversation's history, in no order. */
   async images(conversation: number): Promise<IndexedImage[]> {
     return this.#read<IndexedImage>(conversation, "images", IMAGE_COLUMNS)
   }
 
-  /** The user messages of a conversation's history, in no order. */
   async requests(conversation: number): Promise<IndexedRequest[]> {
     return this.#read<IndexedRequest>(conversation, "requests", REQUEST_COLUMNS)
   }
 
-  /** One indexed image, or undefined. */
   image(entry: number, index: string): IndexedImage | undefined {
     const row = this.#open()
       .db.prepare(
@@ -211,7 +169,6 @@ export class ImageIndex {
     )
   }
 
-  /** Index the new entries of one conversation. */
   #catchUp(conversation: number) {
     const running = this.#running.get(conversation)
     if (running) return running
@@ -237,9 +194,6 @@ export class ImageIndex {
           .get(conversation) as { id: number } | undefined
       )?.id ?? 0
     if (last >= target) return
-    // SQLite looks for images in a record, so only the records that can have
-    // one, and the user messages, come into the memory of the server. An
-    // assistant message has no image, but its tool calls have arguments.
     const records = durable.prepare(`
       SELECT id, CASE
         WHEN json_extract(record, '$.kind') = 'pi.assistant' THEN NULL
@@ -348,11 +302,6 @@ function requestOf(entry: EntryRecord) {
   }
 }
 
-/**
- * The images of a user message or a tool result. A tool result can also have
- * an image in its details; that is the same image as in its content, so it
- * counts only when the content has none.
- */
 export function imagesOf(
   entry: EntryRecord,
   callArgs: (callId: string) => Record<string, unknown> | undefined = () =>
@@ -381,7 +330,6 @@ export function imagesOf(
   }))
 }
 
-/** The arguments of a tool call, from the assistant message before `entry`. */
 function callArguments(
   call: StatementSync,
   conversation: number,

@@ -1,10 +1,3 @@
-/**
- * The notifications for agent events: a turn finished or failed, the agent
- * asks a question, a job needs the user. The hub sends them for its own
- * agents (`fromEvent`) and for the agents of remote machines (`fromRemote`).
- * The notifier decides the channels: while the user works in Smith on a
- * computer, it sends no push (notify.ts, presence.ts).
- */
 import type { RemoteEvent } from "../machines/manager.ts"
 import type { Notification, SendOptions } from "./notify.ts"
 
@@ -17,15 +10,12 @@ export type EventNotifierDeps = {
     notifyNeedsInput: boolean
     publicUrl: string
   }
-  /** The title of a local agent; undefined when there is none. */
   agentTitle: (agentId: string) => string | undefined
-  /** The machine ID of the hub's own agents. */
   localMachineId: string
 }
 
 type Payload = { type: string; [key: string]: unknown }
 
-/** The words of a notification for a job that needs the user. */
 function jobNotice(payload: Payload) {
   if (payload.reason !== "job") return undefined
   const name = typeof payload.jobName === "string" ? payload.jobName : "job"
@@ -46,7 +36,6 @@ export function eventNotifications(deps: EventNotifierDeps) {
     return base ? `${base}${path}` : path
   }
 
-  /** A notification for a remote agent; the title names the machine. */
   const fromRemote = ({ machine, payload }: RemoteEvent) => {
     const settings = deps.settings()
     const id = typeof payload.agentId === "string" ? payload.agentId : ""
@@ -55,7 +44,6 @@ export function eventNotifications(deps: EventNotifierDeps) {
       machine.summary?.agents.find((agent) => agent.id === id)?.title ??
       "Agent"
     if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
       if (!settings.notifyTurnDone || payload.waiting) return
       void deps.notifier.send(
         {
@@ -92,11 +80,9 @@ export function eventNotifications(deps: EventNotifierDeps) {
     }
   }
 
-  /** A notification for an agent of the hub. */
   const fromEvent = (payload: Payload) => {
     const settings = deps.settings()
     if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
       if (!settings.notifyTurnDone || payload.waiting) return
       void deps.notifier.send({
         title:

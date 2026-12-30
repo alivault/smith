@@ -1,23 +1,12 @@
-/**
- * Viewer contexts: one per browser tab or window. A context selects an agent
- * or a draft (a new agent that has no prompt yet) and keeps its sidebar
- * projects. Contexts are saved, so a reload returns to the same place.
- *
- * Read state is global: an agent read in one tab or client is read in all of
- * them. Agents can also change it.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
 export type DraftSelection = {
   agentKey: string
   cwd: string
-  /** Model and thinking chosen before the first prompt. */
   model?: { provider: string; modelId: string }
   thinkingLevel?: string
-  /** Make a git worktree for the agent when the first prompt creates it. */
   worktree?: { branch?: string; base?: string }
-  /** The tool profile of the agent that the first prompt creates. */
   profile?: string
 }
 
@@ -28,10 +17,6 @@ export type ViewerContext = {
   updatedAt: number
 }
 
-/**
- * A context in the viewers file. Stored names: do not change. They are the
- * names from before the rename of agents to agents.
- */
 type StoredDraft = Omit<DraftSelection, "agentKey"> & { sessionKey?: string }
 
 type StoredContext = {
@@ -74,7 +59,6 @@ function storedContext(context: ViewerContext): StoredContext {
   }
 }
 
-/** An agent became read or unread. */
 export type ReadListener = (agentId: string, unread: boolean) => void
 
 const MAX_CONTEXTS = 200
@@ -82,9 +66,7 @@ const MAX_CONTEXTS = 200
 export class Viewers {
   readonly #file: string
   readonly #contexts = new Map<string, ViewerContext>()
-  /** The agents with a finished turn that nobody has read. */
   readonly #unread = new Set<string>()
-  /** The number of open event streams of each context. */
   readonly #attached = new Map<string, number>()
   readonly #listeners = new Set<() => void>()
   readonly #readListeners = new Set<ReadListener>()
@@ -96,7 +78,7 @@ export class Viewers {
     try {
       stored = JSON.parse(readFileSync(file, "utf8"))
     } catch {
-      return // No saved contexts yet.
+      return
     }
     if (!stored || typeof stored !== "object") return
     const current = (stored as Partial<StoredViewers>).version === 2
@@ -120,9 +102,7 @@ export class Viewers {
     }
     const unread = current
       ? (stored as StoredViewers).unread
-      : // Before version 2, each context had its own unread agents. Keep
-        // those of the context used last: they are closest to what the user saw.
-        Object.values(contexts)
+      : Object.values(contexts)
           .filter((context) => context && typeof context === "object")
           .sort(
             (left, right) =>
@@ -151,7 +131,6 @@ export class Viewers {
     return [...this.#contexts.entries()]
   }
 
-  /** A connecting event stream: remember the requested agent and sidebar. */
   connect(
     id: string,
     selectedAgent: string | undefined,
@@ -168,10 +147,6 @@ export class Viewers {
     return context
   }
 
-  /**
-   * An event stream of a context is open. A finished turn is not unread while
-   * an open tab shows it. Call the returned function when the stream closes.
-   */
   attach(id: string) {
     this.#attached.set(id, (this.#attached.get(id) ?? 0) + 1)
     let attached = true
@@ -184,7 +159,6 @@ export class Viewers {
     }
   }
 
-  /** The agents that the connected pages show, one entry for each page. */
   shownAgents() {
     return [...this.#attached.keys()].flatMap(
       (id) => this.#contexts.get(id)?.selectedAgent ?? []
@@ -206,7 +180,6 @@ export class Viewers {
     this.#save()
   }
 
-  /** The new agents that an open tab shows. */
   drafts(): Array<{ contextId: string; draft: DraftSelection }> {
     return [...this.#attached.keys()].flatMap((contextId) => {
       const draft = this.#contexts.get(contextId)?.activeDraft
@@ -224,21 +197,18 @@ export class Viewers {
     this.#save()
   }
 
-  /** True when an open tab shows the agent. */
   isOnScreen(agentId: string) {
     for (const id of this.#attached.keys())
       if (this.#contexts.get(id)?.selectedAgent === agentId) return true
     return false
   }
 
-  /** A finished turn is unread, unless an open tab shows it. */
   markDone(agentId: string) {
     if (this.isOnScreen(agentId)) return
     this.#setUnread(agentId, true)
     this.#save()
   }
 
-  /** Mark an agent read or unread for all tabs and clients. */
   setRead(agentId: string, read: boolean) {
     this.#setUnread(agentId, !read)
     this.#save()
@@ -259,7 +229,6 @@ export class Viewers {
     for (const listener of this.#readListeners) listener(agentId, unread)
   }
 
-  /** Call `listener` after a change, for example of the unread agents. */
   subscribe(listener: () => void) {
     this.#listeners.add(listener)
     return () => {
@@ -267,7 +236,6 @@ export class Viewers {
     }
   }
 
-  /** Call `listener` when an agent becomes read or unread. */
   onReadChange(listener: ReadListener) {
     this.#readListeners.add(listener)
     return () => {
@@ -275,7 +243,6 @@ export class Viewers {
     }
   }
 
-  /** Forget an agent everywhere, for example after it was archived. */
   forget(agentId: string) {
     this.#unread.delete(agentId)
     for (const context of this.#contexts.values())

@@ -1,8 +1,3 @@
-/**
- * Static assets answer a range request with the whole file (200). Safari and
- * iPhones then do not play a video, so this Worker answers range requests for
- * `/videos/*` (see `run_worker_first` in wrangler.jsonc) with 206.
- */
 export default {
   async fetch(request, env) {
     const response = await env.ASSETS.fetch(request)

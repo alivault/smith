@@ -91,7 +91,6 @@ type AppShellAgentsDialogProps = {
     path: string,
     name: string
   ) => Promise<boolean> | boolean | void
-  /** Archive at once, or open the archive dialog when it must ask first. */
   onArchiveAgent: (targets: Array<AgentListEntry>) => ArchiveAgentsResult
   onError?: (error: unknown) => void
 }
@@ -114,11 +113,6 @@ type OtherMachineAgentItem = {
   agent: MachineAgentSummary
 }
 
-/**
- * The agents of the other machines of the hub, from their summaries, newest
- * first. The summaries hold the agents of each machine (up to 200), so the
- * search covers all machines without a request to each one.
- */
 function otherMachineAgentGroups(
   machines: Array<MachineInfo>,
   activeId: string
@@ -262,12 +256,10 @@ function applyAgentStatus(
   }
 }
 
-/** The words of a search query, in lower case. */
 function searchWords(query: string) {
   return query.toLowerCase().split(/\s+/).filter(Boolean)
 }
 
-/** Whether `word` starts a word in `text` (after a non-letter, or at 0). */
 function startsWord(text: string, word: string) {
   let index = text.indexOf(word)
   while (index !== -1) {
@@ -277,14 +269,6 @@ function startsWord(text: string, word: string) {
   return false
 }
 
-/**
- * How well an agent matches the search words: 0 for no match. Each word must
- * be in the title, a folder, or the machine name. A word in the title counts
- * more than in a folder, and the start of a word counts more than its middle.
- * The whole query in the title counts extra. The agent file path is not
- * searched: it holds the home folder and random IDs, which match almost any
- * query.
- */
 function agentMatchScore(
   words: Array<string>,
   fields: { title: string; folders: Array<string>; machine?: string }
@@ -305,7 +289,6 @@ function agentMatchScore(
   return score
 }
 
-/** Matches first by score, then the newest. Drops the items with no match. */
 function rankMatches<T>(
   items: Array<T>,
   score: (item: T) => number,
@@ -414,7 +397,6 @@ function agentsDialogReducer(
         renameValue: "",
       }
     case "queryChanged":
-      // A new query selects its best match (see the selection effect).
       return state.query === action.query
         ? state
         : { ...state, query: action.query, selectedAgentKey: "" }
@@ -625,7 +607,6 @@ function useAppShellAgentsDialogView({
       }),
     ({ entry }) => agentActivityTime(entry)
   )
-  // With more machines, "All agents" also shows the other machines.
   const { machines } = useMachines()
   const activeId = machineId
   const activeMachine = machines.find((machine) => machine.id === activeId)
@@ -645,7 +626,6 @@ function useAppShellAgentsDialogView({
       ({ agent }) => agent.lastMessageAt ?? 0
     ),
   }))
-  // Messages that match, from the search index of each machine.
   const messageSearch = useAgentMessageSearch({
     open,
     query,
@@ -661,8 +641,6 @@ function useAppShellAgentsDialogView({
       ? { project: { machineId: activeId, path: currentProjects[0] } }
       : {}),
   })
-  // The order of the list: the machines in sidebar order, each one ranked,
-  // then the messages.
   const visibleAgentKeys = [
     ...(showMachines ? machines : [{ id: activeId }]).flatMap((machine) =>
       machine.id === activeId
@@ -685,8 +663,6 @@ function useAppShellAgentsDialogView({
   const browseInputRef = React.useRef<HTMLInputElement | null>(null)
   const previousStageRef = React.useRef(stage)
 
-  // Projects whose load failed while the dialog is open. The load effect
-  // skips them, else each failure starts the next request at once, in a loop.
   const failedProjectsRef = React.useRef(new Set<string>())
 
   React.useEffect(() => {
@@ -745,8 +721,6 @@ function useAppShellAgentsDialogView({
     const selectedStillVisible = visibleAgentKeys.includes(selectedAgentKey)
     if (selectedStillVisible) return
 
-    // Without a query, select the agent of the page; with one, the best
-    // match.
     const activeAgent = words.length
       ? undefined
       : flatAgents.find((agent) =>
@@ -790,7 +764,6 @@ function useAppShellAgentsDialogView({
     onSelectAgent(entry.id, { agentPath: entry.path })
   }
 
-  /** Open the agent of a message match, on its machine. */
   const selectMessageMatch = (item: MessageSearchItem) => {
     onOpenChange(false)
     if (item.machineId === activeId)
@@ -800,7 +773,6 @@ function useAppShellAgentsDialogView({
     else openAgent({ machineId: item.machineId, agentId: item.match.agentId })
   }
 
-  /** Open an agent of another machine: the page switches machines. */
   const selectOtherMachineAgent = (item: OtherMachineAgentItem) => {
     onOpenChange(false)
     openAgent({ machineId: item.machine.id, agentId: item.agent.id })
@@ -892,7 +864,6 @@ function useAppShellAgentsDialogView({
     }
   }
 
-  // A group without matches is hidden, like the groups of other machines.
   const activeAgentsGroup =
     sortedAgentItems.length === 0 && !loading ? null : (
       <CommandGroup
@@ -1030,8 +1001,6 @@ function useAppShellAgentsDialogView({
 
   const agentsBrowseBody = (
     <Command
-      // `agentMatchScore` filters and ranks the agents. The fuzzy filter
-      // of cmdk matched letters spread over long paths.
       shouldFilter={false}
       loop
       value={selectedAgentKey}

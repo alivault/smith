@@ -43,7 +43,6 @@ function parts(
 
 const conversation: Array<[number, string, unknown]> = [
   [9, "pi.compaction", { role: "user", content: text(700) }],
-  // Kept by the compaction, but the prompt after it takes its place.
   [
     3,
     "pi.system",
@@ -113,13 +112,11 @@ test("the parts of the context add up to the size that the provider told", () =>
       "images",
     ]
   )
-  // The counts of the prompt and the tools do not take part in the scaling.
   assert.equal(by.tools?.tokens, 500)
   assert.equal(
     by.instructions?.details.find(({ label }) => label === "Rules")?.tokens,
     1000
   )
-  // A section that changed is in the context a second time.
   assert.ok(
     by.instructions?.details.some(
       ({ label, tokens }) => label === "Rules, sent again" && tokens > 100
@@ -139,7 +136,6 @@ test("the parts of the context add up to the size that the provider told", () =>
     by.results?.details.map(({ label }) => label),
     ["bash", "read"]
   )
-  // 1500 × 1000 pixels are about 2000 tokens: twice the 3500 characters.
   const ratio = by.images!.tokens / by.results!.details[0]!.tokens
   assert.ok(ratio > 1.5 && ratio < 2.5, String(ratio))
 })
@@ -217,7 +213,6 @@ test("a long history has fewer points, and the recent one starts at a compaction
   }
   const all = contextHistory(entries, "all")
   assert.ok(all.points.length <= 1300, String(all.points.length))
-  // The top of each climb stays.
   assert.equal(
     all.points.filter(([, , tokens]) => tokens === 201_000).length,
     20

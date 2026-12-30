@@ -1,9 +1,5 @@
 import type { SVGProps } from "react"
 
-/**
- * The Smith mark, 20 × 11. It uses `currentColor`, so it follows the text
- * color of the theme. Keep the path the same as `scripts/icons.mjs`.
- */
 export function SmithMark({
   title,
   ...props

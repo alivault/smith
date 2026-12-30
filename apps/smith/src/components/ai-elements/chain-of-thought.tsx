@@ -9,11 +9,6 @@ import {
   TraceTitle,
 } from "@/components/ui/trace"
 
-/**
- * Chain of Thought, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/chain-of-thought): a summary
- * line, as "Worked for 4m 3s", that opens into the steps behind it.
- */
 function ChainOfThought(props: React.ComponentProps<typeof TraceCollapsible>) {
   return <TraceCollapsible data-conversation-row="true" {...props} />
 }

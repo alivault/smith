@@ -1,7 +1,3 @@
-/**
- * The agent runtime: one durable Harness on Smith's SQLite database, with Pi's
- * model catalog and credentials, and the extensions every agent runs with.
- */
 import { mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -48,11 +44,6 @@ import {
 } from "../services/original-images.ts"
 import { Thumbnails } from "../services/thumbnails.ts"
 
-/**
- * Tokens of tool declarations in the `codemode` prompt section. Zero: the
- * model already has every tool's schema as a tool definition, and scripts
- * look up the others with `api()`.
- */
 const CODEMODE_INLINE_BUDGET = 0
 
 export type PiDefaults = {
@@ -66,32 +57,19 @@ export type Runtime = {
   readonly registry: Registry
   readonly resources: ResourceCache
   readonly settings: SmithSettings
-  /** The sidebar layout that all devices share. */
   readonly sidebar: SidebarState
   readonly agentDir: string
-  /** The built-in plugins loaded for this server. */
   readonly plugins: SmithPluginHost
-  /** Every plugin installed for this machine, loaded or not. */
   readonly pluginCatalog: readonly InstalledPlugin[]
-  /** Why an enabled external plugin did not load, by plugin id. */
   readonly pluginErrors: ReadonlyMap<string, string>
-  /** Full-size originals of the images that the model gets smaller. */
   readonly originals?: OriginalImages
-  /** Small versions of images; absent without an image processor. */
   readonly thumbnails?: Thumbnails
-  /** Pi's global settings: default model, thinking level, compaction, retry. */
   piSettings(): SettingsManager
-  /** Save the model and thinking level of new agents, for Pi and Smith. */
   savePiDefaults(change: PiDefaults): Promise<void>
-  /** The compaction policy that the harness uses for a model. */
   compactionPolicy(model: {
     provider: string
     modelId: string
   }): CompactionPolicy
-  /**
-   * A Harness like `harness`, but in memory and empty: for a preview of a new
-   * agent, without a write to the database. Close it after use.
-   */
   openPreviewHarness(): Promise<Harness>
   close(): Promise<void>
 }
@@ -108,7 +86,6 @@ export async function openRuntime(
   let piSettings = SettingsManager.create(homedir(), agentDir)
   let piSettingsLoadedAt = Date.now()
   const currentPiSettings = () => {
-    // Pi's settings file may change while Smith runs; reread it now and then.
     if (Date.now() - piSettingsLoadedAt > 10_000) {
       piSettings = SettingsManager.create(homedir(), agentDir)
       piSettingsLoadedAt = Date.now()
@@ -116,7 +93,6 @@ export async function openRuntime(
     return piSettings
   }
   const savePiDefaults = async (change: PiDefaults) => {
-    // The file as it is now: Pi, or the user, can have changed it.
     const next = SettingsManager.create(homedir(), agentDir)
     if (change.model)
       next.setDefaultModelAndProvider(
@@ -151,8 +127,6 @@ export async function openRuntime(
       host,
     })
   )
-  // The prompt extension comes before the extensions with prompt sections,
-  // so the preamble starts the system prompt.
   registry.install(createPromptExtension(resources))
   registry.install(
     deferTools(
@@ -197,14 +171,9 @@ export async function openRuntime(
       return currentPiSettings().getFollowUpMode()
     },
     toolExecution: "parallel",
-    // Smith follows live answers and tool output through `observeCommits()`,
-    // which sees a commit only once it is stored. Store progress at once, as
-    // before pi-durable 1.5, so streaming stays live in the client.
     progress: { persistWithinMs: 0 },
   }
 
-  // The settings have an override for each model, so build them again only
-  // when an input changes, or now and then for changes in the model catalog.
   let compaction:
     | {
         value: CompactionSettings
@@ -265,8 +234,6 @@ export async function openRuntime(
       try {
         await plugins.load([entry.plugin])
       } catch (error) {
-        // Smith cannot run without a sound built-in plugin. An external one
-        // must not keep Smith, and the setting that turns it off, from starting.
         if (entry.source === "builtin") throw error
         const message = error instanceof Error ? error.message : String(error)
         pluginErrors.set(entry.manifest.id, message)

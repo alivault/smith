@@ -1,9 +1,3 @@
-/**
- * An agent asks for a change of the tabs and panes beside its conversation
- * (the `tabs` tool; server: `services/window-tabs.ts`). Pure: the changes
- * give a new layout, with the same functions as the drags and shortcuts of
- * the user, and the layout as text for the agent.
- */
 import {
   ALL_PANES,
   canSplitWithTab,
@@ -43,19 +37,15 @@ import {
 export type TabsChange = {
   action: "open" | "close" | "expand" | "restore" | "resize"
   tab?: string
-  /** The file that `tab` names, when the server found one. */
   file?: string
   side?: "left" | "right" | "above" | "below"
-  /** A tab of the pane to split, or "all". */
   of?: string
   with?: string
   before?: string
-  /** Percent of the whole area. */
   width?: number
   height?: number
 }
 
-/** A tool or a plugin tab that can open now. */
 export type OpenableTab = {
   item: SidebarTabItem
   label: string
@@ -63,12 +53,10 @@ export type OpenableTab = {
 }
 
 export type TabsWindow = {
-  /** The size of all panes on the screen. */
   area: Size
   openable: ReadonlyArray<OpenableTab>
   isVisible: (item: SidebarTabItem, shown: boolean) => boolean
   hasUnsavedEdits: (path: string) => boolean
-  /** The tabs that open beside a conversation that never had one. */
   defaults: ReadonlyArray<SidebarTabItem>
 }
 
@@ -79,9 +67,6 @@ const SIDES = {
   below: "bottom",
 } satisfies Record<NonNullable<TabsChange["side"]>, PaneSide>
 
-// Names.
-
-/** The name of a tab for the agent; `findTab` finds the tab by it. */
 export function tabNameOf(
   item: TabRowItem,
   openable: ReadonlyArray<OpenableTab>,
@@ -98,12 +83,10 @@ export function tabNameOf(
   return tab ? tab.label.toLowerCase() : lastPart(item)
 }
 
-/** `plugin:git:changes` is also "changes". */
 function lastPart(item: string) {
   return item.split(":").at(-1) ?? item
 }
 
-/** The tab with this name, open or not; of a file, only an open one. */
 export function findTab(
   name: string,
   { openable }: Pick<TabsWindow, "openable">,
@@ -134,9 +117,6 @@ function isFile(item: TabRowItem) {
   return filePathOfTabRowItem(item) !== ""
 }
 
-// Changes.
-
-/** The layout after all changes. Throws when one of them is not possible. */
 export function applyTabsChanges(
   layout: SidebarLayout,
   changes: ReadonlyArray<TabsChange>,
@@ -197,7 +177,6 @@ function applyChange(
   }
 }
 
-/** An open tab that can show. */
 function openTabNamed(name: string, window: TabsWindow, layout: SidebarLayout) {
   const item = findTab(name, window, layout)
   if (!item || !paneOfItem(visibleLayout(layout, window.isVisible), item))
@@ -243,7 +222,6 @@ function openChange(
     const pane = paneOfItem(next, target)!
     if (mark && !pane.tabs.includes(mark))
       throw new Error("the tabs of with and before are in two panes.")
-    // Without `before`, a tab that is in the pane keeps its place.
     if (mark || !pane.tabs.includes(item))
       next = moveTab(next, item, pane.id, area, mark)
   }
@@ -259,16 +237,11 @@ function openAt(
   if (item === "conversation") return layout
   const options = { pin: true }
   const opened = openTab(layout, item, options)
-  // The pane that the tab goes away from again must not get wider for it.
   return splits && paneOfItem(opened, item)!.tabs.length > 1
     ? opened
     : openTabWithRoom(layout, item, area.width, options)
 }
 
-/**
- * The tab has a pane of its own, at this side of the other pane already, also
- * with more panes above or below it. For all panes, it has the whole side.
- */
 function isAtSide(
   root: LayoutNode,
   item: TabRowItem,
@@ -300,7 +273,6 @@ function hasPane(node: LayoutNode, paneId: string) {
   return layoutPanes(node).some(({ id }) => id === paneId)
 }
 
-/** The innermost split in this direction that has the pane. */
 function splitAround(
   node: LayoutNode,
   paneId: string,
@@ -345,8 +317,6 @@ function resizeTab(
       layoutPanes(children[at]).some(({ tabs }) =>
         tabs.includes("conversation")
       )
-    // The conversation gives and takes the space, when it is next to the
-    // pane; the other neighbour gives what is missing then.
     return [index + 1, index - 1]
       .filter((at) => children[at])
       .sort(
@@ -384,13 +354,9 @@ function resizeTab(
   )
 }
 
-// The text for the agent.
-
-/** The panes with their tabs and sizes, and what else can open. */
 export function describeTabs(
   layout: SidebarLayout,
   window: Pick<TabsWindow, "area" | "isVisible" | "openable">,
-  /** The panes on the screen: a small window shows only one. */
   onScreen: ReadonlyArray<LayoutPane>
 ): string {
   const { area, openable } = window

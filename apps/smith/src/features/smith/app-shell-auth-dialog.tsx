@@ -241,7 +241,6 @@ function useAppShellAuthDialogControllerView({
   const apiKeyOpen = state.mode === "apiKey"
   const openRef = React.useRef(false)
   const returnOnCloseRef = React.useRef<(() => void) | null>(null)
-  // Mirrors `returnOnCloseRef` for render: Esc goes back when it is set.
   const [hasReturnOnClose, setHasReturnOnClose] = React.useState(false)
 
   const authDialogOpen = loginOpen || logoutOpen || apiKeyOpen
@@ -337,7 +336,6 @@ function useAppShellAuthDialogControllerView({
       )
     },
     onSuccess: async (_response, variables) => {
-      // Replaces the progress toast of the login (same ID as the server's).
       toast.success(`Logged in to ${variables.provider}`, {
         id: `auth:${variables.provider}`,
       })

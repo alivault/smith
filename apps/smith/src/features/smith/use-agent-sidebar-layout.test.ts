@@ -26,13 +26,11 @@ import { createSmithStore } from "./tanstack-store-utils"
 import { updateShellLayout } from "@/hooks/use-shell-layout"
 import { useAgentSidebarLayout } from "./use-agent-sidebar-layout"
 
-// jsdom has no media queries (use-shell-layout.ts).
 vi.hoisted(() => {
   window.matchMedia = () =>
     ({ matches: false, addEventListener: () => {} }) as never
 })
 
-// Changes goes before Smith's own tools; the other plugins are not needed.
 installSmithWebPlugin({
   id: "git",
   contribute: (contributions) =>
@@ -184,7 +182,6 @@ test("another agent shows its conversation; a reload shows what was there", asyn
     expandPane(openTab(layout, "files"), "p1")
   )
   expect(shown(page.store.state.layout)).toEqual(["files"])
-  // The same agent, also after the phone layout.
   await page.visit({ agentId: "a", isMobile: true })
   await page.visit({ agentId: "a" })
   expect(shown(page.store.state.layout)).toEqual(["files"])
@@ -203,13 +200,11 @@ test("the terminal shortcut hides only what it showed", () => {
   const store = createSmithStore(createDesktopSidebarState())
   const show = () => shown(store.state.layout)
   updateShellLayout({ rightOpen: true, viewportWidth: 1600 })
-  // Beside a lone conversation it opens a pane, and closes it.
   toggleTerminalTab(store)
   expect(show()).toEqual(["conversation", "terminal"])
   expect(store.state.terminalFocusRequested).toBe(true)
   toggleTerminalTab(store)
   expect(show()).toEqual(["conversation"])
-  // The panes were hidden: they hide again, with the terminal in place.
   changeLayout(store, (layout) => openTab(layout, GIT_CHANGES_TAB))
   changeLayout(store, showConversationAlone)
   const all = ["conversation", "terminal", GIT_CHANGES_TAB]
@@ -217,7 +212,6 @@ test("the terminal shortcut hides only what it showed", () => {
   expect(show()).toEqual(all)
   toggleTerminalTab(store)
   expect(show()).toEqual(["conversation"])
-  // The user brought them back: only the terminal hides.
   showPanes(store, (layout) => openTab(layout, GIT_CHANGES_TAB))
   expect(show()).toEqual(all)
   toggleTerminalTab(store)

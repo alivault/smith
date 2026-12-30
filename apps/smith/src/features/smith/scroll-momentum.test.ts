@@ -2,13 +2,11 @@ import { describe, expect, it } from "vite-plus/test"
 
 import { createFlingFilter } from "@/features/smith/scroll-momentum"
 
-/** Runs events of `[delta, at]`; the index of the first new gesture, or -1. */
 function firstNew(events: Array<[delta: number, at: number]>) {
   const isFling = createFlingFilter()
   return events.findIndex(([delta, at]) => !isFling(delta, at))
 }
 
-/** The momentum of a trackpad: `count` events at 120 Hz that get slower. */
 function fling(count: number, start = 60): Array<[number, number]> {
   return Array.from({ length: count }, (_, index) => [
     -Math.round(start * 0.97 ** index),
@@ -16,7 +14,6 @@ function fling(count: number, start = 60): Array<[number, number]> {
   ])
 }
 
-/** What a busy page gets: each `size` events as one, with the last time. */
 function merged(events: Array<[number, number]>, size: number) {
   const result: Array<[number, number]> = []
   for (let index = 0; index < events.length; index += size) {

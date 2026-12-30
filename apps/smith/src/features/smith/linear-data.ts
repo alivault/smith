@@ -1,8 +1,3 @@
-/**
- * The data of the Linear integration: the hub's routes
- * (`server/src/services/linear-routes.ts`) as queries. Linear is hub data:
- * every request goes to the hub, whatever machine the page shows.
- */
 import { useQuery } from "@tanstack/react-query"
 
 import { buildHubRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
@@ -195,7 +190,6 @@ export function useLinearIssue(
   })
 }
 
-/** The statuses that the filter offers, by Linear's state types. */
 export const LINEAR_STATE_FILTERS = [
   { value: "open", label: "Open" },
   { value: "", label: "Any status" },
@@ -207,7 +201,6 @@ export const LINEAR_STATE_FILTERS = [
   { value: "canceled", label: "Canceled" },
 ] as const
 
-/** The prompt text of a Start agent; the hub adds the issue itself. */
 export function startAgentLabel(mapping: LinearMapping | undefined) {
   return mapping ? `Start agent in ${shortPath(mapping.cwd)}` : "Start agent"
 }

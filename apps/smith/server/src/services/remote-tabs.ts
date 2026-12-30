@@ -14,8 +14,6 @@ import type { BrowserExtensionHub, TabRequest } from "./browser-extension.ts"
 import { isLoopbackIp } from "./same-device.ts"
 import { tailscaleHttpsHost } from "./tailscale-serve.ts"
 
-// Both legs carry device credentials. Trust forwarded HTTPS only from the
-// local Serve proxy, not from a client on a LAN listener.
 export function secureTransport(request: IncomingMessage) {
   if ("encrypted" in request.socket && request.socket.encrypted) return true
   if (!isLoopbackIp(request.socket.remoteAddress)) return false
@@ -129,8 +127,6 @@ function listedTab(value: unknown) {
   throw conflict("Chrome sent an invalid tab listing.")
 }
 
-/** One broker per authenticated socket. Never store the device token or code
- * with pending operations, or echo arbitrary error text from the socket. */
 export class RemoteTabs {
   enabled = false
   readonly #pending = new Map<string, Pending>()

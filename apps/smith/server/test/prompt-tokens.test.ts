@@ -68,10 +68,6 @@ function inputOf(
   }
 }
 
-/**
- * A fake count_tokens: 10 tokens of request overhead, a token for each 4
- * characters of system text and tool JSON, and 300 for the tool-use prompt.
- */
 function fakeApi(status = 200) {
   const requests: Array<{ headers: Headers; body: Record<string, unknown> }> =
     []
@@ -111,7 +107,6 @@ void test("exact counts subtract the request overhead, and the cache keeps them"
     section("cwd", "<cwd>\n/tmp/project\n</cwd>"),
   ]
 
-  // Without a wait: estimates now, the exact counts in the background.
   const first = await counter.count(inputOf(sections))
   assert.equal(first.method, "exact")
   assert.equal(first.pending, true)
@@ -125,8 +120,6 @@ void test("exact counts subtract the request overhead, and the cache keeps them"
     exact: true,
   })
   assert.equal(exact.parts.cwd?.tokens, Math.ceil(sections[1]!.text.length / 4))
-  // Each tool is counted against the anchor tool: without the tool-use
-  // prompt, which is in the overhead of the tools.
   assert.equal(exact.tools.items.length, 2)
   assert.ok(exact.tools.items.every((item) => item.exact))
   assert.equal(exact.tools.overhead?.tokens, 300)
@@ -140,24 +133,20 @@ void test("exact counts subtract the request overhead, and the cache keeps them"
   )
   assert.equal(exact.cacheRead, 0.1)
   assert.equal(exact.model?.contextWindow, 200_000)
-  // An API key goes in x-api-key.
   assert.equal(api.requests[0]?.headers.get("x-api-key"), "sk-ant-api-test")
   assert.equal(api.requests[0]?.headers.get("authorization"), null)
 
-  // Same text: no new call.
   const calls = counter.calls
   const again = await counter.count(inputOf(sections))
   assert.equal(again.pending, false)
   assert.equal(counter.calls, calls)
   assert.deepEqual(again.parts, exact.parts)
 
-  // A changed part: one new call for it, and one for the whole prompt.
   const changed = [sections[0]!, section("cwd", "<cwd>\n/tmp/other\n</cwd>")]
   const updated = await counter.count(inputOf(changed), { wait: true })
   assert.equal(counter.calls, calls + 2)
   assert.equal(updated.parts.cwd?.exact, true)
 
-  // The cache is in the data folder: a new counter makes no calls.
   counter.save()
   assert.ok(existsSync(file))
   assert.ok(
@@ -190,13 +179,11 @@ void test("an OAuth token counts with a bearer token and the Claude Code identit
   const request = api.requests[0]!
   assert.equal(request.headers.get("authorization"), "Bearer sk-ant-oat01-test")
   assert.match(request.headers.get("anthropic-beta") ?? "", /oauth-2025-04-20/)
-  // The whole prompt as sent: with the identity block that pi-ai adds.
   const systems = api.requests.map(
     (entry) => (entry.body.system ?? []) as Array<{ text: string }>
   )
   const whole = systems.find((system) => system.length === 2)
   assert.match(whole?.[0]?.text ?? "", /Claude Code/)
-  // Tools get their Claude Code names, as in the model request.
   const names = api.requests.flatMap(
     (entry) =>
       (entry.body.tools as Array<{ name: string }> | undefined)?.map(
@@ -223,7 +210,6 @@ void test("other models, no credentials, and errors fall back to estimates", asy
   const estimated = await other.count(inputOf(sections, OTHER), { wait: true })
   assert.equal(estimated.method, "estimate")
   assert.equal(api.requests.length, 0)
-  // pi-ai's estimate: 3.5 characters a token.
   assert.deepEqual(estimated.parts.preamble, { tokens: 20, exact: false })
   assert.deepEqual(estimated, estimateTokens(inputOf(sections, OTHER)))
 
@@ -248,7 +234,6 @@ void test("other models, no credentials, and errors fall back to estimates", asy
   assert.equal(failed.parts.preamble?.exact, false)
   assert.equal(failed.parts.preamble?.tokens, 20)
   assert.match(failed.note ?? "", /HTTP 401/)
-  // After an error, no more calls for a while.
   const calls = broken.calls
   await broken.count(inputOf(sections), { wait: true })
   assert.equal(broken.calls, calls)

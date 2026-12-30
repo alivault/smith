@@ -1,8 +1,3 @@
-/**
- * A chat message that the user sends while an `ask_user` question waits
- * answers the question, with its images, on Smith's real `Agents` class. It
- * is not sent again as a user message.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -32,7 +27,6 @@ import {
   type Script,
 } from "./support.ts"
 
-// A 1x1 PNG.
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
 
@@ -44,7 +38,6 @@ async function eventually(check: () => boolean, ms = 8000) {
   }
 }
 
-/** A real `Agents` with one agent that asks a text question. */
 async function asker() {
   const dir = await tempDir("smith-ask-test-")
   const script: Script = (messages) =>
@@ -99,7 +92,6 @@ async function asker() {
     return publicId(conversation.id)
   }
   const id = await create("Asker")
-  // The folder is its worktree; the asker works there too.
   const owner = await create("Owner", {
     worktree: { repoRoot: dir, path: dir, branch: "feature" },
   })
@@ -124,7 +116,6 @@ async function asker() {
   return { harness, agents, id, owner }
 }
 
-/** The tool result entry and the user messages of an agent. */
 async function transcript(harness: Harness, id: string) {
   const live = (await harness.conversation(conversationIdOf(id), ctx))!
   await live.waitForIdle(ctx)
@@ -153,7 +144,6 @@ void test("a worktree stays while another agent works in it", async () => {
     await agents.prompt(id, { message: "This one", images: [] })
     await transcript(harness, id)
     await eventually(() => !agents.isBusy(id))
-    // Now only git decides. This folder is not a repository.
     await assert.rejects(
       agents.removeWorktree(owner, false),
       /uncommitted changes/
@@ -192,7 +182,6 @@ void test("a hub keeps the question of a remote agent, when it has one", () => {
     read([{ ...agent, question: "Which?" }])?.[0]?.question,
     "Which?"
   )
-  // An older server does not send it.
   assert.ok(!("question" in read([agent])![0]!))
 })
 
@@ -227,7 +216,6 @@ void test("a follow-up from another agent answers an open question; one from the
   try {
     await agents.prompt(id, { message: "Ask me", images: [] })
     await eventually(() => agents.needsInput(id))
-    // A follow-up of the user waits for the turn to end.
     const queued = await agents.prompt(id, {
       message: "Later, from the user",
       images: [],
@@ -236,7 +224,6 @@ void test("a follow-up from another agent answers an open question; one from the
     assert.equal(queued.queued, true)
     assert.equal(agents.needsInput(id), true)
     await agents.unqueue(id, queued.pendingId!)
-    // A follow-up of an agent (`agents send`) answers the question.
     const sent = await agents.prompt(id, {
       message: "[Message from agent s2] This one",
       images: [],

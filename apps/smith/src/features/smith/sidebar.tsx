@@ -165,7 +165,6 @@ type AgentClickModifiers = {
   shiftKey: boolean
 }
 
-// One shared set of window listeners tracks whether Option (Alt) is held.
 let altKeyHeldSnapshot = false
 const altKeyHeldListeners = new Set<() => void>()
 
@@ -208,7 +207,6 @@ function useAltKeyHeld() {
     () => false
   )
 }
-// Stored names: do not change.
 const PINNED_COLLAPSE_KEY = "__smith_pinned_sessions__"
 const RECENT_COLLAPSE_KEY = "__smith_recent__"
 
@@ -345,7 +343,6 @@ export function SidebarAgentTime({
   )
 }
 
-/** Gives false when an agent is still unread. `quiet`: no message at the end. */
 type MarkAgentsRead = (
   entries: Array<AgentListEntry>,
   options?: { quiet?: boolean }
@@ -360,7 +357,6 @@ type AppSidebarProps = SidebarAgentActions & {
   activeAgentKey?: string
   pinnedAgentKeys: Array<string>
   projectActions: SidebarProjectActions
-  /** Create an agent in the default project. */
   onCreateAgent: () => void
   archived: ArchivedAgentsAccess
 }
@@ -369,7 +365,6 @@ type SelectedAgentKeyStore = SmithStore<ReadonlySet<string>> & {
   setKeys: (keys: Array<string>) => void
 }
 
-/** The agent of the shown machine that is on the screen, if any. */
 type ActiveSidebarAgentState = {
   agentId: string
   agentKey: string
@@ -452,7 +447,6 @@ function useSidebarAgentSelected(
   )
 }
 
-/** The row is of the open agent, or of the agent above an open subagent. */
 export function useSidebarAgentActive(
   activeStore: ActiveSidebarAgentStore,
   projectAgentsStore: ProjectAgentsStore,
@@ -487,32 +481,23 @@ type SidebarAgentItemProps = {
   projectAgentsStore: ProjectAgentsStore
   activeAgentStore: ActiveSidebarAgentStore
   selectedAgentKeyStore: SelectedAgentKeyStore
-  /** The pinned agents of the machine of the row. */
   pinnedAgentKeys: Array<string>
-  /** The machine of the agent, when it is not this computer. */
   machineLabel?: string
   moveTargetProjects: Array<string>
-  /** For the element of the row. */
   rowProps?: ReturnType<typeof usePinDragRow>
 } & SidebarAgentActions
 
 type SidebarAgentActions = AgentMenuActions & {
   onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
-  /** Pin an agent, or move its pin, before another pin or to the end. */
   onPinAgentBefore?: (entry: AgentListEntry, before?: string) => void
 }
 
-/**
- * The state of an agent, in the status slot of its row (`agentTreeStyle`).
- * With `subagents`, the row also stands for them (`agentRowStatus`).
- */
 export function AgentStatusIcon({
   entry,
   hasJobDot = false,
   subagents,
 }: {
   entry: Pick<AgentListEntry, "needsInput" | "streaming" | "waiting" | "unread">
-  /** The dot of its jobs is on the icon (`SidebarAgentJobBadge`). */
   hasJobDot?: boolean
   subagents?: Pick<SubagentCountState, "working">
 }) {
@@ -555,8 +540,6 @@ export function AgentStatusIcon({
       return (
         <TitleTooltip title={label} side="right">
           <span className={slotClass}>
-            {/* A clock: the agent is not done. It goes on when the job
-                ends. The job's green dot is on this icon. */}
             <ClockIcon
               className="size-3.5 text-sidebar-foreground/70"
               aria-label={label}
@@ -579,10 +562,8 @@ export function AgentStatusIcon({
   }
 }
 
-// Visible on each background of the row, also that of the current agent.
 const ARCHIVE_BUTTON_CLASS = "hover:bg-sidebar-foreground/10"
 
-/** Fades the end of a line of a row below its archive buttons. */
 const FADE_UNDER_ARCHIVE =
   "group-hover/agent:mask-[linear-gradient(to_left,transparent_var(--archive-width),black_calc(var(--archive-width)+1.75rem))] group-has-[[data-agent-archive]_:focus-visible]/agent:mask-[linear-gradient(to_left,transparent_var(--archive-width),black_calc(var(--archive-width)+1.75rem))] [@media(hover:none)]:mask-none"
 
@@ -610,15 +591,11 @@ function SidebarAgentItem({
   )
   const showAgentPreviews = useShowAgentPreviews()
   const rowRef = React.useRef<HTMLDivElement | null>(null)
-  // While Alt is held, the row shows its Alt+1…9 number in
-  // place of its timestamp.
   const agentNumber = useSidebarAgentNumber(rowRef)
   const agentNumberLabel =
     agentNumber > 0 ? formatShortcutLabel(agentNumberShortcut(agentNumber)) : ""
 
   if (!entry) return null
-  // While the agent works, the time counts up from the start of its run.
-  // Otherwise it is the time since the last message.
   const timestamp =
     (entry.streaming && entry.turnStartedAt) ||
     entry.lastMessageAt ||
@@ -644,8 +621,6 @@ function SidebarAgentItem({
   const exactTimestamp =
     hasTimestamp && timestamp ? new Date(timestamp).toLocaleString() : undefined
   const showUnread = Boolean(entry.unread) && !entry.streaming
-  // Only an agent that is finished, as in the list of subagents. A touch
-  // screen has no hover: there, the menu of the row archives.
   const { onDeleteAgent } = agentActions
   const status = agentRowStatus(entry, subagents)
   const canArchive = Boolean(
@@ -674,9 +649,7 @@ function SidebarAgentItem({
         "relative h-auto min-w-0 items-start gap-2 py-2 pr-(--sidebar-item-pad) pl-(--agent-text-left)",
         isActive || isSelected
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
-          : // The hover state uses the whole row (with the trailing controls),
-            // so the highlight stays when the pointer is on the timestamp.
-            "group-hover/agent:bg-sidebar-accent/50 group-hover/agent:text-sidebar-accent-foreground"
+          : "group-hover/agent:bg-sidebar-accent/50 group-hover/agent:text-sidebar-accent-foreground"
       )}
       onClick={(event) => {
         agentActions.onAgentClick?.(entry, {
@@ -699,8 +672,6 @@ function SidebarAgentItem({
             <span className="min-w-0 flex-1 truncate font-medium">
               {entry.title}
             </span>
-            {/* An invisible copy of the trailing controls keeps space for
-                the real ones, which sit on top of the row. */}
             {subagents ? (
               <SubagentCount
                 aria-hidden="true"
@@ -810,7 +781,6 @@ function SidebarAgentItem({
           />
           {agentTrailingControls}
           {canArchive ? (
-            // On the second line, so the time stays.
             <span
               data-agent-archive=""
               className="absolute top-6.5 right-0.5 z-10 flex opacity-0 group-hover/agent:opacity-100 has-focus-visible:opacity-100 [@media(hover:none)]:hidden"
@@ -843,7 +813,6 @@ function SidebarAgentItem({
   )
 }
 
-/** How many subagents an agent has, in its row. */
 function SubagentCount({
   count,
   className,
@@ -866,11 +835,8 @@ function SubagentCount({
 
 type ProjectAgentsState = {
   entriesByKey: Map<string, AgentListEntry>
-  /** The subagents of each agent. */
   agentTree: AgentTree
-  /** When you last wrote to an agent of a project (epoch ms). */
   lastUseByProject: Record<string, number>
-  /** The agents of a project still load. */
   loading: boolean
 }
 
@@ -931,16 +897,9 @@ function sameAgentJobs(
   })
 }
 
-/** Status icon slot of an agent row, on the sidebar icon column. */
 const AGENT_STATUS_ICON_CLASS =
   "absolute top-(--sidebar-row-icon-top) left-(--agent-slot-left) flex size-(--sidebar-icon) items-center justify-center"
 
-/**
- * CSS variables for an agent row, in the columns of New agent:
- *
- *   --agent-slot-left  x of the status slot
- *   --agent-text-left  x of the title
- */
 const AGENT_ROW_STYLE = {
   "--agent-slot-left": "var(--sidebar-item-pad)",
   "--agent-text-left":
@@ -1008,7 +967,6 @@ export function createProjectAgentsStore(
   return store
 }
 
-/** The subagents of an agent, when it has some. */
 export function useSubagentCount(store: ProjectAgentsStore, entryKey: string) {
   return useSelector(
     store,
@@ -1031,20 +989,16 @@ export function useProjectAgentEntry(
   })
 }
 
-/** How many agents "Show older" adds to Recent. */
 const OLDER_STEP = 20
 
 type AgentListsView = {
   pinned: Array<AgentRow>
   recent: Array<AgentRow>
   olderCount: number
-  /** The agents of a machine still load. */
   loading: boolean
 }
 
-/** The rows of Pinned and Recent, for the agents of all machines. */
 export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
-  // A string, so that a change that does not move a row draws nothing.
   const snapshot = React.useSyncExternalStore(
     (listener) => {
       const subscriptions = sources.map(({ store }) =>
@@ -1078,7 +1032,6 @@ export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
   return JSON.parse(snapshot) as AgentListsView
 }
 
-/** Pinned or Recent. The hub's machine keeps whether it is closed. */
 function AgentListSection({
   title,
   collapseKey,
@@ -1092,7 +1045,6 @@ function AgentListSection({
   rows: Array<AgentRow>
   sources: Array<SidebarAgentSource>
   machines: Array<MachineInfo>
-  /** After the rows. */
   children?: React.ReactNode
 }) {
   const store = collapsedSectionStore()
@@ -1116,7 +1068,6 @@ function AgentListSection({
             className="group/section flex min-w-0 flex-1 cursor-default items-center gap-1 self-stretch text-left outline-hidden"
           >
             <span className="min-w-0 truncate">{title}</span>
-            {/* A closed section must show that it has something below it. */}
             <Chevron
               className={cn(
                 "size-3.5 shrink-0",
@@ -1166,7 +1117,6 @@ function AgentListSection({
   )
 }
 
-/** The row of an agent of any machine, in Pinned or Recent. */
 function FlatAgentRow({
   entryKey,
   source,
@@ -1200,11 +1150,6 @@ function FlatAgentRow({
   )
 }
 
-/**
- * The agents of all machines as flat lists: Pinned, and the agents that you
- * wrote to in the last days. `agent-rows.ts` has the rules. Projects have no
- * place here: the project picker of a new agent lists, adds and removes them.
- */
 export function SidebarAgentLists({
   machines,
   shownMachineId,
@@ -1216,7 +1161,6 @@ export function SidebarAgentLists({
   const [older, setOlder] = React.useState(0)
   const { pinned, recent, olderCount, loading } = useAgentLists(sources, older)
   const altKeyHeld = useAltKeyHeld()
-  // Holding Option turns "Show older" into "Show less".
   const showLess = older > 0 && (altKeyHeld || olderCount === 0)
   const lists = { sources, machines }
   if (pinned.length + recent.length === 0) {
@@ -1235,7 +1179,6 @@ export function SidebarAgentLists({
     <PinDragArea
       pinned={pinned}
       sources={sources}
-      // A closed section opens for the drag, and stays open.
       onPin={() =>
         collapsedSectionStore().setCollapsed(PINNED_COLLAPSE_KEY, false)
       }
@@ -1265,9 +1208,7 @@ export function SidebarAgentLists({
   )
 }
 
-/** The archived agents of the shown machine. */
 type ArchivedAgentsAccess = {
-  /** How many of them still have a running job. */
   jobAgents: number
   open: () => void
 }
@@ -1283,14 +1224,6 @@ type AppSidebarHeaderProps = {
   archived: ArchivedAgentsAccess
 }
 
-/**
- * The top of the sidebar: a row with the app's mark, its name and Search
- * agents, then New agent and the inbox, each as wide as the
- * sidebar. On a phone, the first row also has More, which is at the bottom on
- * the desktop. They cover all machines, so they are here, above the machines.
- * The first row has the height of the conversation header, so their bottom
- * borders meet. The rows are at the same height as in the icon strip.
- */
 function AppSidebarHeader({
   onCreateAgent,
   onOpenAgentsDialog,
@@ -1300,8 +1233,6 @@ function AppSidebarHeader({
   const machineId = useMachineId()
   return (
     <>
-      {/* On the desktop, the window's sidebar button is over the start of
-          the row (see `WindowSidebar`). */}
       <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))] md:pl-[calc(var(--sidebar-gutter)+2.5rem)]">
         <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
         <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground">
@@ -1323,7 +1254,6 @@ function AppSidebarHeader({
             New agent
           </SidebarRowButton>
         </TitleTooltip>
-        {/* The window draws the inbox button here: it covers all machines. */}
         <div
           key={`inbox:${machineId}`}
           ref={sidebarSlotRef("inbox", machineId)}
@@ -1334,10 +1264,6 @@ function AppSidebarHeader({
   )
 }
 
-/**
- * A button as wide as the sidebar. Its icon and text are in line with those
- * of the agent rows.
- */
 export function SidebarRowButton({
   className,
   ...props
@@ -1354,7 +1280,6 @@ export function SidebarRowButton({
   )
 }
 
-/** The top of the icon strip: New agent, the inbox, and Search agents. */
 function SidebarStripButtons({
   onCreateAgent,
   onOpenAgentsDialog,
@@ -1394,7 +1319,6 @@ function SearchAgentsButton({
   onOpenAgentsDialog,
   side,
 }: Pick<AppSidebarHeaderProps, "onOpenAgentsDialog"> & {
-  /** The side of the tooltip. */
   side?: "right"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -1410,7 +1334,6 @@ function SearchAgentsButton({
         className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
         aria-label="Search agents"
         onClick={() => {
-          // On mobile, the sidebar sheet covers the search dialog.
           if (isMobile) setOpenMobile(false)
           onOpenAgentsDialog()
         }}
@@ -1421,7 +1344,6 @@ function SearchAgentsButton({
   )
 }
 
-/** The mark of a button for what is wrong, or for news. */
 function SidebarButtonMark({ urgent }: { urgent: boolean }) {
   return (
     <span
@@ -1435,24 +1357,17 @@ function SidebarButtonMark({ urgent }: { urgent: boolean }) {
   )
 }
 
-/**
- * About Smith: updates, what is new, and GitHub. In the icon strip and on a
- * phone, the buttons of the footer have no room, so they come first here.
- */
 function SidebarMoreMenu({
   archived,
   inFooter = false,
   side,
 }: Pick<AppSidebarHeaderProps, "archived"> & {
-  /** The other items have their own buttons beside this menu. */
   inFooter?: boolean
-  /** The side of the tooltip and the menu. */
   side?: "right" | "top"
 }) {
   const machineId = useMachineId()
   const updateReady = useServerUpdateReady(machineId)
   const machinesAttention = useMachinesAttention()
-  // Machines is then in this menu, so its button has the mark for them.
   const attention = inFooter ? undefined : machinesAttention
   const news = [attention, updateReady && "update ready"]
     .filter(Boolean)
@@ -1483,7 +1398,6 @@ function SidebarMoreMenu({
         side={side}
         align={side === "top" ? "start" : "end"}
         className="w-56"
-        // The palette takes the focus itself.
         finalFocus={() => {
           const opensPalette = opensPaletteRef.current
           opensPaletteRef.current = false
@@ -1505,7 +1419,6 @@ function SidebarMoreMenu({
   )
 }
 
-/** The buttons of the footer as items of the More menu. */
 function SidebarFooterMenuItems({
   archived,
   machinesAttention,
@@ -1587,10 +1500,6 @@ function SidebarFooterMenuItems({
   )
 }
 
-/**
- * The bottom of the open sidebar on the desktop: buttons, then More. In the
- * icon strip and on a phone, the buttons are items of More, in this order.
- */
 function SidebarFooterButtons({
   archived,
 }: Pick<AppSidebarHeaderProps, "archived">) {
@@ -1671,13 +1580,9 @@ function SidebarFooterButton({
 
 const NO_MOVE_TARGET_PROJECTS: Array<string> = []
 
-/** An agent of another machine, from its summary, as a sidebar entry. */
 function machineSummaryEntry(agent: MachineAgentSummary): AgentListEntry {
   return {
     id: agent.id,
-    // The agent path of a Smith server. With it, the rename and archive
-    // routes find the agent, and the key of the row matches the pinned
-    // agent keys of that machine.
     path: `smith:${agent.id}`,
     cwd: agent.project || agent.cwd,
     title: agent.title,
@@ -1706,12 +1611,6 @@ function machineSummaryEntry(agent: MachineAgentSummary): AgentListEntry {
   }
 }
 
-/**
- * The sidebar projects of a machine with their agents, as the machine
- * shows them when it is the machine of the page. `projects` is the
- * project list of this browser's copy of the machine's sidebar state, as
- * the shell of the machine reads it; without a copy, the summary's list.
- */
 function groupMachineAgents(
   machine: MachineInfo,
   projects = machine.summary?.projects ?? []
@@ -1726,11 +1625,6 @@ function groupMachineAgents(
   return { projects, agentsByProject }
 }
 
-/**
- * The agents of a machine summary by project, as sidebar entries. The shell
- * of a machine shows them in a project until its own list of the project
- * loads, so the rows stay when the machine opens.
- */
 export function summaryAgentsByProject(
   summary: MachineInfo["summary"]
 ): Record<string, Array<AgentListEntry>> {
@@ -1742,20 +1636,11 @@ export function summaryAgentsByProject(
   return agentsByProject
 }
 
-/** The stored project list of a machine, or null when this browser has none. */
 function readStoredMachineProjects(machineId: string) {
   const stored = readStoredSidebarProjects(machineId)
   return stored.hasStoredValue ? stored.projects : null
 }
 
-/**
- * The project list and the pinned agent keys of another machine, from the
- * same local copy of the machine's sidebar state that its shell reads, so
- * the machine shows the same projects in the same order when it opens.
- * The machine's server keeps the shared state, so this starts the sidebar
- * sync of that machine. The sync keeps the local copy and sends changes to
- * it.
- */
 function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
   const [keys, setKeys] = React.useState(() =>
     readStoredPinnedAgentKeys(machineId)
@@ -1768,9 +1653,6 @@ function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
     if (!online) return
     const contextId = viewerContextIdForSummaries()
     if (contextId) startSidebarSync(machineId, contextId)
-    // Only the shown machine gets the changes of other devices on its event
-    // stream. Read the shared state again when the machine stops showing,
-    // and when the window comes back.
     refreshSidebarState(machineId)
     const refresh = () => {
       if (document.visibilityState === "visible") refreshSidebarState(machineId)
@@ -1821,10 +1703,6 @@ function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
   }
 }
 
-/**
- * The data and the actions of the sidebar of another machine, from its
- * summary.
- */
 function useOtherMachineSidebar(machine: MachineInfo) {
   const { isMobile, setOpenMobile } = useSidebar()
   const {
@@ -1846,8 +1724,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   }, [grouped, stores])
 
   const online = machine.state === "online"
-  // Only the pins of agents in the summary: the summary does not have
-  // archived agents, and it stops at 200 agents.
   const knownAgentKeys = new Set(
     Object.values(grouped.agentsByProject)
       .flat()
@@ -1861,8 +1737,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
     entry: AgentListEntry
     subagents: Array<AgentListEntry>
   }>()
-  // Archive at once, like the agents of this machine; ask only when the
-  // agent's working subagents would lose their reports.
   const archiveAgent = (entry: AgentListEntry) => {
     if (entry.streaming) {
       toast.error(workingAgentsMessage([entry]))
@@ -1904,8 +1778,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
           ),
       }
     : { onAgentClick: openAgent }
-  // The Terminal tab of another machine is not on this page: a click on
-  // a job dot opens the agent there.
   const jobActions: SidebarAgentJobsActions = {
     machineId: machine.id,
     openJob: (entry: AgentListEntry) => {
@@ -1917,7 +1789,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
     ? {
         onMarkAgentsRead: (entries) =>
           setOtherMachineAgentsUnread(machine.id, entries, false),
-        // The sidebar sync sends the new list to the machine.
         onAddProject: (project) =>
           setStoredProjects([
             project,
@@ -1960,7 +1831,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   }
 }
 
-/** "Add project…", in a sidebar without projects. */
 function AddFirstProjectButton({ onClick }: { onClick: () => void }) {
   const { isMobile, setOpenMobile } = useSidebar()
   return (
@@ -1978,15 +1848,9 @@ function AddFirstProjectButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// The agent sources: each machine gives its agents to the window. The shell
-// of the shown machine gives its live data, and the window gives the hub
-// summaries of the other machines.
-
 type SidebarProjectActions = {
   onMarkAgentsRead?: MarkAgentsRead
   onAddProject?: (project: string) => void
-  /** Takes a project and its agents out of the sidebar; deletes nothing. */
   onRemoveProject?: (project: string) => void
 }
 
@@ -2007,11 +1871,6 @@ const PROJECT_ACTION_NAMES = [
   "onRemoveProject",
 ] as const satisfies ReadonlyArray<keyof SidebarProjectActions>
 
-/**
- * The agents and projects of one machine with their actions, for what the
- * window draws: the sidebar, its icon strip, and the inbox. The project
- * picker of a new agent also reads them.
- */
 export type SidebarAgentSource = {
   machineId: string
   store: ProjectAgentsStore
@@ -2031,11 +1890,6 @@ const sidebarAgentSources = createSmithStore<
 
 type AnyAction = (...args: Array<never>) => unknown
 
-/**
- * Actions that do not change from render to render: each one calls the
- * newest action of its name. Only the actions that `current` has are set,
- * so a menu shows the same items as before.
- */
 function stableActions<T extends Partial<Record<string, AnyAction>>>(
   names: ReadonlyArray<keyof T & string>,
   current: T,
@@ -2057,14 +1911,11 @@ function actionNames(actions: Record<string, unknown>) {
     .join()
 }
 
-/** Gives the agents of a machine to the window while the component shows. */
 function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
   const latestRef = React.useRef(source)
   React.useLayoutEffect(() => {
     latestRef.current = source
   })
-  // Register again only when the data of the list changes. The actions
-  // change at each render, so the list calls the newest ones.
   const signature = [
     source.machineId,
     source.projects.join("\n"),
@@ -2074,9 +1925,6 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
     actionNames(source.projectActions),
   ].join("\0")
   const { store, activeAgentStore, selectedAgentKeyStore } = source
-  // A layout effect: when the page shows another machine, the source of
-  // the shell and the source from the summary change places before the
-  // browser paints, so the rows of the machine do not leave for a frame.
   React.useLayoutEffect(() => {
     const current = latestRef.current
     const registered: SidebarAgentSource = {
@@ -2114,7 +1962,6 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
   }, [signature, store, activeAgentStore, selectedAgentKeyStore])
 }
 
-/** The agent sources in the order of the sidebar's machines. */
 export function useOrderedAgentSources(machines: Array<MachineInfo>) {
   const sources = useSelector(sidebarAgentSources, (value) => value)
   const order = machines.map((machine) => machine.id)
@@ -2123,7 +1970,6 @@ export function useOrderedAgentSources(machines: Array<MachineInfo>) {
       const source = sources.get(id)
       return source ? [source] : []
     }),
-    // The shown machine, before the machine list loads.
     ...[...sources.values()].filter(
       (source) => !order.includes(source.machineId)
     ),
@@ -2134,11 +1980,6 @@ export function useSidebarAgentSource(machineId: string) {
   return useSelector(sidebarAgentSources, (sources) => sources.get(machineId))
 }
 
-/**
- * The agent source of another machine. The window has one for each machine
- * that does not show, also when its group is folded. It draws only the
- * rename and archive dialogs.
- */
 export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
   const {
     grouped,
@@ -2190,8 +2031,6 @@ function useAppSidebarView({
 }: AppSidebarProps) {
   const machineId = useMachineId()
   const { isMobile, setOpenMobile } = useSidebar()
-  // On mobile, the sidebar is a modal sheet above the page, so it covers a
-  // dialog that opens from it. The actions that open a dialog close it first.
   const closingSheet = <Args extends Array<unknown>>(
     action: (...args: Args) => void
   ) => {
@@ -2214,13 +2053,10 @@ function useAppSidebarView({
     })
   }, [activeAgentId, activeAgentKey, activeAgentStore])
 
-  // The window draws the sidebar (`window-sidebar.tsx`). This shell fills the
-  // slots of its machine while its machine shows.
   const topSlot = useSidebarSlot("top", machineId)
   const bottomSlot = useSidebarSlot("bottom", machineId)
   const stripTopSlot = useSidebarSlot("strip-top", machineId)
   const stripBottomSlot = useSidebarSlot("strip-bottom", machineId)
-  // The window draws the agents of this machine with those of the others.
   useRegisterSidebarAgentSource({
     machineId,
     store: projectAgentsStore,
@@ -2243,8 +2079,6 @@ function useAppSidebarView({
     projectActions,
     jobActions: {
       machineId,
-      // A click on a job dot selects the agent and shows the job in its
-      // Terminal tab.
       openJob: (entry: AgentListEntry, job: AgentJob) => {
         onAgentClick?.(entry, { multiSelectKey: false, shiftKey: false })
         if (isMobile) setOpenMobile(false)
@@ -2252,7 +2086,6 @@ function useAppSidebarView({
       },
     },
   })
-  // On mobile, the menus of the rows render in the sidebar sheet.
   const portalsSlot = useSidebarSlot("portals", machineId)
   const shellPortalContainer = usePortalContainer()
 

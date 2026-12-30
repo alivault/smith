@@ -1,18 +1,3 @@
-/**
- * The `mcp` extension: tools of the MCP servers in Pi's `mcp.json`.
- *
- * Tools are named `mcp__<server>__<tool>`, as in Pi. Each server's `exposure`
- * decides how the model reaches them, also as in Pi: `codemode` (default)
- * only from code mode scripts, `direct` as ordinary tools, and `hidden` not
- * at all. Smith has no tool search, so Pi's `deferred` works as `codemode`.
- * Servers connect in the background; the tool list updates when they are
- * ready. Smith watches `mcp.json` and applies its changes without a restart:
- * it connects new and changed servers, and closes removed ones.
- *
- * HTTP servers can use OAuth: the user signs in from Smith's settings, and the
- * tokens go to `<data>/mcp-oauth.json`. A server with `replaySafe: true` (for
- * read-only servers) gets replay-safe tools, which rerun after a crash.
- */
 import { execSync } from "node:child_process"
 import {
   type FSWatcher,
@@ -63,7 +48,6 @@ type ServerConfig = {
   toolExposure?: Record<string, Exposure>
   description?: string
   enabled?: boolean
-  /** The server's tools have no side effects, so they may rerun after a crash. */
   replaySafe?: boolean
 }
 
@@ -73,11 +57,8 @@ type Server = {
   client?: McpClient
   tools: McpTool[]
   error?: string
-  /** The server answered that the user must sign in. */
   needsAuth?: boolean
-  /** Counts connection attempts; an older attempt closes its client. */
   attempt: number
-  /** The server left `mcp.json`, its config changed, or the extension closed. */
   dropped?: boolean
 }
 
@@ -93,21 +74,17 @@ export type McpExtension = {
     needsAuth: boolean
     signedIn: boolean
   }[]
-  /** Begin an OAuth sign-in; returns the page to open, or `authorized` when stored tokens work. */
   startAuth(
     name: string,
     redirectUrl: string
   ): Promise<{ authorizationUrl?: string; authorized?: boolean }>
-  /** Finish a sign-in from the OAuth callback; returns the server name. */
   finishAuth(state: string, code: string, iss?: string): Promise<string>
   signOut(name: string): Promise<void>
   reconnect(name: string): Promise<void>
-  /** Read `mcp.json` again and apply its changes; resolves when new servers are ready or failed. */
   reload(): Promise<void>
   close(): Promise<void>
 }
 
-/** What the HTTP API and health check read from the MCP plugin. */
 export type McpPluginService = Pick<
   McpExtension,
   "status" | "startAuth" | "finishAuth" | "signOut" | "reconnect" | "reload"
@@ -115,7 +92,6 @@ export type McpPluginService = Pick<
 
 type OAuthFile = Record<string, McpOAuthState & { redirectUrl?: string }>
 
-/** OAuth state of every server in one file, written atomically. */
 class OAuthStore {
   readonly #file: string
 
@@ -198,15 +174,10 @@ function toolName(server: string, tool: string) {
     .slice(0, 64)
 }
 
-/** The code mode namespace of a server's tools: their names start with it and `__`. */
 function namespaceName(server: string) {
   return `mcp__${server}`.replace(/[^A-Za-z0-9_]/g, "_")
 }
 
-/**
- * A server's code mode namespace. While the server connects, it is pending:
- * a script's call to one of its tools waits for the tools to arrive.
- */
 function namespace(server: Server, pending = false): ToolNamespace {
   const instructions = server.client?.instructions?.trim()
   return {
@@ -264,7 +235,6 @@ function exposureOf(config: ServerConfig, tool: string): Exposure {
   return normalizeExposure(config.exposure)
 }
 
-/** Whether no tool of the server can be reached, before its tools are known. */
 function hidesAllTools(config: ServerConfig) {
   return (
     normalizeExposure(config.exposure) === "hidden" &&
@@ -277,10 +247,6 @@ function hidesAllTools(config: ServerConfig) {
 const CONFIG_FILE = "mcp.json"
 const RELOAD_DELAY_MS = 300
 
-/**
- * The servers in `mcp.json`. A missing file has no servers; a file that does
- * not parse (for example one that an editor writes now) throws.
- */
 function readConfig(agentDir: string): Record<string, ServerConfig> {
   let text: string
   try {
@@ -315,7 +281,6 @@ function readConfigOrNone(agentDir: string) {
   }
 }
 
-/** JSON with sorted keys, to compare two configs. */
 function normalized(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item && typeof item === "object" && !Array.isArray(item)
@@ -370,7 +335,6 @@ export function createMcpExtension(
       console.warn(
         `[smith] MCP server ${server.name} is unavailable: ${server.error}`
       )
-      // Its namespace is no longer pending: calls to its tools fail at once.
       changed()
     })
 
@@ -397,10 +361,8 @@ export function createMcpExtension(
     await start(server)
   }
 
-  /** Apply `mcp.json`; returns the connections that it started. */
   const applyConfig = async () => {
     if (closed) return []
-    // A file that does not parse keeps the current servers.
     const configs = readConfig(agentDir)
     const current = new Map(servers.map((server) => [server.name, server]))
     const next: Server[] = []
@@ -433,7 +395,6 @@ export function createMcpExtension(
     return starting.map(start)
   }
 
-  // One reload at a time, so two reloads cannot both start the same server.
   let queue: Promise<unknown> = Promise.resolve()
   const reload = async () => {
     const applied = queue.then(applyConfig)
@@ -444,7 +405,6 @@ export function createMcpExtension(
   let watcher: FSWatcher | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    // Watch the directory: editors replace the file instead of writing to it.
     watcher = watch(agentDir, { persistent: false }, (_event, file) => {
       if (file !== null && file !== CONFIG_FILE) return
       clearTimeout(timer)
@@ -488,7 +448,6 @@ export function createMcpExtension(
       if (!server.config.url)
         throw new Error(`${name} is not an HTTP server; it cannot use OAuth`)
       if (store.redirectUrl(name) !== redirectUrl) {
-        // A client registered for another address cannot use this one.
         const data = store.read()
         if (data[name]) {
           delete data[name].clientInformation
@@ -596,7 +555,6 @@ async function connect(server: Server, store: OAuthStore) {
     throw error
   }
   if (server.attempt !== attempt) {
-    // The server was dropped or reconnected while this attempt ran.
     await client.close().catch(() => undefined)
     return
   }
@@ -609,7 +567,6 @@ async function connect(server: Server, store: OAuthStore) {
 
 function build(servers: Server[]): Extension {
   const tools: ToolRegistration[] = []
-  // Servers that still connect: their tools may still arrive.
   const pending: ToolNamespace[] = []
   for (const server of servers) {
     if (
@@ -685,8 +642,6 @@ export const mcpPlugin: SmithPlugin = {
     contributions.dispose(() => mcp.close())
     contributions.start(() => {
       const publish = () => contributions.replaceExtension(mcp.extension)
-      // A server may have finished connecting while the host loaded its
-      // first extension: publish the current tools before listening.
       publish()
       mcp.onChange(publish)
     })

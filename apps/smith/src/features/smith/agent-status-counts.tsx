@@ -24,7 +24,6 @@ const STATUSES = [
   },
 ] as const
 
-/** The agents that wait, work, or are done and unread. */
 export function AgentStatusCounts({
   counts,
 }: {

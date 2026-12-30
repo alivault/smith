@@ -1,7 +1,3 @@
-/**
- * The capabilities that the timers plugin uses from the host: messages to
- * agents, task cancellation, and the permission checks of the tools it adds.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type {
   ConversationId,

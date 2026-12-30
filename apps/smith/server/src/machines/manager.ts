@@ -1,21 +1,3 @@
-/**
- * The machines of a hub: one connection state machine for each enabled
- * profile in `machines.json`.
- *
- *   connecting → online      SSH, forward, and manifest are good
- *   connecting → attention   auth, host key, stopped server, or old version
- *   connecting → offline     network error
- *   online     → offline     the probe fails two times, or the stream closes
- *   offline    → connecting  after a backoff (1 s … 2 min)
- *   attention  → connecting  every 30 s, on `reconnect`, or on a file change
- *   connecting → attention   SSH waits for a Tailscale SSH check; the
- *                            attempt continues and goes online after the
- *                            approval
- *
- * Background reconnects never ask for input, install, or start a server.
- * A slow or offline machine has no effect on the other machines: each
- * connection has its own timers, requests, and errors.
- */
 import { request as httpRequest, type IncomingMessage } from "node:http"
 import { connect as netConnect, type Socket } from "node:net"
 
@@ -59,40 +41,26 @@ export type MachineState =
   | "attention"
   | "disabled"
 
-/** One agent in a machine summary. */
 export type AgentStatusSummary = {
   id: string
   title: string
   cwd: string
-  /** The sidebar project of the agent. */
   project: string
   busy: boolean
   needsInput: boolean
-  /** The start of what the agent asks the user. */
   question?: string
-  /** What an idle agent waits on: timers, watches, or jobs. */
   waiting?: string
-  /** The agent's jobs that the sidebar shows as dots. */
   jobs?: AgentJob[]
-  /** Nobody has read the last turn yet. Read state is the same for all clients. */
   unread?: boolean
-  /**
-   * The viewer contexts that did not see the last turn yet. Only from servers
-   * before global read state.
-   */
   unreadBy?: string[]
   parent?: string
   lastMessageAt?: number
   lastUserMessageAt?: number
-  /** The git branch of the agent's own worktree. */
   worktreeBranch?: string
-  /** The start of the agent's last message, for the preview setting. */
   lastMessagePreview?: string
-  /** While the agent works: when its current turn started. */
   turnStartedAt?: number
 }
 
-/** What a server tells a hub about its agents. */
 export type MachineSummary = {
   hostname: string
   version: string
@@ -103,36 +71,22 @@ export type MachineSummary = {
 export type MachineInfo = {
   id: string
   label: string
-  /** The hub's own machine: its label without a custom one. */
   defaultLabel?: string
   target: string
   dataDir: string | null
   enabled: boolean
   state: MachineState
-  /** When the machine got this state. */
   since: number
-  /**
-   * While the machine is not online: when the hub lost it (or first could
-   * not reach it). `since` changes with each new try, this does not.
-   */
   downSince?: number
   problem?: ConnectionProblem
-  /** When the next automatic attempt starts. */
   retryAt?: number
   version?: string
   features?: string[]
-  /** The last known agents; kept while the machine is offline. */
   summary?: MachineSummary
-  /** The last update from this hub (`update.ts`). */
   update?: MachineUpdateStatus
-  /**
-   * "Open dev servers at localhost on this computer" (on by default), in
-   * the hub's machine list.
-   */
   localhostForward?: boolean
 }
 
-/** An event of a remote machine that the hub acts on, for example a push. */
 export type RemoteEvent = {
   machine: MachineInfo
   payload: { type: string; [key: string]: unknown }
@@ -140,9 +94,7 @@ export type RemoteEvent = {
 
 export type TransportFactory = (profile: MachineProfile) => MachineTransport
 
-/** Seconds between attempts after network errors. */
 export const BACKOFF_SECONDS = [1, 2, 5, 15, 30, 60, 120]
-/** A connection must stay online this long before fast retries start again. */
 export const STABLE_MS = 60_000
 export const ATTENTION_RETRY_MS = 30_000
 export const PROBE_IDLE_MS = 20_000
@@ -164,7 +116,6 @@ const realTimers: ManagerTimers = {
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
 }
 
-/** The backoff delay after `failures` network failures in a row. */
 export function backoffMs(failures: number) {
   return BACKOFF_SECONDS[Math.min(failures, BACKOFF_SECONDS.length - 1)]! * 1000
 }
@@ -254,7 +205,6 @@ export function parseSummary(value: unknown): MachineSummary | undefined {
   }
 }
 
-/** Split an SSE byte stream into events; comments count as data too. */
 export class SseParser {
   #buffer = ""
   readonly #onEvent: (data: string) => void
@@ -325,10 +275,6 @@ export class MachineConnection {
     )
   }
 
-  /**
-   * SSH waits for a Tailscale SSH check. The SSH command stays alive, so
-   * the attempt continues after the approval. Show the URL now.
-   */
   #tailscaleCheck(check: TailscaleCheck) {
     if (this.#closed || this.#state === "online" || this.#state === "disabled")
       return
@@ -338,7 +284,6 @@ export class MachineConnection {
     )
   }
 
-  /** The machine waits for the approval of a Tailscale SSH check. */
   get #waitsForTailscale() {
     return this.#problem?.reason === "tailscale-check"
   }
@@ -390,14 +335,10 @@ export class MachineConnection {
     this.#schedule(0)
   }
 
-  /** Try now: after `smith machine reconnect`, or from the UI. */
   retryNow() {
     if (this.#closed || !this.profile.enabled) return
     if (this.#state === "online") return
     if (this.#attempt) {
-      // An attempt that waits for a Tailscale SSH check would wait for its
-      // own approval. After an approval, Tailscale lets new connections in
-      // for a while, so a new attempt connects at once.
       if (!this.#waitsForTailscale) return
       this.#attempt.abort()
       this.#attempt = undefined
@@ -421,13 +362,10 @@ export class MachineConnection {
     if (this.#closed || this.#attempt) return
     const attempt = new AbortController()
     this.#attempt = attempt
-    // A machine that waits for a Tailscale approval keeps its state while
-    // it tries again, so the approval button does not blink.
     if (!this.#waitsForTailscale) this.#setState("connecting", this.#problem)
     try {
       await this.#transport.connect(attempt.signal)
       let cache = readCache(this.#dir)
-      // A cache from before shellPath searches again one time.
       if (!cache.smithPath || !cache.nodeDir || cache.shellPath === undefined) {
         cache = cacheFromDiscovery(
           await discover(this.#transport, attempt.signal),
@@ -493,7 +431,6 @@ export class MachineConnection {
     try {
       return await remoteStatus(this.#transport, cache, this.profile, signal)
     } catch (error) {
-      // The remote node or smith moved: search again one time.
       if (!(error instanceof TransportError) || error.code !== 127) throw error
       const found = cacheFromDiscovery(
         await discover(this.#transport, signal),
@@ -529,8 +466,6 @@ export class MachineConnection {
 
   #classify(error: unknown): ConnectionProblem {
     if (error instanceof ProblemError) return error.problem
-    // Before the exit code: SSH that waited for the check can end with any
-    // code (124 when the wait timed out), and its last line is a comment.
     const check = errorTailscaleCheck(error)
     if (check) {
       return tailscaleCheckProblem(this.profile.label, check)
@@ -571,7 +506,6 @@ export class MachineConnection {
     stream?.destroy()
   }
 
-  /** The connection broke. Keep the summary and try again later. */
   #lost(message: string) {
     if (this.#closed || this.#state !== "online") return
     this.#failed(new Error(message))
@@ -603,7 +537,6 @@ export class MachineConnection {
     if (this.#state === "online") this.#scheduleProbe()
   }
 
-  /** Data came from the remote server. */
   activity() {
     this.#lastDataAt = this.#timers.now()
   }
@@ -672,10 +605,6 @@ export class MachineConnection {
     this.#remoteEvent(payload as RemoteEvent["payload"])
   }
 
-  /**
-   * A JSON request to the remote server. It fails at once when the machine
-   * is not online; it never retries.
-   */
   request(
     method: string,
     path: string,
@@ -753,10 +682,6 @@ export class MachineConnection {
     })
   }
 
-  /**
-   * Update Smith over SSH (`remote.ts`), also when the machine is not
-   * online. Never asks for input.
-   */
   async sshUpdate(version: string | undefined) {
     const signal = AbortSignal.timeout(15 * 60_000)
     await this.#transport.connect(signal)
@@ -768,12 +693,10 @@ export class MachineConnection {
       signal
     )
     writeCache(this.#dir, { ...readCache(this.#dir), ...result.cache })
-    // Connect again now, not after the backoff.
     this.retryNow()
     return result
   }
 
-  /** The endpoint for the proxy. Throws when the machine is not online. */
   endpoint() {
     if (this.#state !== "online")
       throw new MachineError(503, `${this.profile.label} is ${this.#state}`)
@@ -783,7 +706,6 @@ export class MachineConnection {
     }
   }
 
-  /** A raw socket to the remote server, for WebSocket upgrades. */
   socket(): Socket {
     const endpoint = this.endpoint().endpoint
     return "socketPath" in endpoint
@@ -791,7 +713,6 @@ export class MachineConnection {
       : netConnect(endpoint.port, endpoint.host)
   }
 
-  /** Apply a changed profile. A new target or data directory reconnects. */
   update(profile: MachineProfile) {
     const previous = this.profile
     this.profile = profile
@@ -807,7 +728,6 @@ export class MachineConnection {
       previous.dataDir !== profile.dataDir
     )
       return "replace" as const
-    // Not during an attempt: it can wait for a Tailscale approval.
     if (this.#state === "attention" && !this.#attempt) this.retryNow()
     if (previous.label !== profile.label) this.#changed()
     return undefined
@@ -822,7 +742,6 @@ export class MachineConnection {
     await this.#transport.close({ exit: true }).catch(() => undefined)
   }
 
-  /** Stop. `exit` also stops the SSH master (remove or disable). */
   async close(options: { exit?: boolean } = {}) {
     this.#closed = true
     this.#stopCheckListener?.()
@@ -838,7 +757,6 @@ export type MachineManagerOptions = {
   machinesDir: string
   transport?: TransportFactory
   timers?: ManagerTimers
-  /** Watch the file for changes; tests turn it off. */
   watch?: boolean
 }
 
@@ -865,7 +783,6 @@ export class MachineManager {
       )
   }
 
-  /** A notice when `machines.json` is bad. The connections stay as they are. */
   get fileError() {
     return this.#fileError
   }
@@ -899,7 +816,6 @@ export class MachineManager {
     return connection
   }
 
-  /** Read `machines.json` again and apply the changes. */
   reload() {
     if (this.#closed) return
     let profiles: MachineProfile[]
@@ -943,7 +859,6 @@ export class MachineManager {
     )
   }
 
-  /** A connection by ID or label. */
   find(idOrLabel: string) {
     const direct = this.#connections.get(idOrLabel)
     if (direct) return direct
@@ -957,7 +872,6 @@ export class MachineManager {
     return this.#connections.get(id)
   }
 
-  /** Change the profiles file; the watcher and `reload` apply it. */
   edit(change: (profiles: MachineProfile[]) => MachineProfile[]) {
     const profiles = readProfiles(this.#options.machinesFile)
     writeProfiles(this.#options.machinesFile, change(profiles))
@@ -999,7 +913,6 @@ export class MachineManager {
     connection.retryNow()
   }
 
-  /** Call after any change of a machine's state or summary. */
   subscribe(listener: () => void) {
     this.#listeners.add(listener)
     return () => {
@@ -1029,12 +942,10 @@ export class MachineManager {
     this.#unwatch?.()
     const connections = [...this.#connections.values()]
     this.#connections.clear()
-    // Keep the SSH masters: a restarted hub connects again at once.
     await Promise.all(connections.map((connection) => connection.close()))
   }
 }
 
-/** The jobs of an agent in a remote summary. Skips entries it cannot read. */
 function parseAgentJobs(value: unknown[]): AgentJob[] {
   return value.flatMap((entry): AgentJob[] => {
     if (

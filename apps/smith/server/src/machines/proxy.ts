@@ -1,18 +1,3 @@
-/**
- * The hub's proxy to remote machines:
- *
- *   /m/<machineId>/api/...                  → remote /api/...
- *   /m/<machineId>/events                   → remote /events (SSE)
- *   /m/<machineId>/api/terminal/<id>/ws     → remote WebSocket
- *   /m/<machineId>/api/browser/ws           → remote WebSocket
- *
- * The server runs `security.check()` on the browser request first. The proxy
- * sends the request with `Host: 127.0.0.1` and no `Origin`, so the remote
- * check passes. It streams bodies, never retries, and answers at once when
- * the machine is not online: from the offline cache (`offline-cache.ts`)
- * for GET requests and event streams, else with 503. It forwards only
- * `/api/` and `/events`, and never `/api/system/shutdown`.
- */
 import {
   request as httpRequest,
   type IncomingHttpHeaders,
@@ -30,7 +15,6 @@ import {
   OfflineCache,
 } from "./offline-cache.ts"
 
-/** `/m/<id>/<rest>`: the machine ID and the remote path, or undefined. */
 export function machineRoute(url: string) {
   const match = /^\/m\/([^/?#]+)(\/[^?#]*)?(\?.*)?$/.exec(url)
   if (!match) return undefined
@@ -41,7 +25,6 @@ export function machineRoute(url: string) {
   }
 }
 
-/** Whether the proxy may forward a remote path. */
 export function allowedRemotePath(path: string) {
   if (path === "/events") return true
   if (!path.startsWith("/api/")) return false
@@ -92,7 +75,6 @@ function offline(response: ServerResponse, error: unknown, label: string) {
 export class MachineProxy {
   readonly #machines: MachineManager
   readonly #caches = new Map<string, OfflineCache>()
-  /** Offline event streams; they close when their machine is online again. */
   readonly #offlineStreams = new Map<SseStream, string>()
 
   constructor(machines: MachineManager) {
@@ -100,7 +82,6 @@ export class MachineProxy {
     machines.subscribe(() => {
       for (const [stream, machineId] of this.#offlineStreams) {
         const connection = machines.get(machineId)
-        // The browser connects again and gets the live state.
         if (!connection || connection.online) {
           this.#offlineStreams.delete(stream)
           stream.close()
@@ -120,7 +101,6 @@ export class MachineProxy {
     return cache
   }
 
-  /** Answer from the offline cache; false when it has nothing. */
   #fromCache(
     request: IncomingMessage,
     response: ServerResponse,
@@ -137,7 +117,6 @@ export class MachineProxy {
       )
       if (events.length === 0) return false
       const stream = new SseStream(request, response)
-      // No event IDs: the browser keeps the last live ID for its replay.
       for (const event of events) stream.send(event)
       this.#offlineStreams.set(stream, route.machineId)
       void stream.closed.then(() => this.#offlineStreams.delete(stream))
@@ -155,7 +134,6 @@ export class MachineProxy {
     return true
   }
 
-  /** Handle an HTTP request to `/m/...`; false when the URL is not one. */
   handle(request: IncomingMessage, response: ServerResponse) {
     const route = machineRoute(request.url ?? "")
     if (!route) return false
@@ -185,7 +163,6 @@ export class MachineProxy {
     const upstream = httpRequest(
       {
         ...target.endpoint,
-        // SSE and long requests hold their socket; keep-alive is for the rest.
         agent: route.path === "/events" ? false : target.agent,
         method: request.method,
         path: `${route.path}${route.search}`,
@@ -223,7 +200,6 @@ export class MachineProxy {
     return true
   }
 
-  /** Follow an answer for the offline cache while it streams through. */
   #keepCopy(
     route: { machineId: string; path: string; search: string },
     method: string,
@@ -239,9 +215,7 @@ export class MachineProxy {
           const payload = JSON.parse(data) as unknown
           if (payload && typeof payload === "object")
             observe(payload as Record<string, unknown>)
-        } catch {
-          // Not JSON: nothing to keep.
-        }
+        } catch {}
       })
       const decoder = new StringDecoder("utf8")
       reply.on("data", (chunk: Buffer) => parser.push(decoder.write(chunk)))
@@ -266,7 +240,6 @@ export class MachineProxy {
     })
   }
 
-  /** Handle a WebSocket upgrade to `/m/...`; false when the URL is not one. */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const route = machineRoute(request.url ?? "")
     if (!route) return false

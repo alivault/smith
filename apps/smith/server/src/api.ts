@@ -1,8 +1,3 @@
-/**
- * The HTTP API of the web client: agent and prompt routes on the durable
- * agent store, workspace routes (git, files, terminals, highlighting), and
- * provider auth. Request and response shapes follow the client's contract.
- */
 import { createReadStream } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -89,7 +84,6 @@ export type ApiContext = {
   dataDir: string
   host: HostBridge
   notifier: Notifier
-  /** Whether the user works at a computer now (services/presence.ts). */
   presence: Presence
   agents: Agents
   viewers: Viewers
@@ -107,11 +101,9 @@ export type ApiContext = {
   port: () => number
   listenHosts: () => string[]
   draining: () => boolean
-  /** Whether the server can restart itself (`/api/system/restart`). */
   canRestart: () => boolean
   webDir: string | undefined
   updater: Updater
-  /** The tailnet devices (`/api/tailscale/devices`). Tests give a fake. */
   tailscaleDevices?: TailscaleDevices
 }
 
@@ -145,7 +137,6 @@ function target(request: Request): Target {
   }
 }
 
-/** A numeric query parameter; absent stays absent. */
 function queryNumber(request: Request, name: string) {
   const value = request.query.get(name)
   return value === null || !value.trim() ? undefined : looseNumber(value)
@@ -158,7 +149,6 @@ const INLINE_IMAGE_TYPES = new Set([
   "image/webp",
 ])
 
-/** An SVG opened from this origin could run script: allow none. */
 const INERT_IMAGE_POLICY =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 
@@ -189,7 +179,6 @@ export function createApi(api: ApiContext) {
     }
   }
 
-  /** The visible agent a request is about, if any. */
   const agentOf = (request: Request): string | undefined => {
     const { contextId, agent } = target(request)
     const selected = agent ?? viewers.get(contextId)?.selectedAgent
@@ -216,7 +205,6 @@ export function createApi(api: ApiContext) {
     return id
   }
 
-  /** The directory a request works in: its agent's, its draft's, or the sidebar's first project. */
   const baseCwd = (request: Request) => {
     const id = agentOf(request)
     if (id) return agents.meta(id).cwd
@@ -231,9 +219,6 @@ export function createApi(api: ApiContext) {
     if (api.draining())
       throw unavailable("Smith is restarting; try again in a moment.")
   }
-
-  // ---------------------------------------------------------------------------
-  // Server
 
   router.get("/api/client/manifest", () => ({
     ok: true,
@@ -290,7 +275,6 @@ export function createApi(api: ApiContext) {
     return {
       ok: true,
       plugins,
-      // A plugin that failed to load fails again: a restart is no help.
       restartRequired: plugins.some(
         (plugin) => plugin.enabled !== plugin.active && !plugin.error
       ),
@@ -310,7 +294,6 @@ export function createApi(api: ApiContext) {
       const refusal = runtime.plugins.disableRefusal(id)
       if (refusal) throw badRequest(refusal)
     }
-    // Each list holds the plugins that differ from the default of their kind.
     const key =
       entry.source === "external" ? "enabledExternalPlugins" : "disabledPlugins"
     const ids = new Set(runtime.settings.data[key])
@@ -384,8 +367,6 @@ export function createApi(api: ApiContext) {
     phase: api.draining() ? "draining" : "serving",
     pid: process.pid,
     startedAt: new Date(api.startedAt).toISOString(),
-    // An object when the server can restart itself. (Servers before
-    // instant restarts also reported `pending` in it.)
     restart: api.canRestart() ? {} : undefined,
     update: serverUpdate(),
     release: releaseStatus(api.updater),
@@ -397,20 +378,12 @@ export function createApi(api: ApiContext) {
     mcp: mcpService(runtime)?.status() ?? [],
   }))
 
-  // The devices of the tailnet, with the ones that run Smith. Always 200:
-  // `available: false` tells why Tailscale cannot list them.
   router.get("/api/tailscale/devices", () => tailscaleDevices.list())
-
-  // ---------------------------------------------------------------------------
-  // Event stream
 
   router.get("/events", (request, response) => {
     streamEvents(api, request, response)
     return HANDLED
   })
-
-  // ---------------------------------------------------------------------------
-  // Agent lists
 
   router.get("/api/project-agents", (request) => {
     const project = stringField(request.query.get("project"))
@@ -503,9 +476,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // ---------------------------------------------------------------------------
-  // Agent selection and prompts
-
   router.post("/api/agent/new", async (request) => {
     const body = await request.body<{ cwd?: string }>()
     const { contextId } = target(request)
@@ -514,12 +484,6 @@ export function createApi(api: ApiContext) {
       : baseCwd(request)
     const key = `draft:${cwd}`
     viewers.selectDraft(contextId, { agentKey: key, cwd })
-    // The tab shows an optimistic draft until this state comes. Without
-    // it, the tab ignores the state of the agent that its first prompt
-    // makes, and stays on the draft.
-    // The tab keys its optimistic draft by the path that it sent. When
-    // the real path is different (a symlink, or ~), send that path too, so
-    // the tab can match this state to its draft.
     hub.push(
       {
         ...(await agents.draftStateSync({ agentKey: key, cwd })),
@@ -538,7 +502,6 @@ export function createApi(api: ApiContext) {
     return { ok: true }
   })
 
-  // A file for a prompt: the raw body is the file, `name` is its name.
   router.post("/api/upload", async (request) => {
     const name = stringField(request.query.get("name")) ?? "file"
     const path = await saveUpload(api.dataDir, name, request.raw)
@@ -556,7 +519,6 @@ export function createApi(api: ApiContext) {
         thinkingLevel?: string
         draftOwnerKey?: string
         draftCwd?: string
-        /** The page has an open edit of a waiting message. */
         editsQueue?: boolean
       }>()
       const message = typeof body.message === "string" ? body.message : ""
@@ -576,8 +538,6 @@ export function createApi(api: ApiContext) {
       const draftKey = queryKey ?? stringField(body.draftOwnerKey)
       let id = agent ? agents.current(agent) : undefined
       if (agent && !id) throw notFound(`Unknown agent: ${agent}`)
-      // A retry after a draft was admitted must reach the same conversation
-      // so durable can deduplicate its clientRequestId, not create a new one.
       const viewerBeforeAdmission = viewers.get(contextId)
       if (
         !id &&
@@ -739,7 +699,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, pendingMessages: await agents.pendingMessages(id) }
   })
 
-  // Hold the queue while the user edits it. Save or cancel resumes it.
   router.post("/api/pending-messages/hold", async (request) => {
     const id = requireAgent(request)
     const { wasPaused } = await agents.holdQueue(id)
@@ -822,10 +781,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // The sidebar layout that all devices share. `clientId` comes back in the
-  // event, so the page that made the change can skip its own event.
-  // `POST /api/sidebar-state` takes `base`, the values that the page made
-  // its change from: then only the page's own operations go in.
   router.get("/api/sidebar-state", () => ({
     ok: true,
     ...runtime.sidebar.snapshot(),
@@ -899,7 +854,6 @@ export function createApi(api: ApiContext) {
       transport: transport as "auto",
       cacheRetention: cacheRetention as "standard",
     })
-    // Durable settings are read at each request, so the change applies at once.
     return {
       ok: true,
       transport,
@@ -928,9 +882,6 @@ export function createApi(api: ApiContext) {
     return { ok: true }
   })
 
-  // ---------------------------------------------------------------------------
-  // Directories and files
-
   router.post("/api/directory/resolve", async (request) => {
     const body = await request.body<{
       path?: string
@@ -938,8 +889,6 @@ export function createApi(api: ApiContext) {
       check?: boolean
     }>()
     const path = String(body.path ?? "")
-    // `check` only looks: it tells the dialog whether the folder exists or
-    // can be made, and makes nothing.
     if (body.check === true)
       return {
         ok: true,
@@ -989,9 +938,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, totalCount: paths.length, paths }
   })
 
-  // One folder of the file viewer's tree, outside the agent's folder: an
-  // absolute or `~` path. One level only; the tree asks for each folder
-  // when it opens.
   router.get("/api/files/list", async (request) => {
     const dir = stringField(request.query.get("dir"))
     if (!dir) throw badRequest("dir is required")
@@ -1005,8 +951,6 @@ export function createApi(api: ApiContext) {
     if (!requested) throw badRequest("cwd is required")
     const cwd = await files.resolveDirectory(requested, baseCwd(request))
     const file = await files.readProjectFile(cwd, path)
-    // An open viewer checks its file often: with the version it has, the
-    // answer has no content while the file is the same.
     const known = stringField(request.query.get("version"))
     if (known && known === file.version)
       return {
@@ -1019,9 +963,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, ...file }
   })
 
-  // Which paths are files, for links to files in the conversation: a file
-  // inside cwd maps to its path from cwd, a file outside it (an absolute or
-  // `~` path) to its absolute path. One request checks a batch of paths.
   router.post("/api/files/exists", async (request) => {
     const body = await request.body<{ cwd?: unknown; paths?: unknown }>()
     const requested = stringField(body.cwd)
@@ -1039,8 +980,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // The favicon of a project, for the sidebar. The client loads its bytes
-  // from /api/files/raw with the version, so the browser keeps a copy.
   router.get("/api/files/favicon", async (request) => {
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
@@ -1048,9 +987,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, favicon: await files.projectFavicon(cwd) }
   })
 
-  // The bytes of an image file, for the file viewer. The viewer adds the
-  // version of the file (from /api/files/read) to the URL, so the browser
-  // can keep a copy until the file changes.
   router.get("/api/files/raw", async (request, response) => {
     const path = stringField(request.query.get("path"))
     if (!path) throw badRequest("path is required")
@@ -1067,7 +1003,6 @@ export function createApi(api: ApiContext) {
       "x-content-type-options": "nosniff",
       "content-security-policy": INERT_IMAGE_POLICY,
     }
-    // A video player asks for parts of the file (Safari needs this to play).
     const range = byteRange(request.raw.headers.range, image.size)
     if (range === "invalid") {
       response.writeHead(416, {
@@ -1116,11 +1051,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // An image of a saved message (`imagePath` in core/items.ts). History
-  // entries do not change, so the browser can keep the image for good.
-  // `?size=full` answers with the full-size original that Smith kept when
-  // it shrank the image for the model, and `?size=thumb` with a small
-  // version for a grid; else the answer is the image itself.
   router.get(
     "/api/agent-image/:agent/:entry/:index",
     async (request, response) => {
@@ -1144,7 +1074,6 @@ export function createApi(api: ApiContext) {
       if (!image) throw notFound("Unknown image")
       const length = "bytes" in image ? image.bytes.length : image.size
       response.writeHead(200, {
-        // Only raster types: an SVG opened from this origin could run script.
         "content-type": INLINE_IMAGE_TYPES.has(image.mimeType)
           ? image.mimeType
           : "application/octet-stream",
@@ -1167,8 +1096,6 @@ export function createApi(api: ApiContext) {
     }
   )
 
-  // The copy of an image that an `ask_user` question shows. Its key is the
-  // hash of its bytes, so the browser can keep it for good.
   router.get("/api/question-image/:key", async (request, response) => {
     const image = await api.questionImages.find(request.params.key ?? "")
     if (!image) throw notFound("Unknown image")
@@ -1196,9 +1123,6 @@ export function createApi(api: ApiContext) {
       ...(await api.highlight.highlight(body.code, body.language)),
     }
   })
-
-  // ---------------------------------------------------------------------------
-  // GitHub issues (through `gh` in the project directory)
 
   const ghCwd = async (request: Request, requested: unknown) => {
     const value = typeof requested === "string" ? requested.trim() : ""
@@ -1286,8 +1210,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, ...(labels ? { labels } : {}) }
   })
 
-  // GitHub pull requests (read only)
-
   router.get("/api/gh-prs", async (request) => {
     const cwd = await ghCwd(request, request.query.get("cwd"))
     const prs = await githubPrs.listPrs(cwd, {
@@ -1326,8 +1248,6 @@ export function createApi(api: ApiContext) {
     const branches = githubPrs.branchList(request.query.get("branches"))
     return { ok: true, cwd, prs: await githubPrs.branchPrs(cwd, branches) }
   })
-
-  // GitHub pull requests: writes
 
   type GhPrBody = {
     cwd?: string
@@ -1368,11 +1288,6 @@ export function createApi(api: ApiContext) {
     return { body, cwd }
   }
 
-  /**
-   * The sidebar project of `cwd`: the project itself, or the project of an
-   * agent there. Paths are compared after symlinks (/tmp and /private/tmp
-   * on macOS), because an agent can keep the path it was given.
-   */
   const projectOfCwd = async (cwd: string) => {
     const real = (dir: string) => realpath(dir).catch(() => dir)
     const target = await real(cwd)
@@ -1386,7 +1301,6 @@ export function createApi(api: ApiContext) {
     return cwd
   }
 
-  /** Visible agents of the project of `cwd` that work on `branch`. */
   const agentsOnBranch = async (cwd: string, branches: Array<string>) => {
     const project = await projectOfCwd(cwd)
     const found: Array<string> = []
@@ -1410,8 +1324,6 @@ export function createApi(api: ApiContext) {
     return { project, ids: found }
   }
 
-  // The agents that work on a branch: in a worktree on it, or in a folder
-  // that has it checked out. A hand-off goes to the first one.
   router.get("/api/gh-branch-agents", async (request) => {
     const cwd = await ghCwd(request, request.query.get("cwd"))
     const branches = githubPrs.branchList(request.query.get("branches"))
@@ -1426,8 +1338,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // Live refresh: a client that shows GitHub data of `cwd` says so about
-  // every minute, and gets `github_changed` events while it does.
   router.post("/api/gh-watch/view", async (request) => {
     const body = await request.body<{ cwd?: unknown }>()
     const cwd = await ghCwd(request, body.cwd)
@@ -1435,7 +1345,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd }
   })
 
-  // Wake an agent on events of the pull request of its branch.
   const wakeAgent = (value: unknown) => {
     const id = typeof value === "string" ? agents.current(value) : undefined
     if (!id || !agents.isVisible(id)) throw badRequest("Unknown agent")
@@ -1550,8 +1459,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // Quick actions. Each write tells all clients (`github_changed`).
-
   const flag = (value: unknown, name: string) => {
     if (typeof value !== "boolean")
       throw badRequest(`${name} must be true or false`)
@@ -1601,9 +1508,6 @@ export function createApi(api: ApiContext) {
     await api.githubWatcher.changed(cwd)
     return { ok: true, cwd }
   })
-
-  // GitHub Actions workflow runs. A write tells all clients
-  // (`github_changed`).
 
   router.get("/api/github/runs", async (request) => {
     const cwd = await ghCwd(request, request.query.get("cwd"))
@@ -1659,8 +1563,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, info: await prActions.checkoutInfo(cwd, number) }
   })
 
-  // Check out the branch: in the main checkout ("switch", only when it is
-  // clean), or in a new worktree with a new agent ("worktree").
   router.post("/api/gh-pr/checkout", async (request) => {
     const { body, cwd } = await prBody(request)
     const number = githubPrs.prNumber(body.number)
@@ -1750,7 +1652,6 @@ export function createApi(api: ApiContext) {
     const removeLocal = body.removeWorktree === true
     const keepLocal = prWrites.localWorkReason(info)
     const steps: Array<prWrites.CleanupStep> = []
-    // Only agents that are on this branch, whatever the client sends.
     const { ids } = await agentsOnBranch(cwd, [info.branch])
     const wanted = Array.isArray(body.archiveAgents)
       ? body.archiveAgents.filter(
@@ -1854,8 +1755,6 @@ export function createApi(api: ApiContext) {
       streamingBehavior: "followUp",
       requestId: `gh-pr:${number}:${Date.now()}`,
     })
-    // An agent that this hand-off starts to fix CI or to address comments
-    // hears of the next failure or comment (see `github-watch.ts`).
     if (created && body.wake === true)
       await api.githubWatcher.subscribe({
         agentId: id,
@@ -1875,9 +1774,6 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  // ---------------------------------------------------------------------------
-  // Git
-
   const gitCwd = async (request: Request, requested: unknown) => {
     const value = typeof requested === "string" ? requested.trim() : ""
     if (!value) throw badRequest("cwd is required")
@@ -1886,7 +1782,6 @@ export function createApi(api: ApiContext) {
     return cwd
   }
 
-  // The addresses of the plugins, while they are loaded.
   const pluginRoutes = runtime.pluginCatalog.flatMap(({ manifest, plugin }) =>
     (plugin.routes ?? []).map((route) => ({
       ...route,
@@ -1906,8 +1801,6 @@ export function createApi(api: ApiContext) {
         })
       )
 
-  // Smith needs these also without the Git plugin: the branch in the header,
-  // and the branch of a new agent.
   router.get("/api/git-status", async (request) => {
     const cwd = await gitCwd(request, request.query.get("cwd"))
     return { ok: true, cwd, gitStatus: await git.status(cwd) }
@@ -1935,7 +1828,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, ...output }
   })
 
-  // Only without the plugin: its own route is before this one.
   router.get("/api/git-changes", async (request) => {
     const scope = request.query.get("gitScope") ?? request.query.get("scope")
     if (scope !== "branches") throw notFound("The Git plugin is off.")
@@ -1948,9 +1840,6 @@ export function createApi(api: ApiContext) {
       router.add(route.method, route.path, () => {
         throw notFound(`The ${route.title} plugin is off.`)
       })
-
-  // ---------------------------------------------------------------------------
-  // Terminals
 
   const terminalScope = (request: Request) => {
     const { contextId, agent, agentKey: key } = target(request)
@@ -1965,10 +1854,6 @@ export function createApi(api: ApiContext) {
     return { scopeKey: `${contextId}:${scopeTarget}:${cwd}`, cwd }
   }
 
-  /**
-   * A tab of a finished job whose terminal is gone (for example after a
-   * restart) shows the end of the job's log.
-   */
   const addFinishedJobTerminal = async (
     request: Request,
     clientKey: string | undefined
@@ -2075,9 +1960,6 @@ export function createApi(api: ApiContext) {
     return HANDLED
   })
 
-  // ---------------------------------------------------------------------------
-  // Auth and UI requests
-
   router.get("/api/auth/providers", () => api.auth.providers())
 
   router.post("/api/auth/api-key", async (request) => {
@@ -2121,9 +2003,6 @@ export function createApi(api: ApiContext) {
     return { ok: true }
   })
 
-  // ---------------------------------------------------------------------------
-  // Agent operations
-
   router.get("/api/agent/history", async (request) => {
     const id = requireAgent(request)
     const before = queryNumber(request, "before")
@@ -2135,7 +2014,6 @@ export function createApi(api: ApiContext) {
     return agents.history(id, { before, after }, limit)
   })
 
-  // Where a history entry is in the conversation, to go to its message.
   router.get("/api/agent/locate", async (request) => {
     const id = requireAgent(request)
     const entry = stringField(request.query.get("entry"))
@@ -2158,7 +2036,6 @@ export function createApi(api: ApiContext) {
     return searchHistory(committed, query, offset, limit)
   })
 
-  // A page answers a `tabs_request` (services/window-tabs.ts).
   router.post("/api/agent/tabs/reply", async (request) => ({
     ok: api.windowTabs.reply(await request.body<TabsReply>()),
   }))
@@ -2194,7 +2071,6 @@ export function createApi(api: ApiContext) {
   router.get("/api/agent/instructions", async (request) => {
     const path = stringField(request.query.get("path"))
     if (!path) throw badRequest("path is required")
-    // Without an agent: a file of the preview for a new agent in `cwd`.
     const id = agentOf(request)
     const text = id
       ? await agents.instructionFile(id, path)
@@ -2205,11 +2081,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, path, text }
   })
 
-  /**
-   * The answer of a system prompt route: with `section`, the text of one
-   * section, for a text dialog; else the sections in order, the full text,
-   * and the token counts.
-   */
   const promptAnswer = async (
     request: Request,
     { model, tools, ...prompt }: Awaited<ReturnType<typeof agents.systemPrompt>>
@@ -2218,38 +2089,25 @@ export function createApi(api: ApiContext) {
     if (key) {
       const section = prompt.sections.find((candidate) => candidate.id === key)
       if (!section) throw notFound(`No system prompt section ${key}`)
-      // The global or the project files of the project context: only their
-      // <project_instructions> blocks, so the two rows show different text.
       const scope = stringField(request.query.get("scope"))
       if (scope === "global" || scope === "project") {
         return { ok: true, id: key, scope, text: scopeText(section, scope) }
       }
       return { ok: true, id: key, text: section.text }
     }
-    // Cached exact counts, else estimates; the missing exact counts are
-    // made in the background (`tokens.pending`).
     const tokens = await promptTokens.count({ ...prompt, model, tools })
     return { ok: true, ...prompt, tokens }
   }
 
-  /** The system prompt of an agent: its sections in order, and the full text. */
   router.get("/api/agent/system-prompt", async (request) =>
     promptAnswer(request, await agents.systemPrompt(requireAgent(request)))
   )
 
-  /**
-   * The folder of a preview for a new agent: `cwd`, else the folder of the
-   * viewer's draft.
-   */
   const previewCwd = async (request: Request) => {
     const cwd = stringField(request.query.get("cwd"))
     return cwd ? await files.canonicalDirectory(cwd) : baseCwd(request)
   }
 
-  /**
-   * The new agent of a preview: the folder, profile, and model of the query
-   * (`model` as `provider/id`), else of the viewer's draft.
-   */
   const previewInput = async (request: Request) => {
     const draft = viewers.get(target(request).contextId)?.activeDraft
     const cwd = await previewCwd(request)
@@ -2273,10 +2131,6 @@ export function createApi(api: ApiContext) {
     }
   }
 
-  /**
-   * The system prompt that a new agent would get: for the Agent panel of a
-   * draft, before the first prompt creates the agent. Writes nothing.
-   */
   router.get("/api/agent/system-prompt/preview", async (request) => {
     const { profile, ...prompt } = await agents.previewSystemPrompt(
       await previewInput(request)
@@ -2285,7 +2139,6 @@ export function createApi(api: ApiContext) {
     return "sections" in answer ? { ...answer, preview: { profile } } : answer
   })
 
-  /** The token counts of a preview, after exact counts. */
   router.get("/api/agent/system-prompt/preview/tokens", async (request) => {
     const { model, tools, ...prompt } = await agents.previewSystemPrompt(
       await previewInput(request)
@@ -2297,7 +2150,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, tokens }
   })
 
-  /** The token counts of the system prompt and tools, after exact counts. */
   router.get("/api/agent/system-prompt/tokens", async (request) => {
     const id = requireAgent(request)
     const { model, tools, ...prompt } = await agents.systemPrompt(id)
@@ -2308,7 +2160,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, tokens }
   })
 
-  /** What fills the context of an agent now, by kind. */
   router.get("/api/agent/context", async (request) => ({
     ok: true,
     ...(await agents.contextReport(
@@ -2318,7 +2169,6 @@ export function createApi(api: ApiContext) {
     )),
   }))
 
-  /** What a new agent starts with, before the first prompt creates it. */
   router.get("/api/agent/context/preview", async (request) => ({
     ok: true,
     ...(await agents.previewContextReport(
@@ -2328,7 +2178,6 @@ export function createApi(api: ApiContext) {
     )),
   }))
 
-  /** The size of the context at each reply, and the compactions. */
   router.get("/api/agent/context/history", async (request) => ({
     ok: true,
     ...(await agents.contextHistory(
@@ -2336,9 +2185,6 @@ export function createApi(api: ApiContext) {
       request.query.get("span") === "all" ? "all" : "recent"
     )),
   }))
-
-  // ---------------------------------------------------------------------------
-  // Notifications
 
   router.get("/api/push/key", (request) => {
     const endpoint = stringField(request.query.get("endpoint"))
@@ -2383,8 +2229,6 @@ export function createApi(api: ApiContext) {
     return { ok: true, devices: api.notifier.subscriptionCount }
   })
 
-  // Presence: a desktop page reports whether the user works in it
-  // (src/features/smith/desk-presence.ts). Only counts leave the hub.
   router.get("/api/presence", () => ({ ok: true, ...api.presence.status() }))
 
   router.post("/api/presence", async (request) => {
@@ -2416,13 +2260,11 @@ export function createApi(api: ApiContext) {
         url: "/",
         tag: "test",
       },
-      // A test goes to every device, also while a computer is active.
       { push: true }
     )
     return { ok: true, ...result }
   })
 
-  // APNs: the native iOS app. The API never shows the key or a full token.
   router.get("/api/push/apns/status", (request) => {
     const token = stringField(request.query.get("token"))
     return {
@@ -2470,18 +2312,13 @@ export function createApi(api: ApiContext) {
     return { ok: true, removed, devices: api.notifier.apnsDevices.length }
   })
 
-  // ---------------------------------------------------------------------------
-  // Agent settings
-
   const readSystemResources = systemResourcesReader({ dataDir: api.dataDir })
 
-  // How this machine does, for the machines palette of a hub.
   router.get("/api/system/resources", async () => ({
     ok: true,
     ...(await readSystemResources()),
   }))
 
-  // What uses memory on this machine (see services/resources.ts).
   router.get("/api/resources", async () => {
     const jobs = runtime.plugins.service<JobsPluginService>("jobs")
     const resources = await collectResources({
@@ -2492,7 +2329,6 @@ export function createApi(api: ApiContext) {
     return {
       ok: true,
       ...resources,
-      // Each job names its agent, so the client can open it.
       jobs: resources.jobs.map((job) => {
         const agentId = agents.current(job.agentId) ?? job.agentId
         if (!agents.has(agentId)) return job
@@ -2549,7 +2385,6 @@ export function createApi(api: ApiContext) {
       throw badRequest("compactAtTokens must be 0 (off) or at least 10000")
     text("ntfyUrl", (value) => /^https?:\/\//.test(value))
     text("publicUrl", (value) => /^https?:\/\//.test(value))
-    // The Jobs plugin owns these; the iPhone app sets them here.
     const jobLimits: Record<string, string> = {}
     for (const key of ["jobMemoryHigh", "jobMemoryMax"]) {
       const value = body[key]
@@ -2598,13 +2433,9 @@ export function createApi(api: ApiContext) {
       agents.publishDraftDefaults(viewers.drafts())
     }
     runtime.settings.update(change as never)
-    // The context usage of each agent shows the compaction level.
     if (compactAtChanged) await agents.publishWatchedStates()
     return { ok: true, ...agentSettings(runtime, agents) }
   })
-
-  // ---------------------------------------------------------------------------
-  // MCP servers
 
   router.get("/api/mcp/servers", () => ({
     ok: true,
@@ -2699,7 +2530,6 @@ export function createApi(api: ApiContext) {
     return {
       ok: true,
       profiles: agents.profiles(),
-      // The effective list cannot distinguish built-ins from user overrides.
       custom: runtime.settings.data.profiles ?? {},
       current: id
         ? (agents.meta(id).profile ?? "full")
@@ -2785,7 +2615,6 @@ export function createApi(api: ApiContext) {
         conversationId: conversationIdOf(id),
         body,
       })
-      // A command may change files or other state that has no session event.
       if (!runtime.plugins.canRead(pluginId, command))
         agents.extensionStateChanged(id, pluginId)
       return result
@@ -2823,9 +2652,6 @@ export function createApi(api: ApiContext) {
     )
   )
 
-  // The addresses of these commands since before plugins. The iPhone app uses
-  // them, and so does the web client: machines with an older Smith have only
-  // these.
   for (const [path, pluginId, command] of [
     ["/api/agent/todo", "todo", "change"],
     ["/api/agent/timer/cancel", "timers", "cancel"],
@@ -2925,7 +2751,6 @@ export function createApi(api: ApiContext) {
     if (!Array.isArray(body.paths) || body.paths.length === 0)
       throw badRequest("paths must not be empty")
     const ids = body.paths.map((path) => agentFromPath(path))
-    // Remove worktrees first: one with changes stops the request before archiving.
     if (body.removeWorktree)
       for (const id of ids) await agents.removeWorktree(id, false)
     const deletedPaths: string[] = []
@@ -2971,7 +2796,6 @@ export function createApi(api: ApiContext) {
     const body = await request.body<{ path?: string; unread?: boolean }>()
     const id = agentFromPath(body.path)
     const unread = Boolean(body.unread)
-    // The read state is global; Agents tells every tab about the change.
     viewers.setRead(id, !unread)
     return { ok: true, path: agentPath(id), unread }
   })
@@ -3048,12 +2872,6 @@ export function createApi(api: ApiContext) {
   return router
 }
 
-/** A newer release on the update channel, from the last check. */
-/**
- * The one byte range of a Range header, or undefined for the whole file.
- * "invalid" when the range is outside the file (answer 416). Several
- * ranges are not supported: the whole file goes.
- */
 export function byteRange(
   header: string | undefined,
   size: number
@@ -3063,7 +2881,6 @@ export function byteRange(
   let start: number
   let end: number
   if (!match[1]) {
-    // A suffix: the last N bytes.
     const suffix = Number(match[2])
     if (suffix === 0) return "invalid"
     start = Math.max(0, size - suffix)
@@ -3081,7 +2898,6 @@ function releaseStatus(updater: Updater) {
   return {
     available: status.available,
     installing: status.installing,
-    /** The server can install it by itself. */
     canInstall: status.install === "npm",
     ...(status.latest ? { latest: status.latest } : {}),
   }
@@ -3091,7 +2907,6 @@ function agentSettings(runtime: Runtime, agents: Agents) {
   const data = runtime.settings.data
   const defaultModel = agents.defaultModel()
   return {
-    // Pi's own settings: what new agents start with.
     defaultModel: defaultModel ?? null,
     defaultThinkingLevel: agents.defaultThinkingLevel(),
     defaultThinkingLevels: agents.thinkingLevels(defaultModel),
@@ -3116,7 +2931,6 @@ function ensureDraft(api: ApiContext, contextId: string, cwd: string) {
   api.viewers.selectDraft(contextId, { agentKey: `draft:${cwd}`, cwd })
 }
 
-/** One answer of the default model, with low reasoning. */
 async function completeText(api: ApiContext, prompt: string) {
   const ref = api.agents.defaultModel()
   const model = ref
@@ -3147,15 +2961,6 @@ async function completeText(api: ApiContext, prompt: string) {
     .join("\n")
 }
 
-// -----------------------------------------------------------------------------
-// The event stream
-
-/**
- * One viewer context's event stream: a bootstrap (missed events, the selected
- * agent's state, the agent list), then live events for that context and
- * its selected agent. State syncs are sent as patches against the items the
- * client already has.
- */
 function streamEvents(
   api: ApiContext,
   request: Request,
@@ -3180,11 +2985,8 @@ function streamEvents(
   let stream: SseStream | undefined
   let releaseWatch: (() => void) | undefined
   let watchedAgent: string | undefined
-  // What the client holds, so a state sync can be a patch.
   const clientItems = new ClientItems()
 
-  // The URL agent initializes this viewer. Later selections must follow
-  // the viewer too: the client keeps the same EventSource when switching.
   const currentAgent = () => {
     const selected = viewers.get(contextId)?.selectedAgent
     const current = agents.current(selected)
@@ -3204,7 +3006,6 @@ function streamEvents(
     const payload = event.payload
     if (payload.type === "state_sync") {
       if (!Array.isArray(payload.items)) {
-        // Native draft composers accept only syncs marked as drafts.
         stream.send(
           !agent && payload.availableModels
             ? { ...payload, draft: true }
@@ -3213,15 +3014,11 @@ function streamEvents(
         )
         return
       }
-      // A patch has no history offset. When the history window slides, or
-      // the agent changes, the client gets all items.
       stream.send(clientItems.sync(payload), event.sequence)
       bindWatch(clientItems.agent)
       return
     }
     if (payload.type === "conversation_delta") {
-      // Keep the copy of the client's items, so the next state can still be
-      // a patch.
       clientItems.delta(
         Array.isArray(payload.operations)
           ? (payload.operations as { op?: unknown }[])
@@ -3249,8 +3046,6 @@ function streamEvents(
         viewers.selectDraft(contextId, { agentKey: queryKey, cwd })
     }
     const agent = currentAgent()
-    // Watch before the first state sync: a transcript that its load would
-    // drop under memory pressure must stay for the page that shows it.
     bindWatch(agent)
     const statePayload = agent
       ? await agents.stateSync(agent)
@@ -3279,7 +3074,6 @@ function streamEvents(
           if (
             event.payload.type === "state_sync" ||
             event.payload.type === "conversation_delta" ||
-            // Its tool call does not wait for an answer any more.
             event.payload.type === TABS_REQUEST_EVENT
           )
             continue
@@ -3298,7 +3092,6 @@ function streamEvents(
     stream.send(agentsPayload)
     ready = true
     for (const event of pending.splice(0)) {
-      // The bootstrap already holds the state these carried.
       if (event.payload.type === "state_sync" && event.agentId === agent)
         continue
       if (event.payload.type === "conversation_delta") continue

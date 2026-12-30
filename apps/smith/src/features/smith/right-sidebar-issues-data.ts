@@ -1,8 +1,3 @@
-/**
- * The data of the Issues tab: the queries, the cache of issue lists and
- * pages, the writes (they show at once, before GitHub answers), and the
- * actions that the buttons and menus share.
- */
 import {
   useIsMutating,
   useMutation,
@@ -47,7 +42,6 @@ export type AvailableRepo = Extract<GhRepo, { available: true }>
 const REPO_STALE_MS = 5 * 60_000
 const ISSUES_STALE_MS = 30_000
 
-/** Whether the project of `cwd` is a GitHub repository that `gh` can use. */
 export function useGitHubRepo({
   viewerContextId,
   cwd,
@@ -75,7 +69,6 @@ export function useGitHubRepo({
   })
 }
 
-/** The prompt for an agent that works on an issue. */
 export function issueAgentPrompt(repo: AvailableRepo, issue: GhIssue) {
   const body = issue.body.trim()
   return [
@@ -94,7 +87,6 @@ export function issueReference(repo: AvailableRepo, issue: GhIssueSummary) {
   return `GitHub issue ${repo.nameWithOwner}#${issue.number}: ${issue.title} (${issue.url})`
 }
 
-/** A comment that is sent, but GitHub has not answered yet. */
 export type ShownComment = GhIssueComment & { pending?: boolean }
 export type CachedIssue = Omit<GhIssue, "comments"> & {
   comments: Array<ShownComment>
@@ -122,12 +114,6 @@ function issueSummary(issue: GhIssueSummary): GhIssueSummary {
   return summary as GhIssueSummary
 }
 
-/**
- * Recent writes of this page, for each project. GitHub can answer a read
- * just after a write with the old data: a list load can then put a closed
- * issue back in the Open list. Each load puts these changes over what
- * GitHub sends, until they are old enough that GitHub has them.
- */
 const RECENT_WRITE_MS = 30_000
 const recentWrites = new Map<
   string,
@@ -162,10 +148,6 @@ function currentWrites(key: string) {
 
 type ListFilter = { state: string; label: string; search: string }
 
-/**
- * Put an issue in a list as its filter wants it: in it or out of it, newest
- * first. A search runs on GitHub, so it only changes the issues it found.
- */
 function placeInList(
   list: Array<GhIssueSummary>,
   issue: GhIssueSummary,
@@ -182,11 +164,6 @@ function placeInList(
   return list.toSpliced(at < 0 ? list.length : at, 0, issue)
 }
 
-/**
- * The issue caches of a project: one list for each filter, and one entry for
- * each opened issue. A change goes into all of them at once, so the panel
- * shows it before GitHub answers.
- */
 export function useIssueCache(viewerContextId: string, cwd: string) {
   const queryClient = useQueryClient()
   const prefix = smithQueryKeys.ghIssues(viewerContextId, cwd)
@@ -209,7 +186,6 @@ export function useIssueCache(viewerContextId: string, cwd: string) {
     return undefined
   }
 
-  /** Put the new data of an issue in its entry and in every list. */
   const apply = (
     issue: GhIssueSummary & Partial<Omit<CachedIssue, keyof GhIssueSummary>>
   ) => {
@@ -254,13 +230,11 @@ export function useIssueCache(viewerContextId: string, cwd: string) {
     )
   }
 
-  /** Stop loads that could overwrite a change, and keep the old data. */
   const begin = async (): Promise<QuerySnapshot> => {
     await queryClient.cancelQueries({ queryKey: prefix })
     return queryClient.getQueriesData({ queryKey: prefix })
   }
   const rollBack = (snapshot: QuerySnapshot | undefined) => {
-    // A failed write must not come back with the next load.
     recentWrites.delete(writesKey(viewerContextId, cwd))
     for (const [key, data] of snapshot ?? [])
       queryClient.setQueryData(key, data)
@@ -283,9 +257,6 @@ export function useIssueMutations({
   const cache = useIssueCache(viewerContextId, cwd)
   const prefix = smithQueryKeys.ghIssues(viewerContextId, cwd)
   const mutationKey = ["smith", "gh-issue-write", viewerContextId, cwd]
-  // Writes of a project run one after the other, in the order of the
-  // clicks: two writes at the same time can reach GitHub in the other order
-  // (add, then remove, a label). The panel shows each change at once.
   const scope = { id: `gh-issue-write:${viewerContextId}:${cwd}` }
   const post = <T>(path: string, body: Record<string, unknown>) =>
     fetchJson<T>(
@@ -296,16 +267,12 @@ export function useIssueMutations({
         body: JSON.stringify({ cwd, ...body }),
       }
     )
-  // The answers have the new data. Load the lists again only after the last
-  // write, so that an older answer does not undo a newer change; the lists
-  // can have more changes from other people.
   const onSettled = () => {
     if (queryClient.isMutating({ mutationKey }) > 1) return
     void queryClient.invalidateQueries({
       queryKey: prefix,
       predicate: (query) => query.queryKey[4] === "list",
     })
-    // The repository holds the open counts of the segment control.
     void queryClient.invalidateQueries({
       queryKey: smithQueryKeys.ghRepo(viewerContextId, cwd),
     })
@@ -398,7 +365,6 @@ export function useIssueMutations({
         return snapshot
       },
       onSuccess: (data, input) => {
-        // Take only the state: a label write can still be on its way.
         const issue = cache.find(input.number) ?? data.issue
         cache.apply({
           ...issue,
@@ -443,7 +409,6 @@ export function useIssueMutations({
       },
       onSuccess: (data, input) => {
         const issue = cache.find(input.number)
-        // Only the last write knows all the labels.
         if (
           issue &&
           data.labels &&
@@ -499,7 +464,6 @@ export function issueQueryOptions({
           { machineId, contextId: viewerContextId }
         )
       )
-      // GitHub can still send the state from before a recent write.
       const write = currentWrites(writesKey(viewerContextId, cwd)).find(
         (item) => item.number === number
       )
@@ -516,7 +480,6 @@ export function issueQueryOptions({
   }
 }
 
-/** What the issue page, its buttons, and the context menu of a row can do. */
 export function useIssueActions({
   viewerContextId,
   cwd,
@@ -526,7 +489,6 @@ export function useIssueActions({
 }: {
   viewerContextId: string
   cwd: string
-  /** Absent until the repository is known; the actions wait for it. */
   repo: AvailableRepo | undefined
   labels: Array<GhLabel>
   mutations: ReturnType<typeof useIssueMutations>
@@ -543,7 +505,6 @@ export function useIssueActions({
     }
   }
   return {
-    /** A new agent with the issue as its prompt; loads the body when needed. */
     startAgent: async (issue: GhIssueSummary) => {
       if (!repo) return
       let full: CachedIssue
@@ -594,7 +555,6 @@ export function useIssueActions({
 
 export type IssueActions = ReturnType<typeof useIssueActions>
 
-/** The issues of one filter. Keeps the old list while a new filter loads. */
 export function useIssueList({
   viewerContextId,
   cwd,
@@ -629,7 +589,6 @@ export function useIssueList({
           contextId: viewerContextId,
         })
       )
-      // GitHub can still send the state from before a recent write.
       return currentWrites(writesKey(viewerContextId, cwd)).reduce(
         (list, issue) => placeInList(list, issue, { state, label, search }),
         issues
@@ -641,10 +600,6 @@ export function useIssueList({
   })
 }
 
-/**
- * One issue with its body and comments. While they load, the title, state
- * and labels come from a list.
- */
 export function useIssue({
   viewerContextId,
   cwd,
@@ -670,7 +625,6 @@ export function useIssue({
   })
 }
 
-/** True while a write of the project waits for GitHub. */
 export function useIssueSaving(viewerContextId: string, cwd: string) {
   return (
     useIsMutating({

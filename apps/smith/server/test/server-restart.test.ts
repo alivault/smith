@@ -21,15 +21,12 @@ async function startedState(data: string, notPid?: number) {
         )
         if (health.ok) return state
       }
-    } catch {
-      /* Wait for startup. */
-    }
+    } catch {}
     await new Promise((done) => setTimeout(done, 100))
   }
   throw new Error("The server did not start")
 }
 
-/** The text of a stream until the server closes it (or cuts it off). */
 async function readUntilClosed(response: Response) {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
@@ -40,9 +37,7 @@ async function readUntilClosed(response: Response) {
       if (done) break
       text += decoder.decode(value, { stream: true })
     }
-  } catch {
-    // A closed connection ends the stream with an error.
-  }
+  } catch {}
   return text
 }
 
@@ -81,7 +76,6 @@ void test("a supervised server exits with the restart code", async () => {
     }
     assert.deepEqual(health.restart, {})
     assert.equal(health.update?.available, false)
-    // The pages hear of the restart before the connections close.
     const events = await fetch(`${url}/api/machines/events`)
     const eventText = readUntilClosed(events)
     const response = await fetch(`${url}/api/system/restart`, {
@@ -139,10 +133,6 @@ void test("a server without a launcher starts itself again", async () => {
   }
 })
 
-/**
- * A fake OpenAI-compatible model. While `slow` is set, its answers come
- * after a minute (a restart cuts them off); later answers come at once.
- */
 async function slowModel() {
   let requests = 0
   let slow = true
@@ -218,7 +208,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
   const exited = new Promise<number | null>((done) =>
     child.once("exit", (code) => done(code))
   )
-  // Not spawnSync: the fake model answers in this process.
   const cli = (args: string[]) =>
     new Promise<{ status: number | null; stdout: string; stderr: string }>(
       (done) => {
@@ -253,7 +242,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
     ).json()) as { activeTurnCount: number }
     assert.equal(health.activeTurnCount, 1)
 
-    // Without --now: the restart is at once all the same.
     model.answerFast()
     const started = Date.now()
     const restart = await cli(["restart"])
@@ -264,7 +252,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
     const after = await startedState(data, before.pid)
     assert.notEqual(after.pid, before.pid)
 
-    // The new server continues the turn that the restart cut off.
     const list = await cli(["agent", "list", "--json"])
     assert.equal(list.status, 0, list.stderr)
     const agentId = (JSON.parse(list.stdout) as Array<{ id: string }>)[0]!.id
@@ -282,10 +269,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
   }
 })
 
-/**
- * A fake OpenAI-compatible model whose first answer in a turn with tools
- * is one `job_start` call; after the tool result it answers with text.
- */
 async function jobStartModel(agentDir: string, command: string) {
   let toolCalls = 0
   const server = createServer((request, response) => {
@@ -361,9 +344,6 @@ async function jobStartModel(agentDir: string, command: string) {
   return { server, toolCalls: () => toolCalls }
 }
 
-// An agent ran `smith restart` as a job: the restart came while its
-// job_start call waited for the job's first output. The server then exited
-// with code 0 instead of the restart code, and the launcher stopped.
 void test("a supervised server exits with the restart code while a job_start call waits", async () => {
   const data = await tempDir("smith-restart-test-")
   const project = await tempDir("smith-restart-project-")
@@ -372,7 +352,6 @@ void test("a supervised server exits with the restart code while a job_start cal
   const env = {
     ...process.env,
     PI_CODING_AGENT_DIR: agentDir,
-    // The jobs run in a pty-host, as in a real Smith.
     SMITH_NO_PTY_HOST: undefined,
     SMITH_SUPERVISED: undefined,
   }
@@ -407,7 +386,6 @@ void test("a supervised server exits with the restart code while a job_start cal
       "fake/fake",
     ])
     assert.equal(start.status, 0, start.output)
-    // Restart while the call waits (2 s by default) for the job's output.
     for (let i = 0; i < 100 && model.toolCalls() === 0; i++)
       await new Promise((done) => setTimeout(done, 50))
     assert.equal(model.toolCalls(), 1)
@@ -428,7 +406,6 @@ void test("a supervised server exits with the restart code while a job_start cal
       child.kill("SIGTERM")
       await exited
     }
-    // Stop the pty-host, and the job in it.
     await cli(["stop", "--pty-host"])
     model.server.closeAllConnections()
     model.server.close()
@@ -508,7 +485,6 @@ void test("Jobs owns its memory settings and cannot be disabled while a job runs
     const agentSettings = (await (
       await fetch(`${url}/api/settings/agent`)
     ).json()) as Record<string, unknown>
-    // The iPhone app still reads and sets the limits here.
     assert.equal(agentSettings.jobMemoryHigh, "4G")
     assert.equal(agentSettings.jobMemoryMax, "off")
     const changedLimit = await fetch(`${url}/api/settings/agent`, {
@@ -552,7 +528,6 @@ void test("Jobs owns its memory settings and cannot be disabled while a job runs
       true
     )
 
-    // The addresses from before plugins: the iPhone app and the web use them.
     const list = await cli(["agent", "list", "--json"])
     const agent = (JSON.parse(list.output) as Array<{ id: string }>)[0]!.id
     const old = async (
@@ -605,7 +580,6 @@ void test("Jobs owns its memory settings and cannot be disabled while a job runs
       child.kill("SIGTERM")
       await exited
     }
-    // Stop the pty-host, and the job in it.
     await cli(["stop", "--pty-host"])
     model.server.closeAllConnections()
     model.server.close()

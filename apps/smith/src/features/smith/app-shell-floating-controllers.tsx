@@ -95,7 +95,6 @@ type AppShellFloatingControllersProps = {
   deleteAgents: React.ComponentProps<
     typeof DeleteAgentsDialogController
   >["onDeleteAgent"]
-  /** Archive at once, or open the archive dialog when it must ask first. */
   archiveAgents: (targets: Array<AgentListEntry>) => ArchiveAgentsResult
   deleteOldProjectAgentsDialogRef: React.RefObject<DeleteOldProjectAgentsDialogHandle | null>
   deleteOldProjectAgentsOpenRef: React.RefObject<boolean>
@@ -227,7 +226,6 @@ const AppShellAgentsDialogHost = React.memo(function AppShellAgentsDialogHost({
   )
 })
 
-/** Asks the server whether a typed folder exists, or whether it can make it. */
 function useDirectoryCheck(
   viewerContextId: string | undefined,
   activeAgentId: string | undefined

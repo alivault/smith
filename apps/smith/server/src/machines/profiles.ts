@@ -1,11 +1,3 @@
-/**
- * Machine profiles in `<data>/machines.json`: the SSH machines that a hub
- * shows next to its own agents. A profile has no secrets. SSH uses the
- * user's own config, keys, and agent.
- *
- * A cache in `<data>/machines/<id>/cache.json` keeps what setup found on the
- * remote host. Smith works without it.
- */
 import { randomBytes } from "node:crypto"
 import {
   mkdirSync,
@@ -18,30 +10,23 @@ import {
 import { dirname, join } from "node:path"
 
 export type MachineProfile = {
-  /** Random and opaque, for example `m_7f3a2c`. */
   id: string
   label: string
-  /** What `ssh` gets: a host alias, `user@host`, or `ssh://user@host:2222`. */
   target: string
-  /** The remote data directory; null is the remote default (`~/.smith`). */
   dataDir: string | null
   enabled: boolean
 }
 
 export type MachineCache = {
   os?: string
-  /** The directory of the remote `node` (26 or later). */
   nodeDir?: string
   nodeVersion?: string
-  /** The remote `smith` command. */
   smithPath?: string
-  /** The PATH of an SSH command there; absent in a cache from before. */
   shellPath?: string
   port?: number
   version?: string
 }
 
-/** The ID of the hub's own runtime. Profiles never use it. */
 export const LOCAL_MACHINE_ID = "local"
 
 const ID_PATTERN = /^m_[a-z0-9]{4,32}$/
@@ -54,7 +39,6 @@ export function newMachineId(taken: Iterable<string> = []) {
   }
 }
 
-/** A short label from an SSH target: `ali@workbox.ts.net:22` gives `workbox`. */
 export function labelFromTarget(target: string) {
   const host = target
     .replace(/^ssh:\/\//, "")
@@ -71,7 +55,6 @@ function text(value: unknown, name: string) {
   return value.trim()
 }
 
-/** Make sure that a target cannot become an `ssh` option. */
 export function validTarget(value: unknown) {
   const target = text(value, "target")
   if (target.startsWith("-") || /\s/.test(target))
@@ -79,7 +62,6 @@ export function validTarget(value: unknown) {
   return target
 }
 
-/** Parse the text of `machines.json`. Throws on a bad file. */
 export function parseProfiles(raw: string): MachineProfile[] {
   const data = JSON.parse(raw) as { version?: unknown; machines?: unknown }
   if (!data || typeof data !== "object")
@@ -118,7 +100,6 @@ export function parseProfiles(raw: string): MachineProfile[] {
   })
 }
 
-/** The profiles in a file; a missing file has none. Throws on a bad file. */
 export function readProfiles(file: string): MachineProfile[] {
   let raw: string
   try {
@@ -141,7 +122,6 @@ export function writeProfiles(file: string, machines: MachineProfile[]) {
   renameSync(temporary, file)
 }
 
-/** A profile by ID or by label (case-insensitive). */
 export function findProfile(machines: MachineProfile[], idOrLabel: string) {
   const wanted = idOrLabel.trim()
   return (
@@ -152,10 +132,6 @@ export function findProfile(machines: MachineProfile[], idOrLabel: string) {
   )
 }
 
-/**
- * Call `onChange` when the file changes. Polls every half second, which
- * also works when an editor replaces the file.
- */
 export function watchProfiles(file: string, onChange: () => void) {
   const listener = (
     current: { mtimeMs: number; size: number; ino: number },

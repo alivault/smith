@@ -1,22 +1,3 @@
-/**
- * The panes of each agent on the desktop, in storage: the layout with its
- * sizes and the expanded pane (right-sidebar-layout.ts). When the user goes
- * to an agent, the panes show as the user left them there.
- *
- * - One key of the agent's machine keeps the layouts of the newest
- *   `AGENT_LIMIT` agents, so the entries of deleted agents go.
- * - One global key keeps the last used layout. An agent takes it on its
- *   first visit, without the file and document tabs. A draft uses it, but
- *   starts with only its conversation: the tools have nothing to show before
- *   there is an agent. The agent that it becomes starts as the draft was.
- *
- * Older versions had a right sidebar beside the conversation. They kept
- * whether it was open next to the layout: a closed one is now the expanded
- * pane of the conversation. The oldest ones kept only a selected tab for each
- * agent, which tabs are open for the window, and the width in keys of its
- * own. Their keys are read once, for an agent or a window that has no layout
- * or no width in it. The phone layout still uses the keys of the window.
- */
 import {
   arriveTab,
   createLayout,
@@ -66,25 +47,13 @@ import {
 
 export const AGENT_LIMIT = 200
 
-/**
- * `at` is the time of the last visit or change. `open` is of older versions:
- * whether the sidebar with the tools was open.
- */
 type Entries = Record<
   string,
   { open?: unknown; layout: unknown; at: number; v?: unknown }
 >
 
-/**
- * In older layouts, the history was in Changes, and its tab opened only when
- * the user asked for it.
- */
 const LAYOUT_VERSION = 3
 
-/**
- * The History tab of an older layout is open where Changes is: that it was
- * closed there only meant that the history was in Changes.
- */
 function withHistoryAsChanges(layout: SidebarLayout): SidebarLayout {
   const others = layout.closedPlugins.filter((id) => id !== GIT_HISTORY_TAB)
   return {
@@ -130,7 +99,6 @@ function readEntries(machineId: string): Entries {
   return entries
 }
 
-/** A layout from storage. `width` is for layouts without their width. */
 function readLayout(
   { open, layout, v }: Record<string, unknown>,
   width: number | undefined
@@ -141,7 +109,6 @@ function readLayout(
   return parsed && open === false ? showConversationAlone(parsed) : parsed
 }
 
-/** The entries with the layout of an agent. Keeps the newest agents. */
 function writeEntry(
   machineId: string,
   entries: Entries,
@@ -163,7 +130,6 @@ function writeEntry(
   )
 }
 
-/** The last used layout. `draftMachine`: a draft of that machine used it. */
 function readLast(): { layout: SidebarLayout; draftMachine?: unknown } {
   const stored = record(
     parseJson(safeLocalStorageGetItem(RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY))
@@ -182,13 +148,6 @@ function readLast(): { layout: SidebarLayout; draftMachine?: unknown } {
   }
 }
 
-/**
- * The layout of an agent, or of a draft (no agent ID), when the user goes
- * to it. The first visit of an agent takes the last used layout and keeps
- * it. `continued` is the shown layout when the agent takes over from the
- * shown draft or agent: its files stay open. `showConversation`: the user
- * went to the agent, so its conversation shows.
- */
 export function visitAgentSidebar(
   machineId: string,
   agentId: string | undefined,
@@ -216,16 +175,12 @@ export function visitAgentSidebar(
     )
   }
   const found = visit()
-  // Plugin tabs are open until the user closes them.
   const arrived = pluginTabs
     .filter((id) => !found.closedPlugins.includes(id))
     .reduce(arriveTab, found)
   const layout = showConversation ? selectTab(arrived, "conversation") : arrived
   if (agentId) {
     writeEntry(machineId, readEntries(machineId), agentId, layout)
-    // The draft is an agent now: the next draft does not get its files. When
-    // the user changed nothing in the draft, the last used layout stays: that
-    // the tools were hidden there was not a choice of the user.
     if (continued && last.draftMachine !== undefined) writeLast(layout)
   }
   return layout
@@ -238,10 +193,6 @@ function writeLast(layout: SidebarLayout, draftMachine?: string) {
   )
 }
 
-/**
- * Keep the layout of an agent or a draft. A change of the user is also the
- * last used layout; a change that came by itself is only the agent's.
- */
 export function rememberAgentSidebar(
   machineId: string,
   agentId: string | undefined,
@@ -252,16 +203,10 @@ export function rememberAgentSidebar(
   if (agentId) writeEntry(machineId, readEntries(machineId), agentId, layout)
 }
 
-// The keys of older versions.
-
 function widthOf(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined
 }
 
-/**
- * The width of the tools for new agents. The oldest versions kept one width
- * for files and one for the rest: this takes the regular one.
- */
 function legacyWidth() {
   const stored = parseJson(
     safeLocalStorageGetItem(RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY)
@@ -291,7 +236,6 @@ const LEGACY_TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
   "files",
 ]
 
-/** The plugin tabs that the user closed, for the window. */
 export function readClosedPluginTabs(): Array<RightSidebarPluginTabId> {
   const stored = parseJson(
     safeLocalStorageGetItem(RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY)
@@ -299,7 +243,6 @@ export function readClosedPluginTabs(): Array<RightSidebarPluginTabId> {
   return Array.isArray(stored) ? stored.filter(isPluginRightSidebarTab) : []
 }
 
-/** The order of the tool tabs, for the window. */
 export function readToolTabOrder(): Array<SidebarTabItem> {
   const stored = parseJson(
     safeLocalStorageGetItem(RIGHT_SIDEBAR_TAB_ORDER_STORAGE_KEY)
@@ -314,10 +257,6 @@ export function readToolTabOrder(): Array<SidebarTabItem> {
   ]
 }
 
-/**
- * One pane with the tabs that the window had. Changes was always open, and
- * the history was a tab only by choice.
- */
 function legacyLayout(
   storedTab: unknown,
   width: number | undefined
@@ -339,7 +278,6 @@ function legacyLayout(
       order.filter(
         (item) =>
           open.has(item) ||
-          // The history was in Changes: its tab comes next to it.
           (item !== GIT_HISTORY_TAB &&
             isPluginRightSidebarTab(item) &&
             !closedPlugins.includes(item))
@@ -351,7 +289,6 @@ function legacyLayout(
   }
 }
 
-/** The files that an older version kept for an agent and its folder. */
 function legacyAgentFiles(machineId: string, agentId: string) {
   const stored = record(
     parseJson(safeLocalStorageGetItem(`smith-agent-file-tabs:${machineId}`))
@@ -379,7 +316,6 @@ function legacyAgentFiles(machineId: string, agentId: string) {
   }
 }
 
-/** One pane with the tabs that an agent had in an older version. */
 function legacyAgentSidebar(
   machineId: string,
   agentId: string,
@@ -401,7 +337,6 @@ function legacyAgentSidebar(
   return open ? layout : showConversationAlone(layout)
 }
 
-/** Put the files of an agent into the pane of its tools. */
 function withAgentFiles(
   layout: SidebarLayout,
   files: ReturnType<typeof legacyAgentFiles>,

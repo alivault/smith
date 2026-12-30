@@ -135,7 +135,6 @@ void test("ask_user shows images, also after a restart without the files", async
     id = conversation.id
     await conversation.submit({ type: "input", content: "ask me" }, ctx)
     const question = await pending(harness, id)
-    // The first call named a file that does not exist: the model hears it.
     assert.match(results[0] ?? "", /Image not found: gone\.png/)
     assert.match(
       question.imageFiles?.["a.png"]?.url ?? "",

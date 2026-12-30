@@ -1,15 +1,3 @@
-/**
- * What the tools of the desktop panes draw: the tab strips and the bodies of
- * the tabs. `PaneArea` (pane-area.tsx) places them, and loads this code when
- * a tool first shows.
- *
- * The bodies of the tabs are one flat list over the pane area. Each body is
- * placed by the rectangle of its pane, so a tab that moves to another pane
- * keeps its DOM node: a page in an iframe does not load again, and a
- * terminal, an editor and a list keep their screen and scroll position. The
- * list only grows at its end, because a keyed node that changes its place
- * among its siblings would be put into the page again.
- */
 import * as React from "react"
 import { DragOverlay } from "@dnd-kit/core"
 import { useQuery } from "@tanstack/react-query"
@@ -104,12 +92,9 @@ const TerminalPanel = React.lazy(async () => {
   return { default: module.TerminalPanel }
 })
 
-// The narrowest file view next to the narrowest tree (220 px).
 const FILE_WITH_TREE_MIN_WIDTH = 280 + 220
-/** The height of the path bar of a file, above the file and the tree. */
 const FILE_PATH_BAR_HEIGHT = 40
 
-/** Views that load their data again each time they show, so they unmount. */
 const UNMOUNTED_WHEN_HIDDEN = new Set<SidebarTabItem>([
   "browser",
   "issues",
@@ -123,27 +108,19 @@ export type DesktopSidebarProps = {
   diffLineComments: Array<ComposerDiffLineComment>
   draftModel?: string
   newAgentButton: React.ReactNode
-  /**
-   * The rest of the page shows the agent of the layout. Not while another
-   * agent loads: then the page still has the state of the agent before.
-   */
   settled: boolean
   store: DesktopSidebarStore
-  /** The agent of the terminals; a draft has one too. */
   terminalAgentId?: string
   viewerContextId: string
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void
-  /** A change of the layout that is not a change of the user. */
   onChangeQuietly: (change: () => void) => void
-  /** Close tabs. False: the user keeps files with unsaved changes. */
   onCloseTabs: (items: Array<TabRowItem>) => boolean
   onHideTerminal: () => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
 }
 
-/** The tabs of the tools whose bodies are in the page, the oldest first. */
 function useMountedTabs(
   panes: ReadonlyArray<PlacedPane>,
   agentId: string | undefined
@@ -154,9 +131,6 @@ function useMountedTabs(
   }>({ agentId, items: [] })
   const shown = new Set<TabRowItem>(panes.map(({ pane }) => pane.shown))
   const open = new Set(panes.flatMap(({ pane }) => pane.tabs))
-  // A tab mounts when it is first on the screen. A hidden tab stays, without
-  // work, until it closes. The terminals of another agent wait until they
-  // show.
   const items = [
     ...mounted.items.filter(
       (item) =>
@@ -202,11 +176,9 @@ export function RightSidebar({
   visible,
 }: DesktopSidebarProps & {
   area: Size
-  /** The tab that the pointer drags, its pane, and where it lands. */
   drag: { item: TabRowItem; pane?: LayoutPane; drop: PaneDrop | null } | null
   panes: ReadonlyArray<PlacedPane>
   support: SidebarTabSupport
-  /** The layout with only the tabs that can show now. */
   visible: SidebarLayout
 }) {
   const machineId = useMachineId()
@@ -215,8 +187,6 @@ export function RightSidebar({
   const change = (next: (layout: SidebarLayout) => SidebarLayout) =>
     changeLayout(store, next)
 
-  // The Browser tab comes by itself when the agent uses its browser or the
-  // project has a preview, and always when the agent needs the user in it.
   const previewAddress = usePreviewAddress(machineId, normalizedCwd)
   const browserArrives =
     settled &&
@@ -234,11 +204,8 @@ export function RightSidebar({
 
   const mountedTabs = useMountedTabs(panes, terminalAgentId)
   const focusedId = focusedPane(visible).id
-  // The files of the layout are in the folder of its agent. While another
-  // agent loads, `cwd` is still the folder of the agent before.
   const filesReady = !layout.cwd || layout.cwd === normalizedCwd
 
-  // The Open File dialog, for the pane that asked for it.
   const [fileDialog, setFileDialog] = React.useState({
     open: false,
     paneId: undefined as string | undefined,
@@ -314,7 +281,6 @@ export function RightSidebar({
     onOpenFile,
     onRevealFile: revealFile,
   })
-  // In the order of their IDs, so a pane never moves among its siblings.
   const stablePanes = panes.toSorted((left, right) =>
     left.pane.id.localeCompare(right.pane.id, undefined, { numeric: true })
   )
@@ -453,10 +419,6 @@ type TabBodyActions = Pick<
   "onAddDiffLineComment" | "onHideTerminal" | "onOpenFile"
 > & { onRevealFile: (path: string, paneId: string) => void }
 
-/**
- * The view of a tab. It gets no size and no place, so a move of the panes
- * and of the lines between them does not render it.
- */
 const TabBody = React.memo(function TabBody({
   actionsRef,
   active,
@@ -600,7 +562,6 @@ type BodyProps = {
   viewerContextId: string
 }
 
-/** The file tree as a tab. */
 function FilesBody({
   actionsRef,
   active,
@@ -670,10 +631,6 @@ function TerminalBody({
   )
 }
 
-/**
- * Whether the tree fits next to a file in an element. A hidden element has
- * no width: it keeps the answer.
- */
 function useTreeFits() {
   const [element, setElement] = React.useState<HTMLElement | null>(null)
   const [fits, setFits] = React.useState(false)
@@ -692,7 +649,6 @@ function useTreeFits() {
   return { ref: setElement, fits }
 }
 
-/** A file. The tree next to it is a view of the pane (`PaneFileTree`). */
 function FileBody({
   active,
   cwd,
@@ -710,8 +666,6 @@ function FileBody({
   treeShown: boolean
   viewerContextId: string
 }) {
-  // The tree shows next to the file only where both fit. A narrow pane
-  // shows the file alone, and has no tree toggle.
   const { ref, fits: treeFits } = useTreeFits()
   const treeWidth = useProjectFileTreePaneWidth()
   return (
@@ -742,11 +696,6 @@ function FileBody({
   )
 }
 
-/**
- * The file tree next to the open files of a pane, over the space that
- * `FileBody` leaves for it. It is one view for all files of the pane, so it
- * keeps its open folders when another file shows.
- */
 const PaneFileTree = React.memo(function PaneFileTree({
   actionsRef,
   active,

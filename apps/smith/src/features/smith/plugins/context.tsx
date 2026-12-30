@@ -1,8 +1,3 @@
-/**
- * The Context tab: what fills the context of the agent, with the text of its
- * instructions, how it grew, and its compactions. For a new agent it shows
- * what the agent starts with. The view is in `context-view.tsx`, which loads with the tab.
- */
 import { GaugeIcon } from "lucide-react"
 
 import type { SmithWebPlugin } from "@/features/smith/plugins/contract"

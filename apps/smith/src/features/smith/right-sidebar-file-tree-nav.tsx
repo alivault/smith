@@ -1,8 +1,3 @@
-/**
- * The path bar of the file tree (Back, Forward, the folder's breadcrumbs,
- * Up, and Home), and the folders of the tree outside the agent's folder,
- * which load one at a time.
- */
 import * as React from "react"
 import { useQueries } from "@tanstack/react-query"
 import {
@@ -58,7 +53,6 @@ export const FILE_TREE_FORWARD_SHORTCUT = "Mod+]"
 const BACK_LABEL = formatShortcutLabel(FILE_TREE_BACK_SHORTCUT)
 const FORWARD_LABEL = formatShortcutLabel(FILE_TREE_FORWARD_SHORTCUT)
 
-/** An absolute folder and a folder path from it ("src/"). */
 export function joinTreeFolder(root: string, folder: string) {
   const inside = folder.replace(/\/+$/, "")
   if (!inside) return root
@@ -96,11 +90,6 @@ function sameStrings(left: Array<string>, right: Array<string>) {
   )
 }
 
-/**
- * The tree of a folder outside the agent's folder. The folder and the
- * folders that the user opens load one at a time; so do the folders above
- * `selectedPath` (a path from `root`), so the tree can show that file.
- */
 export function useBrowseTree({
   machineId,
   viewerContextId,
@@ -141,8 +130,6 @@ export function useBrowseTree({
     })
   })
   const rows = browseTreeRows(states)
-  // The tree resets its rows when the array changes: keep the same arrays
-  // while the rows are the same.
   const pathsRef = React.useRef(rows.paths)
   if (!sameStrings(pathsRef.current, rows.paths)) pathsRef.current = rows.paths
   const unloadedRef = React.useRef(rows.unloaded)
@@ -178,7 +165,6 @@ function PathBarButton({
 }: {
   label: string
   kbd?: string
-  /** On a phone, the button is larger. */
   compact: boolean
   disabled?: boolean
   onClick: () => void
@@ -201,12 +187,6 @@ function PathBarButton({
   )
 }
 
-/**
- * The one row above the tree: Back and Forward through the folders that the
- * tree showed, the parts of the folder's path (each opens its folder), Home
- * while the tree shows another folder than the agent's, and Collapse all. On a
- * phone, Back and Forward are in a menu. "Open File…" is in the menu of the "+" button.
- */
 export function FileTreePathBar({
   root,
   cwd,
@@ -220,9 +200,7 @@ export function FileTreePathBar({
   root: string
   cwd: string
   history: FileTreeHistory | null
-  /** Put Back and Forward in a menu, and show fewer path parts. */
   compact?: boolean
-  /** Null while no folder is open. */
   onCollapseAll: (() => void) | null
   onNavigate: (folder: string) => void
   onBack: () => void
@@ -286,8 +264,6 @@ export function FileTreePathBar({
           </PathBarButton>
         </>
       )}
-      {/* Narrow: the folder's name, with its path in a menu (as the title
-          of a Finder window). Wide: the breadcrumbs. */}
       <FolderPathMenu
         crumbs={crumbs}
         className="flex @[22rem]/pathbar:hidden"
@@ -386,10 +362,6 @@ export function FileTreePathBar({
   )
 }
 
-/**
- * The folder's name as a button; its menu lists the folders above it, the
- * nearest first. For a narrow path bar, where the breadcrumbs do not fit.
- */
 function FolderPathMenu({
   crumbs,
   className,

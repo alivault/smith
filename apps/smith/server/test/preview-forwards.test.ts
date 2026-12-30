@@ -23,15 +23,12 @@ async function startedPort(data: string) {
         `http://127.0.0.1:${state.port}/api/system/health`
       )
       if (health.ok) return state.port
-    } catch {
-      /* Wait for startup. */
-    }
+    } catch {}
     await new Promise((done) => setTimeout(done, 100))
   }
   throw new Error("The server did not start")
 }
 
-/** A TCP server that sends back what it gets, on a port that is not Smith's. */
 async function echoServer() {
   const sockets = new Set<Socket>()
   const server = createNetServer((socket) => {
@@ -104,7 +101,6 @@ void test("GET and DELETE /api/preview/forwards, and the preview_forwards event"
       /not forwarded/
     )
 
-    // The hub-level stream tells of a change.
     const events = await fetch(`${url}/api/machines/events`, {
       signal: abort.signal,
     })
@@ -118,7 +114,6 @@ void test("GET and DELETE /api/preview/forwards, and the preview_forwards event"
         text += decoder.decode(value, { stream: true })
       }
     })()
-    // A tunnel of `smith forward` to a port that the user listed.
     const websocket = new WebSocket(
       `${url.replace("http", "ws")}/api/preview/tunnel?machine=local&port=${echo.port}&explicit=1`
     )

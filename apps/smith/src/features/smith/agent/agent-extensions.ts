@@ -9,7 +9,6 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** One value for each agent state provider on the server. */
 export type AgentExtensionState = Record<string, unknown>
 
 type AgentExtensionsResponse = {
@@ -27,10 +26,6 @@ export function agentExtensionsQueryKey(
 
 const refreshing = new WeakMap<QueryClient, Set<string>>()
 
-/**
- * Read the state of an agent again after a change. Many components show parts
- * of it and hear of the same change: together, they read it one time.
- */
 export function refreshAgentExtensions(
   queryClient: QueryClient,
   viewerContextId: string,
@@ -45,8 +40,6 @@ export function refreshAgentExtensions(
   queueMicrotask(() => {
     waiting.delete(id)
     void (async () => {
-      // An invalidation does not start the first load again, so its answer
-      // could be from before this change.
       const query = queryClient.getQueryState(queryKey)
       if (query?.fetchStatus === "fetching" && query.data === undefined)
         await queryClient.cancelQueries({ queryKey })
@@ -55,10 +48,6 @@ export function refreshAgentExtensions(
   })
 }
 
-/**
- * The agent state, read again when the server says it changed. With `select`,
- * the caller renders only when that part changes.
- */
 export function useAgentExtensions<T = AgentExtensionState>(
   viewerContextId: string,
   agentId: string | undefined,
@@ -90,7 +79,6 @@ export function useAgentExtensions<T = AgentExtensionState>(
   })
 }
 
-/** Whether the shown agent waits for an answer from the user. */
 export function useWaitingForAnswer() {
   const { viewerContextId, agentId } = useToolRenderContext()
   const query = useAgentExtensions(viewerContextId, agentId)
@@ -98,7 +86,6 @@ export function useWaitingForAnswer() {
   return Array.isArray(questions) && questions.length > 0
 }
 
-/** Send a JSON request to an agent route. */
 export function postAgentJson<T>(
   machineId: string,
   viewerContextId: string,

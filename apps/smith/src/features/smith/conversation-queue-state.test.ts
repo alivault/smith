@@ -14,7 +14,6 @@ function message(pendingId: string, text: string): PendingQueueMessage {
   return { pendingId, text, images: [], streamingBehavior: "followUp" }
 }
 
-/** A page with a queue, and a server that takes, refuses, or waits. */
 function createPage(first: Array<PendingQueueMessage>) {
   let messages = first
   const sent: Array<SentPrompt> = []

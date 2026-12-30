@@ -97,13 +97,10 @@ test("lightbox controls use the base size for zoom and the full source for downl
 })
 
 test("a swipe goes to the next image by a flick or past the middle", () => {
-  // A flick, also a short one.
   expect(swipeTarget(-40, -0.8, 390)).toBe(1)
   expect(swipeTarget(40, 0.8, 390)).toBe(-1)
-  // A slow drag needs half of the width.
   expect(swipeTarget(-150, -0.05, 390)).toBe(0)
   expect(swipeTarget(-220, 0, 390)).toBe(1)
-  // A flick back cancels it.
   expect(swipeTarget(-300, 0.8, 390)).toBe(0)
 })
 
@@ -114,6 +111,5 @@ test("the speed of a swipe is that of its last part", () => {
     { time: 200, x: 190 },
   ]
   expect(swipeSpeed(samples, 200)).toBe(-0.2)
-  // The finger rested before it left.
   expect(swipeSpeed(samples, 500)).toBe(0)
 })

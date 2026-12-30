@@ -32,7 +32,6 @@ import {
 import type { AgentState } from "@/lib/smith"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
-// The tabs of the plugins load with the sidebar, not when they first show.
 const loadRightSidebar = async () => {
   const [module] = await Promise.all([
     import("@/features/smith/right-sidebar"),
@@ -48,14 +47,6 @@ const RightSidebar = rightSidebar.Component
 
 let rightSidebarPreloaded = false
 
-/**
- * Load the code of the right sidebar and of its file editor when the page
- * is idle, one time. Without this, the first file that opens waits for
- * three chunks in a row (the sidebar, the editor, CodeMirror), runs them in
- * the frames of the click, and each lazy component shows its fallback for
- * at least 300 ms (React's Suspense throttle). Preloaded, they render at
- * once (see preloadable-lazy.tsx).
- */
 function preloadRightSidebarWhenIdle() {
   if (rightSidebarPreloaded || typeof window === "undefined") return
   rightSidebarPreloaded = true
@@ -64,14 +55,11 @@ function preloadRightSidebarWhenIdle() {
       .preload()
       .then(() => loadRightSidebar())
       .then((module) => module.preloadProjectFileEditor())
-      .catch(() => {
-        // The lazy components load the code again when they show.
-      })
+      .catch(() => {})
   }
   if (typeof window.requestIdleCallback === "function") {
     window.requestIdleCallback(load, { timeout: 5000 })
   } else {
-    // Safari has no requestIdleCallback: load after the current task.
     setTimeout(load, 0)
   }
 }
@@ -110,16 +98,11 @@ function shallowTerminalAgent(
   return left.cwd === right.cwd && left.agentId === right.agentId
 }
 
-/** The model of a draft, as `provider/id`, for the system prompt preview. */
 function draftModelOf(agentState: AgentState) {
   const model = agentState.draft ? agentState.model : undefined
   return model?.provider ? `${model.provider}/${model.id}` : undefined
 }
 
-/**
- * The Conversation tab of the phone. Its icon stays at the left edge while the
- * row scrolls, and its label slides below it with the other tabs.
- */
 function PhoneConversationTab({
   active,
   onSelect,
@@ -134,9 +117,6 @@ function PhoneConversationTab({
     onSelect()
     const label = labelRef.current
     const row = label?.parentElement
-    // The first tap keeps the place in the row, so the tab that the user came
-    // from stays near, but does not leave a part of the label. The next tap
-    // goes to the start.
     if (label && row && (active || row.scrollLeft < label.offsetWidth))
       row.scrollTo({ left: 0, behavior: "smooth" })
   }
@@ -153,7 +133,6 @@ function PhoneConversationTab({
         )}
         onClick={select}
       >
-        {/* Hides the tabs below the icon, with a fade at the right. */}
         <span
           aria-hidden
           className={cn(
@@ -170,8 +149,6 @@ function PhoneConversationTab({
           <MessageSquareIcon className="size-4" />
         </span>
       </button>
-      {/* The whole pill, below the icon. The button is the one for the
-          keyboard and screen readers. */}
       <span
         ref={labelRef}
         aria-hidden
@@ -187,14 +164,6 @@ function PhoneConversationTab({
   )
 }
 
-/**
- * The one tab row of the mobile layout. It draws the fixed tabs itself
- * (Conversation, and the `fixedOnPhone` tabs of plugins: Changes), so they
- * show on the first paint. The strip of the right sidebar (a lazy component)
- * draws the tabs that close and the "+" button into the slot at the end:
- * Browser, Terminal, Files, GitHub, the other plugin tabs, the file tabs and
- * the document tabs.
- */
 function AppShellMobileTabRow({
   agentStore,
   currentTab,
@@ -216,8 +185,6 @@ function AppShellMobileTabRow({
   const fixedTabs = rightSidebarPluginTabs().filter(
     (tab) => tab.fixedOnPhone && hasFeature(tab.feature, tab.featureMarker)
   )
-  // The row knows the fixed tabs only: no file or document is needed to know
-  // if one of them is selected.
   const selected = useSelector(phoneSidebarStore, (state) =>
     selectedTabRowItem({
       view: currentTab,
@@ -263,8 +230,6 @@ function AppShellMobileTabRow({
           })}
         </React.Fragment>
       ))}
-      {/* The sidebar's strip draws the tabs that close (Browser, Terminal,
-          Files, …) and the "+" button here. */}
       <div ref={slotRef} className="contents" />
     </div>
   )
@@ -274,7 +239,6 @@ type SidebarAgentStores = {
   agentStore: SmithStore<AgentState>
 }
 
-/** What the sidebar shows of the agent of the page. */
 function useSidebarAgent({ agentStore }: SidebarAgentStores) {
   return {
     cwd: useSelector(agentStore, (agentState) => agentState.cwd),
@@ -326,13 +290,11 @@ type AppShellTabsControllerProps = AppShellAgentContentProps & {
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void
-  /** A change of the desktop sidebar that is not a change of the user. */
   onChangeSidebarQuietly: (change: () => void) => void
   onClosePhoneTerminal: () => void
   onCloseSidebarTabs: (items: Array<TabRowItem>) => boolean
   onHideTerminal: () => void
   onOpenFileViewTab: (path: string, options?: OpenProjectFileOptions) => void
-  /** Close file tabs of the phone sidebar. */
   phoneFileActions: Pick<
     PhoneSidebarProps,
     | "onCloseAllFiles"
@@ -341,9 +303,7 @@ type AppShellTabsControllerProps = AppShellAgentContentProps & {
     | "onCloseOtherFiles"
   >
   phoneSidebarStore: SmithStore<PhoneSidebarState>
-  /** The agent that the user selected; undefined for a draft. */
   routeAgentId: string | undefined
-  /** A tap on a fixed tab of the mobile tab row. */
   onSelectMobileTab: (item: TabRowItem) => void
   onValueChange: (value: string) => void
 }
@@ -396,8 +356,6 @@ function useAppShellTabsControllerView({
   workingStateStore,
 }: AppShellTabsControllerProps) {
   const currentTab = useSelector(appUiStore, (state) => state.currentTab)
-  // The sidebar's strip draws tabs of the mobile tab row, so the sidebar
-  // mounts after the first paint. It does no work until its view shows.
   const [mobileGitMounted, setMobileGitMounted] = React.useState(false)
   const [mobileTabRowSlot, setMobileTabRowSlot] =
     React.useState<HTMLElement | null>(null)
@@ -429,9 +387,6 @@ function useAppShellTabsControllerView({
     currentTab === "conversation"
       ? "flex min-h-0 flex-1 flex-col"
       : "hidden min-h-0 flex-1 flex-col md:flex"
-  // The phone panes reach the bottom edge. Their lists scroll under the home
-  // indicator and pad their own end (safe-bottom-pane in styles.css). The
-  // terminal is not a list: it stays above the indicator.
   const mobileGitClassName =
     currentTab === "git"
       ? "safe-bottom-pane min-h-0 flex-1 overflow-hidden md:hidden"

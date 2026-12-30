@@ -1,10 +1,3 @@
-/**
- * Helpers and types that Smith's built-in plugins may import.
- *
- * This module is the plugin-facing side of the boundary. The core itself
- * imports `core/toolkit.ts`; plugins reach the same helpers here, together
- * with only the pieces that make sense to a plugin.
- */
 export {
   clip,
   cwdOf,
@@ -64,8 +57,6 @@ export {
   type IndexedImage,
   type IndexedRequest,
 } from "../services/image-index.ts"
-// The client shows these user messages as notices, not as prompts. Both sides
-// use this one file; it has no imports.
 export { parseAgentNotice } from "../../../src/lib/smith/agent-notice.ts"
 export { badRequest, stringField } from "../http.ts"
 export {

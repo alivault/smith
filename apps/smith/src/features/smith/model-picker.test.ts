@@ -69,7 +69,6 @@ test("a choice in the open picker does not move the recent models", () => {
   const shown = ["anthropic/1", "anthropic/2", "anthropic/3"]
   expect(keys(firstModels(rows, "anthropic/1", opened).rows)).toEqual(shown)
   expect(keys(firstModels(rows, "anthropic/3", opened).rows)).toEqual(shown)
-  // Chosen in the list of a provider: it comes on top, so the choice is on the screen.
   expect(keys(firstModels(rows, "anthropic/9", opened).rows)).toEqual([
     "anthropic/9",
     ...shown,

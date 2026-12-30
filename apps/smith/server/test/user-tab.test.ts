@@ -62,7 +62,6 @@ async function until<T>(
   }
 }
 
-/** A hub on a random port with the extension socket, as server.ts has it. */
 async function startHub(
   dataDir: string,
   userTabs: UserTabs,
@@ -199,7 +198,6 @@ void test("pairing gives a token; a socket without one is refused", async () => 
     waitingBadge: () => undefined,
   }
   try {
-    // No token: refused with 4401.
     const socketUrl = `${hub.url.replace("http", "ws")}${EXTENSION_PATH}`
     const closed = await new Promise<number>((resolve) => {
       const socket = new WsSocket(socketUrl, {
@@ -219,7 +217,6 @@ void test("pairing gives a token; a socket without one is refused", async () => 
       socket.on("close", (code) => resolve(code))
     })
     assert.equal(closed, 4401)
-    // A web page's origin is refused before the upgrade.
     const pageOrigin = await new Promise<string>((resolve) => {
       const socket = new WsSocket(socketUrl, { origin: "https://evil.example" })
       socket.on("open", () => resolve("open"))
@@ -227,7 +224,6 @@ void test("pairing gives a token; a socket without one is refused", async () => 
     })
     assert.equal(pageOrigin, "refused")
 
-    // A wrong code fails; five wrong codes end the code.
     const { code } = hub.extensionHub.pairings.createCode()
     const client = new HubClient({
       api,
@@ -242,14 +238,12 @@ void test("pairing gives a token; a socket without one is refused", async () => 
     await until(() => client.status().state === "connected")
     assert.equal(hub.extensionHub.status().extensions[0]?.name, "Test Chrome")
     assert.equal(hub.extensionHub.status().extensions[0]?.connected, true)
-    // The code works one time only.
     const second = new HubClient({
       api,
       store: memoryStore(),
       openSocket: (url) => new WebSocket(url) as never,
     })
     await assert.rejects(second.pair(hub.url, code, "Other"), /expired/)
-    // Five wrong tries end a code.
     const last = hub.extensionHub.pairings.createCode()
     for (let i = 0; i < 5; i++)
       await assert.rejects(
@@ -258,7 +252,6 @@ void test("pairing gives a token; a socket without one is refused", async () => 
       )
     await assert.rejects(second.pair(hub.url, last.code, "Other"), /expired/)
 
-    // The stored token connects again after a restart of the extension.
     const store = memoryStore()
     const { code: again } = hub.extensionHub.pairings.createCode()
     const third = new HubClient({
@@ -273,7 +266,6 @@ void test("pairing gives a token; a socket without one is refused", async () => 
     await third.forget()
     assert.deepEqual(await store.get(), {})
 
-    // Removing the extension closes its socket: it must pair again.
     const id = hub.extensionHub.status().extensions[0]!.id
     hub.extensionHub.remove(id)
     await until(() => client.status().state === "unpaired")
@@ -373,7 +365,6 @@ void test(
       await until(() => client.status().state === "connected")
       const [tab] = await api.pages()
       assert.ok(tab)
-      // The user's own page, with the user's state.
       await api.evaluate(
         tab.id,
         `location.href = "http://127.0.0.1:${sitePort}/"`
@@ -389,12 +380,10 @@ void test(
         { type: "input", content: "check my account" },
         ctx
       )
-      // The request comes to the extension's popup.
       const request = await until(() => client.status().requests[0])
       assert.equal(request.title, "Billing agent")
       assert.equal(request.reason, "Read your account page")
       assert.equal(request.machineId, "local")
-      // The web shows a question card meanwhile.
       const questions = await harness.snapshot(
         QuestionsDoc,
         conversation.id,
@@ -418,7 +407,6 @@ void test(
       assert.match(results[6]!, /u1 Account/)
       assert.match(results[6]!, /\* u2/)
       assert.match(results[7]!, /cannot close the tab that the user shared/)
-      // The user's real page changed.
       assert.equal(
         await api.evaluate(
           tab.id,
@@ -435,7 +423,6 @@ void test(
         "Billing agent"
       )
 
-      // The user stops sharing: the agent gets a clear error.
       results.length = 0
       phase = 2
       client.unshare(tab.id)
@@ -474,7 +461,6 @@ void test(
     const sitePort = await listen(site)
     const chrome = await launchChrome()
     const api = await CdpDebugger.connect(chrome.url)
-    // The remote machine's Smith: the attach upgrade and the request list.
     const remoteTabs = new UserTabs()
     const remote = createServer((_request, response) => {
       response.writeHead(200, { "content-type": "application/json" })
@@ -487,7 +473,6 @@ void test(
       if (!remoteTabs.upgrade(request, socket, head)) socket.destroy()
     })
     const remotePort = await listen(remote)
-    // The hub's view of the machine: its SSH socket is a TCP socket here.
     let onEvent: ((event: RemoteEvent) => void) | undefined
     const info = {
       id: "m1",
@@ -514,7 +499,6 @@ void test(
       },
       subscribe: () => () => undefined,
     }
-    // The machine's event stream to the hub.
     remoteTabs.onRequests(() =>
       onEvent?.({
         machine: info as never,
@@ -542,7 +526,6 @@ void test(
       await until(async () =>
         (await api.pages()).find((page) => page.title === "Account")
       )
-      // The user shares the tab with "any agent that asks" first.
       client.share(
         { id: tab.id, title: "Account", url: `http://127.0.0.1:${sitePort}/` },
         null
@@ -566,7 +549,6 @@ void test(
       assert.equal(client.status().shares[0]?.agent?.machineLabel, "Remote box")
       assert.equal(api.waiting.get(tab.id), false)
 
-      // Playwright on the remote machine drives the tab.
       const driver = await remoteTabs.driver(5)
       const { page } = await driver.page()
       const snapshot = await driver.snapshot(page)
@@ -581,19 +563,16 @@ void test(
         ),
         "clicked Grace"
       )
-      // Title changes reach the agent's machine.
       await api.evaluate(tab.id, "document.title = 'Renamed'")
       client.tabUpdated(tab.id, { title: "Renamed" })
       await until(() => remoteTabs.attachment(5)?.tab.title === "Renamed")
 
-      // Stop in the web of the remote machine ends the share in Chrome.
       remoteTabs.stop(5, "The user clicked Stop in Smith")
       await until(() => client.status().shares.length === 0)
       assert.equal(client.status().notice, "The user clicked Stop in Smith")
       assert.equal(api.badges.get(tab.id), false)
       await assert.rejects(remoteTabs.driver(5), /clicked Stop/)
 
-      // A share for an agent that does not wait ends at once.
       client.share(
         { id: tab.id, title: "Account", url: `http://127.0.0.1:${sitePort}/` },
         {
@@ -604,7 +583,6 @@ void test(
       await until(() => client.status().shares.length === 0)
       assert.match(client.status().notice ?? "", /does not wait/)
 
-      // The user closes Chrome's debugging bar: the agent learns why.
       remoteTabs.ask(
         { conversationId: 6, agentId: "s6", title: "Second", reason: "Again" },
         () => undefined

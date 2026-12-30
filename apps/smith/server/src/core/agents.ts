@@ -1,17 +1,3 @@
-/**
- * Agents on durable conversations.
- *
- * A Smith agent is an ownerless durable conversation with a `smith.session`
- * document (`AgentMetaDoc`): its directory, project, name, summary, and
- * labels. Navigating the conversation tree forks the conversation and the
- * fork takes the agent's place, so an agent is a family of conversations of
- * which one is visible. Deleting an agent archives it; durable conversations
- * are never removed.
- *
- * Every commit is observed: new entries, `pi.live`, `pi.inbox`, and `pi.agent`
- * changes become state syncs, streaming deltas, sidebar updates, and
- * completion events for the clients that watch them.
- */
 import { getHeapStatistics } from "node:v8"
 import type { JsonValue } from "@earendil-works/chord/json"
 
@@ -136,50 +122,31 @@ const ALL_THINKING_LEVELS: ModelThinkingLevel[] = [
 export type AgentMeta = {
   cwd: string
   name?: string
-  /** `auto` names may be refined; `user` names are never replaced. */
   nameSource?: "user" | "auto"
   createdAt: number
   modifiedAt: number
-  /** Archived by the user. The agent stays on disk and can be restored. */
   archived?: boolean
-  /** When the user archived the agent. */
   archivedAt?: number
-  /** Replaced by a tree navigation fork, which is the agent now. */
   replacedBy?: string
-  /** First conversation of the agent's family. */
   family?: string
   firstMessage: string
   lastMessagePreview?: string
-  /** Not the reports of agents and jobs, which are user messages too. */
   lastUserMessageAt?: number
   lastMessageAt?: number
-  /**
-   * When the agent last started a turn. The sidebar stops showing job
-   * failures from before it (see `agentJobs`).
-   */
   turnStartedAt?: number
   messageCount: number
   labels?: Record<string, { label: string; timestamp: number }>
-  /** The agent that spawned this one with `spawn_subagent`. */
   parent?: string
-  /** The `spawn_subagent` call that made this agent. */
   spawnedByCall?: string
-  /** How many `spawn_subagent` levels are above this agent. */
   depth?: number
-  /** Tool profile name; absent uses the default profile. */
   profile?: string
-  /** Tool limits that the parent set for a subagent. */
   limits?: ToolLimits
-  /** The sidebar project, when it is not `cwd` (worktree agents). */
   group?: string
-  /** The git worktree that this agent made and works in. */
   worktree?: { repoRoot: string; path: string; branch: string }
-  /** The Linear issue that the agent works on. */
   linearIssue?: LinearIssueLink
 }
 
 export const AgentMetaDoc = defineDoc<AgentMeta>({
-  // Stored name: do not change.
   kind: "smith.session",
   checkpointWhen: () => false,
   version: 1,
@@ -207,20 +174,14 @@ export type AgentListEntry = {
   lastMessagePreview?: string
   messageCount: number
   streaming: boolean
-  /** While the agent works: when its current run started. */
   turnStartedAt?: string
   unread: boolean
   parent?: string
   worktreeBranch?: string
-  /** The identifier of the agent's Linear issue, such as ABC-123. */
   linearIssue?: string
-  /** The agent waits for an answer from the user. */
   needsInput?: boolean
-  /** The start of what the agent asks the user. */
   question?: string
-  /** What an idle agent waits on: timers, watches, jobs or subagents. */
   waiting?: string
-  /** The agent's jobs that the sidebar shows as dots. */
   jobs?: AgentJob[]
 }
 
@@ -233,22 +194,15 @@ export type PendingMessage = {
 
 type Transcript = {
   entries: EntryRecord[]
-  /** The items of `entries`; undefined after an entry arrived. */
   items?: ConversationItem[]
-  /** Builds `items`, and adds the entries that arrive later. */
   builder?: ItemsBuilder
-  /** About how much memory the entries use (string lengths). */
   bytes: number
 }
 
-/** Cached transcripts: at most this many, */
 const MAX_TRANSCRIPTS = 24
-/** and at most this many bytes. Images make one transcript 100 MB or more. */
 const MAX_TRANSCRIPT_BYTES = 512 * 1024 * 1024
-/** Drop transcripts when the heap uses more than this share of its limit. */
 const HEAP_HIGH = 0.6
 
-/** The heap use and limit, in bytes. Tests replace it. */
 export type HeapUsage = () => { used: number; limit: number }
 
 function v8HeapUsage() {
@@ -256,7 +210,6 @@ function v8HeapUsage() {
   return { used: heap.used_heap_size, limit: heap.heap_size_limit }
 }
 
-/** About how much memory a parsed JSON value uses: string lengths and a little for each node. */
 export function approximateBytes(value: unknown): number {
   let bytes = 0
   const stack: unknown[] = [value]
@@ -289,16 +242,11 @@ type Dirty = {
   inbox?: boolean
   agent?: boolean
   usage?: boolean
-  /** Documents that the Agent panel shows. */
   extensions?: boolean
 }
 
 type PromptImageInput = { mimeType?: string; data?: string }
 
-/**
- * Public agent IDs are `s<conversation id>`: the client's router reads a
- * numeric search value as a number, not an agent ID.
- */
 export function publicId(conversationId: ConversationId) {
   return `s${conversationId}`
 }
@@ -313,15 +261,10 @@ export function agentPath(id: string) {
   return `smith:${id}`
 }
 
-/**
- * The key of an agent in the sidebar and in the pinned agents. Stored name:
- * do not change the `session:` prefix. Pins keep it.
- */
 export function agentKey(id: string) {
   return `session:${id}`
 }
 
-/** An agent ID from an agent ID, key, or path. */
 export function parseAgentId(value: string | undefined): string | undefined {
   const trimmed = value?.trim()
   if (!trimmed) return undefined
@@ -352,12 +295,6 @@ function fnv1a(parts: string[]) {
   return hash.toString(16).padStart(16, "0")
 }
 
-/**
- * Shrink a prompt image to the model limits (2000 px, 4.5 MB). The API refuses
- * images larger than this when a request has many images, so a large pasted
- * screenshot would break the agent later. The full-size image goes to
- * `originals`, for the user's image viewer.
- */
 async function fitImage(
   image: ImageContent,
   originals: OriginalImages | undefined
@@ -378,7 +315,6 @@ async function fitImage(
   }
 }
 
-/** The valid images of a request, fitted to the model limits. */
 async function promptImages(
   images: PromptImageInput[],
   originals: OriginalImages | undefined
@@ -431,17 +367,8 @@ function inboxMessage(item: InboxItem): PendingMessage | undefined {
   return pendingMessageOf(`pending:${item.id}`, item.mode, item.content)
 }
 
-/**
- * A queued prompt that Smith holds out of the inbox while the queue is paused.
- * `requestId`: a follow-up from another agent, held only one time. `from` and
- * `at`: who queued it and when (see `core/queue.ts`).
- */
 type HeldItem = HeldQueueItem
 
-/**
- * The paused queue. An abort, or an open queue edit, moves the queued prompts
- * here, so the agent does not get them. Resume submits them again.
- */
 export const HeldQueueDoc = defineDoc<{ items: HeldItem[] }>({
   kind: "smith.queue",
   checkpointWhen: () => false,
@@ -456,7 +383,6 @@ function heldMessage(item: HeldItem): PendingMessage {
   return pendingMessageOf(`held:${item.id}`, item.mode, item.content)
 }
 
-/** Steering prompts first: a resumed queue starts with a steer, like Pi. */
 function heldInDeliveryOrder(items: HeldItem[]) {
   return [
     ...items.filter((item) => item.mode === "steer"),
@@ -464,10 +390,6 @@ function heldInDeliveryOrder(items: HeldItem[]) {
   ]
 }
 
-/**
- * One row of a queue edit: an existing prompt (`pendingId`) or a new one.
- * `images` replaces the images of an existing prompt.
- */
 export type PendingEdit = {
   pendingId?: string
   text?: string
@@ -475,7 +397,6 @@ export type PendingEdit = {
   streamingBehavior?: "steer" | "followUp"
 }
 
-/** Put new text in queued content and keep its images. */
 function replaceContentText(content: unknown, text: string) {
   if (!Array.isArray(content)) return text
   const rest = (content as Array<{ type?: string }>).filter(
@@ -485,7 +406,6 @@ function replaceContentText(content: unknown, text: string) {
   return [...(text ? [{ type: "text" as const, text }] : []), ...rest]
 }
 
-/** The content of a queued prompt after an edit of its text or images. */
 async function editedContent(
   content: JsonValue,
   edit: PendingEdit,
@@ -521,9 +441,7 @@ export class Agents implements HostAgents {
   readonly #metas = new Map<string, AgentMeta>()
   readonly #docs = new Map<string, Docs>()
   readonly #transcripts = new Map<string, Transcript>()
-  /** Projected tree items of conversations, for `tree()`. */
   readonly #treeItems = new Map<string, TreeItem[]>()
-  /** Reads of tree items in progress; a new entry cancels the copy. */
   readonly #treeReads = new Map<string, symbol>()
   readonly #loading = new Map<string, Promise<Transcript>>()
   readonly #arrivals = new Map<string, EntryRecord[]>()
@@ -534,24 +452,15 @@ export class Agents implements HostAgents {
   readonly #dirty = new Map<string, Dirty>()
   readonly #metaWrites = new Map<string, NodeJS.Timeout>()
   readonly #naming = new Set<string>()
-  /** Agents whose agent waits for the user. */
   readonly #needsInput = new Set<string>()
-  /** The start of what each of these agents asks the user. */
   readonly #questions = new Map<string, string>()
-  /** Agents whose used deferred tools were loaded in this process. */
   readonly #usedToolsLoaded = new Set<string>()
-  /** What each agent waits on, combined from its features and reports. */
   readonly #waiting = new Map<string, string>()
-  /** Each feature's state for an agent, by feature ID. */
   readonly #featureStates = new Map<string, Map<string, unknown>>()
-  /** The report tasks that each agent still waits on. */
   readonly #reports = new Map<string, Set<number>>()
-  /** The jobs of each agent that the sidebar shows, from its features. */
   readonly #jobs = new Map<string, AgentJob[]>()
   readonly #held = new Map<string, HeldItem[]>()
-  /** When each part of a message and each compaction streamed, saved. */
   readonly #partTimes: PartTimesStore
-  /** The same times while they stream, before their entry arrives. */
   readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
   readonly #heapUsage: HeapUsage
@@ -570,7 +479,6 @@ export class Agents implements HostAgents {
     this.#hub = hub
     this.#viewers = viewers
     this.#partTimes = partTimes
-    // Read state is global: tell every tab and client about a change.
     viewers.onReadChange((id, unread) => {
       if (!this.#metas.has(id)) return
       this.#hub.push({
@@ -591,7 +499,6 @@ export class Agents implements HostAgents {
     return this.#runtime.harness
   }
 
-  /** Read every agent and start observing commits. */
   async load() {
     let cursor: Parameters<Conversation["entries"]>[2]
     const ids: ConversationId[] = []
@@ -632,16 +539,9 @@ export class Agents implements HostAgents {
       advance: (publication) => this.#observe(publication),
       end: () => {},
     })
-    // Continue turns an earlier process left unfinished.
     this.#harness.resume()
   }
 
-  /**
-   * Apply the profile again where an agent still has a tool that its profile
-   * or limits remove. A conversation stores its removed tools by name, so a
-   * renamed tool (for example `spawn_session`, now `spawn_subagent`) comes
-   * back until the profile is applied again.
-   */
   async #reapplyStaleProfiles() {
     for (const [id, meta] of this.#metas) {
       if (!meta.parent && !meta.profile && !meta.limits) continue
@@ -670,9 +570,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Lookup
-
   has(id: string | undefined): id is string {
     return id !== undefined && this.#metas.has(id)
   }
@@ -683,7 +580,6 @@ export class Agents implements HostAgents {
     return meta
   }
 
-  /** The visible agent for an ID, following tree navigation replacements. */
   current(id: string | undefined): string | undefined {
     let current = parseAgentId(id)
     for (let hops = 0; current && hops < 100; hops += 1) {
@@ -720,10 +616,6 @@ export class Agents implements HostAgents {
     return count
   }
 
-  // ---------------------------------------------------------------------------
-  // Watching
-
-  /** An event stream shows this agent; keep its transcript and send its updates. */
   watch(id: string) {
     this.#watchers.set(id, (this.#watchers.get(id) ?? 0) + 1)
     return () => {
@@ -737,13 +629,9 @@ export class Agents implements HostAgents {
     return (this.#watchers.get(id) ?? 0) > 0
   }
 
-  // ---------------------------------------------------------------------------
-  // Transcripts and documents
-
   async transcript(id: string): Promise<Transcript> {
     const loaded = this.#transcripts.get(id)
     if (loaded) {
-      // Keep the map in least-recently-used order for eviction.
       this.#transcripts.delete(id)
       this.#transcripts.set(id, loaded)
       return loaded
@@ -785,7 +673,6 @@ export class Agents implements HostAgents {
       }
       const transcript: Transcript = { entries, bytes }
       this.#transcripts.set(id, transcript)
-      // Keep the transcript that this load is for: a request waits for it.
       this.#evictTranscripts(id)
       return transcript
     } finally {
@@ -794,7 +681,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Free memory under pressure: drop transcripts that no client watches. */
   dropUnwatchedTranscripts() {
     let dropped = 0
     for (const id of this.#transcripts.keys()) {
@@ -805,19 +691,10 @@ export class Agents implements HostAgents {
     return dropped
   }
 
-  /**
-   * Keep the cache inside its count and byte limits, and drop more when the
-   * heap is near its limit. The least recently used go first; transcripts that
-   * a client watches or an agent turn uses stay, and so does `keep` (the
-   * transcript that a request uses now).
-   */
   #evictTranscripts(keep?: string) {
     let bytes = 0
     for (const transcript of this.#transcripts.values())
       bytes += transcript.bytes
-    // A dropped transcript frees its memory only at the next garbage
-    // collection, so the heap does not show it yet. Count its bytes as freed,
-    // and stop when the heap is back under the line.
     const heap = this.#heapUsage()
     let heapOver = heap.used - heap.limit * HEAP_HIGH
     const over = () =>
@@ -849,9 +726,6 @@ export class Agents implements HostAgents {
     if (!(key in docs)) docs[key] = value
     return docs[key]
   }
-
-  // ---------------------------------------------------------------------------
-  // Observation
 
   #observe(publication: CommitPublication) {
     for (const change of publication.changes) {
@@ -889,7 +763,6 @@ export class Agents implements HostAgents {
         this.#noteEntry(id, entry)
         this.#noteToolResult(id, entry)
         this.#markDirty(id, { entries: true })
-        // A changed system prompt: the Agent panel shows it.
         if (SystemEntry.is(entry))
           this.extensionStateChanged(id, SYSTEM_PROMPT_KIND)
       } else if (change.type === "document") {
@@ -897,7 +770,6 @@ export class Agents implements HostAgents {
           change.conversationId === undefined &&
           this.#isStateKind(change.record.kind)
         ) {
-          // A store-wide document (pi-durable scope `session`): every agent may show it.
           this.#hub.push({
             type: "agent_extensions",
             agentId: "*",
@@ -967,7 +839,6 @@ export class Agents implements HostAgents {
     Map<string, { name: string; startedAt: number }>
   >()
 
-  /** Note when each tool call of the current round started to run. */
   #noteRunningTools(id: string, live: LiveState | undefined) {
     const before = this.#runningTools.get(id)
     const next = new Map<string, { name: string; startedAt: number }>()
@@ -982,24 +853,17 @@ export class Agents implements HostAgents {
     else this.#runningTools.delete(id)
   }
 
-  /** When a running tool call of an agent started, by call ID. */
   #toolStart(id: string) {
     return (callId: string) =>
       this.#runningTools.get(id)?.get(callId)?.startedAt
   }
 
-  /** The tool calls that run now in an agent, oldest first. */
   runningTools(id: string) {
     return [...(this.#runningTools.get(id) ?? new Map()).entries()]
       .map(([callId, value]) => ({ callId, ...value }))
       .sort((left, right) => left.startedAt - right.startedAt)
   }
 
-  /**
-   * A queued message of the user that a working agent takes up starts a new
-   * turn: its time counts from here, not from when the agent got to work. A
-   * notice, a report or a message of another agent does not.
-   */
   async #noteQueuedTurn({
     conversationId,
     id: submission,
@@ -1008,7 +872,6 @@ export class Agents implements HostAgents {
     id: SubmissionId
   }) {
     const id = publicId(conversationId)
-    // An idle agent starts to work with it; that sets the time.
     if (!this.#metas.has(id) || !this.#busy.get(id)) return
     const at = Date.now()
     const origins = await queueOrigins(this.#harness, conversationId)
@@ -1016,10 +879,6 @@ export class Agents implements HostAgents {
       this.#startTurnTime(id, at)
   }
 
-  /**
-   * Count the time of the turn from `at`. Clients get it at once: they do not
-   * load the agent list while the shown agent works.
-   */
   #startTurnTime(id: string, at = Date.now()) {
     this.#updateMeta(id, { turnStartedAt: at })
     this.#updateJobs(id)
@@ -1037,7 +896,6 @@ export class Agents implements HostAgents {
     this.#scheduleAgentsBroadcast()
   }
 
-  /** Save when the parts of a new answer, or a new compaction, streamed. */
   #noteEntryTimes(id: string, entry: EntryRecord) {
     const entryId = String(entry.id)
     if (entry.kind === "pi.assistant") {
@@ -1051,11 +909,9 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** The saved times of an entry, from the conversation that wrote it. */
   #entryTimes = (entry: EntryRecord) =>
     this.#partTimes.get(publicId(entry.conversationId), String(entry.id))
 
-  /** Keep the sidebar summary current as entries arrive. */
   #noteEntry(id: string, entry: EntryRecord) {
     if (!entryStartsItem(entry) || entry.kind === "pi.compaction") return
     const meta = this.#metas.get(id)
@@ -1077,12 +933,6 @@ export class Agents implements HostAgents {
     this.#updateMeta(id, change, { persistAfterMs: 1500 })
   }
 
-  /**
-   * A tool call that ended no longer waits for its question: close it. A
-   * browser handoff that a restart interrupts ends without an answer, and
-   * its question must not stay open.
-   */
-  /** A tool call ended: let the features close the wait of that call. */
   #noteToolResult(id: string, entry: EntryRecord) {
     if (entry.kind !== "pi.tool-result") return
     const callId = (entry.model?.[0] as { toolCallId?: unknown } | undefined)
@@ -1096,7 +946,6 @@ export class Agents implements HostAgents {
         toolResult: feature.toolResult!,
         state: states?.get(feature.id),
       }))
-    // Commit after this publication, not in it.
     queueMicrotask(() => {
       for (const { feature, toolResult, state } of hooks)
         void toolResult({
@@ -1113,7 +962,6 @@ export class Agents implements HostAgents {
     })
   }
 
-  /** Run one lifecycle hook of every feature for an agent. */
   async #runFeatureHook(id: string, name: "idle" | "interrupt" | "archive") {
     const conversationId = conversationIdOf(id)
     const states = this.#featureStates.get(id)
@@ -1132,7 +980,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Read every feature's state and let it clean up a load without a run. */
   async #loadFeatures(
     id: string,
     conversationId: ConversationId,
@@ -1159,7 +1006,6 @@ export class Agents implements HostAgents {
     this.#featureStates.set(id, states)
   }
 
-  /** Let a feature take a message as the answer it waits for. */
   async #answerFeatures(
     id: string,
     answer: Omit<AgentFeatureAnswer, "questionId" | "via" | "images"> & {
@@ -1192,7 +1038,6 @@ export class Agents implements HostAgents {
     return this.#stateKinds.has(kind)
   }
 
-  /** Tell clients to read an agent's Agent panel state again. */
   extensionStateChanged(id: string, kind: string) {
     this.#hub.push(
       { type: "agent_extensions", agentId: id, ...(kind ? { kind } : {}) },
@@ -1200,7 +1045,6 @@ export class Agents implements HostAgents {
     )
   }
 
-  /** The state that the Agent panel shows, one value for each provider. */
   async extensionState(id: string) {
     this.meta(id)
     const conversationId = conversationIdOf(id)
@@ -1237,17 +1081,12 @@ export class Agents implements HostAgents {
     return state
   }
 
-  /** The context files (AGENTS.md) that the agent of an agent loads. */
   async instructionFiles(id: string) {
     const files = (await this.#runtime.resources.get(this.meta(id).cwd))
       .agentsFiles
     return files.map(({ path }) => ({ path }))
   }
 
-  /**
-   * The system prompt of an agent, section by section: as the model got it,
-   * or, before the first request, as the next request renders it.
-   */
   async systemPrompt(id: string) {
     const meta = this.meta(id)
     const conversation = await this.conversation(id)
@@ -1280,7 +1119,6 @@ export class Agents implements HostAgents {
     return { ...prompt, model }
   }
 
-  /** What fills the context of an agent (`context-report.ts`). */
   async contextReport(
     id: string,
     count: (
@@ -1296,7 +1134,6 @@ export class Agents implements HostAgents {
     return this.#contextReportOf(prompt, view, transcript.entries, count)
   }
 
-  /** What a new agent starts with; the input is that of `previewSystemPrompt`. */
   async previewContextReport(
     input: Parameters<Agents["previewSystemPrompt"]>[0],
     count: (
@@ -1335,9 +1172,7 @@ export class Agents implements HostAgents {
         promptDetails: promptDetails(prompt.sections, counts),
         total: usage?.tokens ?? null,
       }),
-      /** Tools that a request sends only after the agent loads them. */
       deferredTools: prompt.deferred,
-      /** The provider counted the whole; else it is an estimate too. */
       exact: usage?.tokens != null,
       ...(usage && "compactAt" in usage && usage.compactAt
         ? { compactAt: usage.compactAt }
@@ -1346,18 +1181,10 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** How the context of an agent grew, with its compactions. */
   async contextHistory(id: string, span: "recent" | "all") {
     return contextHistory((await this.transcript(id)).entries, span)
   }
 
-  /**
-   * The system prompt that a new agent in `cwd` would get, with `profile`
-   * and `model` (default: the default ones). The agent is made as `create`
-   * makes it, but in an empty Harness in memory, so nothing is written to
-   * the database. Sections without text are left out: they need a
-   * conversation.
-   */
   async previewSystemPrompt(input: {
     cwd: string
     profile?: string
@@ -1420,14 +1247,12 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** The content of one context file that the agent of an agent loads. */
   async instructionFile(id: string, path: string) {
     const files = (await this.#runtime.resources.get(this.meta(id).cwd))
       .agentsFiles
     return files.find((file) => file.path === path)?.content
   }
 
-  /** A feature that needs the user makes an agent need input. */
   #updateNeedsInput(id: string, notify = true) {
     const states = this.#featureStates.get(id)
     let waiting = false
@@ -1439,8 +1264,6 @@ export class Agents implements HostAgents {
       waiting = true
       question = feature.needsInputText?.(state)
       const details = feature.needsInputJob?.(state)
-      // A feature that only says "needs input" hides the job details, as an
-      // open question does when a job also waits.
       if (details) job = details
       else job = undefined
     }
@@ -1450,8 +1273,6 @@ export class Agents implements HostAgents {
     else this.#questions.delete(id)
     const stillWaiting = waiting && this.#needsInput.has(id)
     this.setNeedsInput(id, waiting, waiting ? job : undefined, notify)
-    // The next question of an agent that waited already. Without
-    // `needsInput`, this event is not a new notification.
     if (stillWaiting && notify && before !== after) {
       this.#scheduleAgentsBroadcast()
       this.#hub.push(
@@ -1467,10 +1288,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Mark that the agent of an agent waits, or no longer waits, for the
-   * user. `job` names a job that needs the user, for the notification.
-   */
   setNeedsInput(
     id: string,
     waiting: boolean,
@@ -1492,7 +1309,6 @@ export class Agents implements HostAgents {
         agentPath: agentPath(id),
         streaming: this.isBusy(id),
         needsInput: waiting,
-        // An empty string: there is no question to show.
         question: this.#questions.get(id) ?? "",
         ...(waiting ? this.#lastMessage(id) : {}),
         ...(waiting && job
@@ -1513,16 +1329,10 @@ export class Agents implements HostAgents {
     return this.#needsInput.has(id)
   }
 
-  /** The start of what an agent asks the user. */
   question(id: string) {
     return this.#questions.get(id)
   }
 
-  /**
-   * The last message of an agent, for the status events that put it into
-   * the inbox: clients do not read the agent list while the agent that they
-   * show works.
-   */
   #lastMessage(id: string) {
     const meta = this.#metas.get(id)
     return {
@@ -1535,12 +1345,10 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** What an agent waits on: timers, watches, jobs and subagent reports. */
   waiting(id: string) {
     return this.#waiting.get(id)
   }
 
-  /** Keep `#waiting` current when a feature or report changes. */
   #updateWaiting(id: string, notify = true) {
     const states = this.#featureStates.get(id)
     const parts = agentFeatures().map((feature) =>
@@ -1561,21 +1369,18 @@ export class Agents implements HostAgents {
         agentKey: agentKey(id),
         agentPath: agentPath(id),
         streaming: this.isBusy(id),
-        // An empty string tells clients that it waits on nothing.
         waiting: waiting ?? "",
       },
       { agentId: id }
     )
   }
 
-  /** The parent shows this agent in its subagents list: update it. */
   #parentSubagentsChanged(id: string) {
     const parent = this.#metas.get(id)?.parent
     if (parent && this.#metas.has(parent))
       this.extensionStateChanged(parent, "subagents")
   }
 
-  /** Keep `#jobs` current when a feature's jobs change. */
   #updateJobs(id: string, notify = true) {
     const states = this.#featureStates.get(id)
     const turnStartedAt = this.#metas.get(id)?.turnStartedAt
@@ -1587,7 +1392,6 @@ export class Agents implements HostAgents {
     this.#showJobs(id, jobs.length > 0 ? jobs : undefined, notify)
   }
 
-  /** Set the jobs that the sidebar shows for an agent, and tell clients. */
   #showJobs(id: string, shown: AgentJob[] | undefined, notify = true) {
     const before = this.#jobs.get(id)
     if (agentJobsSignature(shown) === agentJobsSignature(before)) return
@@ -1595,8 +1399,6 @@ export class Agents implements HostAgents {
     else this.#jobs.delete(id)
     if (!notify) return
     this.#scheduleAgentsBroadcast()
-    // Clients do not read the agent list while their agent works, so they
-    // get the jobs in a status event too.
     this.#hub.push(
       {
         type: "agent_status",
@@ -1604,7 +1406,6 @@ export class Agents implements HostAgents {
         agentKey: agentKey(id),
         agentPath: agentPath(id),
         streaming: this.isBusy(id),
-        // An empty list tells clients that the agent has no jobs to show.
         jobs: shown ?? [],
       },
       { agentId: id }
@@ -1641,7 +1442,6 @@ export class Agents implements HostAgents {
       }))
   }
 
-  /** Visible agents that `spawn_subagent` made for an agent, oldest first. */
   subagents(id: string): string[] {
     return [...this.#metas.entries()]
       .filter(
@@ -1651,10 +1451,6 @@ export class Agents implements HostAgents {
       .map(([subagentId]) => subagentId)
   }
 
-  /**
-   * Every agent that an agent, or one of its subagents, made: also the
-   * archived ones, but not those that an edit replaced.
-   */
   descendants(id: string): Array<{ id: string; title: string }> {
     const children = new Map<string, string[]>()
     for (const [agentId, meta] of this.#metas) {
@@ -1710,7 +1506,6 @@ export class Agents implements HostAgents {
     this.#busy.set(id, busy)
     this.#compacting.set(id, compacting)
 
-    // A turn that ended has no tool that waits for an answer.
     if (!busy && wasBusy) await this.#runFeatureHook(id, "idle")
     if (busy && !wasBusy) {
       this.#parentSubagentsChanged(id)
@@ -1753,7 +1548,6 @@ export class Agents implements HostAgents {
     if (changes.live) {
       const toolOperations = this.#toolUpdates(id, docs.live)
       if (!toolOperations) {
-        // A tool the client does not show as running: send all of it.
         this.#rememberToolOutputs(id, docs.live)
         await this.publishState(id)
         return
@@ -1785,10 +1579,6 @@ export class Agents implements HostAgents {
 
   readonly #toolSignatures = new Map<string, string>()
 
-  /**
-   * Whether the tool round changed other than in running output: a slot came
-   * or went, or its status, result entry, or details presence changed.
-   */
   #toolsSignature(id: string, live: LiveState | undefined) {
     const signature = JSON.stringify(
       (live?.tools ?? []).map((slot) => [
@@ -1803,7 +1593,6 @@ export class Agents implements HostAgents {
     return changed
   }
 
-  /** The running output and details of each tool slot, as last sent to clients. */
   readonly #toolOutputs = new Map<
     string,
     Map<string, { output: string; details: string | undefined }>
@@ -1832,11 +1621,6 @@ export class Agents implements HostAgents {
     )
   }
 
-  /**
-   * `updateTool` operations for the slots whose running output or details
-   * changed since the last send, or undefined when one of them is not a
-   * running tool block in the items: then only a full state is right.
-   */
   #toolUpdates(
     id: string,
     live: LiveState | undefined
@@ -1899,7 +1683,6 @@ export class Agents implements HostAgents {
         outcome: stopReason === "error" ? "error" : "success",
         completedAt: new Date().toISOString(),
         ...(meta?.parent ? { parent: meta.parent } : {}),
-        // This turn ended, but the agent will continue when a wait ends.
         ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       },
       { agentId: id }
@@ -1914,9 +1697,6 @@ export class Agents implements HostAgents {
       this.#hub.push(this.agentsPayload({ unread: this.#viewers.unread() }))
     }, 200)
   }
-
-  // ---------------------------------------------------------------------------
-  // Metadata
 
   #updateMeta(
     id: string,
@@ -1968,7 +1748,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Save every pending metadata change, for shutdown. */
   async flushMeta() {
     this.#partTimes.flush()
     const ids = [...this.#metaWrites.keys()]
@@ -1983,9 +1762,6 @@ export class Agents implements HostAgents {
     const meta = this.#metas.get(id)
     return meta?.name?.trim() || meta?.firstMessage?.trim() || "New agent"
   }
-
-  // ---------------------------------------------------------------------------
-  // Lists
 
   summary(id: string, unread: Set<string>): AgentListEntry {
     const meta = this.meta(id)
@@ -2005,7 +1781,6 @@ export class Agents implements HostAgents {
         : {}),
       messageCount: meta.messageCount,
       streaming: this.isBusy(id),
-      // While the agent works: when the run started (the sidebar counts up).
       ...(this.isBusy(id) && meta.turnStartedAt
         ? { turnStartedAt: iso(meta.turnStartedAt) }
         : {}),
@@ -2020,13 +1795,11 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** The sidebar project of an agent. */
   projectOf(id: string) {
     const meta = this.meta(id)
     return meta.group ?? meta.cwd
   }
 
-  /** Visible agents of a project, most recently active first. */
   projectAgents(project: string): string[] {
     return [...this.#metas.entries()]
       .filter(
@@ -2037,7 +1810,6 @@ export class Agents implements HostAgents {
       .map(([id]) => id)
   }
 
-  /** Archived agents with a running job, by sidebar project. */
   archivedJobAgentCounts() {
     const counts = new Map<string, number>()
     for (const [id, meta] of this.#metas) {
@@ -2129,9 +1901,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Models
-
   availableModels(): ModelOption[] {
     return this.#runtime.models.getAvailableSnapshot().map((model) => ({
       id: model.id,
@@ -2198,9 +1967,6 @@ export class Agents implements HostAgents {
     return level as ModelThinkingLevel
   }
 
-  // ---------------------------------------------------------------------------
-  // State sync
-
   async #skills(cwd: string) {
     try {
       const skills = (await this.#runtime.resources.get(cwd)).skills
@@ -2259,10 +2025,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * The committed items. The builder adds the entries that arrived since the
-   * last call, so a long history is not built again for each new entry.
-   */
   async #committedItems(id: string) {
     const transcript = await this.transcript(id)
     if (!transcript.items) {
@@ -2276,12 +2038,6 @@ export class Agents implements HostAgents {
     return transcript.items
   }
 
-  /**
-   * The committed items from `start` to `end` (`range` picks them from the
-   * total; default all) with the current tool round applied, and the
-   * in-flight answer. Only the picked items get the tool round: a page of a
-   * long history does not copy all of it.
-   */
   async items(
     id: string,
     range: (total: number) => { start: number; end: number } = (total) => ({
@@ -2331,7 +2087,6 @@ export class Agents implements HostAgents {
     if (streaming) items.push(streaming)
     const modelRef = agentState?.model ?? this.defaultModel()
     const contextUsage = this.#contextUsage(transcript.entries, modelRef)
-    // While it compacts: when the compaction started (the client counts up).
     const compactionStartedAt =
       (live?.compactions?.length ?? 0) > 0
         ? this.#streamTimes.compactionStartedAt(id)
@@ -2416,10 +2171,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Tell the clients that write a new agent about new defaults. A draft with
-   * its own model or thinking level keeps it.
-   */
   publishDraftDefaults(
     drafts: ReadonlyArray<{ contextId: string; draft: DraftSelection }>
   ) {
@@ -2441,17 +2192,11 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Send the agent's state to the clients that show it. */
   async publishState(id: string, options: EditorContent = {}) {
     if (!this.#metas.has(id)) return
     this.#hub.push(await this.stateSync(id, options), { agentId: id })
   }
 
-  /**
-   * A page of the committed items. With `after`, the page starts at that
-   * index and goes forward (a jump to the first message loads it). Else it
-   * ends before `before` (or at the end) and goes back.
-   */
   async history(
     id: string,
     page: { before?: number; after?: number },
@@ -2481,9 +2226,6 @@ export class Agents implements HostAgents {
       items: committed,
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Creation and prompts
 
   async create(cwd: string, options: HostCreateOptions = {}) {
     const model = options.model ?? this.defaultModel()
@@ -2551,12 +2293,10 @@ export class Agents implements HostAgents {
     return id
   }
 
-  /** Remove the worktree that an agent made. The agent keeps its history. */
   async removeWorktree(id: string, force: boolean) {
     const meta = this.meta(id)
     if (!meta.worktree) return false
     if (this.isBusy(id)) throw badRequest("Wait for the agent to finish first.")
-    // Another agent, for example a reviewer, can work in the same worktree.
     const { path } = meta.worktree
     const other = [...this.#metas].find(
       ([otherId, { cwd }]) =>
@@ -2572,12 +2312,6 @@ export class Agents implements HostAgents {
     return true
   }
 
-  /**
-   * Load the deferred tools that an agent from before deferred tools used,
-   * so they stay offered (see `deferred.ts`). One check for each
-   * agent in this process; a used tool is loaded, so later checks find
-   * nothing.
-   */
   async #loadUsedTools(id: string, conversation: Conversation) {
     if (this.#usedToolsLoaded.has(id)) return
     this.#usedToolsLoaded.add(id)
@@ -2596,19 +2330,8 @@ export class Agents implements HostAgents {
       streamingBehavior?: "steer" | "followUp"
       thinkingLevel?: string
       requestId?: string
-      /** Who sends it, for the queue (see `QueueOrigin`); default the user. */
       from?: string
-      /**
-       * A message from another agent (`agents send`): it answers an open
-       * `ask_user` question also as a follow-up.
-       */
       fromAgent?: boolean
-      /**
-       * For a queue that Smith holds. `resume`: the next message of the user
-       * starts a paused queue. `wait`: the user edits the queue, so a
-       * follow-up waits in it. Without it, the held prompts stay held and
-       * this one goes its way: only the user starts the queue.
-       */
       heldQueue?: "resume" | "wait"
     }
   ) {
@@ -2627,12 +2350,6 @@ export class Agents implements HostAgents {
       resources.prompts
     )
     const busy = this.isBusy(id)
-    // A steer answers an open question, with its images. The answer reaches
-    // the model as the result of ask_user, so it is not sent again as a
-    // message. A follow-up of the user waits for the turn to end, so it does
-    // not answer the question. A message from another agent (`agents send`)
-    // answers it in both modes: in the queue, it would wait behind the
-    // question until the user answers.
     const fromAgent = Boolean(input.fromAgent)
     if (
       busy &&
@@ -2650,12 +2367,9 @@ export class Agents implements HostAgents {
         return { queued: false, pendingId: undefined, answered: true }
       }
     }
-    // An idle agent has no tool that waits for an answer: the open
-    // questions are left over, so the new prompt closes them.
     if (!busy) await this.#runFeatureHook(id, "idle")
     if (input.heldQueue && this.isBusy(id)) {
       const held = await this.#heldItems(id)
-      // The held prompts go ahead of the new one.
       if (held.length > 0 && input.heldQueue === "resume")
         await this.requeue(id)
       else if (held.length > 0 && input.streamingBehavior === "followUp")
@@ -2698,7 +2412,6 @@ export class Agents implements HostAgents {
           at: Date.now(),
         }
       )
-    // The agent took it up before its sender was saved.
     if (
       busy &&
       (input.from ?? "user") === "user" &&
@@ -2713,7 +2426,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Name an unnamed agent from its first prompt: a heuristic now, the model's name soon. */
   #autoName(id: string, text: string, imageCount: number) {
     const heuristic = heuristicAgentName(text, imageCount)
     if (heuristic) {
@@ -2760,13 +2472,11 @@ export class Agents implements HostAgents {
     if (this.#watched(id)) await this.publishState(id)
   }
 
-  /** Publish the state of every watched agent, after a setting changed. */
   async publishWatchedStates() {
     for (const id of this.#watchers.keys()) await this.publishState(id)
   }
 
   async abort(id: string) {
-    // Pause the queue: hold the queued prompts before the abort withdraws them.
     const withdrawn = await this.#withdrawInbox(id)
     if (withdrawn.length > 0)
       await this.#setHeld(id, [...(await this.#heldItems(id)), ...withdrawn])
@@ -2779,7 +2489,6 @@ export class Agents implements HostAgents {
     ])
   }
 
-  /** Answer an open `ask_user` question from the web client. */
   async answer(
     id: string,
     questionId: string | undefined,
@@ -2800,7 +2509,6 @@ export class Agents implements HostAgents {
     return allProfiles(this.#runtime.settings.data.profiles)
   }
 
-  /** Give an agent a tool profile; `full` clears it. */
   async setProfile(id: string, name: string) {
     this.meta(id)
     const profile = findProfile(name, this.#runtime.settings.data.profiles)
@@ -2821,7 +2529,6 @@ export class Agents implements HostAgents {
     return profile.name
   }
 
-  /** Give tools to an agent or take them away, and apply its profile again. */
   async changeLimits(
     id: string,
     change: { add?: string[]; remove?: string[] }
@@ -2860,7 +2567,6 @@ export class Agents implements HostAgents {
     return limits
   }
 
-  /** The subagent limits of an agent, for `applyProfile`. */
   #toolOptions(meta: AgentMeta) {
     return {
       ...(meta.parent ? { subagent: { parent: meta.parent } } : {}),
@@ -2868,11 +2574,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Put a message from another agent in the follow-up queue, after the
-   * user's queued prompts. It never steers. A paused queue holds it with the
-   * user's prompts, so it keeps its place.
-   */
   async followUp(
     id: string,
     message: string,
@@ -2927,10 +2628,6 @@ export class Agents implements HostAgents {
     await withdrawInboxReports(this.#harness, conversationIdOf(target), matches)
   }
 
-  /**
-   * Compact the conversation and wait until compaction ends. `compacted` is false
-   * when there was nothing to compact.
-   */
   async compact(id: string, instructions: string | undefined) {
     const conversation = await this.conversation(id)
     const taskId = await conversation.compact(instructions, ctx)
@@ -2946,10 +2643,6 @@ export class Agents implements HostAgents {
     )
   }
 
-  // ---------------------------------------------------------------------------
-  // Queued prompts
-
-  /** The prompts that wait in an agent's queue, with who queued them. */
   async queue(id: string): Promise<QueuedItem[]> {
     const target = this.current(id) ?? id
     this.meta(target)
@@ -2960,11 +2653,6 @@ export class Agents implements HostAgents {
     )
   }
 
-  /**
-   * Take one prompt out of an agent's queue, as the composer does. Returns
-   * it. Throws when it is not in the queue now, for example when the agent
-   * already got it.
-   */
   async unqueue(id: string, itemId: string): Promise<QueuedItem> {
     const target = this.current(id) ?? id
     const item = (await this.queue(target)).find(
@@ -3004,7 +2692,6 @@ export class Agents implements HostAgents {
     void this.publishStateIfWatched(id)
   }
 
-  /** Put a follow-up at the end of a held queue, one time for a request. */
   async #addHeld(
     id: string,
     input: { content: unknown; requestId?: string | undefined; from: string }
@@ -3026,7 +2713,6 @@ export class Agents implements HostAgents {
     return `held:${item.id}`
   }
 
-  /** Take the queued prompts out of the inbox, in order. */
   async #withdrawInbox(id: string): Promise<HeldItem[]> {
     const inbox = await this.#doc(id, "inbox")
     const origins = await queueOrigins(this.#harness, conversationIdOf(id))
@@ -3051,15 +2737,10 @@ export class Agents implements HostAgents {
     return withdrawn
   }
 
-  /** True when Smith holds queued prompts: the queue is paused. */
   async isQueuePaused(id: string) {
     return (await this.#heldItems(id)).length > 0
   }
 
-  /**
-   * Hold the queue while the user edits it, so that no prompt is sent with
-   * old text. Returns whether the queue was already paused.
-   */
   async holdQueue(id: string) {
     const held = await this.#heldItems(id)
     const wasPaused = held.length > 0
@@ -3068,14 +2749,12 @@ export class Agents implements HostAgents {
     return { wasPaused }
   }
 
-  /** Edit a paused queue in place. Nothing reaches the agent. */
   async #editHeld(
     id: string,
     held: HeldItem[],
     edits: PendingEdit[],
     remove: string[]
   ) {
-    // The client can still name a held prompt by its inbox ID.
     const key = (pendingId: string) => pendingId.replace(/^(pending|held):/, "")
     const byPending = new Map(held.map((item) => [String(item.id), item]))
     const named = new Set(remove.map(key))
@@ -3122,7 +2801,6 @@ export class Agents implements HostAgents {
     for (const item of held) {
       if (!named.has(String(item.id))) next.push(item)
     }
-    // A steer or a message of an agent can wait next to a held queue.
     for (const pendingId of remove) {
       if (!pendingId.startsWith("pending:") || byPending.has(key(pendingId)))
         continue
@@ -3154,13 +2832,6 @@ export class Agents implements HostAgents {
     if (result !== "aborted") throw conflict("The prompt was already sent")
   }
 
-  /**
-   * Write the queue again: withdraw the queued prompts and submit them in the
-   * new order, with new text, lanes, and new rows from `edits`. Prompts in
-   * `remove` are withdrawn only. Queued prompts that `edits` does not name
-   * keep their content and go to the end. Rows whose prompt was already sent
-   * count as `missed`. On an idle conversation the first one starts a turn.
-   */
   async requeue(
     id: string,
     edits?: PendingEdit[],
@@ -3187,7 +2858,6 @@ export class Agents implements HostAgents {
       item?: (typeof queued)[number]
       content: unknown
       mode: "steer" | "followUp"
-      /** Who queued it: a requeued prompt keeps its sender and time. */
       origin?: QueueOrigin | undefined
     }
     const plan: Planned[] = []
@@ -3247,7 +2917,6 @@ export class Agents implements HostAgents {
         origin: originOf(item),
       })
     }
-    // Resume a paused queue: its prompts go first.
     if (!edits && held.length > 0) {
       plan.unshift(
         ...heldInDeliveryOrder(held).map((item) => ({
@@ -3300,9 +2969,6 @@ export class Agents implements HostAgents {
     return { missed }
   }
 
-  // ---------------------------------------------------------------------------
-  // Agent settings
-
   async setModel(id: string, provider: string, modelId: string) {
     if (!this.#runtime.models.getModel(provider, modelId))
       throw badRequest(`Unknown model: ${provider}/${modelId}`)
@@ -3339,9 +3005,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Agent mutations
-
   rename(id: string, name: string) {
     const trimmed = name.trim().slice(0, 48)
     if (!trimmed) throw badRequest("name is required")
@@ -3353,7 +3016,6 @@ export class Agents implements HostAgents {
     return trimmed
   }
 
-  /** Generate a name with the agent's model, as Pi's `/auto-name` does. */
   async generateName(id: string) {
     const meta = this.meta(id)
     const transcript = await this.transcript(id)
@@ -3406,16 +3068,12 @@ export class Agents implements HostAgents {
     this.#parentSubagentsChanged(id)
     this.#viewers.forget(id)
     this.#scheduleAgentsBroadcast()
-    // Nobody works in an archived agent: the features stop their waits. Its
-    // jobs keep running (see `archivedJobAgentCounts`).
     void this.#runFeatureHook(id, "archive").catch((error: unknown) =>
       console.warn("[smith] could not stop the waits of", id, error)
     )
-    // An open view shows at once that the agent is archived.
     void this.publishStateIfWatched(id)
   }
 
-  /** Make an archived agent visible again. */
   restore(id: string) {
     const meta = this.meta(id)
     if (!meta.archived) return
@@ -3425,7 +3083,6 @@ export class Agents implements HostAgents {
     void this.publishStateIfWatched(id)
   }
 
-  /** Archived agents, most recently archived first. */
   archivedAgents() {
     return [...this.#metas.entries()]
       .filter(([, meta]) => meta.archived && !meta.replacedBy)
@@ -3453,7 +3110,6 @@ export class Agents implements HostAgents {
     return { previousCwd: meta.cwd }
   }
 
-  /** Archive agents of a project not active since `olderThanMs`. */
   cleanup(
     project: string,
     olderThanMs: number,
@@ -3485,10 +3141,6 @@ export class Agents implements HostAgents {
     this.#updateMeta(id, { labels })
   }
 
-  // ---------------------------------------------------------------------------
-  // Tree, fork, and clone
-
-  /** Conversations of an agent's family, the visible one last. */
   #family(id: string) {
     const family = this.meta(id).family ?? id
     return [...this.#metas.entries()]
@@ -3508,12 +3160,7 @@ export class Agents implements HostAgents {
       labelTimestamp?: string
       streaming?: boolean
     }
-    // A flat list, parents before children: a long agent is one chain
-    // thousands of entries deep, and JSON.stringify of a nested tree that
-    // deep overflows the stack. The client links the nodes by parentId.
     const nodes = new Map<string, Node>()
-    // For each entry of the family, the nearest entry at or before it that the
-    // tree shows: a fork point can be an entry the tree omits.
     const shownAt = new Map<string, string | null>()
     const labels = this.meta(id).labels ?? {}
     let leafId: string | null = null
@@ -3566,13 +3213,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * The tree items of a conversation: its own entries, projected. Each
-   * conversation's history holds the full history before its fork, so the
-   * tree of a long agent with many edits would read the same entries many
-   * times. Read only the entries after the fork point, and keep the
-   * projections: the earlier conversations of a family seldom change.
-   */
   async #treeItemsOf(
     member: string,
     forkPoint: string | null
@@ -3605,7 +3245,6 @@ export class Agents implements HostAgents {
       for (const entry of page.items) items.push(treeItem(entry, member))
       cursor = page.next
     } while (cursor)
-    // Keep no copy when an entry arrived during the read.
     if (this.#treeReads.get(member) === read) {
       this.#treeReads.delete(member)
       this.#treeItems.set(member, items)
@@ -3618,7 +3257,6 @@ export class Agents implements HostAgents {
     return items
   }
 
-  /** User messages to fork from, newest last. */
   async forkMessages(id: string) {
     const transcript = await this.transcript(id)
     return transcript.entries.filter(isUserInputEntry).map((entry) => ({
@@ -3627,10 +3265,6 @@ export class Agents implements HostAgents {
     }))
   }
 
-  /**
-   * One entry of an agent's history. It loads only that entry, not the
-   * transcript: a client can show images of many subagents at once.
-   */
   async #historyEntry(id: string, entryId: string) {
     const loaded = this.#transcripts.get(id)
     if (loaded)
@@ -3647,11 +3281,6 @@ export class Agents implements HostAgents {
     return page.items[0]
   }
 
-  /**
-   * Where the message of a history entry is: the key and the position of its
-   * item, as in `history()`. The entry of a tool result is in the message
-   * that called the tool; `callId` names the call.
-   */
   async locate(id: string, entryId: string) {
     const entry = await this.#historyEntry(id, entryId)
     if (!entry) return undefined
@@ -3677,12 +3306,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Image `index` of history entry `entryId`, for `imagePath` URLs. `size`
-   * `full` is its full-size original when Smith kept one (see
-   * `services/original-images.ts`), `thumb` its small version (see
-   * `services/thumbnails.ts`). Without one, it is the image itself.
-   */
   async image(
     id: string,
     entryId: string,
@@ -3717,10 +3340,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Make a new conversation from `source` up to `at` (inclusive), or an empty
-   * one when `at` is undefined, with the source's agent settings and directory.
-   */
   async #forkConversation(
     source: string,
     at: string | undefined,
@@ -3764,8 +3383,6 @@ export class Agents implements HostAgents {
       const found = await this.#entry(source, at)
       const owner = found.entry?.conversationId ?? conversationIdOf(source)
       if (found.index >= 0) {
-        // The fork's history is the source's history up to `at`. Share those
-        // entries; a reload of a long history from the store takes seconds.
         const entries = found.transcript.entries.slice(0, found.index + 1)
         let bytes = found.transcript.bytes
         for (const entry of found.transcript.entries.slice(found.index + 1))
@@ -3806,7 +3423,6 @@ export class Agents implements HostAgents {
     return id
   }
 
-  /** Fork at a user message: the new agent ends before it and offers its text again. */
   async fork(id: string, entryId: string, contextId: string) {
     const { transcript, index, entry } = await this.#entry(id, entryId)
     if (!entry || !isUserInputEntry(entry))
@@ -3848,16 +3464,6 @@ export class Agents implements HostAgents {
     return cloned
   }
 
-  /**
-   * Move an agent to another point of its tree. The agent continues in a
-   * fork at that point: after a user message's parent (its text returns to the
-   * editor), or at any other entry.
-   *
-   * With `clientEditor`, the client put the message in its composer and cut
-   * its conversation already (an edit that shows at once). The answer then
-   * carries the images, and the replacement's first state carries no
-   * editor content, so it cannot overwrite what the user typed meanwhile.
-   */
   async navigate(
     id: string,
     targetId: string,
@@ -3867,9 +3473,6 @@ export class Agents implements HostAgents {
       throw badRequest(
         "Wait for the agent to finish before navigating the tree."
       )
-    // Look in the agent's own transcript first: it holds every entry of its
-    // branch, so an edit never loads the other branches. A long agent has many
-    // of them, and each transcript holds the full history before its fork.
     const current = await this.transcript(id)
     let owner = id
     let ownerTranscript = current
@@ -3877,7 +3480,6 @@ export class Agents implements HostAgents {
       (entry) => String(entry.id) === targetId
     )
     if (targetIndex < 0) {
-      // Another branch: the newest conversation that holds the entry.
       for (const member of this.#family(id).reverse()) {
         if (member === id) continue
         const transcript = await this.transcript(member)
@@ -3893,9 +3495,6 @@ export class Agents implements HostAgents {
     }
     const target = ownerTranscript.entries[targetIndex]
     if (targetIndex < 0 || !target) throw notFound("tree target not found")
-    // The agent is at the target already. A user message is different: an
-    // edit of the last message (for example after an abort before a reply)
-    // must still go back to before it.
     if (
       !isUserInputEntry(target) &&
       String(current.entries.at(-1)?.id) === targetId
@@ -3920,8 +3519,6 @@ export class Agents implements HostAgents {
       family: meta.family ?? id,
     })
     this.#updateMeta(id, { replacedBy: replacement })
-    // The replacement is the same agent to the user, so it keeps the
-    // subagents. Archived ones too, so that a restore puts them back under it.
     for (const [subagentId, subagentMeta] of this.#metas) {
       if (subagentMeta.parent === id)
         this.#updateMeta(subagentId, { parent: replacement })
@@ -3946,11 +3543,6 @@ export class Agents implements HostAgents {
     }
   }
 
-  /**
-   * Publish a new agent's first state with optional editor content.
-   * `replaces` names the agent that it continues (a tree move), so a client
-   * that shows that agent can keep its view.
-   */
   #watchOnce(id: string, editor: EditorContent = {}, replaces?: string) {
     void this.stateSync(id, editor).then((payload) => {
       this.#hub.push(replaces ? { ...payload, replaces } : payload, {
@@ -3960,13 +3552,11 @@ export class Agents implements HostAgents {
   }
 }
 
-/** Text and images to put back in the composer, for example after a fork. */
 type EditorContent = {
   editorText?: string
   editorImages?: Array<{ mimeType: string; data: string }>
 }
 
-/** The composer content that sends a user message again. */
 function editorContent(entry: EntryRecord): EditorContent {
   const message = entry.model?.[0] as never
   const images = messageImages(message).map(({ mimeType, data }) => ({
@@ -3990,7 +3580,6 @@ function retryMessage(live: LiveState | undefined) {
   return `Retrying in ${seconds}s: ${retry.error}`
 }
 
-/** A user message that the user did not write: Smith put it there. */
 function isNotice(text: string) {
   return Boolean(parseAgentNotice(text)) || /^\[GitHub PR #\d+: /.test(text)
 }
@@ -4025,9 +3614,7 @@ function summarize(entries: readonly EntryRecord[]): Partial<AgentMeta> {
 
 type TreeItem = {
   id: string
-  /** The entry belongs to this conversation, not to one before its fork. */
   own: boolean
-  /** Projected with a null parent; undefined when the tree omits the entry. */
   projected: ReturnType<typeof projectTreeEntry>
 }
 
@@ -4040,12 +3627,10 @@ function treeItem(entry: EntryRecord, member: string): TreeItem {
   }
 }
 
-/** Conversations whose tree items stay in memory. */
 const MAX_TREE_ITEMS = 64
 
 const TREE_PREVIEW = 2000
 
-/** An entry as the conversation tree shows it, in the shape of Pi's tree. */
 function projectTreeEntry(entry: EntryRecord, parentId: string | null) {
   const message = entry.model?.[0] as
     | {

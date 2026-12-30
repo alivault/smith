@@ -27,9 +27,7 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-/** An image of the set, next to the one that shows. */
 export type LightboxImage = {
-  /** Stays the same when the position of the image changes. */
   key: string
   src: string | null
   fullSrc: string | null
@@ -40,11 +38,6 @@ type ImageLightboxProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   imageSrc: string | null
-  /**
-   * A larger version of the image, for example the 2x original of a
-   * screenshot. `imageSrc` shows while it loads; then it takes its place, at
-   * the size that `imageSrc` has, so the layout does not move.
-   */
   fullImageSrc?: string | null
   imageAlt: string
   downloadName?: string
@@ -52,23 +45,13 @@ type ImageLightboxProps = {
   description?: string
   emptyState?: React.ReactNode
   className?: string
-  /** Classes for the image, for example to show a small SVG larger. */
   imageClassName?: string
-  /** Position of this image in a set. With more than one image, the
-   * lightbox shows previous and next buttons and handles arrow keys. */
   index?: number
   count?: number
   onIndexChange?: (index: number) => void
-  /**
-   * The image at a position of the set. The lightbox keeps the previous and
-   * the next one beside the image, loaded, so a swipe brings them in.
-   */
   imageAt?: (index: number) => LightboxImage | null
-  /** A short label of the image, shown next to its position. */
   caption?: React.ReactNode
-  /** Buttons next to the close button. */
   actions?: React.ReactNode
-  /** The Enter key, for the main action. A button with the focus keeps it. */
   onEnter?: () => void
 }
 
@@ -89,11 +72,8 @@ type Transform = {
 }
 
 type Swipe = {
-  /** Unknown until the finger moved a little. Only "x" moves the images. */
   axis: "x" | "y" | null
-  /** The offset of the images when the finger caught them in a movement. */
   startOffset: number
-  /** The last positions of the finger, for its speed. */
   samples: Array<{ time: number; x: number }>
 }
 
@@ -103,7 +83,6 @@ type GestureState =
       pointerId: number
       startPoint: Point
       startTransform: Transform
-      /** A swipe to the previous or next image: one touch, not zoomed. */
       swipe: Swipe | null
     }
   | {
@@ -114,29 +93,18 @@ type GestureState =
     }
 
 const fitScale = 1
-/** A finger that moves less than this does not swipe yet, in px. */
 const swipeSlop = 6
-/** The speed of a flick, which goes to the next image at any distance, in px/ms. */
 const flickSpeed = 0.25
-/** The speed of a finger comes from this last part of its movement, in ms. */
 const swipeSampleTime = 100
-/** The space between two images, in px. */
 const slideGap = 16
-/**
- * The movement after a swipe slows down along this curve. It starts 4.5 times
- * as fast as its average (1 / 0.22), so its duration can match the speed of the finger.
- */
 const settleEasing = "cubic-bezier(0.22, 1, 0.36, 1)"
 const settleStartSpeed = 1 / 0.22
 const maxScale = 5
 const zoomStep = 1.25
 const controlClass =
   "inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-2 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent sm:size-9 [&_svg]:size-4"
-/** One tooltip that moves along the image controls. */
 const controlTooltips = createTooltipGroup()
-/** A mouse that moves less than this between press and release clicks. */
 const clickMaxDistance = 5
-/** How far a line of the wheel (`deltaMode` 1) scrolls, in px. */
 const wheelLinePx = 40
 const initialTransform = { scale: 1, x: 0, y: 0 } satisfies Transform
 
@@ -155,7 +123,6 @@ function getMidpoint(first: Point, second: Point) {
   }
 }
 
-/** The speed of a finger when it leaves the screen, in px/ms. */
 export function swipeSpeed(samples: Swipe["samples"], now: number) {
   const recent = samples.filter(({ time }) => now - time <= swipeSampleTime)
   const first = recent[0]
@@ -164,15 +131,12 @@ export function swipeSpeed(samples: Swipe["samples"], now: number) {
   return (last.x - first.x) / (last.time - first.time)
 }
 
-/** Where a swipe goes: -1 is the previous image, 1 the next, 0 back. */
 export function swipeTarget(offset: number, speed: number, width: number) {
   if (Math.abs(speed) >= flickSpeed)
-    // A flick back cancels the swipe.
     return Math.sign(speed) === Math.sign(offset) ? -Math.sign(offset) : 0
   return Math.abs(offset) > width / 2 ? -Math.sign(offset) : 0
 }
 
-/** One image of the set, and its place beside the one that shows. */
 function LightboxSlide({
   image,
   offset,
@@ -187,12 +151,9 @@ function LightboxSlide({
   onFail,
 }: {
   image: LightboxImage
-  /** 0 shows, -1 is the one before it, 1 the one after it. */
   offset: number
-  /** The natural size of `image.src`, when it is loaded. */
   size: Size | undefined
   failed: ReadonlySet<string>
-  /** Load the full version. The images beside it wait until they show. */
   loadFull: boolean
   transform: Transform
   imageRef: React.Ref<HTMLImageElement> | undefined
@@ -202,7 +163,6 @@ function LightboxSlide({
   onFail: (src: string) => void
 }) {
   const { src, fullSrc, alt } = image
-  /** The full version, when it is loaded and decoded. */
   const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
   const reportFailure = React.useEffectEvent(onFail)
   React.useEffect(() => {
@@ -251,8 +211,6 @@ function LightboxSlide({
             src={shownSrc}
             alt={shows ? alt : ""}
             draggable={false}
-            // The image is decoded before it shows, so it never comes into
-            // view empty.
             decoding="sync"
             onLoad={(event) => {
               const element = event.currentTarget
@@ -263,7 +221,6 @@ function LightboxSlide({
                 height: element.naturalHeight,
               })
             }}
-            // Without the full image, the image itself shows again.
             onError={() => onFail(shownSrc)}
             className={cn(
               "pointer-events-auto block max-h-full max-w-full object-contain",
@@ -321,14 +278,11 @@ export function ImageLightbox({
   function showNext() {
     if (hasNext) goTo(index + 1)
   }
-  /** Show another image at once. Only a swipe moves the images. */
   function goTo(next: number) {
     stopSwipe()
     onIndexChange?.(next)
   }
 
-  // The dialog popup stops keydown propagation, so handle the arrow keys on
-  // the popup and not on the window.
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
     if (
@@ -370,7 +324,6 @@ export function ImageLightbox({
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const activePointersRef = React.useRef(new Map<number, Point>())
   const clickStartedOnBackdropRef = React.useRef(false)
-  /** Where the last press started, and with what: a click is a press that did not move. */
   const pressRef = React.useRef<{
     point: Point
     pointerType: string
@@ -379,13 +332,9 @@ export function ImageLightbox({
   const gestureRef = React.useRef<GestureState | null>(null)
   const transformRef = React.useRef<Transform>(initialTransform)
   const [transform, setTransform] = React.useState<Transform>(initialTransform)
-  /** The image that a swipe moves out of view. It stays until it is gone. */
   const [leavingIndex, setLeavingIndex] = React.useState<number | null>(null)
-  /** Counts the movements after a swipe: a new one ends the wait for the last. */
   const settleRef = React.useRef(0)
-  /** The natural sizes of the loaded images, by source. */
   const [sizes, setSizes] = React.useState<ReadonlyMap<string, Size>>(new Map())
-  /** The sources that failed to load. */
   const [failed, setFailed] = React.useState<ReadonlySet<string>>(new Set())
 
   const current: LightboxImage = {
@@ -407,8 +356,6 @@ export function ImageLightbox({
     imageSrc && !failed.has(imageSrc) ? sizes.get(imageSrc) : undefined
   const downloadSrc =
     fullImageSrc && !failed.has(fullImageSrc) ? fullImageSrc : imageSrc
-  // 100% uses the base image's CSS dimensions even when the download is a
-  // 2x screenshot. A small SVG may already be enlarged to fit the window.
   const [actualScale, setActualScale] = React.useState(1)
   const minScale = Math.min(fitScale, actualScale)
   const verticalInset = React.useRef(0)
@@ -417,7 +364,6 @@ export function ImageLightbox({
     const container = containerRef.current
     if (!open || !image || !container || !base) return
     const measure = () => {
-      // Leave room to pan the last line of a screenshot above the toolbar.
       verticalInset.current =
         parseFloat(getComputedStyle(image.parentElement!).paddingBottom) || 0
       if (image.offsetWidth && image.offsetHeight) {
@@ -436,7 +382,6 @@ export function ImageLightbox({
     return () => observer.disconnect()
   }, [open, base, current.key])
 
-  // Before the paint: another image never shows with the zoom of the last.
   React.useLayoutEffect(() => {
     activePointersRef.current.clear()
     gestureRef.current = null
@@ -444,8 +389,6 @@ export function ImageLightbox({
     setTransform(initialTransform)
   }, [imageSrc, index, open])
 
-  // A swipe moves the images through these two CSS variables, without a
-  // render for each move of the finger.
   function moveSwipe(offset: number, duration = 0) {
     const style = containerRef.current?.style
     style?.setProperty("--swipe-duration", `${Math.round(duration)}ms`)
@@ -458,7 +401,6 @@ export function ImageLightbox({
     setLeavingIndex(null)
   }
 
-  /** Where the images are now, also in the middle of a movement. */
   function swipeOffset() {
     const slide = containerRef.current?.querySelector(
       '[data-lightbox-slide="0"]'
@@ -467,10 +409,6 @@ export function ImageLightbox({
     return new DOMMatrixReadOnly(getComputedStyle(slide).transform).m41
   }
 
-  /**
-   * Let the images go from `offset`: back, or on to the image `target`
-   * places further. They keep the speed of the finger.
-   */
   function settleSwipe(offset: number, speed = 0, target = 0) {
     const container = containerRef.current
     if (!container) return
@@ -639,7 +577,6 @@ export function ImageLightbox({
     }
   }
 
-  /** Go to the previous or next image at the end of a swipe, or back. */
   function finishSwipe(pointerId: number, point: Point | undefined) {
     const gesture = gestureRef.current
     if (
@@ -650,7 +587,6 @@ export function ImageLightbox({
       return
     }
     const { axis, startOffset, samples } = gesture.swipe
-    // A drag is not a click on the backdrop.
     if (axis) clickStartedOnBackdropRef.current = false
     if (axis !== "x") {
       if (startOffset !== 0) settleSwipe(startOffset)
@@ -689,7 +625,6 @@ export function ImageLightbox({
       onImage: event.target === imageRef.current,
     }
 
-    // Without an image, only a swipe to another image can start.
     if (!imageSrc && (!canNavigate || event.pointerType === "mouse")) return
 
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -708,7 +643,6 @@ export function ImageLightbox({
         transformRef.current.scale <= fitScale
       let swipe: Swipe | null = null
       if (canSwipe) {
-        // The finger can catch the images while they still move.
         const startOffset = swipeOffset()
         if (startOffset !== 0) {
           settleRef.current += 1
@@ -769,7 +703,6 @@ export function ImageLightbox({
           const dy = Math.abs(point.y - gesture.startPoint.y)
           if (Math.hypot(dx, dy) < swipeSlop) return
           swipe.axis = dx > dy ? "x" : "y"
-          // From here, so the image does not jump.
           gesture.startPoint = point
         }
         if (swipe.axis === "y") return
@@ -780,7 +713,6 @@ export function ImageLightbox({
           ),
           { time, x: point.x },
         ]
-        // At the first or last image, the image moves less.
         const dx = swipe.startOffset + point.x - gesture.startPoint.x
         const atEdge = (dx > 0 && !hasPrevious) || (dx < 0 && !hasNext)
         moveSwipe(atEdge ? dx / 4 : dx)
@@ -794,14 +726,12 @@ export function ImageLightbox({
     }
   }
 
-  /** Move a zoomed image as a page scrolls: content up for a positive delta. */
   function scrollBy(dx: number, dy: number) {
     const current = transformRef.current
     if (current.scale <= fitScale) return
     updateTransform({ ...current, x: current.x - dx, y: current.y - dy })
   }
 
-  // Wheel and pinch zoom at the pointer. Hold Shift to read a tall image.
   const handleWheel = React.useEffectEvent((event: WheelEvent) => {
     event.preventDefault()
     const unit =
@@ -811,7 +741,6 @@ export function ImageLightbox({
           ? (containerRef.current?.clientHeight ?? 800)
           : 1
     if (event.shiftKey && !event.ctrlKey) {
-      // Some browsers report Shift + vertical wheel as horizontal only.
       if (event.deltaY === 0) scrollBy(0, event.deltaX * unit)
       else scrollBy(event.deltaX * unit, event.deltaY * unit)
       return
@@ -826,12 +755,10 @@ export function ImageLightbox({
   React.useEffect(() => {
     const container = containerRef.current
     if (!open || !base || !container) return
-    // React's passive wheel listener cannot prevent page scroll or zoom.
     container.addEventListener("wheel", handleWheel, { passive: false })
     return () => container.removeEventListener("wheel", handleWheel)
   }, [open, base])
 
-  /** A mouse click on the image: 100% at the clicked point, or fit again. */
   function toggleActualSize(event: React.MouseEvent<HTMLDivElement>) {
     if (transformRef.current.scale !== fitScale) {
       updateTransform(initialTransform)
@@ -842,8 +769,6 @@ export function ImageLightbox({
 
   function isMouseClick(event: React.MouseEvent<HTMLDivElement>) {
     const press = pressRef.current
-    // The click goes to the container (it captures the pointer), so the
-    // press tells whether it was on the image.
     return (
       press?.pointerType === "mouse" &&
       press.onImage &&
@@ -873,7 +798,6 @@ export function ImageLightbox({
 
   function handleDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!imageSrc) return
-    // A mouse zooms with one click (see `toggleActualSize`).
     if (pressRef.current?.pointerType === "mouse") return
 
     if (transformRef.current.scale > fitScale) {
@@ -888,7 +812,6 @@ export function ImageLightbox({
       <DialogContent
         ref={popupRef}
         showCloseButton={false}
-        // Not the first button: its tooltip would show at once.
         initialFocus={popupRef}
         onKeyDown={(event) => {
           if (!handleScrollKey(event)) handleKeyDown(event)
@@ -981,7 +904,6 @@ export function ImageLightbox({
                 type="button"
                 className={controlClass}
                 aria-label="Zoom out"
-                // Not `disabled`: the button keeps its tooltip and the focus.
                 aria-disabled={transform.scale <= minScale}
                 onClick={() =>
                   zoomAtCenter(transformRef.current.scale / zoomStep)

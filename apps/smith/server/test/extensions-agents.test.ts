@@ -67,13 +67,10 @@ function lastUser(messages: readonly Message[]) {
         .join("")
 }
 
-/** A small agent store on the Harness, in place of Smith's `Agents`. */
 function fakeAgents(harness: Harness) {
   const metas = new Map<string, HostAgentMeta & { createdAt: number }>()
   const unread = new Set<string>()
-  /** The agents that a test marks busy; the others are idle. */
   const busy = new Set<string>()
-  /** Submit like `Agents`: a prompt that stays queued records its sender. */
   const submit = async (
     id: string,
     input: {
@@ -165,8 +162,6 @@ function fakeAgents(harness: Harness) {
         fromAgent?: boolean
       }
     ) {
-      // Like `Agents.prompt`: a message from an agent answers an open
-      // question.
       const questions = await harness.snapshot(
         QuestionsDoc,
         conversationOf(id),
@@ -562,7 +557,6 @@ void test("each message to a busy subagent gets its own answer back, one time", 
     await conversation.submit({ type: "input", content: "delegate" }, ctx)
     subagent = await eventually(async () => fake.agents.subagents(parent)[0])
     await conversation.waitForIdle(ctx)
-    // The subagent is still busy: both messages wait in its follow-up queue.
     for (const message of ["fyi 1", "fyi 2"]) {
       await conversation.submit({ type: "input", content: message }, ctx)
       await conversation.waitForIdle(ctx)
@@ -574,7 +568,6 @@ void test("each message to a busy subagent gets its own answer back, one time", 
     )
     await new Promise((done) => setTimeout(done, 300))
     await conversation.waitForIdle(ctx)
-    // Each report waits for the subagent to be idle, so their order can vary.
     assert.deepEqual(
       (await reports()).toSorted((a, b) => String(a).localeCompare(String(b))),
       ["Noted FYI 1", "Noted FYI 2", "The work is done"]
@@ -642,7 +635,6 @@ void test("agents read shows the answer after the report resumes the parent", as
   }
 })
 
-/** Run spawn_subagent one time with `args`; returns its result text. */
 async function spawnOnce(args: Record<string, unknown>) {
   const dir = await tempDir()
   const host = new HostBridge()
@@ -689,7 +681,6 @@ void test("spawn_subagent refuses a goal that changes files with a profile that 
   assert.match(refused.text, /The goal asks to change files/)
   assert.match(refused.text, /profile: \\"builder\\"/)
   assert.match(refused.text, /force: true/)
-  // A review goal starts, when this machine has the sandbox.
   const review = await spawnOnce({
     goal: "Review the last commit. Do not change files or commit.",
     profile: "read-only",
@@ -768,9 +759,6 @@ void test("a discarded worktree frees its branch for the next try", async () => 
       .trim()
       .split("\n")
   const options = { dataDir: join(dir, "data"), branch: "feature/x" }
-  // A new branch: the agent could not be made, so the worktree and the
-  // branch go. Before, the branch stayed checked out in the left worktree,
-  // and the next try failed with "already used by worktree".
   const first = await createWorktree(repo, options)
   assert.equal(first.createdBranch, true)
   await discardWorktree(first)
@@ -778,7 +766,6 @@ void test("a discarded worktree frees its branch for the next try", async () => 
   assert.deepEqual(branches(), ["main"])
   const second = await createWorktree(repo, options)
   assert.equal(second.branch, "feature/x")
-  // A branch that was there before stays.
   await removeWorktree(second, { force: true })
   const third = await createWorktree(repo, options)
   assert.equal(third.createdBranch, false)
@@ -1112,7 +1099,6 @@ void test("one read consumes all visible replies, not older reports or direct me
   }
 })
 
-/** The user entries of a conversation that are reports of other agents. */
 async function reportsIn(harness: Harness, id: string) {
   const conversation = (await harness.conversation(conversationOf(id), ctx))!
   return (await conversation.context(ctx)).entries
@@ -1186,7 +1172,6 @@ void test("a subagent's message to its parent gets no report back", async () => 
     const reports = await reportsIn(harness, parent)
     assert.equal(reports.length, 2)
     assert.match(reports.join("\n"), /Half done\./)
-    // The parent's "Noted." does not go back to the subagent.
     assert.deepEqual(await reportsIn(harness, subagent), [])
   } finally {
     await harness.close(ctx)
@@ -1200,12 +1185,10 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
   const script: Script = (messages) => {
     const user = lastUser(messages)
     const result = lastToolResult(messages)
-    // The subagent works until the test releases it, so messages queue.
     if (user.startsWith("Slow work"))
       return release
         ? { text: "The work is done." }
         : { tools: [{ name: "agents", arguments: { action: "list" } }] }
-    // `call {...}` makes one agents tool call with these arguments.
     if (user.startsWith("call "))
       return result !== undefined
         ? { text: "ok" }
@@ -1238,7 +1221,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     settings: () => ({ ...DEFAULT_SETTINGS }),
     dataDir: dir,
   })
-  /** Run one agents call in `agent`'s conversation; returns its result. */
   const call = async (agent: string, args: Record<string, unknown>) => {
     const conversation = (await harness.conversation(
       conversationOf(agent),
@@ -1282,8 +1264,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
         ? true
         : undefined
     )
-    // The queue of the subagent: two prompts of the user, then a message of
-    // another agent and one of the parent.
     await fake.agents.prompt(child, { message: "First user prompt" })
     await fake.agents.prompt(child, { message: "Second user prompt" })
     assert.equal(
@@ -1304,7 +1284,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.match(listed.text, /First user prompt[\s\S]*Second user prompt/)
     assert.match(listed.text, /queued \d{4}-\d\d-\d\dT/)
 
-    // Another agent sees only its own message.
     const otherView = await call(other, { action: "queue", id: child })
     assert.deepEqual(
       itemIds(otherView.text).map((item) => item.id),
@@ -1313,7 +1292,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.match(otherView.text, /3 other items not shown/)
     assert.doesNotMatch(otherView.text, /user prompt/)
 
-    // It may not remove the user's prompt, but it may remove its own message.
     const refused = await call(other, {
       action: "unsend",
       id: child,
@@ -1329,7 +1307,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.equal(own.isError, false, own.text)
     assert.match(own.text, /Removed .*From other/s)
 
-    // The parent removes the user's first prompt; the user gets a notice.
     const removed = await call(parent, {
       action: "unsend",
       id: child,
@@ -1355,7 +1332,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
       [items[1]!.id, items[3]!.id]
     )
 
-    // After the subagent got the messages, unsend fails.
     release = true
     await eventually(async () =>
       (await fake.agents.queue(child)).length === 0 ? true : undefined
@@ -1498,7 +1474,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     dir
   )
   const fake = bind(host, harness, dir)
-  // The subagent is busy until its last answer.
   const create = fake.agents.create.bind(fake.agents)
   fake.agents.create = async (cwd, options) => {
     const id = await create(cwd, options)
@@ -1513,7 +1488,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     ))!
     await conversation.submit({ type: "input", content: "delegate" }, ctx)
     await eventually(async () => seen.done, 15_000)
-    // The report has the whole question and says how to answer it.
     const report = seen.report ?? ""
     assert.match(report, /\[Subagent s\d+: question\]/)
     assert.match(report, /Which database should the app use\?/)
@@ -1529,12 +1503,9 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     )
     assert.match(report, /only when the user's instructions/)
     assert.match(report, /your own ask_user/)
-    // agents read shows it too.
     assert.match(seen.read ?? "", /waiting for the user/)
     assert.match(seen.read ?? "", /Open question \(ask_user, choice\)/)
     assert.match(seen.read ?? "", /- Postgres — A server, more features/)
-    // agents send answered the question: the child got it as its ask_user
-    // result, not as a queued message.
     assert.match(seen.send ?? "", /answered its open ask_user question/)
     assert.match(
       seen.childResult ?? "",
@@ -1543,15 +1514,12 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
       )
     )
     assert.match(seen.done ?? "", /Done: Another agent answered/)
-    // Only one report of the question.
     const reports = await reportsIn(harness, parent)
     assert.equal(
       reports.filter((text) => text.includes(": question]")).length,
       1,
       reports.join("\n")
     )
-    // The spawn's report and the send's report give the final answer one
-    // time.
     await new Promise((done) => setTimeout(done, 500))
     await conversation.waitForIdle(ctx)
     assert.equal(

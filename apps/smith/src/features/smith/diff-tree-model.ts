@@ -1,20 +1,14 @@
-/** The rows of a list of changed files as a tree of their folders. */
-
 export type DiffTreeRow =
   | {
       kind: "folder"
-      /** The whole path, for example "apps/web/src". */
       path: string
-      /** The part to show: folders with only one folder in them are one row. */
       name: string
       depth: number
-      /** How many changed files are in it, at all depths. */
       fileCount: number
       open: boolean
     }
   | {
       kind: "file"
-      /** The place of the file in the list that came in. */
       index: number
       name: string
       depth: number
@@ -41,10 +35,6 @@ function fileCount(folder: Folder): number {
   return count
 }
 
-/**
- * Folders first, then files, by name. The files of a folder in `closed`, and
- * its folders, have no rows.
- */
 export function diffTreeRows(
   paths: ReadonlyArray<string>,
   closed: ReadonlySet<string>
@@ -52,7 +42,6 @@ export function diffTreeRows(
   const root = newFolder("")
   paths.forEach((path, index) => {
     const parts = path.split("/").filter(Boolean)
-    // A new folder that git does not track is one row: "notes/".
     const name = `${parts.pop() ?? path}${path.endsWith("/") ? "/" : ""}`
     let folder = root
     for (const part of parts) {
@@ -99,7 +88,6 @@ export function diffTreeRows(
   return rows
 }
 
-/** The old name of a renamed file, short when it is in the same folder. */
 export function shortPreviousPath(path: string, previousPath: string) {
   const folder = path.slice(0, path.lastIndexOf("/") + 1)
   const inFolder =

@@ -1,27 +1,14 @@
-/**
- * Content of a long list that is in the page only near the view. With all
- * files of a large branch open, the page would else have ten thousands of
- * lines, and each step gets slow.
- */
 import * as React from "react"
 
-/** How far outside of the view content comes in, and goes out again. */
 const ENTER_MARGIN_PX = 800
 const LEAVE_MARGIN_PX = 4000
 const LINE_PX = 20
 const MAX_GUESS_PX = 2000
-/** The guess when the number of lines is not known. */
 const UNKNOWN_LINES = 40
-/** Content that got shorter than before gives its space back after this. */
 const SETTLE_MS = 1500
 
-/**
- * The scroller has `data-near-view-root`. Put `ref` on a `NearView`.
- * `hold` keeps the content in the page, for example while it has a form.
- */
 export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
   const [near, setNear] = React.useState(false)
-  // The height it had in the page; before that, a guess from its lines.
   const [height, setHeight] = React.useState<number | null>(null)
   const ref = React.useCallback((element: HTMLElement | null) => {
     if (!element) return
@@ -35,7 +22,6 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
     const leave = new IntersectionObserver(
       (entries) => {
         const entry = entries.at(-1)
-        // Without a height, the list is hidden: that is not far away.
         if (!entry || entry.isIntersecting || !entry.rootBounds?.height) return
         if (entry.boundingClientRect.height > 0)
           setHeight(entry.boundingClientRect.height)
@@ -60,13 +46,6 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
   }
 }
 
-/**
- * The box keeps a height of its own: the one from before while the content is
- * out of the page, loads (`pending`) or draws, then the height of the content.
- * Else what is below comes near and loads too. And a moment without height
- * makes WebKit move the reader away when it corrects the scroll position: a
- * diff has such a moment when its colors arrive and it draws all lines again.
- */
 export function NearView({
   view: { ref, near, measured, height },
   pending = false,

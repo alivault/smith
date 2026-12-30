@@ -1,28 +1,13 @@
-/**
- * Containment of background jobs.
- *
- * On Linux with a systemd user manager, each job runs in its own transient
- * scope (`systemd-run --user --scope`): its memory is counted exactly, it
- * gets memory limits, and a stop reaches every process it started, also
- * ones that left its process group. Elsewhere, a stop signals the job's
- * process group (the pty makes the job the leader of its own group).
- */
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { totalmem } from "node:os"
 
 export type ScopeLimits = { memoryHigh?: string; memoryMax?: string }
 
-/** The default limits, as parts of the machine's memory: generous. */
 const DEFAULT_HIGH = 0.6
 const DEFAULT_MAX = 0.85
 
 let available: Promise<boolean> | undefined
-/**
- * systemd 254 and later expand "${VARIABLE}" in the command of a scope, so
- * a job such as `echo ${#x}` would change before the shell sees it. Turn it
- * off where the option exists; older versions do not expand.
- */
 const NO_EXPAND = "--expand-environment=no"
 let noExpand = false
 
@@ -32,7 +17,6 @@ function systemdRun() {
   return undefined
 }
 
-/** Whether jobs can get their own scope here (checked one time). */
 export function jobScopesAvailable() {
   if (process.env.SMITH_JOB_SCOPES === "0" || process.platform !== "linux")
     return Promise.resolve(false)
@@ -54,7 +38,6 @@ export function jobScopesAvailable() {
   return available
 }
 
-/** A size setting: "" for the default, "off", or a systemd size ("4G", "50%"). */
 export function validSize(value: string) {
   return (
     value === "" ||
@@ -85,7 +68,6 @@ export function jobUnit(jobId: string) {
   return `smith-job-${jobId}`
 }
 
-/** A command line that runs `file args` in the job's own scope. */
 export function wrapInScope(
   jobId: string,
   file: string,
@@ -111,7 +93,6 @@ export function wrapInScope(
   }
 }
 
-/** Stop a job's scope: every process in it ends (used for lost jobs). */
 export async function stopScope(jobId: string) {
   if (!(await jobScopesAvailable())) return
   await new Promise<void>((resolve) => {
@@ -124,7 +105,6 @@ export async function stopScope(jobId: string) {
   })
 }
 
-/** Send a signal to every process of a job's scope. */
 export function killScope(jobId: string, signal: string) {
   return new Promise<void>((resolve) => {
     execFile(

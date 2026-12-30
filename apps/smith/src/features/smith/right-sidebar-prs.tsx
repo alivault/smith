@@ -1,10 +1,3 @@
-/**
- * The pull requests of the GitHub tab: a list with a filter, and one pull
- * request in the order of GitHub: what it is, then a tab for the overview
- * (description, reviews, comments), the checks and the files. The
- * layout is that of the issues: a split view when the panel is wide. The
- * data is in `right-sidebar-prs-data.ts`.
- */
 import * as React from "react"
 import {
   parsePatchFiles,
@@ -143,16 +136,11 @@ import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
 const FILTER_STORAGE_KEY = "smith.github.prFilter"
-/** Files of a pull request with at most this many open their diff at once. */
 const OPEN_FILES_AT_ONCE = 3
-/** The font of the diffs in the Changes tab. */
 const DIFF_STYLE = {
   "--diffs-font-family":
     'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace)',
 } as React.CSSProperties
-
-// ---------------------------------------------------------------------------
-// Small parts
 
 export function PrStateIcon({
   pr,
@@ -221,7 +209,6 @@ export function StatePill({
   )
 }
 
-/** The CI state as one icon: ✓, ✗ or a clock. */
 export function ChecksIcon({
   checks,
   className,
@@ -263,7 +250,6 @@ export function Chip({
   )
 }
 
-/** How many checks have the state of the icon. */
 function checksCount(checks: GhCheckSummary) {
   if (checks.state === "failure") return checks.failed
   if (checks.state === "pending") return checks.pending
@@ -352,9 +338,6 @@ async function copyText(text: string, what: string) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The list
-
 const FILTERS: Array<{ value: PrFilter; label: string; empty: string }> = [
   { value: "mine", label: "Mine", empty: "You have no open pull requests." },
   {
@@ -370,7 +353,6 @@ function readFilter(): PrFilter {
   return stored === "mine" || stored === "review" ? stored : "open"
 }
 
-/** What holds a pull request up, or that it is approved. */
 function PrNote({ pr }: { pr: GhPrSummary }) {
   const conflicts = pr.mergeable === "CONFLICTING"
   const note = conflicts
@@ -408,10 +390,8 @@ function PrRow({
 }: {
   pr: GhPrSummary
   selected: boolean
-  /** The row of the keyboard (j and k). */
   focused: boolean
   agent?: BranchAgent
-  /** The items of its context menu. */
   menu?: React.ReactNode
   onOpen: () => void
   onFocusRow: () => void
@@ -425,9 +405,6 @@ function PrRow({
       ref={ref}
       data-pr-row={pr.number}
       onFocus={onFocusRow}
-      // The whole row opens the PR: also the icon, the chips line and the
-      // padding. The title button stays the keyboard target; chips with
-      // their own action keep it.
       onClick={(event) => {
         const target = event.target as HTMLElement
         if (target.closest("button, a, input, [role='button']")) return
@@ -460,7 +437,6 @@ function PrRow({
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
             <span className="shrink-0 tabular-nums">#{pr.number}</span>
             <span aria-hidden>·</span>
-            {/* A long name gives its space to what comes after it. */}
             <span className="min-w-0 truncate">{pr.author}</span>
             <span aria-hidden>·</span>
             <span
@@ -663,20 +639,15 @@ function PrList({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Checks
-
 function CheckIcon_({ check }: { check: GhPrCheck }) {
   return (
     <BucketIcon
       bucket={check.bucket}
-      // A cancelled check counts as failed: it holds up the merge as one.
       className={check.bucket === "cancel" ? "text-red-500" : undefined}
     />
   )
 }
 
-/** The icon of a check state: fail, cancel, pending, skipping, or pass. */
 export function BucketIcon({
   bucket,
   className,
@@ -725,14 +696,12 @@ function CheckLog({
   return <CheckLogView query={logQuery} />
 }
 
-/** The failed steps of a check or an Actions job, from its log query. */
 export function CheckLogView({
   query: logQuery,
 }: {
   query: { isPending: boolean; error: unknown; data?: GhCheckLog }
 }) {
   const data = logQuery.data
-  // The error is at the end: show the end first.
   const scrollToEnd = React.useCallback((element: HTMLPreElement | null) => {
     if (element) element.scrollTop = element.scrollHeight
   }, [])
@@ -904,9 +873,6 @@ function ChecksView({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Reviews, threads and comments
-
 const REVIEW_STATE_TITLES: Record<string, string> = {
   APPROVED: "approved",
   CHANGES_REQUESTED: "requested changes",
@@ -975,7 +941,6 @@ function Comment({
   )
 }
 
-/** The last lines of the diff hunk of a thread: the lines it is about. */
 function HunkTail({ hunk }: { hunk: string }) {
   const lines = hunk.split("\n").filter((line) => !line.startsWith("@@"))
   const tail = lines.slice(-4)
@@ -1009,7 +974,6 @@ function ThreadItem({
   scope,
 }: {
   thread: GhPrThread
-  /** Absent without write access: no reply and no resolve. */
   scope?: { viewerContextId: string; cwd: string }
 }) {
   const [open, setOpen] = React.useState(!thread.isResolved)
@@ -1115,18 +1079,13 @@ function ThreadsSection({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Files
-
 function fileDiffsByPath(patch: string) {
   const byPath = new Map<string, FileDiffMetadata>()
   try {
     for (const parsed of parsePatchFiles(patch)) {
       for (const file of parsed.files) byPath.set(file.name, file)
     }
-  } catch {
-    // Not a patch that the viewer can read: the files show without diffs.
-  }
+  } catch {}
   return byPath
 }
 
@@ -1193,9 +1152,7 @@ function FilesView({
   cwd: string
   pr: ShownPr
   active: boolean
-  /** The draft review; absent when line comments are off. */
   review?: ReviewDraftApi
-  /** Shows "Start review"; absent while a review is in progress. */
   onStartReview?: () => void
 }) {
   const themeOptions = useSmithDiffThemeOptions()
@@ -1406,9 +1363,6 @@ function FilesView({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The pull request
-
 type PrTab = "overview" | "checks" | "files"
 
 function PrTabButton({
@@ -1428,7 +1382,6 @@ function PrTabButton({
   )
 }
 
-/** The number of a tab. */
 function TabCount({ children }: { children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground tabular-nums">
@@ -1454,9 +1407,7 @@ function PrDetail({
   number: number
   active: boolean
   agents: Map<string, BranchAgent>
-  /** The quick actions, for the ⋯ menu; absent on an older server. */
   actions?: PrQuickActions
-  /** A key of the tab asked for the merge dialog or the comment box. */
   command: { kind: "merge" | "comment"; at: number } | null
   onBack?: () => void
 }) {
@@ -1475,7 +1426,6 @@ function PrDetail({
   })
   const [mergeOpen, setMergeOpen] = React.useState(false)
   const [tab, setTab] = React.useState<PrTab>("overview")
-  // A tab that was open stays in the page, so what is open in it stays open.
   const [visited, setVisited] = React.useState<ReadonlySet<PrTab>>(
     () => new Set(["overview"])
   )
@@ -1485,7 +1435,6 @@ function PrDetail({
     setTab(value)
     setVisited((current) => new Set(current).add(value))
   }
-  // Another tab starts at its top, with the row of the tabs where it was.
   React.useLayoutEffect(() => {
     const scroller = scrollerRef.current
     const header = headerRef.current
@@ -1502,7 +1451,6 @@ function PrDetail({
     Boolean(actions && pr?.state === "OPEN" && repo.viewerCanWrite && active)
   )
   const loaded = Boolean(pr && !pr.partial)
-  // Run a command of the keyboard when the pull request has loaded.
   const doneCommand = React.useRef(0)
   React.useEffect(() => {
     if (!command || !loaded || doneCommand.current === command.at) return
@@ -1512,7 +1460,6 @@ function PrDetail({
       return
     }
     setTab("overview")
-    // The field can be in a hidden part until the next paint.
     window.requestAnimationFrame(() =>
       rootRef.current
         ?.querySelector<HTMLTextAreaElement>("[data-pr-comment-input]")
@@ -1523,7 +1470,6 @@ function PrDetail({
     pr && pr.isCrossRepository && pr.headRepositoryOwner
       ? `${pr.headRepositoryOwner}:${pr.headRefName}`
       : pr?.headRefName
-  // The comment field belongs to the overview; the bar of a review to all tabs.
   const footerShows =
     tab === "overview" || reviewing || review.draft.comments.length > 0
   return (
@@ -1623,7 +1569,6 @@ function PrDetail({
         ref={scrollerRef}
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
-          // Without the review footer, it is at the bottom edge.
           !(pr && canReview && !pr.partial && footerShows) && "safe-scroll-end"
         )}
       >
@@ -1827,9 +1772,6 @@ function PrDetail({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The panel
-
 export function PrsPanel({
   viewerContextId,
   cwd,
@@ -1841,7 +1783,6 @@ export function PrsPanel({
   cwd: string
   repo: AvailableRepo
   active: boolean
-  /** A pull request to open, from the agent header or a link. */
   requested: { number: number; at: number } | null
 }) {
   const [filter, setFilterState] = React.useState<PrFilter>(readFilter)
@@ -1895,7 +1836,6 @@ export function PrsPanel({
     safeLocalStorageSetItem(FILTER_STORAGE_KEY, value)
   }
 
-  /** The pull request that a key acts on: the open one, or the row. */
   const target = (): QuickPr | undefined => {
     const number = openNumber ?? focusedNumber
     if (number === null) return undefined
@@ -1931,7 +1871,6 @@ export function PrsPanel({
           : Math.min(prs.length - 1, Math.max(0, from + step))
       const next = prs[index]!.number
       setFocusedNumber(next)
-      // In the split view, the detail follows the row.
       if (split) setOpenNumber(next)
     }
     switch (action) {
@@ -2093,7 +2032,6 @@ export function PrsPanel({
         panelRef(node)
         rootRef.current = node
       }}
-      // Focusable, so that a click in the tab gives it the keyboard.
       tabIndex={-1}
       className="h-full min-h-0 outline-none"
       onKeyDown={onKeyDown}

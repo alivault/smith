@@ -41,8 +41,6 @@ function assistant(key: string, blocks: ToolBlock[]): ConversationItem {
   }
 }
 
-// `show` draws its own card and the screenshot tools show header images;
-// the other tools have no renderer here.
 const showsHeaderImages = (name: string | undefined) => name !== "show"
 
 const items: ConversationItem[] = [
@@ -51,7 +49,6 @@ const items: ConversationItem[] = [
     tool("c1", "read", { images: [png("c")] }),
     tool("c2", "show", {
       details: { kind: "image", data: "/img/d", title: "Chart" },
-      // The image for the model: the card does not show it.
       images: [png("d-model")],
     }),
     tool("c3", "bash", { running: true, images: [png("running")] }),
@@ -82,7 +79,6 @@ describe("collectConversationImages", () => {
       ["user:u3:0", "user", "/img/g", "Your message"],
     ])
     expect(entries[2]).toMatchObject({ itemKey: "a1", callId: "c1" })
-    // The same items give the same ids.
     expect(
       collectConversationImages(items, { showsHeaderImages }).map((e) => e.id)
     ).toEqual(entries.map((e) => e.id))

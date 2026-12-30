@@ -560,7 +560,6 @@ export type DeleteAgentsDialogHandle = {
     targets: Array<AgentListEntry>,
     options?: {
       removeWorktree?: boolean
-      /** Working subagents of the targets: their reports will be lost. */
       subagents?: Array<AgentListEntry>
     }
   ) => void

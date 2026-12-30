@@ -132,10 +132,6 @@ function FooterKbd({ children }: { children: React.ReactNode }) {
 
 type CompletionLoader = (input: string) => Promise<Array<CompletionItem>>
 
-/**
- * A debouncer that gets the loader with each call, so that the component does
- * not read a ref when it makes the debouncer. The last call gives the loader.
- */
 function createCompletionDebouncer(key: string, wait: number) {
   return new AsyncDebouncer<
     (
@@ -151,7 +147,6 @@ function createCompletionDebouncer(key: string, wait: number) {
   )
 }
 
-/** Waits for the debounced load. Pacer types its result as a nested promise. */
 async function loadDebouncedCompletions(
   debouncer: ReturnType<typeof createCompletionDebouncer>,
   input: string,
@@ -186,14 +181,12 @@ function directoryCompletionInputValue(item: CompletionItem) {
   return displayPath.endsWith("/") ? displayPath : `${displayPath}/`
 }
 
-/** What the server says about a typed folder (`check` mode). */
 export type DirectoryPathCheck = {
   exists: boolean
   canCreate: boolean
   reason?: string
 }
 
-/** `create` asks the server to make a missing folder first. */
 export type ProjectPathSelectOptions = { create?: boolean }
 
 type DirectoryPathChecker = (path: string) => Promise<DirectoryPathCheck | null>
@@ -213,7 +206,6 @@ function createPathCheckDebouncer(key: string, wait: number) {
   )
 }
 
-/** Waits for the debounced check. Pacer types its result as a nested promise. */
 async function loadDebouncedPathCheck(
   debouncer: ReturnType<typeof createPathCheckDebouncer>,
   input: string,
@@ -233,7 +225,6 @@ type AddProjectDialogState = {
   pathCompletionLoading: boolean
   directorySearchItems: Array<CompletionItem>
   directorySearchLoading: boolean
-  /** The check of the typed path; it applies only while the input matches. */
   pathCheck: { input: string; result: DirectoryPathCheck } | null
   selectedCommandValue: string
 }
@@ -295,8 +286,6 @@ function addProjectDialogReducer(
         directorySearchItems: [],
       }
     case "directorySearchFinished":
-      // The found folders come before "Add path", so the first one becomes
-      // the choice for Enter, not the typed text.
       return {
         ...state,
         directorySearchLoading: false,
@@ -401,8 +390,6 @@ function useAppShellAddProjectDialogView({
   )
   const directoryQuery = directoryInput.trim()
   const normalizedDirectoryQuery = directoryQuery.toLowerCase()
-  // The projects in the sidebar are in the project picker already, so they
-  // show only when they match a search.
   const openedSet = new Set(openedProjects)
   const matchingProjects = [
     ...new Set([
@@ -421,15 +408,12 @@ function useAppShellAddProjectDialogView({
       ? directoryQuery
       : ""
   const hasDirectoryMatches = matchingProjects.length > 0
-  // The server gives them as the user types them, with `~`.
   const shownPaths = new Set(matchingProjects.map(formatDirectoryDisplayPath))
   const pathCompletionItems = allPathCompletionItems.filter(
     ({ value }) =>
       !shownPaths.has(formatDirectoryDisplayPath(value).replace(/\/+$/, ""))
   )
   const queryLooksLikePath = directoryInputLooksLikePath(directoryQuery)
-  // A path shows its completions also when saved projects match it: a
-  // match such as the current directory must not hide the folders in it.
   const shouldShowPathCompletions = Boolean(
     directoryQuery && onRequestPathCompletions && queryLooksLikePath
   )
@@ -450,8 +434,6 @@ function useAppShellAddProjectDialogView({
     hasDirectoryMatches ||
     hasPathCompletionResults ||
     hasDirectorySearchResults
-  // A typed path that does not exist becomes "Create and add". Until the
-  // check answers for this input, the row stays the usual "Add" row.
   const shouldCheckManualPath = Boolean(
     manualPath && queryLooksLikePath && onCheckPath
   )
@@ -608,8 +590,6 @@ function useAppShellAddProjectDialogView({
     [directorySearchDebouncer, pathCheckDebouncer, pathCompletionDebouncer]
   )
 
-  // Completions come first, except when saved projects match the input:
-  // then the match stays the first item, so Enter keeps choosing it.
   const pathCompletionsGroup =
     shouldShowPathCompletions &&
     (pathCompletionLoading || pathCompletionItems.length > 0) ? (
@@ -631,8 +611,6 @@ function useAppShellAddProjectDialogView({
       </CommandGroup>
     ) : null
 
-  // A typed path comes first. Search words come last, so Enter chooses a
-  // found project, not a folder named after the words.
   const manualFirst = queryLooksLikePath
   const manualGroup = manualPath ? (
     <CommandGroup>
@@ -660,7 +638,6 @@ function useAppShellAddProjectDialogView({
     </CommandGroup>
   ) : null
 
-  // A row that cannot be chosen is not a choice for Enter.
   const manualCommandValue =
     manualPath && !manualPathBlocked ? `add ${manualPath}` : ""
   const commandValues = [
@@ -839,7 +816,6 @@ function useAppShellAddProjectDialogView({
         {manualFirst ? manualGroup : null}
         {hasDirectoryMatches ? (
           <CommandGroup
-            // Only beside the folders that are not a project yet.
             heading={hasPathCompletionResults ? "Projects" : undefined}
           >
             {matchingProjects.map((project) => (

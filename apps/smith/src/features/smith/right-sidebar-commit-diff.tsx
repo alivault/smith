@@ -217,7 +217,6 @@ function CommitFileDiffAccordionItem({
   stuck,
 }: {
   comments: Array<ComposerDiffLineComment>
-  /** Its depth in the tree of folders; undefined in the list. */
   depth: number | undefined
   diffStyle: DiffStyle
   fileDiff: FileDiffMetadata
@@ -232,7 +231,6 @@ function CommitFileDiffAccordionItem({
 }) {
   const value = commitFileDiffValue(fileDiff, index)
   const counts = commitFileDiffLineCounts(fileDiff)
-  // With all files open, only the diffs near the view draw.
   const reveal = useDiffCommentReveal()
   const nearView = useNearView({
     lines: counts.additions + counts.deletions,
@@ -398,7 +396,6 @@ function CommitPatchDiffs({
         multiple
         value={openFiles}
         onValueChange={(nextOpenFiles, details) => {
-          // An Option-click opens or closes all files.
           if (isAltChange(details))
             onToggleAll(nextOpenFiles.length > openFiles.length)
           else onOpenFilesChange(nextOpenFiles)
@@ -591,16 +588,12 @@ export function CommitDiffContent({
       commitTab: tab,
     })
   }
-  // The files of a whole commit; the diff of one file has no list.
   const patch = tab?.path ? undefined : diffQuery.data?.patch
-  // Parsed once: a new object for a file draws all its lines again, and a
-  // scroll renders this component.
   const fileDiffs = React.useMemo(
     () =>
       patch ? parsePatchFiles(patch).flatMap((parsed) => parsed.files) : [],
     [patch]
   )
-  // The first file is open until the user changes something.
   const [chosenOpenFiles, setChosenOpenFiles] = React.useState<{
     tabKey: string
     files: Array<string>
@@ -617,7 +610,6 @@ export function CommitDiffContent({
     if (open) closedFolders.setClosed([])
     setOpenFiles(open ? fileDiffs.map(commitFileDiffValue) : [])
   }
-  // A click on a comment in the composer: open the file of the comment.
   const reveal = useDiffCommentReveal()
   const openRevealedFile = React.useEffectEvent((path: string) => {
     const index = fileDiffs.findIndex(({ name }) => name === path)
@@ -678,7 +670,6 @@ export function CommitDiffContent({
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setDiffScrollElement}
           data-near-view-root

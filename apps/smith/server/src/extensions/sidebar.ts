@@ -1,11 +1,3 @@
-/**
- * The `sidebar` extension: the deferred `sidebar` tool lets an agent manage
- * the projects of the user's sidebar, on this machine or on another machine
- * of the hub (see `services/sidebar.ts`).
- *
- * Every action but `list` is the profile action `sidebar.change`, so the
- * reviewer and read-only profiles can only list.
- */
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 
@@ -80,7 +72,6 @@ export function createSidebarExtension(host: HostBridge) {
       try {
         const request = parseSidebarRequest({
           ...(args as Record<string, unknown>),
-          // Relative paths are from the agent's folder, on this machine.
           ...(machine ? {} : { cwd: await cwdOf(api, context) }),
         })
         const result = await services.sidebar.run(request, machine)

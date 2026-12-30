@@ -24,7 +24,6 @@ async function setup() {
     args: [FIXTURE, log, ...tools],
     exposure: "direct",
   })
-  // Write the file as editors do: a temporary file, then a rename.
   const writeConfig = async (mcpServers: Record<string, unknown>) => {
     const temporary = join(agentDir, "mcp.json.tmp")
     await writeFile(temporary, JSON.stringify({ mcpServers }))
@@ -33,11 +32,6 @@ async function setup() {
   return { dir, agentDir, log, server, writeConfig }
 }
 
-/** Resolves when `check` is true, tested now and after each change event. */
-/**
- * Resolves when `check` is true after a change. It fails after `ms`, so a
- * missed file watch event fails the test and does not hang the suite.
- */
 function when(mcp: McpExtension, check: () => boolean, ms = 20_000) {
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(
@@ -58,7 +52,6 @@ function when(mcp: McpExtension, check: () => boolean, ms = 20_000) {
 const toolNames = (mcp: McpExtension) =>
   (mcp.extension.tools ?? []).map((tool) => tool.name).sort()
 
-/** The process ID of each connected server, from its instructions. */
 const pids = (mcp: McpExtension) =>
   Object.fromEntries(
     (mcp.extension.tools ?? []).flatMap((tool) =>
@@ -90,8 +83,6 @@ void test("MCP reload adds, changes, and removes servers from mcp.json", async (
   await writeConfig({ keep: server("one") })
   const mcp = createMcpExtension(agentDir, dir)
   try {
-    // While it connects, the server's namespace is pending: a script's call
-    // to one of its tools waits for it.
     assert.deepEqual(pendingNamespaces(mcp), ["mcp__keep"])
     await when(mcp, () => toolNames(mcp).length === 1)
     assert.deepEqual(toolNames(mcp), ["mcp__keep__one"])
@@ -99,14 +90,12 @@ void test("MCP reload adds, changes, and removes servers from mcp.json", async (
     const keepPid = pids(mcp).mcp__keep
     assert.match(keepPid ?? "", /^pid \d+$/)
 
-    // A new server connects; the unchanged one keeps its client.
     await writeConfig({ keep: server("one"), extra: server("two") })
     await mcp.reload()
     assert.deepEqual(toolNames(mcp), ["mcp__extra__two", "mcp__keep__one"])
     assert.equal(pids(mcp).mcp__keep, keepPid)
     const extraPid = pids(mcp).mcp__extra
 
-    // A changed config connects again with the new config.
     await writeConfig({ keep: server("one"), extra: server("three") })
     await mcp.reload()
     assert.deepEqual(toolNames(mcp), ["mcp__extra__three", "mcp__keep__one"])
@@ -114,12 +103,10 @@ void test("MCP reload adds, changes, and removes servers from mcp.json", async (
     assert.equal(alive(Number(extraPid!.slice(4))), false)
     assert.equal(pids(mcp).mcp__keep, keepPid)
 
-    // A file that does not parse keeps the current servers.
     await writeFile(join(agentDir, "mcp.json"), '{"mcpServers": {')
     await assert.rejects(mcp.reload(), /mcp\.json is not valid/)
     assert.deepEqual(toolNames(mcp), ["mcp__extra__three", "mcp__keep__one"])
 
-    // A disabled server closes but stays in the list.
     await writeConfig({
       keep: server("one"),
       extra: { ...server("three"), enabled: false },
@@ -134,7 +121,6 @@ void test("MCP reload adds, changes, and removes servers from mcp.json", async (
       ]
     )
 
-    // A removed server closes and leaves the list.
     await writeConfig({})
     await mcp.reload()
     assert.deepEqual(toolNames(mcp), [])

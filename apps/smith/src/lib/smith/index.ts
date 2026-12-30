@@ -119,7 +119,6 @@ export type ProjectState = {
   path: string
   totalCount: number
   revision: string
-  /** Archived agents of the project with a running job. */
   archivedJobAgents?: number
 }
 
@@ -168,7 +167,6 @@ export type UiRequest = {
   authManualAllowed?: boolean
   allowEmpty?: boolean
   notifyType?: "info" | "success" | "warning" | "error"
-  /** Notify toasts with the same ID replace each other. */
   toastId?: string
   options?: Array<{ value: string; label?: string } | string>
   timeout?: number
@@ -180,11 +178,6 @@ type TextBlock = {
   renderKey?: string
   text: string
   isError?: boolean
-  /**
-   * The model wrote this text between tool calls, and the API sent it as a
-   * thinking block with a summary of the text ("narration"). It shows as
-   * text with a faint "summarized" label.
-   */
   narration?: boolean
 }
 
@@ -194,9 +187,7 @@ type ThinkingBlock = {
   renderKey?: string
   text: string
   summaryLabel?: string
-  /** Wall-clock milliseconds when the thinking started to stream. */
   startedAt?: number
-  /** When it ended. Absent while it streams. */
   endedAt?: number
 }
 
@@ -209,30 +200,17 @@ export type ToolBlock = {
   args?: unknown
   output: string
   details?: unknown
-  /** Images in the tool result, for example from reading an image file. */
   images?: ConversationImage[]
   isError: boolean
   running: boolean
-  /**
-   * Wall-clock milliseconds when the model started to write the call. The
-   * whole call, arguments and run, goes from here to `endedAt`.
-   */
   callStartedAt?: number
-  /** Wall-clock milliseconds when the call started to run. */
   startedAt?: number
-  /** Wall-clock milliseconds when the result arrived. Absent while it runs. */
   endedAt?: number
 }
 
-/**
- * An image in the conversation. `url` is a server path on the machine of the
- * agent (give it to `machineApiUrl`), or a `data:` URL for a prompt that the
- * server has not saved yet.
- */
 export type ConversationImage = {
   mimeType: string
   url: string
-  /** Its size in pixels, so its space is there before it loads. */
   width?: number
   height?: number
 }
@@ -244,9 +222,7 @@ type CompactionBlock = {
   summary: string
   tokensBefore: number
   estimatedTokensAfter?: number
-  /** Wall-clock milliseconds when the compaction started. */
   startedAt?: number
-  /** When its summary was written. */
   endedAt?: number
 }
 
@@ -266,12 +242,7 @@ type UserItem = {
   images: Array<ConversationImage>
   queued?: boolean
   streamingBehavior?: StreamingBehavior
-  /**
-   * Wall-clock milliseconds when the agent got the message. Older servers do
-   * not send it.
-   */
   receivedAt?: number
-  /** When the work that this message reports on began; older servers: absent. */
   workStartedAt?: number
 }
 
@@ -284,9 +255,7 @@ export type AssistantItem = {
   streaming?: boolean
   done?: boolean
   model?: ModelOption
-  /** Wall-clock milliseconds when the response request started. */
   startedAt?: number
-  /** Wall-clock milliseconds when the response and its tool calls ended. */
   endedAt?: number
 }
 
@@ -343,34 +312,21 @@ export type AgentState = {
   replaying: boolean
   streaming: boolean
   compacting: boolean
-  /** While it compacts: when the compaction started, if the server knows. */
   compactionStartedAt?: number
   draft: boolean
   messages: Array<MessagePayload>
   items: Array<ConversationItem>
   historyOffset: number
   historyTotalCount: number
-  /**
-   * Items [0, headItems.length) when the reader jumped to the first message
-   * of a long conversation. `items` stays the live tail from
-   * `historyOffset`; see `conversation-history-window.ts`.
-   */
   headItems: Array<ConversationItem>
-  /**
-   * The page's key of the conversation view, when it is not the agent's:
-   * the replacement of an edit keeps the view of the agent that it replaces
-   * (see `user-message-edit.ts`). Not from the server.
-   */
   scrollScope?: string
   agentId?: string
   agentKey?: string
   agentName?: string
-  /** The agent is archived: it is not in the sidebar and takes no prompts. */
   archived?: boolean
   firstMessage: string
   agentFile?: string
   cwd?: string
-  /** The sidebar project, when it is not `cwd` (worktree agents). */
   project?: string
   modified?: string
   model?: ModelOption
@@ -383,11 +339,8 @@ export type AgentState = {
     tokens?: number | null
     contextWindow?: number
     percent?: number | null
-    /** Tokens where a compaction starts that the turn waits for. */
     compactAt?: number
-    /** Tokens where a compaction starts in the background. */
     backgroundAt?: number
-    /** How many times the agent was compacted. */
     compactions?: number
     [key: string]: unknown
   }
@@ -447,23 +400,16 @@ export type StateSyncPayload = {
   availableModels?: Array<ModelOption>
   availableSkills?: Array<SkillOption>
   agentId?: string
-  /** The agent that this agent replaces, after a tree move (an edit). */
   replaces?: string
   agentFile?: string
   agentName?: string
-  /** Set only when the agent is archived. */
   archived?: boolean
   firstMessage?: string
   cwd?: string
-  /**
-   * The path that the tab sent for a new draft, when the server's real
-   * path (`cwd`) is different, for example because of a symlink.
-   */
   requestedCwd?: string
   project?: string
   modified?: string
   uiState?: AgentUiState & {
-    /** Images to put in the composer, sent one time, for example after a fork. */
     editorImages?: Array<{ mimeType: string; data: string }>
   }
 }

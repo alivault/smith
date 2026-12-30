@@ -19,22 +19,13 @@ import type { AgentState } from "@/lib/smith"
 import { machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/**
- * One image gallery for each conversation view. Every image in the chat
- * opens it at itself; the arrows then go through all the images of the
- * loaded conversation. The list of images is built when the gallery
- * opens, from the items the client already has, so a closed gallery costs
- * nothing while the chat streams.
- */
 export type ConversationImageGalleryStore = {
   getState: () => ConversationImageGalleryState | null
   subscribe: (listener: () => void) => () => void
   open: (target: ConversationImageTarget, element?: Element | null) => void
   close: () => void
   setIndex: (index: number) => void
-  /** Build the list again after the items changed. */
   refresh: () => void
-  /** The conversation viewport of the image that opened the gallery. */
   root: () => ParentNode | null
 }
 
@@ -64,8 +55,6 @@ export function createConversationImageGalleryStore(
         set({ entries, index })
         return
       }
-      // The image is not in the items (for example a hidden tool): show it
-      // alone.
       set({
         entries: [{ ...target, kind: "tool", itemKey: "" }],
         index: 0,
@@ -90,12 +79,10 @@ const ConversationImageGalleryContext =
 export const ConversationImageGalleryProvider =
   ConversationImageGalleryContext.Provider
 
-/** The gallery of the conversation, or null outside a conversation view. */
 export function useConversationImageGallery() {
   return React.useContext(ConversationImageGalleryContext)
 }
 
-/** Props for a chat image button that opens the gallery at its image. */
 export function useConversationImageOpener() {
   const gallery = useConversationImageGallery()
   return (target: ConversationImageTarget) => ({
@@ -118,11 +105,6 @@ function findImageElement(root: ParentNode, id: string) {
   )
 }
 
-/**
- * Scroll the chat to an image and flash it. An image in a closed "Worked
- * for …" group, a closed group of steps in it, or a closed tool card is not
- * in the document: open them first.
- */
 async function revealConversationImage(
   root: ParentNode,
   entry: ConversationImageEntry
@@ -160,7 +142,6 @@ async function revealConversationImage(
   )
 }
 
-/** The lightbox of the gallery. It renders nothing while closed. */
 export function ConversationImageGalleryView({
   agentStore,
   store,
@@ -176,8 +157,6 @@ export function ConversationImageGalleryView({
   )
   const isOpen = state !== null
 
-  // While open, new items can bring new images. Build the list again at
-  // most once a frame; the current image stays. Another agent closes it.
   React.useEffect(() => {
     if (!isOpen) return
     let { agentId, headItems, items } = agentStore.state
@@ -202,8 +181,6 @@ export function ConversationImageGalleryView({
     }
   }, [agentStore, isOpen, store])
 
-  // The lightbox loads the images beside the one that shows. Fetch one more
-  // on each side, so a second quick swipe finds its image in the cache.
   React.useEffect(() => {
     if (!state) return
     for (const offset of [2, -2]) {
@@ -231,7 +208,6 @@ export function ConversationImageGalleryView({
   const showInChat = () => {
     const root = store.root() ?? document
     store.close()
-    // After the dialog unmounts and gives the page its scroll back.
     window.requestAnimationFrame(() => {
       void revealConversationImage(root, entry)
     })

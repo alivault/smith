@@ -3,11 +3,6 @@ import { ProjectIcon } from "@/features/smith/project-icon"
 import { projectHue } from "@/features/smith/sidebar-strip-model"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/**
- * The line in the middle of a conversation without messages. It names the
- * project where the agent will work. Its box takes the free space; a box that
- * is too low, as above the keyboard of a phone, stays empty.
- */
 export function NewAgentGreeting({ project }: { project: string }) {
   const machineId = useMachineId()
   const name = formatFolderName(project)
@@ -19,7 +14,6 @@ export function NewAgentGreeting({ project }: { project: string }) {
       <div className="flex size-full flex-col items-center justify-center gap-4 px-4 text-center [@container(max-height:7.5rem)]:hidden">
         {name ? (
           <ProjectIcon
-            // The icon of another project must not stay while the new one loads.
             key={project}
             project={project}
             letterHue={projectHue(machineId, project)}

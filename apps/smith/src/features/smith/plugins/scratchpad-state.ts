@@ -1,5 +1,3 @@
-/** Pure helpers of the Scratchpad section (`scratch.tsx`). */
-
 export type ScratchEntry = {
   id: string
   name: string
@@ -20,10 +18,6 @@ export function scratchEntriesFrom(state: Record<string, unknown> | undefined) {
   return Array.isArray(entries) ? (entries as Array<ScratchEntry>) : []
 }
 
-/**
- * The state without some scratch entries (`ids`), or without all of them, to
- * show a delete at once.
- */
 export function withoutScratchEntries<T extends Record<string, unknown>>(
   state: T,
   ids: ReadonlySet<string> | "all"
@@ -33,13 +27,11 @@ export function withoutScratchEntries<T extends Record<string, unknown>>(
       ? []
       : scratchEntriesFrom(state).filter((entry) => !ids.has(entry.id))
   const next: Record<string, unknown> = { ...state }
-  // The server leaves out an empty scratchpad.
   if (left.length > 0) next.scratchpad = left
   else delete next.scratchpad
   return next as T
 }
 
-/** The text of the confirm dialog of Clear. */
 export function clearScratchDescription(count: number) {
   return count === 1
     ? "This deletes 1 saved output. The agent can no longer read it."

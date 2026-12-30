@@ -55,16 +55,8 @@ import type {
 import type { GitActionResponse } from "@/lib/smith/api"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-// Hide a button label when the git toolbar is narrow. The label stays for
-// screen readers.
-/** Below this width, the action buttons have only icons and numbers. */
 const NARROW_TOOLBAR_PX = 320
 
-/**
- * Whether the element is narrower than `px`. A CSS container query did this
- * before, but Chrome kept the container 0 px high (blank) after a switch back
- * to an agent, when React shows its hidden shell again.
- */
 function useNarrowerThan(px: number) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = React.useState(false)
@@ -73,7 +65,6 @@ function useNarrowerThan(px: number) {
     if (!element) return
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0
-      // A hidden shell measures 0: keep the last value.
       if (width > 0) setNarrow(width < px)
     })
     observer.observe(element)
@@ -82,7 +73,6 @@ function useNarrowerThan(px: number) {
   return [ref, narrow] as const
 }
 
-/** The Changes tab: tell why its data does not load. */
 export function GitChangesErrorToast({
   viewerContextId,
   cwd,
@@ -193,19 +183,16 @@ function GitRepositorySummary({
 const commits = (count: number) =>
   `${count} ${count === 1 ? "commit" : "commits"}`
 
-/** How many commits a button moves; it stays when the label goes. */
 function CommitCount({ value }: { value: number }) {
   return <span className="text-muted-foreground tabular-nums">{value}</span>
 }
 
-/** The branch and what the user can do with it, for Changes and History. */
 export function GitPanelToolbar({
   viewerContextId,
   cwd,
   active,
   canCommit = true,
 }: GitScopedProps & {
-  /** False where the changes do not show. */
   canCommit?: boolean
 }) {
   const machineId = useMachineId()
@@ -319,9 +306,7 @@ export function GitPanelToolbar({
   const showCommitAction = Boolean(
     canCommit && viewerContextId && normalizedCwd && hasChanges
   )
-  // The buttons have the numbers, so they stay while something runs.
   const ready = Boolean(viewerContextId && normalizedCwd)
-  // The remote refuses a normal push of a branch that diverged.
   const showPushAction = ready && ahead > 0 && !diverged
   const showForcePushAction = ready && diverged
   const showPullAction = ready && behind > 0
@@ -334,13 +319,10 @@ export function GitPanelToolbar({
   const narrowLabelClassName = narrow ? "sr-only" : undefined
 
   return (
-    // In a narrow sidebar, the action buttons lose their labels, so they
-    // stay on one row with the branch.
     <div
       ref={toolbarRef}
       className="flex flex-wrap items-center justify-between gap-2"
     >
-      {/* A long branch name gets shorter before the buttons go below it. */}
       <div className="flex min-w-0 flex-1 basis-32 items-center gap-1">
         <GitRepositorySummary
           viewerContextId={viewerContextId}
@@ -350,7 +332,6 @@ export function GitPanelToolbar({
             setBranchDialogOpen(true)
           }}
         />
-        {/* It updates what is known of the branch, so it is next to it. */}
         {showFetchAction ? (
           <TitleTooltip title="Fetch remote changes without merging">
             <Button
@@ -369,7 +350,6 @@ export function GitPanelToolbar({
             </Button>
           </TitleTooltip>
         ) : null}
-        {/* After the button, so the button stays below the pointer. */}
         {gitStatus?.ahead === 0 && gitStatus.behind === 0 ? (
           <CheckIcon
             aria-label="Up to date"
@@ -430,7 +410,6 @@ export function GitPanelToolbar({
                 }}
               >
                 {forcePushing ? <Spinner /> : <ArrowUpIcon />}
-                {/* Always with its label: it must not look like Push. */}
                 <span>Force Push</span> <CommitCount value={ahead} />
               </Button>
             </TitleTooltip>

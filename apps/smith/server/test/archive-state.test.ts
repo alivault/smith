@@ -1,9 +1,3 @@
-/**
- * An open view of an archived agent knows that the agent is archived: the
- * `state_sync` has `archived: true`, and archive and restore publish a new
- * state to the views that show the agent. The agent that made it reads its
- * list of subagents again.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -89,7 +83,6 @@ void test("state_sync shows that an agent is archived", async () => {
     assert.equal("archived" in (await agents.stateSync(id)), false)
 
     const stopWatching = agents.watch(id)
-    /** The `archived` field of the newest published state, after `from`. */
     const publishedArchived = (from: number) =>
       events
         .slice(from)

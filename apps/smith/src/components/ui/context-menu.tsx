@@ -11,7 +11,6 @@ type ContextMenuActions =
 
 let openContextMenu: ContextMenuActions | null = null
 
-/** Close the open context menu, for example when its row starts to move. */
 export function closeContextMenu() {
   openContextMenu?.current?.close()
 }
@@ -53,7 +52,6 @@ function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
   return (
     <ContextMenuPrimitive.Trigger
       data-slot="context-menu-trigger"
-      // The end of the long press that opened the menu is not a tap.
       onClickCapture={(event) => {
         if (!event.currentTarget.hasAttribute("data-popup-open")) return
         event.preventDefault()

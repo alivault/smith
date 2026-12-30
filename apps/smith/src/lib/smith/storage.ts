@@ -8,31 +8,22 @@ import {
   machineStorageKey,
 } from "@/lib/smith/machine"
 
-/** The last known features of each machine (`machine-store.ts`). */
 export const MACHINE_FEATURES_STORAGE_KEY = "smith-machine-features"
 
 export const THEME_STORAGE_KEY = "smith-theme"
 export const THEME_COLOR_MODE_STORAGE_KEY = "smith-theme-color-mode"
 export const APPLIED_THEME_STORAGE_KEY = "smith-applied-theme"
 export const APPLIED_THEME_COLOR_STORAGE_KEY = "smith-applied-theme-color"
-/** The CSS of the applied theme when it is one of the user, for index.html. */
 export const APPLIED_THEME_CSS_STORAGE_KEY = "smith-applied-theme-css"
 export const CUSTOM_THEMES_STORAGE_KEY = "smith-custom-themes"
-// Stored name: do not change.
 export const DRAFT_PROJECT_STORAGE_KEY = "smith-draft-directory"
-// Stored name: do not change.
 export const SIDEBAR_PROJECTS_STORAGE_KEY = "smith-sidebar-directories"
-// Stored name: do not change.
 export const COLLAPSED_PROJECTS_STORAGE_KEY = "smith-collapsed-directories"
-// Stored name: do not change.
 export const PINNED_AGENTS_STORAGE_KEY = "smith-pinned-sessions"
 export const PIN_ORDER_STORAGE_KEY = "smith-pin-order"
-// Stored name: do not change.
 export const RECENT_PROJECTS_STORAGE_KEY = "smith-recent-directories"
 export const RECENT_PROJECTS_LIMIT = 8
-// Stored name: do not change.
 export const AGENT_DONE_SOUND_ENABLED_STORAGE_KEY = "smith-session-done-sound"
-// Stored name: do not change.
 export const AGENT_DONE_DESKTOP_NOTIFICATIONS_ENABLED_STORAGE_KEY =
   "smith-session-done-desktop-notifications"
 export const HIDE_TOOL_BLOCKS_STORAGE_KEY = "smith-hide-tools"
@@ -92,7 +83,6 @@ function assertGlobalKey(key: string) {
   }
 }
 
-/** A global value, the same for every machine. */
 export function safeLocalStorageGetItem(key: string) {
   assertGlobalKey(key)
   try {
@@ -102,7 +92,6 @@ export function safeLocalStorageGetItem(key: string) {
   }
 }
 
-/** A value of one machine (see `machineStorageKey`). */
 export function machineLocalStorageGetItem(machineId: string, key: string) {
   try {
     return window.localStorage.getItem(machineStorageKey(machineId, key))
@@ -115,17 +104,12 @@ let localStorageWriteListener:
   | ((key: string, machineId: string | undefined) => void)
   | undefined
 
-/**
- * Get a call after each successful write, for example to sync a key. The
- * machine is undefined for a global key.
- */
 export function setLocalStorageWriteListener(
   listener: ((key: string, machineId: string | undefined) => void) | undefined
 ) {
   localStorageWriteListener = listener
 }
 
-/** Write a global value, the same for every machine. */
 export function safeLocalStorageSetItem(key: string, value: string) {
   assertGlobalKey(key)
   try {
@@ -137,7 +121,6 @@ export function safeLocalStorageSetItem(key: string, value: string) {
   return true
 }
 
-/** Write a value of one machine (see `machineStorageKey`). */
 export function machineLocalStorageSetItem(
   machineId: string,
   key: string,
@@ -217,7 +200,6 @@ export function normalizeAgentSelectionKeys(value: unknown) {
 export type StoredTerminalTabsState = {
   activeTabId: string | null
   tabs: Array<string>
-  /** Names that the user gave to tabs, by tab ID. */
   names?: Record<string, string>
 }
 
@@ -276,7 +258,6 @@ function loadStoredTerminalTabs(machineId: string) {
   }
 }
 
-/** The time of the last focus request of each job that this device showed. */
 function loadSeenJobFocus(machineId: string): Record<string, number> {
   try {
     const value = JSON.parse(
@@ -290,7 +271,6 @@ function loadSeenJobFocus(machineId: string): Record<string, number> {
   }
 }
 
-/** Whether this device showed a job's focus request of time `at`. */
 export function jobFocusSeen(machineId: string, jobId: string, at: number) {
   return (loadSeenJobFocus(machineId)[jobId] ?? 0) >= at
 }
@@ -302,7 +282,6 @@ export function rememberJobFocusSeen(
 ) {
   const seen = loadSeenJobFocus(machineId)
   seen[jobId] = at
-  // Keep the newest entries only.
   const kept = Object.entries(seen)
     .sort((left, right) => right[1] - left[1])
     .slice(0, 50)
@@ -345,7 +324,6 @@ export function rememberStoredTerminalTabs(
 }
 
 export function promptDraftKey(target: PromptDraftTarget = {}) {
-  // Stored name: do not change.
   if (target.agentId) return `session:${target.agentId}`
   if (target.agentFile) return `file:${target.agentFile}`
   return `draft:${target.cwd?.trim() || "default"}`
@@ -358,8 +336,6 @@ export function promptDraftKeyMatchesOwner(
   if (!ownerKey) return false
   if (draftKey === ownerKey) return true
 
-  // During optimistic new-agent startup, the client may not know the server's
-  // resolved cwd yet and uses the default draft owner key until state sync lands.
   return ownerKey === promptDraftKey() && draftKey.startsWith("draft:")
 }
 
@@ -440,7 +416,6 @@ export function readStoredPinnedAgentKeys(machineId: string) {
   }
 }
 
-/** The order of the pins of all machines; only the hub's machine has it. */
 export function readStoredPinOrder(machineId: string): Array<string> {
   try {
     const raw = machineLocalStorageGetItem(machineId, PIN_ORDER_STORAGE_KEY)
@@ -513,13 +488,10 @@ export function readStoredHideToolBlocks() {
 }
 
 export function readStoredCenterMessages() {
-  // On by default. Only a stored "0" turns it off.
   return safeLocalStorageGetItem(CENTER_MESSAGES_STORAGE_KEY) !== "0"
 }
 
 export function readStoredAutoScrollEnabled() {
-  // Off by default, as in the shadcn MessageScroller: a new turn pins to the
-  // top and the reply grows past the bottom without moving the view.
   return safeLocalStorageGetItem(AUTO_SCROLL_ENABLED_STORAGE_KEY) === "1"
 }
 

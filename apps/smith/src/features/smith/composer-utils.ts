@@ -140,7 +140,6 @@ export function formatComposerFileLineCommentReference(
     : `${comment.path}:L${comment.startLine}`
 }
 
-/** Where a comment is, short: the file name and the lines. */
 export function composerLineCommentPlace(comment: ComposerLineComment) {
   const file = comment.path.split("/").at(-1) || comment.path
   if (!isComposerFileLineComment(comment))
@@ -163,11 +162,9 @@ export function formatComposerLineCommentReference(
     : formatComposerDiffLineCommentReference(comment)
 }
 
-/** The most lines and characters of code that a file comment sends. */
 export const FILE_COMMENT_SNIPPET_MAX_LINES = 20
 export const FILE_COMMENT_SNIPPET_MAX_CHARS = 2000
 
-/** The code of a file comment: the lines, shortened to the limits. */
 export function fileLineCommentSnippet(lines: Array<string>) {
   const kept: Array<string> = []
   let chars = 0
@@ -248,7 +245,6 @@ const COMMENTS_START = /(?:^|\n\n)(?=(?:Diff|File) comments:\n- )/g
 const FILE_COMMENT_LINE = /^- (.+?):L(\d+)(?:-L(\d+))?: (.*)$/
 const DIFF_COMMENT_LINE = /^- (.+?):L(\d+) \((old|new)\) in ([^:]+): (.*)$/
 
-/** The code of a file comment, when it ends the lines, and the text before. */
 function splitCommentSnippet(lines: Array<string>) {
   const fence = lines.at(-1)?.match(/^ {2}(`{3,})$/)?.[1]
   const start = fence
@@ -307,11 +303,6 @@ function parseComments(block: string): Array<ComposerLineComment> {
     .map((comment, index) => ({ ...comment, id: `${index}` }))
 }
 
-/**
- * The text and the comments of a sent message: `buildComposerPromptMessage`
- * the other way round, because the transcript keeps only the text. A text
- * that does not give exactly the same message again has no comments.
- */
 export function parseComposerPromptMessage(message: string): {
   text: string
   lineComments: Array<ComposerLineComment>

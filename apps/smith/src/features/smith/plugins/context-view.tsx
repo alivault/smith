@@ -1,4 +1,3 @@
-/** The view of the Context tab (see `context.tsx`). */
 import * as React from "react"
 import { ChevronRightIcon, Settings2Icon } from "lucide-react"
 
@@ -35,7 +34,6 @@ import { displayFilePath, fileTabPath } from "@/lib/smith/file-paths"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-/** The list of compactions starts with this many. */
 const COMPACTIONS = 5
 const ROW_CLASS =
   "-mx-2 flex h-8 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none pointer-coarse:h-10"
@@ -43,9 +41,7 @@ const DETAIL_CLASS = cn(ROW_CLASS, "h-7 pr-7.5 pl-6 text-[13px]")
 const BUTTON_CLASS =
   "hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
 
-/** What the rows of the parts open. */
 type OpenActions = {
-  /** The folder of the agent: a file in it has its path from there. */
   cwd: string
   onOpenFile: (path: string) => void
   onShowEntry: (entryId: string) => void
@@ -63,7 +59,6 @@ export function ContextTab({
   return <DraftContextPanel cwd={cwd} {...props} />
 }
 
-/** What a new agent starts with, before its first prompt. */
 function DraftContextPanel({
   active,
   cwd,
@@ -76,7 +71,6 @@ function DraftContextPanel({
 > &
   Pick<OpenActions, "onOpenFile">) {
   const [promptText, setPromptText] = React.useState<PromptText>()
-  // The profile of the draft, as the menu of the composer sets it.
   const profile = useProfiles(viewerContextId, undefined, active).data?.current
   const draft = profile
     ? { cwd, profile, ...(draftModel ? { model: draftModel } : {}) }
@@ -127,7 +121,6 @@ function DraftContextPanel({
   )
 }
 
-/** The header with the settings, and what shows until the data is there. */
 function PanelFrame({
   children,
   error,
@@ -309,7 +302,6 @@ function Section({
   )
 }
 
-/** The bar and its parts; the pointer on one marks the other. */
 function PartsList({
   report,
   ...actions
@@ -353,10 +345,8 @@ function PartRow({
 }) {
   const [open, setOpen] = React.useState(false)
   const { color, label } = CONTEXT_PARTS[part.id]
-  // One detail that is the whole part says nothing new: its row opens it.
   const only = part.details.length === 1 ? part.details[0].entryId : undefined
   const markPart = () => onMark({ id: part.id })
-  // Where each line starts in the part.
   const starts: Array<number> = []
   let start = 0
   for (const { tokens } of part.details) {
@@ -435,7 +425,6 @@ function DetailRow({
   onShowEntry,
   onShowPrompt,
 }: OpenActions & { detail: ContextDetail }) {
-  // A context file, such as AGENTS.md.
   const file = /^(?:\/|[A-Z]:\\)/.test(label) ? label : undefined
   const open = entryId
     ? () => onShowEntry(entryId)
@@ -444,11 +433,7 @@ function DetailRow({
       : section
         ? () => onShowPrompt({ title: label, section })
         : undefined
-  const className = cn(
-    DETAIL_CLASS,
-    // Only a row that opens something needs the height of a finger.
-    !open && "pointer-coarse:h-7"
-  )
+  const className = cn(DETAIL_CLASS, !open && "pointer-coarse:h-7")
   const content = (
     <>
       <span className="min-w-0 truncate">

@@ -44,11 +44,6 @@ import {
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { cn } from "@/lib/utils"
 
-/**
- * The context ring of the composer, with the 5h and weekly usage rings when
- * the provider tells them. Its menu shows the usage details. It is not shown
- * when the agent has no usage yet.
- */
 export const ComposerContextUsage = React.memo(function ComposerContextUsage({
   activeAgentId,
   agentStore,
@@ -96,8 +91,6 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
   return (
     <DropdownMenu
       onOpenChange={(open) => {
-        // The session and weekly usage change with each request, so the
-        // menu gets them again when it opens.
         if (open)
           void queryClient.invalidateQueries({
             queryKey: smithQueryKeys.providerUsageAll(),
@@ -110,8 +103,6 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
             ? "Context usage"
             : `${view.displayPercent} of the context used`
         }
-        // The labeled bars say the same, so the tooltip shows only for the
-        // merged rings and for the bars with one-letter labels.
         openWhen={() => fit !== "labeled"}
       >
         <DropdownMenuTrigger
@@ -121,8 +112,6 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
               variant="ghost"
               size="xs"
               ref={triggerRef}
-              // Labeled bars when they fit in the row below the
-              // composer (also on a phone), merged rings when they do not.
               className={cn(
                 "relative h-7 shrink-0 cursor-pointer",
                 barsFit ? "px-2" : "px-0"
@@ -134,8 +123,6 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
           {barsFit ? null : (
             <ContextUsageRings view={view} className="size-7" />
           )}
-          {/* Both always rendered, so their widths can be measured; out of
-              the layout and invisible while not chosen. */}
           <ContextUsageBars
             ref={barsRef}
             view={view}
@@ -193,7 +180,6 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
   )
 })
 
-/** What fills the context: the rows of the Context tab, without their lists. */
 function ContextReportDetails({
   agentId,
   view,
@@ -246,8 +232,7 @@ function ContextReportDetails({
               </span>
             </div>
           ))
-        : // The usual number of rows, so the menu keeps its height.
-          Array.from({ length: 7 }, (_, index) => (
+        : Array.from({ length: 7 }, (_, index) => (
             <div key={index} className="h-6" />
           ))}
     </div>
@@ -256,12 +241,6 @@ function ContextReportDetails({
 
 const MEASURE_ONLY = "invisible absolute top-0 left-0 flex"
 
-/**
- * How the usage fits in the row of the composer controls: bars
- * with word labels, bars with one-letter labels, or merged rings. It compares the
- * row width less the other controls with the natural widths of the two
- * bar forms (plus the trigger padding).
- */
 function useUsageBarsFit(
   triggerRef: React.RefObject<HTMLButtonElement | null>,
   labeledRef: React.RefObject<HTMLSpanElement | null>,
@@ -284,8 +263,6 @@ function useUsageBarsFit(
       let count = 0
       for (const child of Array.from(row.children)) {
         if (child === trigger || !(child instanceof HTMLElement)) continue
-        // The natural width: a control that the bars squeeze is narrower
-        // than its text, and its text then runs under the bars.
         others += Math.max(
           child.getBoundingClientRect().width,
           child.scrollWidth
@@ -298,7 +275,6 @@ function useUsageBarsFit(
         (parseFloat(style.paddingRight) || 0) -
         others -
         gap * count
-      // 16 px: the trigger's padding when it shows bars.
       setFit(
         labeled.scrollWidth + 16 <= available
           ? "labeled"
@@ -312,10 +288,8 @@ function useUsageBarsFit(
     observer.observe(row)
     observer.observe(labeled)
     observer.observe(compact)
-    // The other controls change width too: a new model or reasoning label.
     for (const child of Array.from(row.children))
       if (child !== trigger) observer.observe(child)
-    // Labels measured before the web font loads are too narrow.
     void document.fonts?.ready.then(measure)
     return () => observer.disconnect()
   }, [triggerRef, labeledRef, compactRef, ringCount])

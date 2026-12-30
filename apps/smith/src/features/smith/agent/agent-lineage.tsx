@@ -8,7 +8,6 @@ import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 type AgentInfo = {
   parent?: { id: string; title: string }
   worktree?: { path: string; branch: string }
-  /** The Linear issue that the agent works on. */
   linearIssue?: { id: string; identifier: string; title: string; url: string }
 }
 
@@ -17,7 +16,6 @@ export function useAgentInfo(viewerContextId: string, agentId?: string) {
   return query.data?.agent as AgentInfo | undefined
 }
 
-/** Goes up to the parent agent, left of both lines of the agent header. */
 export function ParentAgentButton({
   parent,
 }: {

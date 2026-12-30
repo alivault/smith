@@ -360,7 +360,6 @@ type UseAppShellAgentMutationsOptions = {
   optimisticallyClearActiveDeletedAgent?: (
     targetPath: string
   ) => (() => void) | undefined
-  /** Open an agent again after Undo restored it. */
   reopenAgent?: (agentId: string, agentPath: string) => void
   setSelectedSidebarAgentKeys: React.Dispatch<
     React.SetStateAction<Array<string>>
@@ -411,7 +410,6 @@ export function useAppShellAgentMutations({
     if (!choice) return
     const requestId = ++modelRequestIdRef.current
     const targetAgent = agentStateRef.current
-    // The picker stays open, so show the choice at once.
     const previousModel = targetAgent.model
     const nextModel = targetAgent.availableModels.find(
       (model) => modelKey(model) === value
@@ -453,8 +451,6 @@ export function useAppShellAgentMutations({
     const currentState = agentStateRef.current
     if (!sameAgentMutationTarget(targetAgent, currentState)) return
 
-    // A fresh draft's SSE connection may predate its Pi runtime/agent ID.
-    // Publish the acknowledged model even if that scoped event is missed.
     setAgentState({
       ...currentState,
       model: response.model ?? currentState.model,
@@ -465,7 +461,6 @@ export function useAppShellAgentMutations({
     })
   }
 
-  /** Reads the models again; `force` also asks the providers. */
   const refreshModels = async (force: boolean) => {
     const { availableModels } = agentStateRef.current
     const settled = await settle(
@@ -482,12 +477,10 @@ export function useAppShellAgentMutations({
       )
     )
     if (!settled.ok) {
-      // Older machines can still use the last synced catalog.
       if (force) toast.error("Could not refresh models")
       return
     }
     const result = settled.value
-    // A live sync may already have supplied a newer list during the request.
     const currentState = agentStateRef.current
     if (
       currentState.availableModels === availableModels &&
@@ -609,7 +602,6 @@ export function useAppShellAgentMutations({
     const nextLevel =
       levels[(safeIndex + direction + levels.length) % levels.length] ||
       levels[0]
-    // The level is not on the screen, so say what it is now.
     toast(`Effort: ${thinkingLabel(nextLevel)}`, {
       id: "reasoning-level",
       duration: 1500,
@@ -650,8 +642,6 @@ export function useAppShellAgentMutations({
   const runCompact = async () => {
     if (!viewerContextId) return
     setCompactWorkingState(true)
-    // The request returns when compaction ends, so the working state shows
-    // for the whole compaction.
     const settled = await settle(
       fetchJson<{ compacted?: boolean }>(
         buildRequestUrl("/api/slash-command", {
@@ -1001,7 +991,6 @@ export function useAppShellAgentMutations({
       setSidebarAgentSelectionAnchor((current) =>
         current === previousKey ? nextKey : current
       )
-      // Its pin keeps its place.
       pinOrderStore().change((order) =>
         replaceAgentKey(
           order,
@@ -1066,10 +1055,6 @@ export function useAppShellAgentMutations({
     },
   })
 
-  /**
-   * Undo an archive. `reopen` is the agent that was open: it opens again
-   * when no other agent was opened since.
-   */
   const restoreAgents = async (
     targets: Array<AgentListEntry>,
     reopen?: { agentId: string; agentPath: string }

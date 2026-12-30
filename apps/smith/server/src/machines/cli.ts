@@ -1,20 +1,3 @@
-/**
- * `smith machine …`: add and manage the SSH machines of a hub.
- *
- *   machine add <target> [--label L] [--data-dir D] [--yes]
- *   machine list [--json]
- *   machine status [<id-or-label>] [--json]
- *   machine reconnect <id-or-label>
- *   machine rename <id-or-label> --label L   (`local` is this hub; an empty
- *                                            label resets it)
- *   machine enable|disable|remove <id-or-label>
- *   machine update [<id-or-label> | --all] [--version V | --latest]
- *
- * `add` and `reconnect` run in a terminal, so SSH can ask for a password or
- * a host-key approval. Only `add` installs Smith, and only after the user
- * says yes. A running hub reads `machines.json` again within one second.
- * The web dialog runs the same setup (`setup.ts`) without a terminal.
- */
 import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline/promises"
 
@@ -117,10 +100,6 @@ function stringOption(options: Options, key: string) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
 
-/**
- * A request to the running hub, if any: its address from `server.json`.
- * Undefined when no hub answers.
- */
 async function hubCall(
   paths: ServerPaths,
   method: string,
@@ -162,7 +141,6 @@ async function hubCall(
   }
 }
 
-/** The answer of the running hub, if any and if it is good. */
 async function hubRequest(paths: ServerPaths, method: string, path: string) {
   const result = await hubCall(paths, method, path)
   return result?.ok ? result.data : undefined
@@ -188,11 +166,6 @@ type SetupOptions = {
   assumeYes: boolean
 }
 
-/**
- * Connect in the terminal, find node and smith, start Smith if it does
- * not run, and check its manifest. Install and update only for `add`.
- * SSH asks for passwords and host keys itself (`interactive`).
- */
 async function setup(
   profile: MachineProfile,
   paths: ServerPaths,
@@ -228,7 +201,6 @@ async function setup(
     )
   } finally {
     process.off("SIGINT", interrupt)
-    // Keep the SSH master: the hub uses it without asking again.
     await transport.close()
   }
 }
@@ -250,7 +222,6 @@ function printMachines(machines: MachineInfo[]) {
   }
 }
 
-/** The profiles, with live states from the hub when it runs. */
 async function machineStates(paths: ServerPaths): Promise<MachineInfo[]> {
   const profiles = readProfiles(paths.machinesFile)
   const live = (await hubRequest(paths, "GET", "/api/machines")) as
@@ -278,7 +249,6 @@ async function machineStates(paths: ServerPaths): Promise<MachineInfo[]> {
   })
 }
 
-/** The request of `smith machine update …` (the words after `machine`). */
 export function updateRequestFromArgs(argv: string[]): UpdateRequest {
   const { positional, options } = parse(argv)
   const names = positional.slice(1)
@@ -313,10 +283,6 @@ function describeStep(step: UpdateStep) {
         : "waiting until it is back…"
 }
 
-/**
- * Print the plan, then each step and result, until all updates end.
- * Returns whether all updates worked.
- */
 async function followUpdates(
   plan: UpdatePlan[],
   read: () => Promise<Map<string, MachineUpdateStatus> | undefined>
@@ -342,7 +308,6 @@ async function followUpdates(
       })
   )
   let failed = false
-  // The hub ends each update in about 15 minutes at most.
   const deadline = Date.now() + 20 * 60_000
   while (running.size) {
     if (Date.now() > deadline) {
@@ -376,7 +341,6 @@ async function followUpdates(
   return !failed
 }
 
-/** A machine for updates without a running hub: SSH only. */
 class SshOnlyMachine implements UpdatableMachine {
   readonly #profile: MachineProfile
   readonly #paths: ServerPaths
@@ -410,7 +374,6 @@ class SshOnlyMachine implements UpdatableMachine {
     return this.#info
   }
 
-  /** Read the version that runs there now. */
   async probe() {
     if (!this.#profile.enabled) return
     try {
@@ -429,9 +392,7 @@ class SshOnlyMachine implements UpdatableMachine {
         signal
       )
       if (status) this.#info = { ...this.#info, version: status.version }
-    } catch {
-      // The update tells what is wrong.
-    }
+    } catch {}
   }
 
   request(): Promise<unknown> {
@@ -466,7 +427,6 @@ class SshOnlyMachine implements UpdatableMachine {
   }
 }
 
-/** `smith machine update`: through the running hub, or else over SSH. */
 async function updateCommand(argv: string[], paths: ServerPaths) {
   const request = updateRequestFromArgs(argv)
   const started = await hubCall(paths, "POST", "/api/machines/update", {
@@ -496,7 +456,6 @@ async function updateCommand(argv: string[], paths: ServerPaths) {
     if (!ok) process.exitCode = 1
     return
   }
-  // No hub runs: update over SSH from here.
   log("The hub is not running. Updating over SSH from here.")
   const profiles = readProfiles(paths.machinesFile)
   const byId = new Map(
@@ -509,7 +468,6 @@ async function updateCommand(argv: string[], paths: ServerPaths) {
     list: () => [...byId.values()].map((machine) => machine.info()),
     get: (id) => byId.get(id),
   }
-  // Plan first, so that unknown names fail before any SSH work.
   const updater = new MachineUpdater(host, {
     hubVersion: VERSION,
     timing: { reconnectMs: 0 },
@@ -529,14 +487,12 @@ async function updateCommand(argv: string[], paths: ServerPaths) {
     return statuses
   })
   await done
-  // Keep the SSH masters: a hub uses them without asking again.
   await Promise.all(
     [...byId.values()].map((machine) => machine.transport.close())
   )
   if (!ok) process.exitCode = 1
 }
 
-/** Whether `name` is the hub: `local`, or its label when no profile has it. */
 function isHub(paths: ServerPaths, list: MachineProfile[], name: string) {
   if (name === LOCAL_MACHINE_ID) return true
   if (findProfile(list, name)) return false
@@ -546,10 +502,6 @@ function isHub(paths: ServerPaths, list: MachineProfile[], name: string) {
   )
 }
 
-/**
- * `smith machine rename local --label L`: through the running hub, so that
- * open pages show the label at once; else in `hub.json` directly.
- */
 async function renameHub(paths: ServerPaths, options: Options) {
   const raw = options.get("label")
   const reset = options.get("reset") === true
@@ -629,7 +581,6 @@ export async function machineCommand(argv: string[], hubDir: string) {
         install: true,
         assumeYes: options.get("yes") === true,
       })
-      // Read again: the file can have changed while setup ran.
       const latest = profiles()
       writeProfiles(paths.machinesFile, [...latest, profile])
       log(

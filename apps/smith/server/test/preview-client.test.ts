@@ -13,7 +13,6 @@ import {
 import { PREVIEW_REVERSE_FEATURE } from "../src/services/preview-reverse.ts"
 import { clientIp } from "../src/services/same-device.ts"
 
-/** `tailscale whois --json 100.101.102.103`, shortened. */
 const WHOIS = JSON.stringify({
   Node: {
     ID: 123,
@@ -37,7 +36,6 @@ void test("parseWhois reads the names and tailnet IPs", () => {
   })
   assert.equal(parseWhois("not json"), undefined)
   assert.equal(parseWhois("{}"), undefined)
-  // Without ComputedName: the first label of the MagicDNS name.
   assert.equal(
     parseWhois(JSON.stringify({ Node: { Name: "oasis.tail1.ts.net." } }))?.name,
     "oasis"
@@ -62,7 +60,6 @@ function facts(
 void test("matchMachine finds the machine of the browser's device", () => {
   const ip = "100.101.102.103"
   const oasis = facts("m_oasis", "ali@oasis")
-  // The machine's own addresses.
   assert.equal(
     matchMachine(ip, undefined, [
       oasis,
@@ -70,7 +67,6 @@ void test("matchMachine finds the machine of the browser's device", () => {
     ])?.id,
     "m_air"
   )
-  // The MagicDNS name, short or full, as the SSH target.
   assert.equal(
     matchMachine(ip, DEVICE, [oasis, facts("m_air", "ali@macbook-air")])?.id,
     "m_air"
@@ -82,12 +78,10 @@ void test("matchMachine finds the machine of the browser's device", () => {
     ])?.id,
     "m_air"
   )
-  // A tailnet IP as the target.
   assert.equal(
     matchMachine(ip, DEVICE, [facts("m_air", "ali@fd7a:115c:a1e0::abcd")])?.id,
     "m_air"
   )
-  // The addresses of the target's host (no Tailscale: a LAN address).
   assert.equal(
     matchMachine("192.168.1.20", undefined, [
       oasis,
@@ -95,14 +89,12 @@ void test("matchMachine finds the machine of the browser's device", () => {
     ])?.id,
     "m_air"
   )
-  // The machine's OS host name.
   assert.equal(
     matchMachine(ip, DEVICE, [
       facts("m_air", "ali@some-alias", { hostname: "Alis-MacBook-Air.local" }),
     ])?.id,
     "m_air"
   )
-  // No match.
   assert.equal(matchMachine(ip, DEVICE, [oasis]), undefined)
   assert.equal(matchMachine("10.0.0.9", undefined, [oasis]), undefined)
 })
@@ -115,7 +107,6 @@ void test("clientIp reads the peer, or the Tailscale Serve client", () => {
     "tailscale-user-login": "ali@github",
   }
   assert.equal(clientIp("127.0.0.1", serve), "100.101.102.103")
-  // Only a loopback proxy may name the client.
   assert.equal(clientIp("100.9.9.9", serve), "100.9.9.9")
 })
 
@@ -192,7 +183,6 @@ void test("PreviewClients finds the machine, a candidate, or the hub, and caches
     machineId: "local",
     machineLabel: "hub-mac",
   })
-  // Over Tailscale Serve: the forwarded client.
   assert.deepEqual(
     await clients.find(
       request("127.0.0.1", { "x-forwarded-for": "100.101.102.103" })
@@ -201,17 +191,14 @@ void test("PreviewClients finds the machine, a candidate, or the hub, and caches
   )
   assert.equal(whoisCalls, 1)
   assert.equal(infoCalls, 2)
-  // Cached for a minute.
   await clients.find(request("100.101.102.103"))
   assert.equal(whoisCalls, 1)
   clock += 61_000
   await clients.find(request("100.101.102.103"))
   assert.equal(whoisCalls, 2)
   assert.equal(infoCalls, 2)
-  // A tailnet device that is not a machine: a candidate.
   assert.deepEqual(await clients.find(request("100.70.0.4")), {
     candidate: { host: "ipad", user: "ali" },
   })
-  // Not on the tailnet, and no machine: nothing.
   assert.deepEqual(await clients.find(request("192.168.1.77")), {})
 })

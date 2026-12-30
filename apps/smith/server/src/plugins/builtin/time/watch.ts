@@ -1,14 +1,3 @@
-/**
- * The `watch` extension: a durable poll for a condition.
- *
- * A watch is a background task owned by the conversation. It checks a
- * command, a URL, a file, or the CI checks of a pull request at an interval,
- * and sends its message to the agent when the condition is true, or when it
- * times out. The message has the output of the last check. Each check is a
- * checkpoint, so a watch continues after a server restart.
- *
- * The `smith.timers` document (`timers.ts`) lists the watches.
- */
 import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import { isAbsolute, resolve } from "node:path"
@@ -51,18 +40,9 @@ export type WatchCheck = {
   command?: string
   url?: string
   path?: string
-  /** Pull request number, URL, or branch, for `pr_checks`; absent uses the current branch. */
   pr?: string
-  /**
-   * When the watch fires. command: success (exit 0; default), failure,
-   * match, change. url: status (default 200), match, change. file: exists
-   * (default), missing, change, match. pr_checks: done (default), success,
-   * failure. A pattern without until means match.
-   */
   until?: string
-  /** A regular expression for `match`. */
   pattern?: string
-  /** url: the HTTP status for `status`. */
   status?: number
 }
 
@@ -80,7 +60,6 @@ type WatchCheckpoint =
       phase: "check"
       nextAt: number
       attempt: number
-      /** The first fingerprint, for `change`. */
       baseline?: string
     }
   | {
@@ -105,7 +84,6 @@ const UNTIL: Record<WatchKind, readonly string[]> = {
   pr_checks: ["done", "success", "failure"],
 }
 
-/** The condition of a check, with its default. */
 export function untilOf(check: WatchCheck) {
   if (check.until) return check.until
   if (check.pattern && check.kind !== "pr_checks") return "match"
@@ -116,7 +94,6 @@ function fingerprint(text: string) {
   return createHash("sha256").update(text).digest("hex").slice(0, 16)
 }
 
-/** Run one check. `baseline` is the first fingerprint, for `change`. */
 export async function runCheck(
   check: WatchCheck,
   cwd: string,
@@ -274,7 +251,6 @@ export function describeCheck(check: WatchCheck) {
   }
 }
 
-/** The message that a watch sends when it fires or times out. */
 export function watchMessage(
   id: string,
   input: Pick<WatchInput, "message" | "label" | "check">,
@@ -391,7 +367,6 @@ function createWatchTask(host: TimeHost) {
   })
 }
 
-/** One CI check of a pull request, from `gh pr checks --json`. */
 export type CheckRun = {
   name: string
   state: string
@@ -537,7 +512,6 @@ export function createWatchExtension(
         Math.max(intervalMs, timeoutArg || DEFAULT_TIMEOUT_MS)
       )
       const cwd = await cwdOf(api, context)
-      // A command watch runs a shell command: the same limits as bash.
       if (check.kind === "command" && check.command) {
         const denied = await host.actionDenied(
           api.conversationId,

@@ -1,7 +1,3 @@
-/**
- * The Smith server: the durable runtime, the API, the web client, and the
- * terminal WebSocket, on one HTTP port.
- */
 import { statSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import { homedir, hostname } from "node:os"
@@ -121,41 +117,25 @@ export type SmithServer = {
   readonly agents: Agents
   readonly machines: MachineManager
   port(): number
-  /** Stop taking new work, wait for turns to finish (up to `timeoutMs`), and close. */
   shutdown(options?: {
     drain?: boolean
     timeoutMs?: number
-    /** The server starts again: tell the pages before it closes. */
     restart?: boolean
   }): Promise<void>
-  /** Stop the wait of a draining shutdown: close now. */
   hurry(): void
 }
 
-/** How long a restart waits for its `server_restarting` event to leave. */
 const RESTART_EVENT_FLUSH_MS = 50
 
 export async function startServer(options: {
   paths: ServerPaths
   host: string
   port: number
-  /** `smith-server stop` asked this server to drain and stop. */
   onShutdownRequest?: () => void
-  /**
-   * A client asked for a restart: stop at once (without a wait for active
-   * turns), and start again. Without it, the server cannot restart itself.
-   */
   onRestartRequest?: () => void
-  /** The transport to remote machines; tests use a fake. */
   machineTransport?: TransportFactory
-  /** The transport of machine setups from the web; tests use a fake. */
   setupTransport?: (profile: MachineProfile) => SetupTransport
-  /** The command that starts the Smith CLI (node and its script). */
   launcher?: string[]
-  /**
-   * Run terminals and jobs in the pty-host (at this script), so they
-   * survive a restart. Without it, they run in this process.
-   */
   ptyHost?: { script: string }
 }): Promise<SmithServer> {
   const security = new Security(options.host)
@@ -169,8 +149,6 @@ export async function startServer(options: {
     viewers,
     new PartTimesStore(join(options.paths.dataDir, "part-times"))
   )
-  // Find the login shell's PATH for the user's commands now, not at the
-  // first command (see child-env.ts).
   void loginPath()
   const terminals = new Terminals({
     dataDir: options.paths.dataDir,
@@ -186,7 +164,6 @@ export async function startServer(options: {
       : {}),
   })
   if (options.ptyHost) {
-    // Find the terminals and jobs that ran on while the server was down.
     const kept = await terminals.start().catch((error: unknown) => {
       terminals.useLocalBackend(
         error instanceof Error ? error.message : String(error)
@@ -195,10 +172,7 @@ export async function startServer(options: {
     })
     if (kept) console.log(`[smith] the pty-host kept ${kept} terminal(s)`)
   }
-  // Whether the user works in Smith on a computer: then the page shows its
-  // own notice, and the hub sends no push.
   const presence = new Presence()
-  // SMITH_APNS_ORIGIN sends APNs to a local fake server, for tests.
   const apnsOrigin = process.env.SMITH_APNS_ORIGIN?.trim()
   const notifier = new Notifier(
     options.paths.dataDir,
@@ -226,10 +200,7 @@ export async function startServer(options: {
     options.paths.dataDir,
     () => runtime.settings.data.browserHeadless
   )
-  // Tabs of the user's own Chrome, for this machine's agents
-  // (services/user-tab.ts).
   const userTabs = new UserTabs()
-  // The hub's own label (machines/local-label.ts); the user can rename it.
   const localLabel = await LocalMachineLabel.load(options.paths.dataDir)
   const label = () => localLabel.label()
   const machines = new MachineManager({
@@ -239,7 +210,6 @@ export async function startServer(options: {
       ? { transport: options.machineTransport }
       : {}),
   })
-  // `smith machine add` and `reconnect` from the web (setup-jobs.ts).
   const setups = new SetupJobs({
     machinesFile: options.paths.machinesFile,
     machinesDir: options.paths.machinesDir,
@@ -254,7 +224,6 @@ export async function startServer(options: {
     launcher: options.launcher ?? currentLauncher(),
     ...(options.setupTransport ? { transport: options.setupTransport } : {}),
   })
-  // Notifications for agent events, of this hub and of remote machines.
   const eventNotices = eventNotifications({
     notifier,
     settings: () => runtime.settings.data,
@@ -267,13 +236,11 @@ export async function startServer(options: {
   const agentLink = eventNotices.agentLink
   hub.subscribe((event) => eventNotices.fromEvent(event.payload))
   machines.onRemoteEvent(eventNotices.fromRemote)
-  // Search across agents; the index fills in the background.
   const searchIndex = new SearchIndex(
     options.paths.searchIndex,
     options.paths.database
   )
   const search = new AgentSearch(searchIndex, agents)
-  // The sidebar operations of the `sidebar` tool and `smith project`.
   const sidebarAgents = (): SidebarAgentInfo[] =>
     agents.list({}).map((agent) => ({
       id: agent.id,
@@ -325,8 +292,6 @@ export async function startServer(options: {
   })
   await agents.load()
   await host.started()
-  // Without an active Jobs plugin nothing can adopt the job ptys that the
-  // pty-host kept: end them instead of leaving invisible work running.
   if (!runtime.plugins.service("jobs")) {
     const dropped = terminals.dropUnadoptedJobs()
     if (dropped)
@@ -413,17 +378,12 @@ export async function startServer(options: {
   addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
   addThemeRoutes(router, themes)
-  // Linear: Smith as an app user of the user's workspace
-  // (services/linear-routes.ts).
   const linear = new LinearIntegration({
     file: join(options.paths.dataDir, "linear.json"),
     backendFor: machineBackends(ops, machines),
     publicUrl: () => runtime.settings.data.publicUrl,
   })
   addLinearRoutes(router, linear)
-  // Linear agent sessions: a webhook listener on its own port (Tailscale
-  // Funnel makes only it public), and the bridge to agents
-  // (services/linear-sessions.ts).
   const linearSessions = new LinearSessions({
     file: join(options.paths.dataDir, "linear-sessions.json"),
     service: linear.service,
@@ -443,7 +403,6 @@ export async function startServer(options: {
   linear.webhookStatus = () =>
     linear.store.data.webhookSecret ? linearWebhook.status() : undefined
   linear.onWebhookSettings = listenForLinear
-  // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
     join(options.paths.dataDir, "localhost-forward.json")
   )
@@ -459,14 +418,11 @@ export async function startServer(options: {
     localhostForward,
     sidebar,
     themes,
-    // Made below, before the first request.
     previewForwards: {
       subscribe: (listener: () => void) => forwardsStatus.subscribe(listener),
     },
   })
   const proxy = new MachineProxy(machines)
-  // Previews of dev servers in the Browser tab (services/preview-proxy.ts).
-  // Over Tailscale HTTPS, each listener also gets a Tailscale Serve entry.
   const previews = new PreviewProxy(
     options.host,
     machines,
@@ -475,8 +431,6 @@ export async function startServer(options: {
       join(options.paths.dataDir, "preview-tailscale-serve.json")
     )
   )
-  // The dev servers that agents announced, and the tunnels of
-  // `smith forward` to them (services/preview-tunnel.ts).
   const previewServers = new PreviewServers(
     join(options.paths.dataDir, "preview-servers.json")
   )
@@ -489,22 +443,15 @@ export async function startServer(options: {
     servers: previewServers,
     localLabel: label,
   })
-  // A machine route: the hub asks each machine for its dev servers.
   router.get("/api/preview/servers", async () => ({
     ok: true,
     servers: await previewServers.list(),
   }))
-  // A hub route: the dev servers of all machines, for `smith forward`.
   router.get("/api/preview/forward", async () => ({
     ok: true,
     ...(await tunnels.forwardable()),
   }))
-  // Whether the browser runs on this machine (services/same-device.ts). Then
-  // it can load the previews of this machine from http://localhost.
   const sameDevice = new SameDevice()
-  // The machine that the browser runs on (services/preview-client.ts), and
-  // the forwards of dev servers to localhost there
-  // (services/preview-reverse.ts).
   const previewClients = new PreviewClients({
     sameDevice,
     machines,
@@ -518,7 +465,6 @@ export async function startServer(options: {
     local: reverseListeners,
     localLabel: label,
   })
-  // The forwarded ports of all machines, for the machines palette.
   const forwardsStatus = new PreviewForwardsStatus({
     reverse: reverseForwards,
     tunnels,
@@ -532,8 +478,6 @@ export async function startServer(options: {
     ok: true,
     ...(await forwardsStatus.list()),
   }))
-  // `{ clientId, port }`: close the forward; the client machine stops
-  // listening on the port.
   router.delete("/api/preview/forwards", async (request) => {
     const body = await request.body<{ clientId?: unknown; port?: unknown }>()
     if (!validPort(body.port)) throw new ApiError(400, "port must be a port")
@@ -543,21 +487,16 @@ export async function startServer(options: {
       throw new ApiError(404, `Port ${body.port} is not forwarded there.`)
     return { ok: true, ...(await forwardsStatus.list()) }
   })
-  // The Smith Chrome extension (services/browser-extension.ts): pairing,
-  // its socket, and the tabs that it shares with the agents of all
-  // machines.
   const extensionHub = new BrowserExtensionHub({
     dataDir: options.paths.dataDir,
     local: userTabs,
     localLabel: label,
     machines,
   })
-  // A machine route: the agents here that wait for a tab, for the hub.
   router.get("/api/browser/user-tab/requests", () => ({
     ok: true,
     requests: userTabs.requests(),
   }))
-  // Hub routes for Settings → Browser extension.
   router.get("/api/browser/extensions", async () => {
     await extensionHub.refresh()
     return { ok: true, ...extensionHub.status() }
@@ -589,7 +528,6 @@ export async function startServer(options: {
       ...(client.machineId
         ? {
             localhostForward: localhostForward.enabled(client.machineId),
-            // A machine with an old Smith cannot listen for the hub.
             canForward:
               client.machineId === "local" ||
               Boolean(machine?.features?.includes("preview-reverse")),
@@ -597,15 +535,11 @@ export async function startServer(options: {
         : {}),
     }
   })
-  // A machine route: this machine's addresses, so that the hub can tell
-  // whether a browser runs here.
   router.get("/api/preview/reverse/info", async () => ({
     ok: true,
     ips: await sameDevice.selfIps(),
     hostname: hostname(),
   }))
-  // `{ targetMachine, port }`: forward the dev server to localhost on the
-  // browser's machine.
   router.post("/api/preview/forward-to-client", async (request) => {
     const body = await request.body<{
       targetMachine?: unknown
@@ -634,7 +568,6 @@ export async function startServer(options: {
         machineLabel: client.machineLabel,
       }
     } catch (error) {
-      // A user error, not a gateway failure of the hub (status < 500).
       const status = error instanceof TunnelError ? error.status : 400
       throw new ApiError(
         status >= 500 ? 400 : status,
@@ -654,7 +587,6 @@ export async function startServer(options: {
         ? body.machineId
         : "local"
     const local = machineId === "local"
-    // The browser loads the preview from localhost: no Tailscale Serve entry.
     const fromLocalhost = local && body.loadFrom === "localhost"
     try {
       const [opened, same] = await Promise.all([
@@ -676,17 +608,12 @@ export async function startServer(options: {
       )
     }
   })
-  // Which dev server ports of this machine listen now, for the list of dev
-  // servers in the Preview: `?ports=5173,3000`. A machine route, not a hub
-  // route: the hub sends it on to a remote machine.
   router.get("/api/listening-ports", async (request) => ({
     ok: true,
     listening: await listeningPorts(
       (request.query.get("ports") ?? "").split(",").filter(Boolean)
     ),
   }))
-  // Cookies from the user's own browsers for the agent's browser
-  // (services/browser-cookie-import.ts). Cookie values never leave the server.
   const cookieImporter = new CookieImporter({ label })
   const userError = (error: unknown) =>
     new ApiError(400, error instanceof Error ? error.message : String(error))
@@ -702,8 +629,6 @@ export async function startServer(options: {
   router.get("/api/browser/cookies/profiles", () => ({
     ok: true,
     profiles: cookieImporter.profiles().map(publicProfile),
-    // The computer whose browsers these are: the dialog names it, because
-    // the user may sit at another one.
     computer: {
       name: localLabel.label(),
       platform: process.platform,
@@ -750,9 +675,6 @@ export async function startServer(options: {
     await browser.removeImportedCookies()
     return { ok: true, ...(await browser.importStatus()) }
   })
-  // The color scheme of the agent's browser follows the Smith theme of the
-  // web client. Each machine has its own browser, so the client sends it to
-  // each machine (through the hub's proxy). The last viewer wins.
   router.get("/api/browser/color-scheme", () => ({
     ok: true,
     scheme: browser.colorScheme,
@@ -781,14 +703,9 @@ export async function startServer(options: {
         409,
         "An update is installing. Restart when it is done."
       )
-    // Answer first: the restart closes the connections. A restart does not
-    // wait for active turns; the new server continues them. An old
-    // client's `now` does not matter.
     setImmediate(() => onRestart())
     return { ok: true }
   })
-  // `smith move-project`: the open database cannot change under the
-  // server, so a restart applies the move before it opens the database.
   router.post("/api/system/move-project", async (request) => {
     const remote = request.raw.socket.remoteAddress ?? ""
     if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote))
@@ -800,7 +717,6 @@ export async function startServer(options: {
       throw new ApiError(400, "from and to must be two absolute paths")
     return { ok: true, id: queueMove(from, to) }
   })
-  /** Queue a project move and restart, which applies it. */
   const queueMove = (from: string, to: string) => {
     const onRestart = options.onRestartRequest
     if (!onRestart)
@@ -814,9 +730,6 @@ export async function startServer(options: {
     setImmediate(() => onRestart())
     return id
   }
-  // Move a project from the web, like `smith move-project`: the folder is
-  // at its new path already. A restart rewrites the stored paths; then
-  // `GET /api/projects/move/<id>` has the result.
   router.post("/api/projects/move", async (request) => {
     const body = await request.body<{ from?: unknown; to?: unknown }>()
     const expand = (value: unknown) =>
@@ -844,14 +757,11 @@ export async function startServer(options: {
     )
     return { ok: true, done: Boolean(result), ...(result ? { result } : {}) }
   })
-  // Updates of Smith itself (services/self-update.ts).
   router.get("/api/system/update", () => ({ ok: true, ...updater.status() }))
   router.post("/api/system/update/check", async () => {
     await updater.check().catch(() => undefined)
     return { ok: true, ...updater.status() }
   })
-  // `version` (from a hub, feature `self-update-version`) installs that
-  // version, also an older one; without it, the newest on the channel.
   router.post("/api/system/update/install", async (request) => {
     const body = await request.body<{ version?: unknown }>()
     if (body.version !== undefined && !isVersion(body.version))
@@ -908,13 +818,11 @@ export async function startServer(options: {
 
   const sockets = new WebSocketServer({
     noServer: true,
-    // Files that the user uploads in the Browser tab come as base64.
     maxPayload: 64 * 1024 * 1024,
   })
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-      // The extension's origin is its own, so it has its own check.
       const extension =
         new URL(request.url ?? "/", "http://localhost").pathname ===
         EXTENSION_PATH
@@ -957,10 +865,6 @@ export async function startServer(options: {
     }
   )
 
-  /**
-   * The live view of an agent's browser (services/browser-view.ts). The
-   * agent comes from the `agent` query value, or the viewer's selection.
-   */
   const runBrowserSocket = (websocket: WebSocket, query: URLSearchParams) => {
     const send = (event: BrowserViewEvent, done?: () => void) => {
       if (websocket.readyState !== websocket.OPEN) return
@@ -992,7 +896,6 @@ export async function startServer(options: {
       send,
     })
     view.start()
-    // In order: a click is a move, a down, and an up.
     let queue: Promise<void> = Promise.resolve()
     websocket.on("message", (data) => {
       let message: BrowserViewInput
@@ -1013,7 +916,6 @@ export async function startServer(options: {
     websocket.on("close", () => view.stop())
   }
 
-  /** The terminal scope for a request, as the HTTP terminal routes compute it. */
   const terminalScope = (query: URLSearchParams) => {
     const contextId = query.get("context")?.trim() || "default"
     const agent = parseAgentId(
@@ -1031,8 +933,7 @@ export async function startServer(options: {
     const cwd =
       current && agents.has(current)
         ? agents.meta(current).cwd
-        : // The same cwd as `baseCwd` in api.ts, so both scopes match.
-          ((key?.startsWith("draft:") &&
+        : ((key?.startsWith("draft:") &&
           key.slice(6).trim() &&
           key.slice(6).trim() !== "default"
             ? key.slice(6).trim()
@@ -1156,9 +1057,8 @@ export async function startServer(options: {
   machines.start()
   searchIndex.start()
   listenForLinear()
-  // Remote machines connect first.
+
   const resumeLinear = setTimeout(() => linearSessions.resume(), 5000)
-  // Free idle memory when the machine is short of it (Linux).
   const pressure = new MemoryPressure({
     terminals,
     jobs: () =>
@@ -1197,7 +1097,6 @@ export async function startServer(options: {
         }
         if (shutdownOptions.restart) {
           hub.push({ type: SERVER_RESTARTING_EVENT })
-          // A moment for the event to leave before the connections close.
           await new Promise((resolve) =>
             setTimeout(resolve, RESTART_EVENT_FLUSH_MS)
           )

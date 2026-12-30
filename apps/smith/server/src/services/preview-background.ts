@@ -1,18 +1,3 @@
-/**
- * The background and the location of a previewed page. The Preview iframe
- * shows its own background color in the overscroll gap (rubberband scroll on
- * macOS), so the preview listener puts a small script into each HTML page.
- * The script tells the parent (Smith) the page's background color and color
- * scheme, and Smith gives the iframe that color. It also tells the page's
- * address when it changes, so Smith can show it and keep a history for the
- * Back and Forward buttons, and it goes back or forward when Smith asks.
- *
- * The script goes in as the page streams: the proxy keeps the first bytes
- * until it finds `<head>`, puts the script after it, and sends the rest as
- * it comes. A compressed page is decompressed and sent without compression.
- * When the page has a Content-Security-Policy for scripts, the proxy adds
- * the sha256 hash of the script to it, so the script can run.
- */
 import { createHash } from "node:crypto"
 import type {
   IncomingHttpHeaders,
@@ -22,35 +7,12 @@ import type {
 import { Transform, type TransformCallback } from "node:stream"
 import * as zlib from "node:zlib"
 
-/** The message type that the script posts to the parent window. */
 export const PREVIEW_BACKGROUND_MESSAGE = "smith-preview-background"
 
-/** The message type of a new address of the page. */
 export const PREVIEW_LOCATION_MESSAGE = "smith-preview-location"
 
-/** The message type of a command from the parent window. */
 export const PREVIEW_COMMAND_MESSAGE = "smith-preview-command"
 
-/**
- * Posts `{ type, color, colorScheme }` to the parent window. `color` is the
- * computed background color of `html`, else of `body`, else "transparent".
- * `colorScheme` is the used color scheme: "light" or "dark". It sends when
- * the value changes: on DOMContentLoaded, load, attribute changes of html
- * and body, new styles, and a change of the system color scheme.
- *
- * Posts `{ type: "smith-preview-location", href, kind }` when the address
- * changes: at the start, after `history.pushState` and `replaceState`, and
- * on popstate, hashchange and pageshow. `kind` is "load", "push",
- * "replace" or "pop".
- *
- * Takes `{ type: "smith-preview-command", action: "back" | "forward",
- * href }` from the parent window only. `href` is the address that Smith
- * expects. With the Navigation API, it goes back or forward: that moves
- * only in this frame's own history. Without it, it loads `href` in place
- * with `location.replace` when `href` is on the page's origin. It never
- * calls `history.back()` or `forward()`: they move in the history that the
- * frame shares with Smith's page, so they can undo a route change of Smith.
- */
 export const PREVIEW_BACKGROUND_SCRIPT = `(function(){try{
 if(window.parent===window)return;
 var d=document,r=d.documentElement,last="",queued=false;
@@ -111,16 +73,8 @@ const SCRIPT_TAG = Buffer.from(
   "utf8"
 )
 
-/** How much of the page start the proxy keeps to find `<head>`. */
 const SEARCH_LIMIT = 64 * 1024
 
-/**
- * Add the script hash to a Content-Security-Policy header, so the inline
- * script can run. In each policy, it changes script-src-elem and
- * script-src, or default-src when neither is there. A directive that
- * allows all inline scripts ('unsafe-inline' with no nonce or hash) stays
- * as it is: a hash would turn 'unsafe-inline' off.
- */
 export function allowPreviewScript(policy: string) {
   return policy
     .split(",")
@@ -155,13 +109,7 @@ export function allowPreviewScript(policy: string) {
     .join(",")
 }
 
-/**
- * Where the script goes, as a byte offset: after `<head>`, else after
- * `<html>`, else after the doctype, else at the start (after a byte order
- * mark). Undefined while a later chunk can still bring `<head>`.
- */
 export function injectionOffset(start: Buffer, complete: boolean) {
-  // latin1 keeps one character for each byte, so the offsets are bytes.
   const text = start.toString("latin1")
   const head = /<head(?:\s[^>]*)?>/i.exec(text)
   if (head) return head.index + head[0].length
@@ -176,7 +124,6 @@ export function injectionOffset(start: Buffer, complete: boolean) {
   return text.startsWith("\u00EF\u00BB\u00BF") ? 3 : 0
 }
 
-/** Put the script in a complete HTML document. */
 export function injectPreviewScript(html: Buffer) {
   const offset = injectionOffset(html, true)!
   return Buffer.concat([
@@ -186,7 +133,6 @@ export function injectPreviewScript(html: Buffer) {
   ])
 }
 
-/** A stream that puts the script into the HTML that goes through it. */
 class InjectScript extends Transform {
   #start: Buffer[] = []
   #length = 0
@@ -231,7 +177,6 @@ class InjectScript extends Transform {
   }
 }
 
-/** Raw or zlib-wrapped deflate: servers send both as "deflate". */
 class Inflate extends Transform {
   #inner: zlib.Inflate | zlib.InflateRaw | undefined
 
@@ -241,7 +186,6 @@ class Inflate extends Transform {
     next: TransformCallback
   ) {
     if (!this.#inner) {
-      // A zlib header: compression method 8, and a check value.
       const wrapped =
         chunk.length >= 2 &&
         (chunk[0]! & 0x0f) === 8 &&
@@ -277,7 +221,6 @@ function decoder(encoding: string): Transform | undefined | false {
     case "deflate":
       return new Inflate()
     case "zstd": {
-      // Node 22.15 and later.
       const create = (zlib as { createZstdDecompress?: () => Transform })
         .createZstdDecompress
       return create ? create() : false
@@ -287,13 +230,8 @@ function decoder(encoding: string): Transform | undefined | false {
   }
 }
 
-/** Fetch destinations of a page in a frame or a tab. */
 const DOCUMENT_DESTINATIONS = new Set(["document", "iframe", "frame"])
 
-/**
- * The page to send with the script, or undefined to send the reply as it
- * is: only HTML documents (GET, status 200) in a known encoding.
- */
 export function previewPage(
   request: { method?: string; headers: IncomingHttpHeaders },
   reply: IncomingMessage,
@@ -318,7 +256,6 @@ export function previewPage(
   delete result["content-length"]
   delete result["content-encoding"]
   if (encoding) {
-    // The bytes change, so a strong validator is not true any more.
     const tag = result.etag
     if (typeof tag === "string" && !tag.startsWith("W/"))
       result.etag = `W/${tag}`

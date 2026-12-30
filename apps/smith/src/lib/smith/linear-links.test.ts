@@ -34,7 +34,6 @@ describe("Linear issue links", () => {
         { text: ", not ABC-1." },
       ]
     )
-    // Not inside other words, paths, or longer IDs.
     expect(splitIssueRefs("XENG-12 a/ENG-12 ENG-12-b #ENG-1", pattern)).toEqual(
       [{ text: "XENG-12 a/ENG-12 ENG-12-b #ENG-1" }]
     )

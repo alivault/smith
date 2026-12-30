@@ -1,8 +1,3 @@
-/**
- * Settings → Browser extension: pair the Smith Chrome extension with this
- * hub, see the paired extensions and the shared tabs, and remove one.
- * The data is the hub's (`server/src/services/browser-extension.ts`).
- */
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
@@ -35,7 +30,6 @@ type ExtensionStatus = {
 
 type PairingCode = { ok: true; code: string; expiresAt: number }
 
-/** The folder to load unpacked, in a checkout of Smith. */
 const UNPACKED_FOLDER = "apps/chrome-extension/dist"
 
 function seen(entry: ExtensionStatus["extensions"][number]) {
@@ -111,7 +105,6 @@ function BrowserExtensionPage({ viewerContextId }: SettingsPageProps) {
               ...(code && !expired ? { value: "Copy" } : {}),
               busy: pair.isPending,
               keywords: ["pair", "code", "token", "copy"],
-              // A shown code copies; without one, a new code shows.
               onSelect: () => {
                 if (!code || expired) {
                   pair.mutate()

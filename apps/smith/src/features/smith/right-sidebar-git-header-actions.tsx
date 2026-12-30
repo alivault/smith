@@ -38,7 +38,6 @@ function useGitChangedFileCount(viewerContextId: string, cwd?: string) {
       data.gitStatus === null ? null : getGitChangedFileCount(data.gitStatus),
     notifyOnChangeProps: ["data"],
   })
-  // null: not a git repository. undefined: the status is not loaded yet.
   return statusQuery.data
 }
 
@@ -61,7 +60,6 @@ function GitChangedFileCountBadge({
   )
 }
 
-/** The number of changed files, shown after the label of the Changes tab. */
 export function GitChangesTabCount({
   viewerContextId,
   cwd,
@@ -80,12 +78,6 @@ function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? "" : "s"}`
 }
 
-/**
- * The branch and the git state of the header, for example
- * "main · 4 changes · ↑2 ↓1". The branch opens the branch switcher of the
- * Changes tab, the changes open that tab, and the commits ahead and behind open the History tab. Without the Git plugin, it
- * is only the branch.
- */
 export function HeaderGitStatusText({
   viewerContextId,
   cwd,
@@ -96,7 +88,6 @@ export function HeaderGitStatusText({
   viewerContextId: string
   cwd?: string
   className?: string
-  /** The folder of the agent's own worktree, for the tooltip. */
   worktreePath?: string
   onOpenTab: (tab: RightSidebarPluginTabId) => void
 }) {
@@ -154,8 +145,6 @@ export function HeaderGitStatusText({
         <span className="min-w-0 truncate">{label}</span>
       )}
       {switcher.used ? (
-        // The header is a drag handle of the conversation, and React sends it
-        // the events of the dialog too.
         <span
           className="contents"
           onPointerDown={(event) => event.stopPropagation()}

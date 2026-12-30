@@ -1,4 +1,3 @@
-/** Messages from the popup and the options page to the service worker. */
 import type { ClientStatus } from "./hub-client.ts"
 import type { RequestKey } from "./protocol.ts"
 
@@ -20,7 +19,6 @@ export type PageReply =
   | { ok: true; status: ClientStatus; code?: string }
   | { ok: false; error: string }
 
-/** The service worker tells open pages about a change. */
 export type StatusChanged = { type: "status-changed"; status: ClientStatus }
 
 export async function ask(request: PageRequest): Promise<ClientStatus> {

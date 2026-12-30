@@ -3,11 +3,6 @@ import * as React from "react"
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace"
 import { cn } from "@/lib/utils"
 
-/**
- * Plan, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/plan): the steps the agent
- * plans to take, each a Trace line with its state.
- */
 function Plan({ className, ...props }: React.ComponentProps<typeof Trace>) {
   return (
     <Trace
@@ -30,7 +25,6 @@ function PlanStep({
   active?: boolean
   done?: boolean
   icon: React.ReactNode
-  /** The state, for screen readers. */
   label: string
   note?: string
   title: string

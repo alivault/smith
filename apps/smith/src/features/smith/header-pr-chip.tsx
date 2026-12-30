@@ -1,7 +1,3 @@
-/**
- * The pull request of the agent's branch in the agent header, for example
- * "✗ #123 · 2 threads". A click opens it in the GitHub tab.
- */
 import { MessageSquareIcon } from "lucide-react"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -53,10 +49,8 @@ export function HeaderPrChip({
   className,
 }: {
   viewerContextId: string
-  /** The agent of the header, for the wake bell; absent for a draft. */
   agentId?: string
   cwd?: string
-  /** The branch of the agent's own worktree; else the branch of `cwd`. */
   worktreeBranch?: string
   className?: string
 }) {
@@ -101,7 +95,6 @@ export function HeaderPrChip({
             openGitHubItem(machineId, { kind: "pr", number: pr.number })
           }
         >
-          {/* The checks of an open pull request say more than its state. */}
           {pr.state === "OPEN" && pr.checks.state !== "none" ? (
             <ChecksIcon checks={pr.checks} className="size-3" />
           ) : (
@@ -125,7 +118,6 @@ export function HeaderPrChip({
           viewerContextId={viewerContextId}
           agentId={agentId}
           number={pr.number}
-          // Off: only on hover or focus, so the header stays calm.
           className={cn(
             !wakeOn &&
               "opacity-0 group-hover/pr-chip:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"

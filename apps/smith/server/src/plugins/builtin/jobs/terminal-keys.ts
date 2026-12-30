@@ -1,6 +1,3 @@
-/**
- * Logical key names for agents, as the bytes a terminal sends for them.
- */
 const KEYS: Record<string, string> = {
   enter: "\r",
   return: "\r",
@@ -34,11 +31,9 @@ const KEYS: Record<string, string> = {
   f12: "\u001b[24~",
 }
 
-/** The bytes for one key name, or undefined for an unknown name. */
 export function keyBytes(name: string): string | undefined {
   const key = name.trim().toLowerCase().replace(/\s+/g, "")
   if (KEYS[key] !== undefined) return KEYS[key]
-  // ctrl+a … ctrl+z, and a few punctuation keys.
   const ctrl = /^(?:ctrl|control|c)[+-](.)$/.exec(key)
   if (ctrl) {
     const char = ctrl[1]!

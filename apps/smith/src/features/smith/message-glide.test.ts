@@ -9,14 +9,12 @@ import {
 test("a row starts where it would be without the move of the view", () => {
   const view = { bottom: 700 }
   expect(glideDistance(view, { top: 100, bottom: 160 }, 250)).toBe(250)
-  // From far above: not below the edge of the view.
   expect(glideDistance(view, { top: 100, bottom: 160 }, 5000)).toBe(600)
 })
 
 test("a row rises from the foot when the view stays", () => {
   const view = { bottom: 700 }
   expect(glideDistance(view, { top: 100, bottom: 160 }, 0)).toBe(540)
-  // Higher than the view.
   expect(glideDistance(view, { top: 100, bottom: 900 }, 0)).toBe(0)
 })
 

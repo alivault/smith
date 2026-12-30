@@ -52,9 +52,7 @@ type ShortcutActions = {
   pushGitChanges: () => void | Promise<unknown>
   scrollConversationToBottom: () => void
   toggleFocusedPane: () => void
-  /** Whether a pane has another tab to show. */
   showAdjacentTab: (offset: -1 | 1) => boolean
-  /** False when there is no tab to move. */
   moveShownTab: (offset: -1 | 1) => boolean
   closeShownTab: () => void
   toggleGitPanel: () => void
@@ -146,8 +144,6 @@ function isCurrentSidebarAgentItem(element: HTMLElement) {
   return element.dataset.currentAgent !== undefined
 }
 
-// Open the agent in the sidebar that is `offset` rows from the current
-// agent. Without a current agent, go to the first or last row.
 function openAdjacentSidebarAgent(offset: -1 | 1) {
   const items = getShownSidebarAgentItems()
   if (items.length === 0) return
@@ -163,8 +159,6 @@ function openAdjacentSidebarAgent(offset: -1 | 1) {
   items[nextIndex]?.click()
 }
 
-// Open the first agent of the previous or next section of the sidebar (Pinned,
-// Recent). Sections without shown agents are skipped.
 function openAdjacentSidebarGroup(offset: -1 | 1) {
   const itemsByGroup = new Map<Element | null, Array<HTMLElement>>()
   for (const item of getShownSidebarAgentItems()) {
@@ -372,9 +366,6 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.focusPrompt()
   }
 
-  // Alt+Up edits the message queued last, also when the focus is not in the
-  // composer. The composer handles it first when it has the focus. Alt on
-  // all platforms, as in the composer.
   const handleQueueShortcut = (event: KeyboardEvent) => {
     const context = getShortcutContext(event)
 
@@ -386,7 +377,6 @@ export function useAppShellShortcuts({
       return
     }
 
-    // Preserve native cursor movement in other text fields.
     if (isEditableTarget(event.target) && !isPromptTextareaTarget(event.target))
       return
     if (shortcutActionsRef.current.editQueue()) {
@@ -406,8 +396,6 @@ export function useAppShellShortcuts({
       return
     }
 
-    // Alt+Left and Alt+Right move the cursor by word, so keep them for the
-    // prompt while it has text.
     if (
       (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
       isPromptTextareaTarget(event.target) &&
@@ -461,7 +449,6 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.toggleRightSidebarPane(pane)
   }
 
-  // Also in a terminal, which is one of the tabs.
   const handleTabStep = (
     event: KeyboardEvent,
     action: "showAdjacentTab" | "moveShownTab",
@@ -476,8 +463,7 @@ export function useAppShellShortcuts({
       event.altKey && event.code.startsWith("Key")
         ? event.code.slice(3).toLowerCase()
         : event.key === "|"
-          ? // "\\" with Shift.
-            "\\"
+          ? "\\"
           : event.key.toLowerCase()
     const context = getShortcutContext(event)
 
@@ -506,7 +492,6 @@ export function useAppShellShortcuts({
       return
     }
 
-    // Not in a terminal (above): there it deletes a word.
     if (key === "w") {
       event.preventDefault()
       if (event.repeat || context.commandPaletteOpen) return
@@ -516,7 +501,6 @@ export function useAppShellShortcuts({
 
     if (key === "k") {
       event.preventDefault()
-      // Held down, it must not open and close again and again.
       if (event.repeat) return
       if (context.commandPaletteOpen)
         shortcutActionsRef.current.closeCommandPalette()
@@ -762,8 +746,6 @@ export function useAppShellShortcuts({
         { key: "]", offset: 1 },
       ] as const
     ).map(({ key, offset }) => ({
-      // Control on all platforms, because Alt is for the tabs. On Windows and
-      // Linux with Shift: Control+[ is for the file tree.
       hotkey: { key, ctrl: true, shift: !isMacPlatform },
       callback: (event: KeyboardEvent) => {
         handleSidebarAgentSwitch(event, () => {
@@ -782,7 +764,6 @@ export function useAppShellShortcuts({
       [
         [previousTabShortcut, "showAdjacentTab", -1],
         [nextTabShortcut, "showAdjacentTab", 1],
-        // `moveTabLeftShortcut` and `moveTabRightShortcut`.
         [{ key: "[", alt: true, shift: true }, "moveShownTab", -1],
         [{ key: "]", alt: true, shift: true }, "moveShownTab", 1],
       ] as const
@@ -865,9 +846,6 @@ export function useAppShellShortcuts({
         },
       },
     })),
-    // On macOS, Command+K also opens the command palette, as in most Mac
-    // apps, and closes it. Control+K (above) only opens it: in the open
-    // palette, Control+J and Control+K move down and up (user).
     ...(isMacPlatform
       ? [
           {

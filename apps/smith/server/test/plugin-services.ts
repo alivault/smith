@@ -4,10 +4,6 @@ import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import type { HostBridge } from "../src/extensions/host.ts"
 import { createPluginServices } from "../src/plugins/host.ts"
 
-/**
- * Plugin services whose Harness is bound after it exists, as HostBridge is
- * bound after extensions are created in the tests.
- */
 export function pluginServicesForTest(host: HostBridge, dataDir: string) {
   const harness = {
     snapshot: (...args: unknown[]) =>

@@ -11,7 +11,6 @@ import { webAccessPlugin } from "./builtin/web-access/plugin.ts"
 import { discoverExternalPlugins } from "./external/installed.ts"
 import type { InstalledPlugin } from "./installed.ts"
 
-/** The plugins compiled into Smith, in load order. */
 export const smithPlugins: readonly SmithPlugin[] = [
   gitPlugin,
   todoPlugin,
@@ -24,17 +23,11 @@ export const smithPlugins: readonly SmithPlugin[] = [
   browserPlugin,
 ]
 
-/** Load only the plugins that the host has not disabled. */
 export function enabledPlugins(disabled: readonly string[]) {
   const off = new Set(disabled)
   return smithPlugins.filter((plugin) => !off.has(plugin.manifest.id))
 }
 
-/**
- * Every plugin installed for this machine: the compiled-in plugins and the
- * external ones under `<data>/plugins`. External plugins are discovered from
- * their manifests only.
- */
 export async function installedPlugins(
   dataDir: string
 ): Promise<InstalledPlugin[]> {
@@ -57,10 +50,6 @@ export async function installedPlugins(
   return installed
 }
 
-/**
- * Whether the user wants a plugin to run. Built-in plugins are on until the
- * user turns them off; external ones are off until the user turns them on.
- */
 export function pluginEnabled(
   entry: { manifest: { id: string }; source: InstalledPlugin["source"] },
   settings: {

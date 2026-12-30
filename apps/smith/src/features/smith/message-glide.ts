@@ -1,31 +1,18 @@
-/** The same feel as a sheet that comes up: fast at first, then slow. */
 const GLIDE_MS = 380
 const GLIDE_EASING = "cubic-bezier(0.33, 1, 0.68, 1)"
 
 let sent: { text: string; at: number } | undefined
 
-/** The user sent the first message of an agent (see `sentMessageAge`). */
 export function noteSentMessage(text: string, now = performance.now()) {
   sent = { text, at: now }
 }
 
-/**
- * How long ago a message was sent, or undefined when its glide is over. The
- * first message of a new agent opens the conversation, and opens it again when
- * the server has the agent: this tells it from a message that was there, and
- * lets the glide go on.
- */
 export function sentMessageAge(text: string, now = performance.now()) {
   if (sent?.text !== text) return undefined
   const age = now - sent.at
   return age < GLIDE_MS ? age : undefined
 }
 
-/**
- * How far below its place a new row starts. When the view moved, the row
- * starts where the eye expects it: where it would be without the move, but not
- * below the edge of the view. Else it rises from the foot of the view.
- */
 export function glideDistance(
   view: { bottom: number },
   row: { top: number; bottom: number },
@@ -38,16 +25,6 @@ export function glideDistance(
 
 const ROWS = '[data-slot="message-scroller-item"], [data-queue-slot]'
 
-/**
- * Glides a new row to its place, and with it what shows in the view when the
- * view moved for the row. The view itself moves at once and only `transform`
- * changes, on what is in the rows and not on the rows: the scroller and the
- * queue measure the rows. The scroller content has `overflow-y: clip`, so what
- * starts below the end does not make the conversation longer.
- *
- * Call it in the layout effect that brings the row. `rises` is false for a row
- * that was in the view before: it glides only when the view moves.
- */
 export function glideNewRow(
   row: HTMLElement,
   { age = 0, rises = true }: { age?: number; rises?: boolean } = {}
@@ -55,8 +32,6 @@ export function glideNewRow(
   const viewport = row.closest<HTMLElement>("[data-conversation-viewport]")
   if (!viewport || viewport.clientHeight === 0) return
   const before = viewport.scrollTop
-  // The scroller moves the view in the microtask after the commit. This one
-  // comes after it, and before the paint.
   queueMicrotask(() => {
     if (!row.isConnected) return
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
@@ -85,8 +60,6 @@ export function glideNewRow(
             { transform: `translateY(${from}px)` },
             { transform: "translateY(0)" },
           ],
-          // A message that is sent during a glide adds its own to it, so
-          // nothing jumps.
           { duration: GLIDE_MS, easing: GLIDE_EASING, composite: "add" }
         )
         animation.currentTime = leader ? leader.currentTime : age
@@ -94,8 +67,6 @@ export function glideNewRow(
       }
     }
     for (const element of rows) glide(element)
-    // What comes below the row during the glide (the answer, the sign that the
-    // agent works) comes with it, and not over the text that still moves.
     const content = row.parentElement
     if (!content) return
     const observer = new MutationObserver(() => {

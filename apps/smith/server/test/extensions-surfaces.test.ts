@@ -100,7 +100,6 @@ void test("a new subscription replaces the older ones from the same browser", as
   }
   const chrome = "Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0 Safari/537.36"
   const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1"
-  // An entry from before origins were saved: the label is the user agent.
   notifier.subscribe(
     { endpoint: "https://push.example/old", keys },
     { label: chrome.slice(0, 80) }
@@ -175,7 +174,6 @@ void test(
       await page.waitForLoadState("domcontentloaded")
       assert.match((await browser.snapshot(page)).text, /cookie=session=abc/)
       const tabs = (await browser.tabs(7)).tabs
-      // The tab carries the page's icon, read inside the page.
       assert.match(tabs[0]?.favicon ?? "", /^data:image\/svg\+xml/)
       await browser.shutdown()
 
@@ -208,7 +206,6 @@ void test(
       ])
       await browser.session(9)
       assert.deepEqual(browser.stats, { contexts: 2, running: true })
-      // Not idle yet: nothing closes.
       await browser.closeIdle(Date.now() + 1000)
       assert.equal(browser.stats.contexts, 2)
       await browser.closeIdle(Date.now() + 61_000)
@@ -217,7 +214,6 @@ void test(
         await readFile(join(dir, "browser", "8.json"), "utf8")
       ) as { cookies: Array<{ name: string }> }
       assert.ok(saved.cookies.some((cookie) => cookie.name === "kept"))
-      // The next call opens Chrome and the context again, with the cookie.
       const reopened = await browser.session(8)
       const cookies = await reopened.context.cookies()
       assert.ok(cookies.some((cookie) => cookie.name === "kept"))
@@ -266,7 +262,6 @@ void test(
     })
     try {
       view.start()
-      // No context yet: the view says so, and does not open Chrome.
       await waitFor((event) => event.type === "state" && !event.open)
       assert.equal(browser.stats.running, false)
 
@@ -281,7 +276,6 @@ void test(
       assert.ok(frame.type === "frame" && frame.data.length > 100)
       assert.equal(frame.type === "frame" && frame.width, 1280)
 
-      // A click in the field, then text and a key.
       await view.input({ type: "mouse", action: "down", x: 50, y: 25 })
       await view.input({ type: "mouse", action: "up", x: 50, y: 25 })
       await view.input({ type: "text", text: "hello" })
@@ -289,7 +283,6 @@ void test(
       const { page } = (await browser.activePage(11))!
       assert.equal(await page.inputValue("#field"), "hell")
 
-      // A link to a new window opens a tab, and it becomes the active tab.
       await view.input({ type: "mouse", action: "down", x: 20, y: 105 })
       await view.input({ type: "mouse", action: "up", x: 20, y: 105 })
       await waitFor(
@@ -299,7 +292,6 @@ void test(
           event.tabs.find((tab) => tab.id === event.active)?.title === "Popup"
       )
 
-      // A handoff keeps the context open when it is idle.
       const end = browser.startHandoff(11, {
         questionId: "q1",
         reason: "Log in",
@@ -365,7 +357,6 @@ void test(
       const { page } = (await browser.activePage(12))!
       const out = () => page.textContent("#out")
 
-      // A click that opens a file dialog: the view says so, then sends files.
       await view.input({ type: "mouse", action: "down", x: 50, y: 25 })
       await view.input({ type: "mouse", action: "up", x: 50, y: 25 })
       await waitFor(() =>
@@ -378,7 +369,6 @@ void test(
       await waitFor(async () => (await out()) === "picked cv.pdf")
       assert.equal(await browser.fileChooser(12), undefined)
 
-      // A drop on the page at a point.
       await view.input({
         type: "files",
         files: [{ name: "drop.txt", mimeType: "text/plain", data }],
@@ -387,7 +377,6 @@ void test(
       })
       await waitFor(async () => (await out()) === "dropped drop.txt 5")
 
-      // The agent uploads a file from a path, through the button's dialog.
       const path = join(dir, "agent.txt")
       await writeFile(path, "agent")
       await browser.upload(12, page, page.locator("#pick"), [path], 5000)

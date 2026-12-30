@@ -4,7 +4,6 @@ import { createCollapsedSectionStore } from "@/features/smith/sidebar-view-state
 
 const KEY = "smith-collapsed-directories"
 
-/** A small window with local storage and events, for the stores. */
 function installFakeWindow() {
   const items = new Map<string, string>()
   const target = new EventTarget()

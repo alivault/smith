@@ -1,22 +1,11 @@
-/**
- * The tunnel icon at the start of the Preview's address field (as a
- * browser's lock icon) when the frame shows its page through a tunnel: a
- * forward of the hub to localhost on this computer (`preview-client.ts`),
- * or `smith forward` (`forward-helper.ts`). No icon when the page comes
- * from this device or from the hub's listener.
- */
-
 export type PreviewTunnelKind = "client" | "helper"
 
 export type PreviewTunnelChip = {
   kind: PreviewTunnelKind
-  /** The path of the bytes, for the tooltip. */
   title: string
-  /** The port on this computer. */
   localPort: number
 }
 
-/** The last folder of a path, as the project name. */
 export function projectName(cwd: string) {
   return (
     cwd
@@ -26,7 +15,6 @@ export function projectName(cwd: string) {
   )
 }
 
-/** The port of a URL, with the default port of its scheme. */
 function urlPort(src: string) {
   try {
     const url = new URL(src)
@@ -36,10 +24,6 @@ function urlPort(src: string) {
   }
 }
 
-/**
- * The chip for the frame, or undefined when the frame does not use a
- * tunnel.
- */
 export function previewTunnelChip(options: {
   opened:
     | {
@@ -50,11 +34,8 @@ export function previewTunnelChip(options: {
       }
     | null
     | undefined
-  /** The label of this computer as a machine of the hub. */
   clientLabel?: string
-  /** The label of the dev server's machine. */
   targetLabel: string
-  /** The project folder of the Preview. */
   cwd?: string
 }): PreviewTunnelChip | undefined {
   const { opened } = options

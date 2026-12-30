@@ -1,11 +1,3 @@
-/**
- * How a machine does, in a few numbers for the machines palette of a hub
- * (`GET /api/system/resources`): the CPU load, the memory, the free disk of
- * the data folder, and the uptime. `/api/resources` has what Smith uses.
- *
- * Hub pages ask for it every few seconds, so an answer is used again for
- * `CACHE_MS`. A disk that does not answer in time is not in the answer.
- */
 import { readFileSync } from "node:fs"
 import { statfs } from "node:fs/promises"
 import { cpus, totalmem, uptime } from "node:os"
@@ -13,23 +5,16 @@ import { setTimeout as delay } from "node:timers/promises"
 
 export type SystemResources = {
   arch: string
-  /** The name of the system for people, such as "macOS 26.1". */
   system: string
-  /** The part of all CPU cores that worked since the last answer, 0 to 1. */
   cpu?: number
-  /** Bytes. `available` includes the caches that the system can give back. */
   memory: { total: number; available: number }
-  /** Bytes of the disk with Smith's data. */
   disk?: { total: number; free: number }
-  /** Seconds since the machine started. */
   uptime: number
 }
 
 const CACHE_MS = 4000
 const DISK_TIMEOUT_MS = 1500
-/** The CPU load needs two samples; this is the wait for the first answer. */
 const FIRST_SAMPLE_MS = 200
-/** An older sample would give the average of a long time. */
 const SAMPLE_MAX_AGE_MS = 60_000
 
 type CpuSample = { at: number; idle: number; total: number }
@@ -44,7 +29,6 @@ export function cpuSample(now: number, list = cpus()): CpuSample {
   return { at: now, idle, total }
 }
 
-/** The CPU load between two samples; undefined when nothing was counted. */
 export function cpuLoad(before: CpuSample, after: CpuSample) {
   const total = after.total - before.total
   if (total <= 0) return undefined
@@ -76,7 +60,6 @@ export function systemName(platform: NodeJS.Platform, read = readText): string {
   return platform
 }
 
-/** The value, or undefined when it fails or is not there in time. */
 async function inTime<T>(value: Promise<T>, ms: number) {
   const stop = new AbortController()
   try {
@@ -91,7 +74,6 @@ async function inTime<T>(value: Promise<T>, ms: number) {
   }
 }
 
-/** The numbers of this machine, read at most once in `CACHE_MS`. */
 export function systemResourcesReader(options: {
   dataDir: string
   now?: () => number

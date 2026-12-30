@@ -1,7 +1,3 @@
-/**
- * The GitHub pull requests service, with a fake `gh` on PATH. The fake
- * writes its arguments to a log and prints canned JSON.
- */
 import assert from "node:assert/strict"
 import { chmod, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -138,20 +134,17 @@ void test("github prs: an older run of a check does not count", () => {
   })
   const of = (...runs: Array<ReturnType<typeof run>>) =>
     prs.summarizeChecks(prs.latestChecks(runs))
-  // Cancelled by the run after it, in both orders of the answer.
   const old = run("CANCELLED", "2026-01-01T00:00:00Z")
   const next = run("SUCCESS", "2026-01-01T00:00:03Z")
   assert.deepEqual(of(old, next), of(next, old))
   assert.equal(of(old, next).state, "success")
   assert.equal(of(old, next).passed, 1)
-  // The newest run counts, also when it failed or waits to start.
   assert.equal(
     of(next, run("CANCELLED", "2026-01-01T00:00:09Z")).state,
     "failure"
   )
   assert.equal(of(next, run("", null)).state, "pending")
   assert.equal(of(run("", null), next).state, "pending")
-  // The same name in another workflow, or for another event, is another check.
   assert.equal(
     of(old, run("SUCCESS", "2026-01-02T00:00:00Z", { workflow: "B" })).failed,
     1
@@ -160,7 +153,6 @@ void test("github prs: an older run of a check does not count", () => {
     of(old, run("SUCCESS", "2026-01-02T00:00:00Z", { event: "push" })).failed,
     1
   )
-  // Commit statuses have one state for each context.
   assert.equal(
     prs.latestChecks([
       { __typename: "StatusContext", state: "SUCCESS" },
@@ -202,7 +194,6 @@ void test("github prs: summarize checks", () => {
 void test("github prs: list, view, diff, check log, branch prs", async () => {
   await withFakeGh("", async (cwd, log) => {
     const list = await prs.listPrs(cwd, { filter: "review", limit: 9999 })
-    // The search can find issues too; they have no PR fields and drop out.
     assert.equal(list.length, 1)
     assert.deepEqual(list[0].checks, {
       state: "failure",
@@ -221,12 +212,10 @@ void test("github prs: list, view, diff, check log, branch prs", async () => {
     assert.equal(pr.body, "Body")
     assert.equal(pr.isCrossRepository, true)
     assert.equal(pr.headRepositoryOwner, "fork")
-    // The review without text only holds thread comments.
     assert.deepEqual(
       pr.reviews.map((review) => review.state),
       ["CHANGES_REQUESTED"]
     )
-    // Failed first, and Actions jobs know their run and job.
     assert.deepEqual(
       pr.checkRuns.map((item) => [item.name, item.runId, item.jobId]),
       [
@@ -257,7 +246,6 @@ void test("github prs: list, view, diff, check log, branch prs", async () => {
       assert.equal(actionsLog.truncated, true)
       const lines = actionsLog.log.split("\n")
       assert.equal(lines.length, 200)
-      // It ends near the error, without the job, step and time columns.
       assert.match(lines.at(-3) ?? "", /^##\[error\]Process completed/)
       assert.equal(lines.at(-1), "cleanup 1")
     }
@@ -278,7 +266,6 @@ void test("github prs: list, view, diff, check log, branch prs", async () => {
     assert.equal(byBranch.fix?.state, "OPEN")
     assert.equal(byBranch.fix?.unresolvedThreads, 1)
     assert.equal(byBranch.fix?.checks.state, "failure")
-    // A second call in 30 s comes from the cache.
     await prs.branchPrs(cwd, branches)
 
     const calls = await log()
@@ -296,7 +283,6 @@ void test("github prs: list, view, diff, check log, branch prs", async () => {
     assert.ok(lists[0].args.includes("limit=100"))
     assert.match(query(lists[1]), /author:@me$/)
     assert.equal(query(lists[2]), "")
-    // The name of the repository is asked one time.
     assert.equal(
       calls.filter((call) =>
         call.args.some((arg) => arg.includes("{ nameWithOwner }"))
@@ -390,12 +376,9 @@ void test("github prs: a closed PR shows only while its branch has no newer comm
     "two"
   )
   const second = git("rev-parse", "HEAD")
-  // The branch moved on after the PR: the old PR is not shown.
   assert.equal(await prs.closedPrIsCurrent(cwd, "fuji", first), false)
-  // The local branch is behind the PR: still the same work.
   git("branch", "-f", "old", first)
   assert.equal(await prs.closedPrIsCurrent(cwd, "old", second), true)
-  // No such branch, or no head commit: keep the PR.
   assert.equal(await prs.closedPrIsCurrent(cwd, "gone", first), true)
   assert.equal(await prs.closedPrIsCurrent(cwd, "fuji", ""), true)
 })

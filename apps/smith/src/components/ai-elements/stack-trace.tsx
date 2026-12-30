@@ -12,12 +12,6 @@ import {
 import type { StackFrame, StackTraceInfo } from "@/lib/smith/tool-output-detect"
 import { cn } from "@/lib/utils"
 
-/**
- * Stack Trace, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/stack-trace): the error as a
- * red Trace line, open to its frames. Frames of Node and of dependencies
- * are dimmed. `renderFile` can turn the file of a frame into a link.
- */
 function StackTrace({
   renderFile,
   trace,

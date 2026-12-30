@@ -1,10 +1,3 @@
-/**
- * One external plugin, exposed to Smith as an ordinary Smith plugin.
- *
- * Its tools and commands run in the plugin's own permission-restricted Node
- * process. The host only holds the versioned IPC wrapper, so plugin code
- * never receives the Harness, Smith's services, or its credentials.
- */
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import { join } from "node:path"
 

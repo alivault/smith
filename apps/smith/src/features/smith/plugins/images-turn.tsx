@@ -1,8 +1,3 @@
-/**
- * The images of one turn, as in the conversation: the message of the user
- * with its images, then what the agent looked at. Each subagent is one row,
- * and a file that the agent looked at many times is one image.
- */
 import * as React from "react"
 import { BotIcon, ChevronRightIcon, MessageSquareIcon } from "lucide-react"
 
@@ -26,7 +21,6 @@ import {
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-/** Closer to the top than this, the user does not read further down. */
 const TOP_PX = 8
 
 export function TurnView({
@@ -38,9 +32,7 @@ export function TurnView({
 }: {
   active: boolean
   agentId: string
-  /** The images of the turn. */
   catalog: Catalog
-  /** The user reads this turn: a new one must not take its place. */
   onReading: (reading: boolean) => void
   onStar: (image: CatalogImage) => void
 }) {
@@ -48,12 +40,10 @@ export function TurnView({
   const request = catalog.requests.at(0)
   const { yours, agent, subagents } = turnImages(catalog.images)
   const stacks = [agent, ...subagents.map((subagent) => subagent.stacks)].flat()
-  // The lightbox goes through all of them, in the order of the page.
   const images = [...yours, ...stacks.flatMap(({ versions }) => versions)]
 
   const scrollerRef = React.useRef<HTMLDivElement>(null)
   const scrollTopRef = React.useRef(0)
-  // A hidden element loses its scroll position.
   React.useLayoutEffect(() => {
     if (active && scrollerRef.current)
       scrollerRef.current.scrollTop = scrollTopRef.current
@@ -118,7 +108,6 @@ export function TurnView({
                 <Subagent
                   key={subagent.id}
                   actions={actions}
-                  // Without other images, a closed row would be all there is.
                   defaultOpen={agent.length === 0 && subagents.length === 1}
                   machineId={machineId}
                   subagent={subagent}
@@ -149,7 +138,6 @@ export function TurnView({
   )
 }
 
-/** The message that began the turn, as in the conversation. */
 function UserMessage({
   actions,
   agentId,
@@ -175,7 +163,6 @@ function UserMessage({
         <IconAction
           label="Go to message"
           icon={<MessageSquareIcon />}
-          // In the middle of the last line of the text.
           className="mb-1.5 shrink-0 text-muted-foreground"
           onClick={() =>
             emitSmithEvent("smith:show-message", {
@@ -226,7 +213,6 @@ function UserMessage({
   )
 }
 
-/** The newest image is large: it is most often the result. */
 function Stacks({
   actions,
   machineId,

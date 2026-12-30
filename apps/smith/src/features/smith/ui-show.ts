@@ -1,15 +1,3 @@
-/**
- * `ui_show`: an agent (the `sidebar` tool) or the shell (`smith open`)
- * asks the open pages to show an agent or a project. The hub sends the
- * event on its window stream (`/api/machines/events`, see
- * `machine-store.ts`), so every open page follows it, whichever machine it
- * shows.
- *
- * - With `agentId`: the page goes to that agent on its machine.
- * - With only `project`: the page shows a new agent in the project
- *   (`ui-show-follower.tsx`).
- */
-
 export type UiShowEvent = {
   type: "ui_show"
   id: string
@@ -19,9 +7,7 @@ export type UiShowEvent = {
 }
 
 export type UiShowPlan = {
-  /** Go to this agent (the route changes). */
   navigate?: { machineId: string; agentId: string }
-  /** Start a new agent in this project. */
   newAgent?: { machineId: string; project: string }
 }
 
@@ -29,7 +15,6 @@ function text(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
 
-/** A `ui_show` event from the stream, or undefined for anything else. */
 export function parseUiShowEvent(data: unknown): UiShowEvent | undefined {
   if (!data || typeof data !== "object") return undefined
   const record = data as Record<string, unknown>
@@ -48,7 +33,6 @@ export function parseUiShowEvent(data: unknown): UiShowEvent | undefined {
   }
 }
 
-/** What the page does for an event, given what it shows now. */
 export function uiShowPlan(
   event: UiShowEvent,
   shown: { machineId: string; agentId?: string }
@@ -66,7 +50,6 @@ export function uiShowPlan(
 
 const seen: Array<string> = []
 
-/** True the first time for an event ID: a page follows each call once. */
 export function firstUiShow(id: string) {
   if (seen.includes(id)) return false
   seen.push(id)

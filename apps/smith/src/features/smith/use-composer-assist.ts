@@ -26,10 +26,8 @@ export type ComposerSelection = {
   end: number
 }
 
-/** A completion item, or the menu action that opens the file picker. */
 export type ComposerCompletionItem = CompletionItem & { action?: "upload" }
 
-/** The first item of the `@` menu: it removes the token and opens the picker. */
 const UPLOAD_COMPLETION_ITEM: ComposerCompletionItem = {
   value: "\u0000upload",
   label: "Upload from computer…",
@@ -53,10 +51,6 @@ type CompletionLoader = (
   requestFns: CompletionRequestFns
 ) => Promise<Array<CompletionItem>>
 
-/**
- * A debouncer that gets the request functions with each call, so that the
- * hook does not read a ref when it makes the debouncer. The last call wins.
- */
 function createCompletionDebouncer() {
   return new AsyncDebouncer<CompletionLoader>(
     async (query, { requestFileCompletions, requestPathCompletions }) => {
@@ -71,7 +65,6 @@ function createCompletionDebouncer() {
   )
 }
 
-/** Waits for the debounced load. Pacer types its result as a nested promise. */
 async function loadDebouncedCompletions(
   debouncer: ReturnType<typeof createCompletionDebouncer>,
   query: ComposerCompletionQuery,
@@ -246,8 +239,6 @@ function completionStateReducer(
     case "clear":
       return current ? null : current
     case "pending":
-      // Show the upload item at once for a new `@` token. Keep the shown files
-      // while the next ones load.
       if (
         action.query.kind !== "file-reference" ||
         current?.query.kind === "file-reference"
@@ -268,8 +259,6 @@ function completionStateReducer(
       }
       if (filteredItems.length === 0) return current ? null : current
 
-      // Select the best file match by default; the upload item only when no
-      // file matches.
       const defaultIndex =
         filteredItems[0]?.action === "upload" && filteredItems.length > 1
           ? 1
@@ -306,7 +295,6 @@ function completionStateReducer(
   }
 }
 
-/** An `@` token with no text after it yet. */
 export function isBareFileReferenceQuery(query: ComposerCompletionQuery) {
   return query.kind === "file-reference" && query.rawPrefix === ""
 }
@@ -420,8 +408,6 @@ export function useComposerAssist({
     const requestId = ++completionRequestIdRef.current
     dispatchCompletionState({ type: "pending", query: completionQuery })
 
-    // A bare `@` shows only the upload item and a hint. Files load when the
-    // user types, so the menu does not jump while it waits for them.
     if (isBareFileReferenceQuery(completionQuery)) {
       completionDebouncer.cancel()
       dispatchCompletionState({
@@ -442,7 +428,6 @@ export function useComposerAssist({
       )
       if (!result.ok) {
         if (requestId === completionRequestIdRef.current) {
-          // Keeps the upload item for an `@` token; clears path completions.
           dispatchCompletionState({
             type: "loaded",
             query: completionQuery,
@@ -531,7 +516,6 @@ export function useComposerAssist({
     })
     dismissMenus()
     setCaret(query.start)
-    // Open the picker in the same user event, or the browser blocks it.
     onUploadFiles()
     return true
   }
@@ -540,11 +524,9 @@ export function useComposerAssist({
     item: ComposerCompletionItem,
     queryArg?: ComposerCompletionQuery
   ) => {
-    // Not a default parameter: the React Compiler cannot compile `?.` there.
     const query = queryArg === undefined ? visibleCompletion?.query : queryArg
     if (!query) return false
     if (item.action === "upload") {
-      // The shown query can be stale while files load; use the current token.
       const currentQuery = completionQueryRef.current
       return applyUploadItem(
         currentQuery?.kind === "file-reference" ? currentQuery : query

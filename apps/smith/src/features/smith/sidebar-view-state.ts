@@ -1,11 +1,3 @@
-/**
- * Which sections of the sidebar (Pinned, Recent) are closed, and the order of
- * the pins. The sections have the agents of all machines, so the hub's machine keeps the state. It is
- * in local storage under the key that the sidebar sync sends to the server
- * (`sidebar-sync.ts`), so it is the same in all browsers. The iPhone app keeps
- * its collapsed projects in the same record, so entries that the web does not
- * know stay.
- */
 import { pinId } from "@/features/smith/agent-rows"
 import type { SidebarSyncField } from "@/features/smith/sidebar-sync"
 import {
@@ -22,7 +14,6 @@ import {
 } from "@/lib/smith"
 import { LOCAL_MACHINE_ID, storageKeyMachine } from "@/lib/smith/machine"
 
-/** A closed section has an entry; an open one has none. */
 type CollapsedSections = Record<string, boolean>
 
 export type CollapsedSectionStore = SmithStore<CollapsedSections> & {
@@ -41,20 +32,17 @@ function sameCollapsedSections(
   )
 }
 
-/** Call `load` when something else changed this state of the hub's machine. */
 function onStoredChange(
   field: SidebarSyncField,
   storageKey: string,
   load: () => void
 ) {
-  // Another device changed the shared state (see `sidebar-sync.ts`).
   window.addEventListener("smith:sidebar-state", (event) => {
     const { machineId, changed } = (
       event as CustomEvent<{ machineId: string; changed: Array<string> }>
     ).detail
     if (machineId === LOCAL_MACHINE_ID && changed.includes(field)) load()
   })
-  // Another tab of this browser changed it.
   window.addEventListener("storage", (event) => {
     const scoped = event.key ? storageKeyMachine(event.key) : undefined
     if (scoped?.key === storageKey && scoped.machineId === LOCAL_MACHINE_ID)
@@ -89,7 +77,6 @@ export function createCollapsedSectionStore(): CollapsedSectionStore {
 
 let shared: CollapsedSectionStore | undefined
 
-/** The one store of the page. */
 export function collapsedSectionStore() {
   shared ??= createCollapsedSectionStore()
   return shared
@@ -99,7 +86,6 @@ export type PinOrderStore = SmithStore<Array<string>> & {
   change: (update: (order: Array<string>) => Array<string>) => void
 }
 
-/** The order of the pins of all machines (`orderPins` in `agent-rows.ts`). */
 export function createPinOrderStore(): PinOrderStore {
   const stored = () => readStoredPinOrder(LOCAL_MACHINE_ID)
   const store = createSmithStore<Array<string>>(
@@ -125,13 +111,11 @@ export function createPinOrderStore(): PinOrderStore {
 
 let sharedPinOrder: PinOrderStore | undefined
 
-/** The one store of the page. */
 export function pinOrderStore() {
   sharedPinOrder ??= createPinOrderStore()
   return sharedPinOrder
 }
 
-/** A pin that the user adds or removes has no place: a new one goes on top. */
 export function forgetPinPlace(machineId: string, key: string) {
   const id = pinId({ machineId, key })
   pinOrderStore().change((order) => order.filter((other) => other !== id))

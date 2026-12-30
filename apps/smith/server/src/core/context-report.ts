@@ -1,11 +1,3 @@
-/**
- * What fills the context of an agent, and how it grew.
- *
- * The provider tells the size of the whole context with each reply; that
- * number is exact. The parts are not: the system prompt and the tools have
- * their own counts (`prompt-tokens.ts`), and the messages share the rest in
- * proportion to their length. So the parts always add up to the whole.
- */
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import type { Message } from "@earendil-works/pi-ai"
 import type { EntryRecord } from "@earendil-works/pi-durable"
@@ -28,22 +20,17 @@ export type ContextPartId =
 export type ContextDetail = {
   label: string
   tokens: number
-  /** How many messages or calls it stands for. */
   count?: number
-  /** The history entry to show in the conversation. */
   entryId?: string
-  /** The section of the system prompt that it is, to show its text. */
   section?: string
 }
 
 export type ContextPart = {
   id: ContextPartId
   tokens: number
-  /** What is in it, the largest first. */
   details: ContextDetail[]
 }
 
-/** The order in the bar and the list: as the model reads them. */
 const PART_ORDER: ContextPartId[] = [
   "instructions",
   "tools",
@@ -54,11 +41,8 @@ const PART_ORDER: ContextPartId[] = [
   "results",
   "images",
 ]
-/** More would be a list of everything. */
 const MAX_DETAILS = 11
-/** Less of a part than this is not worth a line. */
 const MIN_DETAIL_SHARE = 0.01
-/** Without a size: about a screenshot. */
 const DEFAULT_IMAGE_TOKENS = 1500
 const MAX_IMAGE_TOKENS = 4800
 type Block = {
@@ -75,7 +59,6 @@ type AnyMessage = {
   role: string
   content?: string | Block[]
   toolName?: string
-  /** On a system message: the changed parts of the prompt, and new tools. */
   sections?: Record<string, string | null>
   toolsAdded?: unknown[]
 }
@@ -93,7 +76,6 @@ function imageTokens(block: Block) {
     : DEFAULT_IMAGE_TOKENS
 }
 
-/** Adds up token counts by label. */
 class Tally {
   readonly #details = new Map<string, ContextDetail>()
 
@@ -111,7 +93,6 @@ class Tally {
     }
     detail.tokens += tokens
     detail.count = (detail.count ?? 0) + 1
-    // More than one entry: there is no single place to show.
     if (detail.entryId !== entryId) delete detail.entryId
   }
 
@@ -128,22 +109,11 @@ class Tally {
   }
 }
 
-/** The first line of a message, short, as its name in a list. */
 function firstLine(text: string) {
   const line = text.trim().split("\n", 1)[0]?.replace(/\s+/g, " ") ?? ""
   return line.length > 80 ? `${line.slice(0, 80).trimEnd()}…` : line
 }
 
-/**
- * The parts of the current context.
- *
- * @param entries the entries of the context
- * @param contributions for each entry, what the model gets from it
- * @param prompt the counts of the system prompt and the tools
- * @param promptDetails what is in the system prompt (`promptDetails`)
- * @param total the size of the context as the provider told it
- * @param isReport whether a user message is a report of an agent or a job
- */
 export function contextParts({
   contributions,
   entries,
@@ -165,9 +135,6 @@ export function contextParts({
     tallies.set(id, found)
     return found
   }
-  // The prompt itself, which has its own counts. After a compaction, the next
-  // request writes it again in full, and the older ones that the compaction
-  // kept leave the context. The ones after it repeat what changed since.
   const marker = Number(entries[0]?.id ?? 0)
   const systems = entries.filter(({ kind }) => kind === "pi.system")
   const promptId = Number(
@@ -236,7 +203,6 @@ export function contextParts({
   const fixed = prompt.prompt.tokens + prompt.tools.total.tokens
   let messages = 0
   for (const { tokens } of tallies.values()) messages += tokens
-  // Before the first reply, and after a compaction, nobody counted yet.
   const scale =
     total === null || messages === 0 ? 1 : Math.max(0, total - fixed) / messages
 
@@ -255,7 +221,6 @@ export function contextParts({
       (id === "tools" ? prompt.tools.total.tokens : 0) +
       scaled.reduce((sum, detail) => sum + detail.tokens, 0)
     if (tokens <= 0) return []
-    // What the agent starts with is a list to look things up in: all of it.
     const whole = id === "instructions" || id === "tools"
     return [{ id, tokens, details: whole ? details : shorten(details, tokens) }]
   })
@@ -265,7 +230,6 @@ export function contextParts({
   }
 }
 
-/** The largest ones, and one line for all others. */
 function shorten(details: ContextDetail[], total: number) {
   const large = details
     .filter(({ tokens }) => tokens >= total * MIN_DETAIL_SHARE)
@@ -281,7 +245,6 @@ function shorten(details: ContextDetail[], total: number) {
   ]
 }
 
-/** The tools, and what the provider adds to a request that has tools. */
 function toolDetails({ items, overhead }: PromptTokens["tools"]) {
   return [
     ...items,
@@ -291,7 +254,6 @@ function toolDetails({ items, overhead }: PromptTokens["tools"]) {
     .map(({ name, tokens }): ContextDetail => ({ label: name, tokens }))
 }
 
-/** The files and the sections of the system prompt. */
 export function promptDetails(
   sections: readonly SystemPromptSection[],
   prompt: PromptTokens
@@ -299,7 +261,6 @@ export function promptDetails(
   return sections.flatMap((section): ContextDetail[] => {
     const tokens = prompt.parts[section.id]?.tokens ?? 0
     if (tokens <= 0) return []
-    // One section has all context files: they share its count by length.
     const files = [
       ...section.text.matchAll(
         /<project_instructions path="([^"]+)">([\s\S]*?)<\/project_instructions>/g
@@ -315,34 +276,24 @@ export function promptDetails(
   })
 }
 
-/** One reply: its entry, when it came, and the size of its context. */
 export type ContextPoint = [entryId: string, at: number, tokens: number]
 
 export type ContextCompaction = {
   entryId: string
   at: number
-  /** The context before it, and at the first reply after it. */
   before: number | null
   after: number | null
 }
 
 export type ContextHistory = {
   points: ContextPoint[]
-  /** All compactions, the oldest first. */
   compactions: ContextCompaction[]
-  /** How many replies there are; `points` can have fewer. */
   replies: number
 }
 
-/** "Recent" has this many replies, and more to start at a compaction. */
 const RECENT_REPLIES = 500
-/** A chart has no use for more points. */
 const MAX_POINTS = 1200
 
-/**
- * The size of the context at each reply. A reset or a compaction starts a new
- * climb; `recent` has only the last ones.
- */
 export function contextHistory(
   entries: readonly EntryRecord[],
   span: "recent" | "all"
@@ -394,8 +345,7 @@ export function contextHistory(
     points: shown.flatMap((climb) =>
       step <= 1
         ? climb
-        : // The ends stay, so each compaction keeps its true height.
-          climb.filter(
+        : climb.filter(
             (_, index) => index % step === 0 || index === climb.length - 1
           )
     ),

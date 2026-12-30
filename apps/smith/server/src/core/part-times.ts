@@ -1,35 +1,15 @@
-/**
- * When each part of an assistant message streamed, and when each compaction
- * ran.
- *
- * Pi stores one `timestamp` and one `durationMs` for each assistant message.
- * It does not store when a thinking block, a tool call's arguments, or a
- * text part started and ended. Smith sees the partial message in `pi.live`
- * as it streams, so `StreamTimes` notes when each content part first shows
- * and when the next part starts or the message ends. When the message's
- * entry arrives, the times go to `PartTimesStore` under the entry ID.
- *
- * `PartTimesStore` keeps a small JSON file for each agent (a sidecar of the
- * durable store, which cannot hold these times). An entry belongs to the
- * conversation that wrote it, also in a fork, so a fork reads the times of
- * its shared entries from the file of the conversation that wrote them.
- * Conversations from before this have no file, and so no times.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import type { LiveState } from "@earendil-works/pi-durable"
 
-/** A time span in wall-clock milliseconds. `endedAt` is absent while it runs. */
 export type Span = { startedAt: number; endedAt?: number }
 
-/** The times of one entry: its content parts by index, or its compaction. */
 export type EntryTimes = {
   parts?: Record<number, Span>
   compaction?: Span
 }
 
-/** On disk: `[startedAt, endedAt]` pairs, to keep the files small. */
 type StoredEntry = {
   p?: Record<string, [number, number]>
   c?: [number, number]
@@ -37,9 +17,7 @@ type StoredEntry = {
 
 type StoredFile = { version: 1; entries: Record<string, StoredEntry> }
 
-/** Entries kept for each agent; the oldest go first. */
 const MAX_ENTRIES = 4000
-/** Agents whose times stay in memory. */
 const MAX_LOADED = 64
 const WRITE_DELAY_MS = 1000
 
@@ -84,14 +62,12 @@ function toStored(times: EntryTimes): StoredEntry | undefined {
   return stored.p || stored.c ? stored : undefined
 }
 
-/** The part and compaction times of each agent, one JSON file per agent. */
 export class PartTimesStore {
   readonly #dir: string | undefined
   readonly #loaded = new Map<string, Map<string, StoredEntry>>()
   readonly #dirty = new Set<string>()
   #timer: NodeJS.Timeout | undefined
 
-  /** Without `dir`, the times stay in memory only (tests). */
   constructor(dir?: string) {
     this.#dir = dir
   }
@@ -103,7 +79,6 @@ export class PartTimesStore {
   #entries(agentId: string) {
     const loaded = this.#loaded.get(agentId)
     if (loaded) {
-      // Least recently used order, for eviction.
       this.#loaded.delete(agentId)
       this.#loaded.set(agentId, loaded)
       return loaded
@@ -119,9 +94,7 @@ export class PartTimesStore {
           for (const [entryId, entry] of Object.entries(stored.entries))
             if (entry && typeof entry === "object") entries.set(entryId, entry)
         }
-      } catch {
-        // No file: an agent without times, or from before them.
-      }
+      } catch {}
     }
     this.#loaded.set(agentId, entries)
     this.#evict()
@@ -136,13 +109,11 @@ export class PartTimesStore {
     }
   }
 
-  /** The times of entry `entryId` of the conversation `agentId`. */
   get(agentId: string, entryId: string): EntryTimes | undefined {
     const stored = this.#entries(agentId).get(entryId)
     return stored ? fromStored(stored) : undefined
   }
 
-  /** Add times to an entry. Spans without an end are not kept. */
   set(agentId: string, entryId: string, times: EntryTimes) {
     const stored = toStored(times)
     if (!stored) return
@@ -173,7 +144,6 @@ export class PartTimesStore {
     this.#timer.unref()
   }
 
-  /** Write every changed file now, for shutdown and tests. */
   flush() {
     if (this.#timer) {
       clearTimeout(this.#timer)
@@ -211,20 +181,16 @@ export class PartTimesStore {
 
 type ContentPart = { type?: unknown }
 
-/** The parts of the message that streams now. */
 type Generation = {
   attempt: number
   types: string[]
-  /** NaN: the part was there when Smith started, so its start is unknown. */
   starts: number[]
   ends: Array<number | undefined>
-  /** When the partial message left `pi.live`. */
   closedAt?: number
 }
 
 type Compaction = { startedAt: number; endedAt?: number }
 
-/** How long a finished compaction without its entry is kept. */
 const COMPACTION_KEEP_MS = 60_000
 
 function contentParts(live: LiveState | undefined): ContentPart[] | undefined {
@@ -239,18 +205,10 @@ function partType(part: ContentPart | undefined) {
   return typeof part?.type === "string" ? part.type : ""
 }
 
-/**
- * Note part and compaction times from the `pi.live` documents of agents as
- * they change. In memory: a restart loses the times of what streams then.
- */
 export class StreamTimes {
   readonly #generations = new Map<string, Generation>()
   readonly #compactions = new Map<string, Map<string, Compaction>>()
 
-  /**
-   * Take what `pi.live` shows when Smith starts. Its parts and compactions
-   * started before, at an unknown time, so they get no times.
-   */
   seed(agentId: string, live: LiveState | undefined) {
     const parts = contentParts(live)
     if (parts && live?.generation) {
@@ -276,10 +234,6 @@ export class StreamTimes {
     return compactions
   }
 
-  /**
-   * Note a change of `pi.live`. True when a part or a compaction started or
-   * ended, so the streaming item has new times.
-   */
   observe(agentId: string, live: LiveState | undefined, now = Date.now()) {
     let changed = this.#observeCompactions(agentId, live, now)
     const parts = contentParts(live)
@@ -350,17 +304,12 @@ export class StreamTimes {
     return changed
   }
 
-  /**
-   * The spans of the parts of the message that streams now, by content
-   * index. The part that streams has no end.
-   */
   streaming(agentId: string): Record<number, Span> | undefined {
     const generation = this.#generations.get(agentId)
     if (!generation || generation.closedAt !== undefined) return undefined
     return spans(generation)
   }
 
-  /** When the compaction that runs now started. */
   compactionStartedAt(agentId: string) {
     let startedAt: number | undefined
     for (const compaction of this.#compactions.get(agentId)?.values() ?? []) {
@@ -377,10 +326,6 @@ export class StreamTimes {
     return startedAt
   }
 
-  /**
-   * The part spans of an assistant message whose entry arrived: the parts
-   * that streamed, where the entry has a part of the same type.
-   */
   takeAssistant(
     agentId: string,
     content: unknown,
@@ -401,10 +346,6 @@ export class StreamTimes {
     return Object.keys(result).length > 0 ? result : undefined
   }
 
-  /**
-   * The span of the compaction whose entry arrived: the oldest one noted
-   * (the map keeps them in the order they started).
-   */
   takeCompaction(agentId: string, now = Date.now()): Span | undefined {
     const compactions = this.#compactions.get(agentId)
     const oldest = compactions?.entries().next().value

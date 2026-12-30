@@ -14,7 +14,6 @@ import {
 import { THEME_PALETTES } from "@/lib/smith/theme-palettes"
 
 describe("completeThemeColors", () => {
-  // The three colors of each theme of Smith, and some extreme ones.
   const starts = [
     ...Object.values(THEME_PALETTES).flatMap((palette) =>
       Object.entries(palette).map(

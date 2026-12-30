@@ -26,7 +26,6 @@ const sidebar = {
   activeDocumentId: "",
 }
 
-/** The two states of the mobile layout, with the actions that write them. */
 function stores(initial: Partial<typeof sidebar & { view: MobileView }> = {}) {
   const state = { view: "conversation" as MobileView, ...sidebar, ...initial }
   return {
@@ -234,7 +233,6 @@ describe("selectTabRowItem", () => {
     selectTabRowItem("terminal", actions)
     expect(state.sidebarTab).toBe("files")
     expect(state.activeFilePath).toBe("src/a.ts")
-    // Back in the git view, the file is still the selected tab.
     actions.setView("git")
     expect(selectedTabRowItem(state)).toBe("file:src/a.ts")
   })

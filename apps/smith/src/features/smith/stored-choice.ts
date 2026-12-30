@@ -1,7 +1,3 @@
-/**
- * One of a few choices that all places of the page share, kept in this
- * browser. The first value is the default.
- */
 import * as React from "react"
 
 import {
@@ -31,7 +27,6 @@ export function createStoredChoice<T extends string>(
   return {
     useChoice: () =>
       React.useSyncExternalStore(subscribe, get, () => values[0]),
-    /** Other text than one of the values changes nothing. */
     choose: (next: unknown) => {
       const value = values.find((item) => item === next)
       if (!value) return

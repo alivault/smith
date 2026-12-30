@@ -24,9 +24,6 @@ function Command({
   return (
     <CommandPrimitive
       data-slot="command"
-      // The browser also reports a move when the page changes below a pointer
-      // that rests: the list scrolls, or another theme shows. Such a move must
-      // not take the highlight from the keyboard. The first one is unknown.
       onPointerMoveCapture={(event) => {
         onPointerMoveCapture?.(event)
         const before = pointerRef.current
@@ -65,8 +62,6 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        // It hangs from where the top of a full list is, so the search stays in
-        // place when the list gets shorter or longer.
         className={cn(
           "overflow-hidden rounded-xl! p-0 md:top-[calc(50vh-min(35vh,16rem)-2.5rem)] md:translate-y-0",
           className
@@ -200,11 +195,6 @@ function CommandShortcut({
   )
 }
 
-/**
- * Brings an item into view that came into the list together with its
- * highlight: cmdk scrolls before the item is there. `inside` is an element of
- * the `Command`, for example its input. Call it in an effect.
- */
 function showCommandItem(inside: Element | null, value: string) {
   if (!value) return
   inside

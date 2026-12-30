@@ -133,7 +133,6 @@ const projectFileEditor = preloadableLazy(async () => {
 })
 const ProjectFileEditor = projectFileEditor.Component
 
-/** Load the file editor's code (CodeMirror) before the first file opens. */
 export function preloadProjectFileEditor() {
   return projectFileEditor.preload()
 }
@@ -144,7 +143,6 @@ const PROJECT_FILE_QUERY_GC_TIME_MS = 1000 * 60 * 10
 const PROJECT_FILE_TREE_DEFAULT_WIDTH = 320
 const PROJECT_FILE_TREE_MIN_WIDTH = 220
 const PROJECT_FILE_TREE_MAX_WIDTH = 720
-/** The widest part of a pane that the tree next to a file takes. */
 const PROJECT_FILE_TREE_MAX_PART = "70%"
 
 type MarkdownFileViewMode = "preview" | "source"
@@ -209,15 +207,6 @@ function projectFileReadQueryOptions({
 
 const FOLLOW_FILE_INTERVAL_MS = 2000
 
-/**
- * Keep an open file current while an agent (or anything else) changes it.
- * The git events do not cover it: they fire only when `git status` changes,
- * so a second edit of a changed file, or an ignored file, sends nothing.
- * Every two seconds while the page shows, ask the server with the version
- * that the viewer has; the answer has the content only when it changed. A
- * draft with unsaved changes keeps its own text: the editor shows that the
- * file changed on disk.
- */
 function useFollowProjectFile({
   machineId,
   viewerContextId,
@@ -258,7 +247,6 @@ function useFollowProjectFile({
           data
         )
       } catch {
-        // A deleted or unreadable file: the next open shows the error.
       } finally {
         busy = false
       }
@@ -351,7 +339,6 @@ function getProjectFileTreeGitStatus(
   }))
 }
 
-// The path of the tree row that an event came from, or null.
 function projectFileTreeItemPath(event: React.SyntheticEvent) {
   for (const target of event.nativeEvent.composedPath()) {
     if (!(target instanceof Element)) continue
@@ -389,7 +376,6 @@ function getProjectFileDirectoryPaths(paths: Array<string>) {
   const directoryPaths = new Set<string>()
 
   for (const path of paths) {
-    // A path with a trailing slash is an empty folder.
     if (path.endsWith("/")) directoryPaths.add(path)
     const parts = path.split("/").filter(Boolean)
     for (let index = 1; index < parts.length; index += 1) {
@@ -405,8 +391,6 @@ function getProjectFileDirectoryPaths(paths: Array<string>) {
   )
 }
 
-// The directories to expand so that the row of `path` shows, from the
-// top level down. Only directories that are in `paths` are returned.
 function getProjectFileAncestorDirectoryPaths(
   paths: Array<string>,
   path: string
@@ -436,9 +420,6 @@ function getProjectFileExpandedDirectoryPaths(
   })
 }
 
-// Scroll the tree to `path` and give it keyboard focus. The tree only
-// scrolls to the focused row when it has DOM focus, so focus a row first,
-// then move the tree focus to `path` on the next frame.
 function revealProjectFileTreePath(
   model: ReturnType<typeof useFileTree>["model"],
   path: string
@@ -471,21 +452,15 @@ function ProjectFileTree({
   unloadedFolders,
   onSelectFile,
 }: {
-  /** A folder outside the agent's folder: hidden entries last, no flattening. */
   browse?: boolean
   gitStatus: Array<GitStatusEntry>
-  /** Gives the function that closes all folders; null while none is open. */
   onCollapseAllChange: (collapseAll: (() => void) | null) => void
-  /** Folders in `unloadedFolders` that the user opened. */
   onOpenFolders?: (folders: Array<string>) => void
   paths: Array<string>
-  /** Goes up by one to scroll to the selected file. */
   revealNonce?: number
   revealSelectedPathOnMount?: boolean
-  /** The paths that open a file; all of `paths` when not given. */
   selectablePaths?: Set<string>
   selectedPath: string
-  /** Folders that load when they open. */
   unloadedFolders?: Array<string>
   onSelectFile: (path: string, options?: OpenProjectFileOptions) => void
 }) {
@@ -494,11 +469,9 @@ function ProjectFileTree({
   const onOpenFoldersRef = useLatestRef(onOpenFolders)
   const unloadedFoldersRef = useLatestRef(unloadedFolders)
   const pathsRef = React.useRef(paths)
-  // The file to scroll to when its row exists.
   const revealPathRef = React.useRef(
     revealSelectedPathOnMount ? selectedPath : ""
   )
-  // The selected file that the tree shows (expanded to and selected).
   const shownPathRef = React.useRef("")
   const revealNonceRef = React.useRef(revealNonce)
   const [initialExpandedPaths] = React.useState(() =>
@@ -515,7 +488,6 @@ function ProjectFileTree({
     onSelectionChange: (selectedPaths) => {
       const [path] = selectedPaths
       if (!path || !validPathsRef.current.has(path)) return
-      // The tree selected the active file itself: the user opened nothing.
       if (path === shownPathRef.current) return
       onSelectFileRef.current(path)
     },
@@ -535,8 +507,6 @@ function ProjectFileTree({
       paths
     )
     model.resetPaths(paths, { initialExpandedPaths: expandedPaths })
-    // With its own sort, the tree does not find all `initialExpandedPaths`:
-    // it looks for them in its default order.
     for (const directoryPath of expandedPaths) {
       const directory = model.getItem(directoryPath)
       if (isFileTreeDirectoryHandle(directory) && !directory.isExpanded())
@@ -544,7 +514,6 @@ function ProjectFileTree({
     }
   }, [model, paths])
 
-  // A folder that has not loaded loads when the user opens it.
   React.useEffect(() => {
     const check = () => {
       const opened = (unloadedFoldersRef.current ?? []).filter((folder) => {
@@ -577,7 +546,6 @@ function ProjectFileTree({
       onCollapseAllChange(anyOpen ? collapseAllFolders : null)
     }
     check()
-    // One check for all folders that open or close together.
     let queued = false
     let stopped = false
     const unsubscribe = model.subscribe(() => {
@@ -599,9 +567,6 @@ function ProjectFileTree({
     model.setGitStatus(gitStatus)
   }, [gitStatus, model])
 
-  // Show the selected file: open its folders and select it. Outside the
-  // agent's folder, its folders load first, so this runs again when the
-  // rows change. Reveal in Tree (`revealNonce`) also scrolls to it.
   React.useEffect(() => {
     if (revealNonceRef.current !== revealNonce) {
       revealNonceRef.current = revealNonce
@@ -638,16 +603,12 @@ function ProjectFileTree({
     }
   }, [model, paths, revealNonce, selectedPath])
 
-  // An Option-click on a folder that it opens also opens all its
-  // subfolders. An Option-click on a folder that it closes closes all
-  // folders.
   const toggleAllFolders = (path: string) => {
     window.requestAnimationFrame(() => {
       const item = model.getItem(path)
       if (!isFileTreeDirectoryHandle(item)) return
       const open = item.isExpanded()
       if (open) {
-        // Parents first, so that each folder has a row when it opens.
         for (const directoryPath of getProjectFileDirectoryPaths(
           paths
         ).toReversed()) {
@@ -662,7 +623,6 @@ function ProjectFileTree({
     })
   }
 
-  // A single click opens a preview tab. A double-click pins it.
   const openFocusedFile = (options?: OpenProjectFileOptions) => {
     window.requestAnimationFrame(() => {
       const path = model.getFocusedPath()
@@ -692,10 +652,6 @@ function ProjectFileTree({
 
 export type ProjectFilesPreviewMode = "external" | "inline"
 
-/**
- * The tree of a folder outside the agent's folder. Each folder loads when
- * it opens. Paths in the tree are from `root`; the viewer gets tab paths.
- */
 function BrowseFolderTree({
   viewerContextId,
   cwd,
@@ -779,13 +735,10 @@ export function ProjectFilesWorkspace({
   activeFilePath: string
   onCloseFile?: () => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
-  /** Move the tree to another folder, or through its history. */
   onTreeHistoryChange?: (history: FileTreeHistory | null) => void
   previewMode?: ProjectFilesPreviewMode
   revealActiveFileOnMount?: boolean
-  /** Goes up by one to scroll the tree to the open file. */
   revealNonce?: number
-  /** The folders of the tree; null shows the agent's folder. */
   treeHistory?: FileTreeHistory | null
 }) {
   const machineId = useMachineId()
@@ -795,8 +748,6 @@ export function ProjectFilesWorkspace({
   const showInlinePreview = inlinePreview && Boolean(activeFilePath)
   const cwdFolder = trimFolder(normalizedCwd)
   const root = fileTreeRoot(treeHistory, cwdFolder)
-  // A folder in the agent's folder uses the project's file list (with git
-  // status); another folder loads one folder at a time.
   const projectPrefix = folderInCwd(root, cwdFolder)
   const browsing = projectPrefix === null
   const fileTreeQuery = useQuery({
@@ -857,8 +808,6 @@ export function ProjectFilesWorkspace({
     activeFilePath.startsWith(prefix)
       ? activeFilePath.slice(prefix.length)
       : ""
-  // Only the first tree reveals the file when it shows; a tree of another
-  // folder does not take the focus.
   const treeKey = `${browsing ? "browse" : "project"}:${root}`
   const [firstTreeKey] = React.useState(treeKey)
   const revealOnMount = revealActiveFileOnMount && treeKey === firstTreeKey
@@ -888,7 +837,6 @@ export function ProjectFilesWorkspace({
         inlinePreview ? "relative flex flex-col" : "flex flex-col"
       )}
       onKeyDown={(event) => {
-        // Back and Forward only while the Files tab has the focus.
         if (!onTreeHistoryChange) return
         const native = event.nativeEvent
         if (matchesShortcutEvent(native, FILE_TREE_BACK_SHORTCUT)) {
@@ -1129,13 +1077,9 @@ export function ProjectFileContent({
     fileComments?.comments.filter(
       (comment) => comment.cwd === normalizedCwd && comment.path === path
     ) ?? []
-  // Line numbers of a draft with unsaved changes may not match the file on
-  // disk, so comments wait for a save.
   const commentsBlocked = Boolean(edit && editing.dirty)
   const content = fileQuery.data?.content ?? ""
-  // A raster image has no text; an SVG is text and also an image.
   const image = fileQuery.data?.image
-  // A video or audio file plays in the viewer.
   const media = fileQuery.data?.media
   const isMarkdownFile = isMarkdownFilePath(path)
   const isSvgFile = isSvgFilePath(path)
@@ -1146,7 +1090,6 @@ export function ProjectFileContent({
   const [imageSize, setImageSize] = React.useState<
     { width: number; height: number } | undefined
   >()
-  // Lines to show need the source view of a Markdown or SVG file.
   React.useEffect(() => {
     if (!reveal || !hasPreview) return
     setMarkdownViewModes((current) =>
@@ -1327,8 +1270,6 @@ export function ProjectFileContent({
               </pre>
             }
           >
-            {/* One view for read mode and edit mode, so the colors match
-                and Edit keeps the scroll position. */}
             <ProjectFileEditor
               key={`${normalizedCwd}\u0000${path}`}
               path={path}
@@ -1371,7 +1312,6 @@ export function ProjectFileContent({
   )
 }
 
-/** A video or audio file, played with the browser's own controls. */
 function ProjectFileMedia({
   kind,
   path,
@@ -1485,7 +1425,6 @@ function FileTreeResizeHandle({
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         event.preventDefault()
         const delta = event.shiftKey ? 48 : 16
-        // The tree is at the right, so its handle is on its left edge.
         resizeTo(width + (event.key === "ArrowLeft" ? delta : -delta))
       }}
       onPointerDown={(event) => {
@@ -1526,7 +1465,6 @@ function FileTreeResizeHandle({
   )
 }
 
-/** The width of the tree next to a file, as CSS. */
 export function useProjectFileTreePaneWidth() {
   const width = React.useSyncExternalStore(
     subscribeProjectFileTreeWidth,
@@ -1605,11 +1543,9 @@ export function FilePathBreadcrumb({
 }: {
   fileTreeCollapsed?: boolean
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
-  /** Show the file in the tree: its folder, opened, and scrolled to. */
   onRevealInTree?: (path: string) => void
   path: string
 }) {
-  // A file outside the project shows its full path, with `~` for home.
   const outside = isOutsideFilePath(path)
   const shown = displayFilePath(path)
   const parts = shown.split("/").filter(Boolean)
@@ -1691,7 +1627,6 @@ export function FilePathBreadcrumb({
   )
 }
 
-/** Tells that the open file is not in the agent's folder. */
 function OutsideProjectMarker() {
   return (
     <TitleTooltip title="This file is not in the agent's folder">
@@ -1703,7 +1638,6 @@ function OutsideProjectMarker() {
   )
 }
 
-/** Copy the whole file as text (the Markdown source of a Markdown file). */
 function CopyFileButton({
   text,
   disabled,

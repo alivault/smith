@@ -1,13 +1,7 @@
-/**
- * The Agent-panel state provided by features. Each provider reads one part
- * of an agent's state; the core lists them and tells clients when one of
- * their document kinds changes.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type { JsonValue } from "@earendil-works/chord/json"
 import type { ConversationId, DocumentReader } from "@earendil-works/pi-durable"
 
-/** A part of an agent's state that the web client shows in its Agent panel. */
 export type StateProvider = {
   key: string
   kinds: readonly string[]

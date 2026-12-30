@@ -25,12 +25,6 @@ import {
 
 type ThemeState = { themeFamily: ThemeFamily; colorMode: ThemeColorMode }
 
-/**
- * The theme is window state: one store for the page, not one for each
- * machine's app shell. A shell that shows again after a machine switch
- * reads the same value, so it cannot put back an old theme. A change in
- * another tab comes in with the `storage` event.
- */
 let themeSnapshot: ThemeState | undefined
 const themeListeners = new Set<() => void>()
 
@@ -81,7 +75,6 @@ function subscribeTheme(listener: () => void) {
   }
 }
 
-/** Use a theme, and keep the choice in this browser. */
 export function chooseThemeFamily(value: ThemeFamily) {
   const nextTheme = normalizeThemeFamily(value)
   const fixedMode = themeFamilyFixedMode(nextTheme)
@@ -95,7 +88,6 @@ export function chooseThemeFamily(value: ThemeFamily) {
   })
 }
 
-/** The user's own themes, and the files that are not a theme. */
 export function useCustomThemes() {
   return React.useSyncExternalStore(
     subscribeCustomThemes,
@@ -111,9 +103,7 @@ export function useSmithTheme() {
     getThemeSnapshot,
     getThemeSnapshot
   )
-  // Changes when the user's own themes load or change.
   const customThemes = useCustomThemes()
-  // From the store: a theme of the user can come, change or go.
   const readAppliedTheme = () =>
     appliedThemeClass(themeFamily, colorMode, systemTheme)
   const appliedTheme = React.useSyncExternalStore(
@@ -124,8 +114,6 @@ export function useSmithTheme() {
 
   React.useEffect(() => {
     setTheme(appliedTheme)
-    // next-themes puts the stored class on the page and later removes only
-    // the classes that it knows: not one of an older Smith.
     const { classList } = document.documentElement
     if (appliedTheme.startsWith("theme-custom-")) classList.add(appliedTheme)
     for (const name of [...classList])
@@ -135,7 +123,6 @@ export function useSmithTheme() {
       )
         classList.remove(name)
     safeLocalStorageSetItem(APPLIED_THEME_STORAGE_KEY, appliedTheme)
-    // Before the hub answers, an own theme shows from this.
     safeLocalStorageSetItem(
       APPLIED_THEME_CSS_STORAGE_KEY,
       customThemeFamilyCss(themeFamily)
@@ -145,15 +132,12 @@ export function useSmithTheme() {
     if (appliedThemeMode) {
       document.documentElement.dataset.smithThemeMode = appliedThemeMode
     }
-    // The iPhone status bar (and Safari's tab bar) take their color from
-    // theme-color. Use the page background of the theme that now applies.
     const frame = window.requestAnimationFrame(() =>
       syncPageColor(appliedTheme)
     )
     return () => window.cancelAnimationFrame(frame)
   }, [appliedTheme, customThemes, setTheme, themeFamily])
 
-  /** Shows a theme without saving it, for example while a picker is open. */
   const previewThemeFamily = (
     value: ThemeFamily,
     nextColorMode?: ThemeColorMode
@@ -185,12 +169,6 @@ export function useSmithTheme() {
   }
 }
 
-/**
- * The light or dark scheme of the theme that applies, for the agent's
- * browser. Undefined while "System" waits for the system scheme: next-themes
- * reads it from `matchMedia` after the first render, and it follows a change
- * of the system appearance.
- */
 export function useThemeColorScheme() {
   const { systemTheme } = useTheme()
   const { themeFamily, colorMode } = React.useSyncExternalStore(
@@ -209,11 +187,6 @@ export function useThemeColorScheme() {
   )
 }
 
-/**
- * Set `<meta name="theme-color">` to the page background, one tag only, and
- * keep the color for the script in index.html, which draws the next visit in
- * it before the app runs.
- */
 function syncPageColor(appliedTheme: string) {
   const root = document.documentElement
   root.style.removeProperty("background-color")
@@ -228,9 +201,6 @@ function syncPageColor(appliedTheme: string) {
     'meta[name="theme-color"]'
   )
   if (tags.length === 1 && tags[0].content === color && !tags[0].media) return
-  // A new tag, not a new content: iOS WebKit repaints the status bar when the
-  // tag is added, but only on the next touch when the content changes. The
-  // tags of index.html follow the system scheme until the app runs.
   const tag = document.createElement("meta")
   tag.name = "theme-color"
   tag.content = color
@@ -238,10 +208,6 @@ function syncPageColor(appliedTheme: string) {
   document.head.appendChild(tag)
 }
 
-/**
- * A CSS color as `#rrggbb`. The themes use oklch(), and a plain hex color is
- * safe for every browser's theme-color.
- */
 function toHexColor(color: string) {
   if (!color || color === "transparent" || color === "rgba(0, 0, 0, 0)")
     return undefined

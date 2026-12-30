@@ -1,8 +1,3 @@
-/**
- * The system prompt preview of a new agent, end to end: a Smith server with a
- * fake model, and a project with an AGENTS.md. The preview must show the
- * folder's resources and the profile's tools, and write nothing.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -21,7 +16,6 @@ async function startSmith(data: string) {
     JSON.stringify({
       providers: {
         fake: {
-          // No request reaches it: a preview does not call the model.
           baseUrl: "http://127.0.0.1:9/v1",
           api: "openai-completions",
           apiKey: "test",
@@ -77,7 +71,6 @@ async function startSmith(data: string) {
   }
 }
 
-/** The number of rows of each table of the database. */
 function rowCounts(database: string) {
   const db = new DatabaseSync(database, { readOnly: true })
   try {
@@ -140,7 +133,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.equal(full.ok, true, JSON.stringify(full))
     assert.equal(full.sent, false)
     assert.equal(full.preview.profile, "full")
-    // The folder's resources: the global and the project AGENTS.md.
     const context = full.sections.find((s) => s.id === "project_context")
     assert.ok(context, JSON.stringify(full.sections.map((s) => s.id)))
     assert.deepEqual(
@@ -151,16 +143,13 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.match(context.text, /Global rule: be brief\./)
     const cwd = full.sections.find((s) => s.id === "cwd")
     assert.ok(cwd?.text.includes(full.cwd))
-    // No empty sections, such as an empty todo list.
     for (const section of full.sections)
       assert.notEqual(section.text.trim(), "", section.id)
-    // The default model counts the tokens; the full profile has every tool.
     assert.equal(full.tokens.model?.id, "fake")
     const fullTools = full.tokens.tools.items.map((tool) => tool.name)
     assert.ok(fullTools.includes("bash"), fullTools.join(", "))
     assert.ok(fullTools.includes("write"))
 
-    // A profile takes tools away and adds its instructions.
     const researcher = (
       await get("/api/agent/system-prompt/preview", {
         context: "preview-test",
@@ -174,14 +163,12 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.ok(tools.length > 0)
     for (const name of ["write", "edit"])
       assert.ok(!tools.includes(name), `${name} in ${tools.join(", ")}`)
-    // Its bash runs in the sandbox with network.
     assert.ok(tools.includes("bash"))
     assert.match(
       researcher.sections.find((s) => s.id === "instructions")?.text ?? "",
       /You are a researcher/
     )
 
-    // One section, as the text dialog reads it.
     const one = await get("/api/agent/system-prompt/preview", {
       context: "preview-test",
       cwd: project,
@@ -191,7 +178,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.match(one.body.text, /Project rule/)
     assert.doesNotMatch(one.body.text, /Global rule/)
 
-    // The Context tab of a new agent: what it starts with, all of it.
     const start = await get("/api/agent/context/preview", {
       context: "preview-test",
       cwd: project,
@@ -208,7 +194,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.ok(!labels.some((label: string) => / more$/.test(label)))
     assert.ok(Array.isArray(start.body.deferredTools))
 
-    // The exact-count route answers too (estimates for this model).
     const counted = await get("/api/agent/system-prompt/preview/tokens", {
       context: "preview-test",
       cwd: project,
@@ -216,7 +201,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.equal(counted.body.ok, true)
     assert.ok(counted.body.tokens.total.tokens > 0)
 
-    // A file of the preview, without an agent.
     const file = await get("/api/agent/instructions", {
       context: "preview-test",
       cwd: project,
@@ -224,7 +208,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     })
     assert.match(file.body.text, /Project rule/)
 
-    // Wrong input.
     const unknown = await get("/api/agent/system-prompt/preview", {
       cwd: project,
       profile: "nope",
@@ -236,7 +219,6 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     })
     assert.equal(badModel.status, 400)
 
-    // Nothing was written: no agent, no conversation, no draft.
     assert.deepEqual(rowCounts(database), before)
     const agents = await get("/api/project-agents-index", {})
     assert.ok(

@@ -1,7 +1,3 @@
-/**
- * The live refresh and the agent wake of GitHub pull requests, with a fake
- * `gh` on PATH. The fake answers the poll query from a JSON file.
- */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { chmod, readFile, writeFile } from "node:fs/promises"
@@ -34,7 +30,6 @@ type Pr = {
   comments?: Array<{ id: number; author: string; body: string }>
 }
 
-/** A poll answer with open PR 7 (and its details, when it is subscribed). */
 function answer(
   pr: Pr,
   extra: { updatedAt?: string; remaining?: number; openThreads?: number } = {}
@@ -186,7 +181,6 @@ async function withFakeGh(run: (setup: Setup) => Promise<void>) {
           .split("\n")
           .filter(Boolean)
           .map((line) => JSON.parse(line) as Array<string>),
-      // A new watcher on the same data folder is a server restart.
       watcher: () =>
         new GitHubWatcher({
           dataDir: join(dir, "data"),
@@ -212,13 +206,11 @@ async function withFakeGh(run: (setup: Setup) => Promise<void>) {
 void test("github watch: a change of the pull requests sends one event", async () => {
   await withFakeGh(async ({ dir, clock, events, setState, watcher }) => {
     const live = watcher()
-    // No client looks: no poll.
     await live.tick()
     assert.equal(live.repoState(dir), undefined)
     const root = await live.viewing(dir)
     await live.tick()
     assert.equal(events.length, 0, "the first answer is the baseline")
-    // Not due yet: no poll.
     clock.now += POLL_INTERVAL_MS / 2
     await setState({
       answer: answer({}, { updatedAt: "2024-02-02T00:00:00Z" }),
@@ -231,11 +223,9 @@ void test("github watch: a change of the pull requests sends one event", async (
     assert.equal(events[0]!.type, "github_changed")
     assert.equal(events[0]!.root, root)
     assert.deepEqual(events[0]!.cwds, [root])
-    // The same answer again: no event.
     clock.now += POLL_INTERVAL_MS
     await live.tick()
     assert.equal(events.length, 1)
-    // A thread opens or is resolved without a new updatedAt: an event.
     await live.viewing(dir)
     await setState({
       answer: answer({}, { updatedAt: "2024-02-02T00:00:00Z", openThreads: 1 }),
@@ -243,7 +233,6 @@ void test("github watch: a change of the pull requests sends one event", async (
     clock.now += POLL_INTERVAL_MS
     await live.tick()
     assert.equal(events.length, 2)
-    // The client went away: the poll stops after the view time.
     clock.now += 10 * POLL_INTERVAL_MS
     await setState({ answer: answer({ failed: [9] }) })
     await live.tick()
@@ -255,7 +244,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
   await withFakeGh(
     async ({ dir, clock, wakes, busy, setState, watcher, calls }) => {
       let live = watcher()
-      // An old failure and comment are there before the subscription.
       await setState({
         answer: answer({
           failed: [100],
@@ -273,8 +261,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
       assert.equal(live.get("s1")?.initialized, true)
       assert.equal(wakes.length, 0, "what was there before does not wake")
 
-      // A new failed check and a new review comment: one wake with both.
-      // The agent works, so the comment of the viewer ("me") is its own.
       busy.value = true
       await setState({
         answer: answer({
@@ -308,7 +294,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
         )
       )
 
-      // The same answer: no second wake, also after a restart.
       clock.now += POLL_INTERVAL_MS
       await live.tick()
       live = watcher()
@@ -316,7 +301,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
       await live.tick()
       assert.equal(wakes.length, 1)
 
-      // A comment of the viewer while the agent is idle is from the user.
       await setState({
         answer: answer({
           failed: [100, 101],
@@ -331,7 +315,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
       assert.equal(wakes.length, 2)
       assert.match(wakes[1]!.message, /conversation, me: Please rename it/)
 
-      // Comments off: a new comment does not wake, and is not kept for later.
       await live.subscribe({
         agentId: "s1",
         cwd: dir,
@@ -352,7 +335,6 @@ void test("github watch: wakes once per event, also after a restart", async () =
       await live.tick()
       assert.equal(wakes.length, 2)
 
-      // Merged: the last wake, and the subscription ends.
       await setState({
         answer: answer({ state: "MERGED", failed: [100, 101] }),
       })
@@ -399,7 +381,6 @@ void test("github watch: backs off on errors and on a low rate limit", async () 
       failures: 2,
       nextAt: clock.now + 4 * POLL_INTERVAL_MS,
     })
-    // A client view does not cut the back-off short.
     await live.viewing(dir)
     assert.equal(live.repoState(root)!.nextAt, clock.now + 4 * POLL_INTERVAL_MS)
     clock.now += 4 * POLL_INTERVAL_MS
@@ -410,7 +391,6 @@ void test("github watch: backs off on errors and on a low rate limit", async () 
       failures: 0,
       nextAt: clock.now + POLL_INTERVAL_MS,
     })
-    // Few points left: wait for the reset of the rate limit.
     clock.now += POLL_INTERVAL_MS
     await setState({ answer: answer({}, { remaining: 20 }) })
     await live.tick()

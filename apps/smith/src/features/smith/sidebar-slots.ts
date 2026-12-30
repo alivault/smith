@@ -1,23 +1,5 @@
 import * as React from "react"
 
-/**
- * The left sidebar is window UI: the page draws it one time, with the agents
- * of all machines (see `window-sidebar.tsx`). The app shell of the machine
- * that shows puts its own parts into the sidebar through portals: the
- * header ("top") and, on the desktop, the bottom row ("bottom"), and the buttons at the top and at the bottom of the icon
- * strip ("strip-top", "strip-bottom"). The other way round, the shell keeps
- * a place for the inbox button of the window in the header ("inbox") and in
- * the strip ("strip-inbox").
- *
- * The window draws the slots of the shown machine only. The shell of a
- * hidden machine finds no slot and draws nothing, so the sidebar never has
- * the rows of two shells.
- *
- * On mobile, the sidebar is a modal sheet. There the window also draws a
- * "portals" slot in the sheet, for the floating UI of the sidebar rows
- * (menus, tooltips). In the shell's own portal container, a menu shows
- * under the sheet, and a tap on it closes the sheet.
- */
 export type SidebarSlotKind =
   | "top"
   | "inbox"
@@ -53,7 +35,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** A stable ref callback for the element of a slot. */
 export function sidebarSlotRef(kind: SidebarSlotKind, machineId: string) {
   const key = slotKey(kind, machineId)
   let callback = refCallbacks.get(key)
@@ -64,7 +45,6 @@ export function sidebarSlotRef(kind: SidebarSlotKind, machineId: string) {
   return callback
 }
 
-/** The element of a slot, or null when the window does not draw it. */
 export function useSidebarSlot(kind: SidebarSlotKind, machineId: string) {
   const key = slotKey(kind, machineId)
   return React.useSyncExternalStore(

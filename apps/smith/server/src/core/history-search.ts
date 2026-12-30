@@ -7,7 +7,6 @@ type HistoryHit = {
   snippet: string
 }
 
-/** Like the cross-agent index, omit thinking. Search the full tool output. */
 function matchItem(item: ConversationItem, pattern: RegExp) {
   function match(role: HistoryHit["role"], text: string) {
     const at = text.search(pattern)
@@ -27,7 +26,6 @@ function matchItem(item: ConversationItem, pattern: RegExp) {
   }
 }
 
-/** One hit per committed item, with the same key and index as /agent/history. */
 export function searchHistory(
   history: readonly ConversationItem[],
   query: string,

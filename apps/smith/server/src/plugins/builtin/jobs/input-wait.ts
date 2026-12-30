@@ -1,33 +1,14 @@
-/**
- * Find out when a background job waits for input.
- *
- * Two signs, checked only after the job is quiet for a moment:
- * - The terminal has ECHO off and line editing on: a password or secret
- *   prompt (getpass and ssh do this). `stty` reads the mode from the
- *   terminal's device, so no native code is needed. A full-screen program
- *   or a readline shortcut handler (for example Vite's) turns off line
- *   editing too, so that alone is not a sign.
- * - The last line looks like a prompt (ends with `:` or `?`, a `[y/N]`
- *   choice, or a shell prompt), and nothing came for a few seconds.
- *
- * After the user presses Enter in a waiting job, a job that shows no new
- * output and still waits is reported, so the agent does not wait in silence.
- */
 import { execFile } from "node:child_process"
 
 import { plainLine } from "../../toolkit.ts"
 
-/** Quiet time before the first check. */
 export const QUIET_MS = 1500
-/** Quiet time before a prompt-like last line counts as a prompt. */
 export const PROMPT_QUIET_MS = 5000
-/** Time after Enter in which a waiting job must show a change. */
 export const INPUT_CHECK_MS = 3000
 const TAIL_CHARS = 4096
 
 export type TerminalMode = { echo: boolean; icanon: boolean }
 
-/** The ECHO and ICANON flags of a terminal device; undefined when unknown. */
 export function readTerminalMode(
   device: string | undefined
 ): Promise<TerminalMode | undefined> {
@@ -61,7 +42,6 @@ export function parseTerminalMode(stty: string): TerminalMode | undefined {
   return { echo, icanon }
 }
 
-/** Whether a line of output looks like a prompt for input. */
 export function promptLike(line: string) {
   const text = line.trim()
   if (!text || text.length > 200) return false
@@ -74,7 +54,6 @@ export function promptLike(line: string) {
   )
 }
 
-/** The last line of terminal output that is not empty, as plain text. */
 export function lastLine(output: string) {
   const lines = output.split("\n")
   for (let index = lines.length - 1; index >= 0; index -= 1) {
@@ -85,15 +64,11 @@ export function lastLine(output: string) {
 }
 
 export type InputWaitEvents = {
-  /** The job started to wait for input. */
   waiting(prompt: string, secret: boolean): void
-  /** The job wrote output again after it waited. */
   resumed(): void
-  /** The user pressed Enter, but the job still waits and shows nothing new. */
   ignored(prompt: string, secret: boolean): void
 }
 
-/** Watches one job's output and input for the signs of a prompt. */
 export class InputWaitWatcher {
   readonly #device: string | undefined
   readonly #events: InputWaitEvents
@@ -118,7 +93,6 @@ export class InputWaitWatcher {
       quietMs?: number
       promptQuietMs?: number
       inputCheckMs?: number
-      /** Count a prompt-like last line as a wait (default true). */
       promptLines?: boolean
     } = {}
   ) {
@@ -144,8 +118,6 @@ export class InputWaitWatcher {
       clearTimeout(this.#inputTimer)
       this.#inputTimer = undefined
     }
-    // An echo of what the user types is not new output: keep waiting until
-    // a line ends.
     if (this.#waiting && /[\r\n]/.test(data)) {
       this.#waiting = undefined
       this.#events.resumed()
@@ -204,7 +176,6 @@ export class InputWaitWatcher {
     const outputAt = this.#lastOutputAt
     try {
       const state = await this.#state()
-      // Output came while stty ran: a later check decides.
       if (this.#stopped || outputAt !== this.#lastOutputAt) return
       if (state.waiting) {
         this.#waiting = { prompt: state.prompt, secret: state.secret }
@@ -219,7 +190,6 @@ export class InputWaitWatcher {
     if (this.#stopped || this.#lastOutputAt > sentAt) return
     const state = await this.#state()
     if (this.#stopped || this.#lastOutputAt > sentAt) return
-    // A prompt-like line counts here at once: the job had the whole wait.
     if (state.secret || (this.#promptLines && promptLike(state.prompt)))
       this.#events.ignored(state.prompt, state.secret)
   }

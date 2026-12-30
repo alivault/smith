@@ -1,8 +1,3 @@
-/**
- * The parts that the tab strips of the desktop panes and the tab row of the
- * phone layout share: the file and document tabs, and the "+" menu. The
- * other props of a tab go to its root element (a context menu uses them).
- */
 import type * as React from "react"
 import { FileIcon, PlusIcon, XIcon } from "lucide-react"
 
@@ -31,7 +26,6 @@ type DocumentTabProps = {
   active: boolean
   onClose?: () => void
   onSelect?: () => void
-  /** The tab is in the phone row (see `PaneTab`). */
   touch?: boolean
 } & Omit<React.ComponentProps<"div">, "children" | "onSelect" | "ref">
 
@@ -46,9 +40,7 @@ export function FileTab({
   touch = false,
   ...rootProps
 }: DocumentTabProps & {
-  /** The file has unsaved changes. */
   dirty?: boolean
-  /** Make a preview tab a pinned tab. */
   onPin?: () => void
   path: string
   preview: boolean
@@ -86,8 +78,6 @@ export function FileTab({
         </span>
       </button>
       {touch && !active ? (
-        // No hover on a touch screen: only the selected tab has the close
-        // button. A dot still marks unsaved changes.
         dirty ? (
           <span
             role="img"
@@ -122,7 +112,6 @@ export function FileTab({
   )
 }
 
-/** A document of a plugin, with the icon of its kind. */
 export function DocumentTab({
   active,
   document,
@@ -170,7 +159,6 @@ export function DocumentTab({
   )
 }
 
-/** The line between the tools and the files of a strip. */
 export function TabSeparator() {
   return (
     <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
@@ -182,9 +170,6 @@ export function TabSeparator() {
 const ADD_TAB_BUTTON_CLASS =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 
-// In the phone row, it reaches the right edge of the screen (the row has no
-// padding there), the tabs fade out under its left edge, and its tap area is
-// 44 px high.
 const ADD_TAB_BUTTON_TOUCH_CLASS =
   "sticky right-0 w-10 rounded-none bg-background shadow-[-8px_0_8px_-2px_var(--background)] before:absolute before:inset-x-0 before:-inset-y-2.5"
 
@@ -192,11 +177,9 @@ export type AddableTab = {
   item: SidebarTabItem
   icon: React.ReactNode
   label: string
-  /** Other words that find it in the command palette. */
   keywords?: Array<string>
 }
 
-/** The "+" button: a menu of the tabs that are not open, and "Open File…". */
 export function AddTabButton({
   onAdd,
   onOpenFileDialog,

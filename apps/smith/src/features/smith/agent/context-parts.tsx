@@ -1,4 +1,3 @@
-/** The parts of the context as one bar, for the menu and the Context tab. */
 import { useQuery } from "@tanstack/react-query"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -16,10 +15,8 @@ import { cn } from "@/lib/utils"
 
 type ContextScope = { agentId: string; viewerContextId: string }
 
-/** A new agent before its first prompt: its folder, profile and model. */
 export type ContextDraft = Record<string, string>
 
-/** A new reply marks both reads as old (`use-app-shell-agent-sync.ts`). */
 export function useContextReport(
   { agentId, viewerContextId }: ContextScope,
   enabled: boolean
@@ -40,7 +37,6 @@ export function useContextReport(
   })
 }
 
-/** What a new agent starts with. */
 export function useContextPreview(
   draft: ContextDraft | undefined,
   viewerContextId: string,
@@ -84,24 +80,16 @@ export function useContextHistory(
       ),
     enabled,
     staleTime: Infinity,
-    // The other span stays until this one comes.
     placeholderData: (before) => before,
   })
 }
 
-/** What the pointer is on in the list: a part, or one line of it. */
 export type ContextMark = {
   id: string
-  /** Where the line is in its part, from 0 to 1. */
   from?: number
   size?: number
 }
 
-/**
- * The whole bar is the limit: the empty part is what is left. Each part names
- * itself in a tooltip; it takes the pointer also just above and below the bar. With `mark`, only that part has its full
- * color; `onMark` tells which part the pointer is on.
- */
 export function ContextPartsBar({
   className,
   mark,
@@ -157,7 +145,6 @@ export function ContextPartsBar({
                 <span
                   data-context-mark
                   className={cn("absolute inset-y-0 min-w-[3px]", color)}
-                  // From the right at the end, so a thin line stays inside.
                   style={{
                     width: `${(line.size ?? 0) * 100}%`,
                     ...((line.from ?? 0) > 0.5

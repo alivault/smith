@@ -25,7 +25,6 @@ import { openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 const MINUTE = 60 * 1000
 
-/** Write an entry as `put` does, with a chosen time. */
 async function seed(
   dataDir: string,
   conversation: number | string,
@@ -62,7 +61,6 @@ async function ids(dataDir: string, conversation: number | string) {
     .sort()
 }
 
-/** Make a folder look older than the sweep's guard. */
 async function age(path: string, ms: number) {
   const time = new Date(Date.now() - ms)
   await utimes(path, time, time)
@@ -85,9 +83,7 @@ void test("put keeps the newest entries and drops old ones", async () => {
   const data = await tempDir("smith-scratch-test-")
   const scratch = new Scratchpad(data)
   const now = Date.now()
-  // Old beyond the limit of age, but one of them is younger than the guard.
   await seed(data, 7, "xold00001", now - SCRATCH_MAX_AGE_MS - MINUTE)
-  // Beyond the count limit: entries 20 minutes old.
   for (let index = 0; index < SCRATCH_MAX_ENTRIES + 3; index++)
     await seed(data, 7, entryId(index), now - 20 * MINUTE - index)
   const fresh = await scratch.put(7, "fresh", { name: "fresh" })
@@ -95,7 +91,6 @@ void test("put keeps the newest entries and drops old ones", async () => {
   assert.equal(kept.length, SCRATCH_MAX_ENTRIES)
   assert.ok(kept.includes(fresh.id))
   assert.ok(!kept.includes("xold00001"), "too old")
-  // The newest 49 of the 20-minute-old entries stay: indexes 0 to 48.
   assert.ok(kept.includes(entryId(48)))
   assert.ok(!kept.includes(entryId(49)))
   assert.ok(!existsSync(join(data, "scratch", "7", `${entryId(52)}.txt`)))
@@ -109,8 +104,6 @@ void test("put never drops an entry younger than ten minutes", async () => {
     await seed(data, 3, entryId(index), now - SCRATCH_MIN_AGE_MS / 2 - index)
   await scratch.put(3, "one more")
   assert.equal((await ids(data, 3)).length, SCRATCH_MAX_ENTRIES + 6)
-  // Later, the seeded entries are old enough to go; the one of `put` is
-  // still too young, but it is the newest, so it counts in the 50.
   const later = await scratch.prune(3, now + SCRATCH_MIN_AGE_MS)
   assert.equal(later.removedEntries, 6)
   assert.equal((await ids(data, 3)).length, SCRATCH_MAX_ENTRIES)
@@ -125,14 +118,11 @@ void test("the sweep removes orphans and keeps everything else", async () => {
   await seed(data, 1, "xstale001", now - SCRATCH_MAX_AGE_MS - MINUTE)
   await seed(data, 2, "xorphan01", now - MINUTE, "12345")
   await age(join(root, "2"), 20 * MINUTE)
-  // A folder of a conversation made while the sweep ran: too new to go.
   await seed(data, 4, "xnew00001", now)
-  // Names that are not conversation IDs stay.
   await mkdir(join(root, "notes"))
   await writeFile(join(root, "notes", "a.txt"), "a")
   await age(join(root, "notes"), 20 * MINUTE)
   await writeFile(join(root, "5"), "a file, not a folder")
-  // A link to a folder outside is not followed.
   const outside = join(data, "outside")
   await mkdir(outside)
   await writeFile(join(outside, "precious.txt"), "keep")
@@ -150,7 +140,6 @@ void test("the sweep removes orphans and keeps everything else", async () => {
   assert.ok(existsSync(join(root, "6")))
   assert.equal(await readFile(join(outside, "precious.txt"), "utf8"), "keep")
 
-  // Without the list of conversations, no folder goes as a whole.
   await seed(data, 8, "xorphan02", now - MINUTE)
   await age(join(root, "8"), 20 * MINUTE)
   const unsure = await scratch.sweep(undefined, now)
@@ -163,21 +152,17 @@ void test("the sweep deletes agent files that did not change for a week", async 
   const scratch = new Scratchpad(data)
   const root = join(data, "scratch")
   const week = SCRATCH_MAX_AGE_MS + MINUTE
-  // An old folder of an agent: everything in it is old.
   await mkdir(join(root, "old-shots", "nested"), { recursive: true })
   await writeFile(join(root, "old-shots", "nested", "a.png"), "12345")
   await age(join(root, "old-shots", "nested", "a.png"), week)
   await age(join(root, "old-shots", "nested"), week)
   await age(join(root, "old-shots"), week)
-  // An old folder with one new file inside stays.
   await mkdir(join(root, "busy"))
   await writeFile(join(root, "busy", "new.txt"), "new")
   await age(join(root, "busy"), week)
-  // An old loose file goes; a new one stays.
   await writeFile(join(root, "old.log"), "old")
   await age(join(root, "old.log"), week)
   await writeFile(join(root, "new.log"), "new")
-  // An old link to a folder outside goes, but not what it points to.
   const outside = join(data, "outside")
   await mkdir(outside)
   await writeFile(join(outside, "precious.txt"), "keep")
@@ -271,9 +256,7 @@ void test("the server sweeps at startup and deletes entries on request", async (
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -367,7 +350,6 @@ void test("the server sweeps at startup and deletes entries on request", async (
     assert.equal((await remove({ id: "../../x" })).status, 400)
     assert.equal((await remove({})).status, 400)
 
-    // Archiving (the Delete of the sidebar) keeps the entries.
     const archived = await fetch(`${url}/api/agents/delete`, {
       method: "POST",
       headers: { "content-type": "application/json" },

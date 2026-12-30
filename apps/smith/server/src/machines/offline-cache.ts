@@ -1,13 +1,3 @@
-/**
- * The last state that a hub saw of a remote machine, for its offline view.
- *
- * While a machine is online, the proxy keeps copies of small JSON answers to
- * GET requests and follows the event streams of the browsers: the newest
- * state of each open agent and the agent lists. When the machine goes
- * offline, the proxy answers from these copies, so the page shows the last
- * state, also after a reload. The copies are in memory only.
- */
-
 type Payload = Record<string, unknown> & { type?: unknown }
 
 const MAX_RESPONSES = 300
@@ -16,7 +6,6 @@ const MAX_TOTAL_BYTES = 24 * 1024 * 1024
 const MAX_CONTEXTS = 20
 const MAX_AGENTS_PER_CONTEXT = 6
 
-/** Whether the proxy may keep a copy of the answer to a GET request. */
 export function cacheableGet(path: string) {
   return (
     path.startsWith("/api/") &&
@@ -29,7 +18,6 @@ export function cacheableGet(path: string) {
 
 export const MAX_CACHED_RESPONSE_BYTES = MAX_RESPONSE_BYTES
 
-/** Apply an `itemsPatch` of a state sync; undefined when it does not fit. */
 export function applyStatePatch(
   state: Payload,
   payload: Payload
@@ -68,9 +56,7 @@ export function applyStatePatch(
 export class OfflineCache {
   readonly #responses = new Map<string, { type: string; body: Buffer }>()
   #bytes = 0
-  /** Context → agent (or "draft") → the newest full state sync. */
   readonly #states = new Map<string, Map<string, Payload>>()
-  /** Context → the newest agent list payload. */
   readonly #agents = new Map<string, Payload>()
 
   putResponse(key: string, type: string, body: Buffer) {
@@ -98,7 +84,6 @@ export class OfflineCache {
   response(key: string) {
     const entry = this.#responses.get(key)
     if (!entry) return undefined
-    // Most recently used goes last.
     this.#responses.delete(key)
     this.#responses.set(key, entry)
     return entry
@@ -110,11 +95,6 @@ export class OfflineCache {
     while (map.size > max) map.delete(map.keys().next().value!)
   }
 
-  /**
-   * An observer for one event stream. State syncs after the first are
-   * patches against what this stream sent before, so each stream follows
-   * its own state.
-   */
   observeStream(contextId: string) {
     let current: Payload | undefined
     return (payload: Payload) => {
@@ -144,7 +124,6 @@ export class OfflineCache {
     }
   }
 
-  /** The events that start an offline stream; empty when nothing is known. */
   bootstrap(contextId: string, agentId: string | undefined) {
     const agents = this.#states.get(contextId)
     const state =

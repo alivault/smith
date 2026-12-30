@@ -1,9 +1,3 @@
-/**
- * Questions to the user: their durable document and the wait/answer helpers.
- *
- * The ask tool, the agents that watch open questions, and Browser's user-tab
- * handoff share these. Plugins reach them through `plugins/toolkit.ts`.
- */
 import type { Context } from "@earendil-works/chord/context"
 import {
   defineDoc,
@@ -17,13 +11,10 @@ import { json } from "./toolkit.ts"
 export type QuestionOption = {
   label: string
   description?: string
-  /** The path of an image, as the agent gave it: a key of `imageFiles`. */
   image?: string
 }
 
-/** The copy of an image that a question shows (`services/question-images.ts`). */
 export type QuestionImageFile = {
-  /** The absolute path of the agent's own file. */
   path: string
   url: string
   width?: number
@@ -40,14 +31,10 @@ export type QuestionField = {
 }
 
 export type QuestionAnswer = {
-  /** A string, the chosen labels, or form values by field name. */
   value: string | string[] | Record<string, string>
-  /** The answer as text, for the model. */
   text: string
   at: number
-  /** `agent`: another agent sent a message (`agents send`) that answers it. */
   via: "ui" | "chat" | "agent"
-  /** Images that the user pasted into the answer. */
   images?: Array<{ type: "image"; mimeType: string; data: string }>
 }
 
@@ -59,13 +46,9 @@ export type Question = {
   fields?: QuestionField[]
   allowOther?: boolean
   placeholder?: string
-  /** The paths of images that show with the question itself. */
   images?: string[]
-  /** The copies of all images, by the path that the agent gave. */
   imageFiles?: Record<string, QuestionImageFile>
-  /** A browser handoff: the user uses the agent's browser, then answers. */
   browser?: boolean
-  /** A request for a tab of the user's Chrome (`browser` use_user_tab). */
   userTab?: boolean
   createdAt: number
   answer?: QuestionAnswer
@@ -101,7 +84,6 @@ function answerText(question: Question, value: QuestionAnswer["value"]) {
     .join("\n")
 }
 
-/** Answer a question in a document that is already being changed. */
 export function answerQuestionIn(
   state: QuestionsState,
   questionId: string | undefined,
@@ -123,10 +105,6 @@ export function answerQuestionIn(
   return true
 }
 
-/**
- * Answer a question. Returns false when it does not exist or is closed.
- * With no `questionId`, answer the oldest open question.
- */
 export async function answerQuestion(
   harness: Pick<Harness, "commit">,
   conversationId: ConversationId,
@@ -145,10 +123,6 @@ export async function answerQuestion(
   }, context)
 }
 
-/**
- * Close the open questions, for an abort. With `ids`, close only those
- * questions, for example the question of a tool call that ended.
- */
 export async function cancelQuestions(
   harness: Pick<Harness, "commit">,
   conversationId: ConversationId,
@@ -211,7 +185,6 @@ function waitForAnswer(
   })
 }
 
-/** Whether this tool call asked its question already, before a restart. */
 export async function askedAlready(api: ToolExecutionApi, context: Context) {
   return api.commit(async (tx) => {
     const state = (await tx.doc(
@@ -222,10 +195,6 @@ export async function askedAlready(api: ToolExecutionApi, context: Context) {
   }, context)
 }
 
-/**
- * Ask a question, keyed by the tool call ID, and wait for its answer. A
- * rerun after a restart finds the same question.
- */
 export async function askAndWait(
   api: ToolExecutionApi,
   context: Context,

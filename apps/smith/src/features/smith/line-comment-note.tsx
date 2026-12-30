@@ -3,10 +3,6 @@ import { MessageSquareIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
-/**
- * A saved comment below its lines, in a file and in a diff. The bar at its
- * left continues the bar of the commented lines.
- */
 export function LineCommentNote({
   ref,
   text,

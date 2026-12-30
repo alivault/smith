@@ -1,7 +1,3 @@
-/**
- * The pure part of the machines palette (`machines-palette.tsx`): the order of the
- * machines, when one needs the user, and the words of a line.
- */
 import type { ForwardsList } from "@/features/smith/forwarded-ports"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { problemText } from "@/features/smith/machine-setup"
@@ -11,7 +7,6 @@ import {
 } from "@/features/smith/machine-update"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 
-/** The answer of `/api/system/resources` (server: `system-resources.ts`). */
 export type SystemResources = {
   arch: string
   system: string
@@ -21,10 +16,8 @@ export type SystemResources = {
   uptime: number
 }
 
-/** A server without this feature gives no numbers. */
 export const SYSTEM_RESOURCES_FEATURE = "system-resources"
 
-/** The hub first, then the others in their order. */
 export function hubFirst<T extends { id: string }>(machines: ReadonlyArray<T>) {
   return [
     ...machines.filter((machine) => machine.id === LOCAL_MACHINE_ID),
@@ -32,7 +25,6 @@ export function hubFirst<T extends { id: string }>(machines: ReadonlyArray<T>) {
   ]
 }
 
-/** The last update failed, and nothing updated the machine since then. */
 export function updateFailed(
   machine: UpdatableMachineInfo,
   hub: string | undefined
@@ -40,11 +32,6 @@ export function updateFailed(
   return machine.update?.state === "failed" && canUpdateMachine(machine, hub)
 }
 
-/**
- * The machine should be connected and is not, or its update failed. A new
- * try keeps the problem, so the mark does not blink; the first connection
- * after a start has no problem yet.
- */
 export function machineNeedsAttention(
   machine: UpdatableMachineInfo & Pick<MachineInfo, "state" | "problem">,
   hub: string | undefined
@@ -58,7 +45,6 @@ export function machineNeedsAttention(
   )
 }
 
-/** What SSH says about a computer that it cannot reach, in plain words. */
 const PLAIN_REASONS: ReadonlyArray<[RegExp, (host: string) => string]> = [
   [
     /could not resolve hostname|name or service not known|nodename nor servname/i,
@@ -78,15 +64,10 @@ const PLAIN_REASONS: ReadonlyArray<[RegExp, (host: string) => string]> = [
   ],
 ]
 
-/** The host of an SSH target, as `workbox` of `ali@workbox:22`. */
 function hostOf(target: string) {
   return target.replace(/^ssh:\/\//, "").replace(/^[^@]*@|:\d+\/?$/g, "")
 }
 
-/**
- * Why a machine is not connected: a sentence, and the raw text behind it
- * when the sentence does not say all of it.
- */
 export function machineReason(
   machine: Pick<MachineInfo, "problem" | "target">
 ): { text: string; raw?: string } | undefined {
@@ -105,14 +86,12 @@ export function machineReason(
       ...(problem.detail ? [problem.detail.trim()] : []),
     ]),
   ].filter((part) => part && part !== text)
-  // SSH often repeats its last line in the message.
   const lines = raw.filter(
     (part) => !raw.some((other) => other !== part && other.includes(part))
   )
   return { text, ...(lines.length ? { raw: lines.join("\n") } : {}) }
 }
 
-/** What is wrong, in a few words for the line; the machine itself says it all. */
 export function machineProblemText(
   machine: Pick<
     MachineInfo,
@@ -130,7 +109,6 @@ export function machineProblemText(
 ) {
   if (!machine.enabled) return undefined
   if (machine.state !== "online") {
-    // The state says the other kinds, as "Needs approval".
     const kind = machine.problem?.kind
     return kind === "error" || kind === "setup"
       ? firstSentence(machineReason(machine)?.text)
@@ -148,7 +126,6 @@ function firstSentence(text: string | undefined) {
   return text?.split(/(?<=\.) /)[0]
 }
 
-/** "12 min", "3 h", or "5 d": how long something lasts. */
 export function durationText(ms: number) {
   const minutes = Math.floor(Math.max(0, ms) / 60_000)
   if (minutes < 1) return "less than 1 min"
@@ -160,7 +137,6 @@ export function durationText(ms: number) {
 
 const GB = 1024 ** 3
 
-/** "18", "1.4": gigabytes, exact enough to compare. */
 function gigabytes(bytes: number) {
   const value = bytes / GB
   return value >= 10 ? String(Math.round(value)) : value.toFixed(1)
@@ -177,11 +153,9 @@ const LOW_MEMORY = 0.05
 
 export type ResourceValue = {
   text: string
-  /** The warning, when little is left. */
   low?: string
 }
 
-/** The numbers of a machine. A number that its server did not send is out. */
 export function resourceValues({
   cpu,
   memory,
@@ -208,10 +182,6 @@ export function resourceValues({
   ]
 }
 
-/**
- * The forwarded ports of one machine: the ones of its dev servers. A port of
- * a machine that is not in the list any more shows at the hub.
- */
 export function forwardsOfMachine(
   list: ForwardsList,
   machineId: string,

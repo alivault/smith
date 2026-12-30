@@ -1,17 +1,3 @@
-/**
- * Agent operations for clients outside Smith: the `/api/machine/agent/*`
- * routes, the MCP server (`mcp.ts`), and the `smith agent` command
- * (`cli.ts`).
- *
- * `LocalAgentOps` works on the agents of this server. `RouteAgentBackend`
- * calls the same operations on another server through its routes: the hub
- * uses it for a remote machine, and the command uses it for the hub.
- * `waitUntilSettled` waits on either one until a run settles.
- *
- * A run settles when the agent is done, stopped, failed, or waits for the
- * user (`needs_input`). Waiting for a timer, watch, job or subagent report
- * does not settle the run.
- */
 import { relative, sep } from "node:path"
 import { homedir } from "node:os"
 
@@ -58,13 +44,11 @@ import {
 
 export * from "./agent-route.ts"
 
-/** True when `path` is `root` or inside it. */
 function isInside(root: string, path: string) {
   const rest = relative(root, path)
   return rest === "" || (!rest.startsWith("..") && !rest.startsWith(sep))
 }
 
-/** The operations on the agents of this server. */
 export class LocalAgentOps implements AgentBackend {
   readonly #agents: Agents
   readonly #runtime: Runtime
@@ -101,7 +85,6 @@ export class LocalAgentOps implements AgentBackend {
     }
   }
 
-  /** The current ID of an agent from `s12`, `12`, or `smith:s12`. */
   requireAgent(value: unknown) {
     const text = typeof value === "string" ? value : ""
     const id = this.#agents.current(normalizeAgentId(text))
@@ -157,10 +140,6 @@ export class LocalAgentOps implements AgentBackend {
     })
   }
 
-  /**
-   * The sidebar project for a new agent in `cwd`: the deepest project that
-   * contains it. Without one, `cwd` becomes a project, so the agent shows.
-   */
   #projectFor(cwd: string) {
     const projects = this.#runtime.sidebar.snapshot().projects
     const found = projects
@@ -193,7 +172,6 @@ export class LocalAgentOps implements AgentBackend {
     const goal = input.goal.trim()
     if (!goal) throw badRequest("goal is required")
     if (!input.requestId) throw badRequest("requestId is required")
-    // The marker finds the agent when the same request comes again.
     const marker = `hub:${input.requestId}`
     let id = agents
       .list({})
@@ -313,10 +291,6 @@ export class LocalAgentOps implements AgentBackend {
     }
   }
 
-  /**
-   * Wait up to `timeoutMs` until the agent is idle (the old wait of the
-   * hub's agent tools; they look at `waiting` themselves).
-   */
   async waitIdle(input: { id: string; timeoutMs: number }) {
     const id = this.requireAgent(input.id)
     const conversation = await this.#runtime.harness.conversation(
@@ -340,10 +314,6 @@ export class LocalAgentOps implements AgentBackend {
     return this.#result(id, idle, undefined)
   }
 
-  /**
-   * Wait up to `timeoutMs` until the run settles (see the file comment).
-   * With `request`, the answer is the answer to that message.
-   */
   async wait(input: {
     id: string
     timeoutMs: number
@@ -356,7 +326,6 @@ export class LocalAgentOps implements AgentBackend {
       BACKGROUND_CONTEXT
     )
     const deadline = Date.now() + input.timeoutMs
-    // After a job ends, the agent's newest answer is the one to give.
     let request = input.request
     let waiting = false
     for (;;) {
@@ -392,15 +361,11 @@ export class LocalAgentOps implements AgentBackend {
         await conversation?.waitForIdle(
           withAbortSignal(signal, BACKGROUND_CONTEXT)
         )
-      } catch {
-        // The step ended; look again.
-      }
-      // waitForIdle answers at once for an idle conversation: do not spin.
+      } catch {}
       if (Date.now() - started < 200) await sleep(200, input.signal)
     }
   }
 
-  /** The result of a wait; `state` comes from the fields when it is not given. */
   async #result(
     id: string,
     idle: boolean,
@@ -418,7 +383,6 @@ export class LocalAgentOps implements AgentBackend {
       : undefined
     const waiting =
       idle || state === "waiting" ? this.#agents.waiting(id) : undefined
-    // A remote parent can receive a question now, but not an interim answer.
     const answer =
       latest && (!waiting || isQuestion(latest.text, info.needsInput))
         ? latest
@@ -438,7 +402,6 @@ export class LocalAgentOps implements AgentBackend {
     return { ...result, state: state ?? stateOf(result) }
   }
 
-  /** The oldest open `ask_user` question of an agent. */
   async #openQuestion(id: string): Promise<OpenQuestion | undefined> {
     const state = (await this.#runtime.harness.snapshot(
       QuestionsDoc,

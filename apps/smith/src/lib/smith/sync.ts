@@ -306,11 +306,6 @@ function sameAssistantBlockListPayload(
   return true
 }
 
-/**
- * Whether `next` is the same content block as `previous`, after more output
- * arrived or after the server committed it. Streaming and committed blocks
- * have different block keys, so match tool calls by call id and text by prefix.
- */
 function assistantBlockContinues(
   previous: AssistantBlock,
   next: AssistantBlock
@@ -335,7 +330,6 @@ function assistantBlockContinues(
   }
 }
 
-/** Whether `next` is the committed message that the streaming `previous` became. */
 function streamingAssistantItemContinues(
   previous: AssistantItem,
   next: AssistantItem
@@ -418,9 +412,6 @@ function reconcileConversationItems(
     }
   }
 
-  // The server replaces an optimistic user item with a committed one that
-  // has a new key. Find the optimistic item by its prompt body, so the row
-  // keeps its render key and the message scroller does not remount it.
   const unmatchedOptimisticItems = previousItems.filter(
     (item): item is UserItem =>
       item.kind === "user" && isOptimisticPendingConversationItem(item)
@@ -434,11 +425,6 @@ function reconcileConversationItems(
     return unmatchedOptimisticItems.splice(index, 1)[0]
   }
 
-  // The server replaces the streaming answer with a committed item that has
-  // a new key. When the history window is full, the window also moves by
-  // one item, so the index does not find the streaming item either. Find it
-  // by its content, so the row keeps its render key and does not remount
-  // (a tool line would vanish for a moment and come back).
   const unmatchedStreamingItems = previousItems.filter(
     (item): item is AssistantItem =>
       item.kind === "assistant" && Boolean(item.streaming)
@@ -567,9 +553,6 @@ export function applyConversationDelta(
           streaming: true,
           done: false,
         } satisfies AssistantItem)
-  // Tool output updates can target a committed item: the tool round runs
-  // after its answer is committed. Only touch the streaming item (or make
-  // one) for an operation that is for it.
   let streamingTouched = false
   const nextItems = [...previousItems]
 
@@ -605,7 +588,6 @@ export function applyConversationDelta(
         (block) => block.blockKey === operation.blockKey
       )
       const before = blockIndex >= 0 ? assistant.blocks[blockIndex] : undefined
-      // The block keeps its other fields (times, label): only the text grows.
       const nextBlock: AssistantBlock =
         before?.type === operation.blockType &&
         (before.type === "text" || before.type === "thinking")
@@ -674,7 +656,6 @@ type UpdateToolOperation = Extract<
   { op: "updateTool" }
 >
 
-/** The blocks with the tool call of `operation` updated, or undefined when they do not have it. */
 function updateToolBlock(
   blocks: Array<AssistantBlock>,
   operation: UpdateToolOperation
@@ -906,7 +887,6 @@ export type ToolResultUpdate = Pick<
   "output" | "details" | "images" | "isError"
 >
 
-/** Whether two conversation image lists are the same. */
 export function sameConversationImages(
   left: ConversationImage[] | undefined,
   right: ConversationImage[] | undefined
@@ -923,7 +903,6 @@ export function sameConversationImages(
   })
 }
 
-/** The images of a raw message, as `data:` URLs. */
 function conversationImagesFromMessage(message: { content?: unknown }) {
   return extractMessageImages(message).map(({ mimeType, previewUrl }) => ({
     mimeType,
@@ -1142,17 +1121,9 @@ function sameUserPromptBody(
   left: Extract<ConversationItem, { kind: "user" }>,
   right: Extract<ConversationItem, { kind: "user" }>
 ) {
-  // The server can resize an image, and it gives a saved image as a URL, so
-  // only the number of images can match an optimistic item.
   return left.text === right.text && left.images.length === right.images.length
 }
 
-/**
- * Find where the committed list continues after an optimistic item. The
- * anchor is the last committed item before it in the previous list. Indexes
- * are not stable: the server history window can slide, and patched syncs
- * do not always carry the new offset. Item keys are stable.
- */
 function committedSearchStart(
   previousItems: Array<ConversationItem>,
   previousIndex: number,
@@ -1331,11 +1302,6 @@ function authoritativeItemsFromSync(sync: StateSyncPayload) {
   )
 }
 
-/**
- * Committed assistant messages are done, except the last one while the run
- * continues between messages. This keeps the message footer hidden between
- * tool rounds.
- */
 function withTrailingAssistantWorking(
   items: Array<ConversationItem>,
   working: boolean
@@ -1396,8 +1362,6 @@ export function buildItemsFromSync(
         preserveOptimisticItems,
       })
     )
-    // The server's live item key is reusable across turns. Keep a stable,
-    // unique client render key, just as the delta path does.
     for (const item of streamingItems) {
       const renderKey = streamingAssistantRenderKey({
         hasMessages: false,

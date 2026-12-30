@@ -1,10 +1,3 @@
-/**
- * The Create PR row at the top of the Changes tab, when the current branch
- * has no pull request (or only a closed one). An open or merged pull
- * request shows no card here: the GitHub tab and the header chip show it.
- * Nothing shows when the folder is not a GitHub repository, `gh` cannot
- * read it, or the server is older.
- */
 import { useQuery } from "@tanstack/react-query"
 
 import { CreatePrButton } from "@/features/smith/create-pr-dialog"
@@ -43,8 +36,6 @@ export function ChangesPrCard({
       select: (data) => data.gitStatus?.ahead ?? 0,
       notifyOnChangeProps: ["data"],
     }).data ?? 0
-  // Live while the tab shows: an agent can create the pull request, and
-  // the row then goes away.
   useGitHubLive({
     viewerContextId,
     cwd: normalizedCwd,

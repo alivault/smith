@@ -1,24 +1,3 @@
-/**
- * The hub side of the Smith Chrome extension (`apps/chrome-extension`):
- * pairing, the extension's WebSocket, and the shares of tabs.
- *
- * Auth: the hub trusts the tailnet for its API, but an extension must be
- * paired. Settings → Browser extension makes a code (8 letters, 10
- * minutes, 5 tries). The user types it in the extension, which sends it in
- * its first message; the hub answers with a token and keeps only a hash of
- * it (`<data>/browser-extensions.json`). Each later connection starts with
- * the token. A connection without a known token is refused and closed
- * (code 4401), also on localhost. Removing a paired extension closes its
- * connection.
- *
- * Shares: the user shares a tab with an agent that asked (a request), or
- * with the next agent that asks. The hub then links the tab to the agent's
- * machine (`user-tab.ts`): in the process for this machine, or over the
- * SSH socket of a remote machine (only the hub dials). Playwright runs on
- * the agent's machine; the hub only relays CDP messages.
- *
- * Messages: see `apps/chrome-extension/src/protocol.ts`.
- */
 import {
   createHash,
   randomBytes,
@@ -55,15 +34,12 @@ import {
 } from "./user-tab.ts"
 
 export const EXTENSION_PATH = "/api/browser/extension"
-/** The close code for a connection without a known token. */
 export const CLOSE_UNPAIRED = 4401
 const CODE_TTL_MS = 10 * 60_000
 const CODE_TRIES = 5
 const HELLO_TIMEOUT_MS = 10_000
-/** No 0/O, 1/I/L: easy to read and type. */
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-/** An agent that asked for a tab, on any machine of the hub. */
 export type TabRequest = {
   machineId: string
   machineLabel: string
@@ -96,7 +72,6 @@ type ExtensionMessage =
 type PairedExtension = {
   id: string
   name: string
-  /** sha256 of the token, hex. */
   tokenHash: string
   createdAt: number
   lastSeenAt?: number
@@ -106,7 +81,6 @@ function hash(token: string) {
   return createHash("sha256").update(token).digest("hex")
 }
 
-/** The paired extensions, in a file of the hub. */
 export class ExtensionPairings {
   readonly #file: string
   #extensions: PairedExtension[]
@@ -148,7 +122,6 @@ export class ExtensionPairings {
     return this.#extensions.map(({ tokenHash: _hash, ...entry }) => entry)
   }
 
-  /** A new pairing code. It replaces the code before it. */
   createCode() {
     const bytes = randomBytes(8)
     const code = [...bytes]
@@ -158,7 +131,6 @@ export class ExtensionPairings {
     return { code, expiresAt: this.#code.expiresAt }
   }
 
-  /** Pair with a code: returns the new extension and its token. */
   pair(code: string, name: string) {
     const current = this.#code
     if (!current || current.expiresAt < this.#now())
@@ -187,7 +159,6 @@ export class ExtensionPairings {
     return { id: extension.id, name: extension.name, token }
   }
 
-  /** The extension of a token. */
   verify(token: string) {
     if (!token) return undefined
     const wanted = Buffer.from(hash(token), "hex")
@@ -196,7 +167,6 @@ export class ExtensionPairings {
     )
   }
 
-  /** Note a connection, and the name the extension gave. */
   seen(id: string, name: string) {
     const entry = this.#extensions.find((item) => item.id === id)
     if (!entry) return
@@ -227,9 +197,7 @@ type Share = {
   shareId: string
   connection: Connection
   tab: TabInfo
-  /** The agent that the share waits for; null: the next one. */
   target: RequestKey | null
-  /** The agent that drives the tab. */
   agent?: TabRequest
   link?: UserTabLink
   binding?: boolean
@@ -243,7 +211,6 @@ type Machines = Pick<
   "get" | "list" | "onRemoteEvent" | "subscribe"
 >
 
-/** The hub: extension connections, the requests of all machines, shares. */
 export class BrowserExtensionHub {
   readonly pairings: ExtensionPairings
   readonly #local: UserTabs
@@ -255,16 +222,13 @@ export class BrowserExtensionHub {
     maxPayload: 256 * 1024 * 1024,
   })
   readonly #connections = new Set<Connection>()
-  /** The requests of remote machines, from their events. */
   readonly #remote = new Map<string, TabRequest[]>()
-  /** Requests that a share is linking to now. */
   readonly #binding = new Set<string>()
   readonly #stops: Array<() => void> = []
 
   constructor(options: {
     dataDir: string
     local: UserTabs
-    /** The hub's own label now (`machines/local-label.ts`). */
     localLabel: () => string
     machines?: Machines
     now?: () => number
@@ -281,7 +245,6 @@ export class BrowserExtensionHub {
           this.#setRemote(machine.id, machine.label, payload.requests)
         })
       )
-      // A machine that comes online: ask for its requests.
       const seen = new Set<string>()
       this.#stops.push(
         options.machines.subscribe(() => {
@@ -326,7 +289,6 @@ export class BrowserExtensionHub {
     this.#requestsChanged()
   }
 
-  /** Ask a remote machine for its requests (or all online machines). */
   async refresh(machineId?: string) {
     const machines = this.#machines
     if (!machines) return
@@ -348,17 +310,13 @@ export class BrowserExtensionHub {
             "/api/browser/user-tab/requests",
             { timeoutMs: 10_000 }
           )) as { requests?: unknown }
-          // An event or a successful bind can supersede this snapshot.
           if (connection.online && this.#remote.get(id) === previous)
             this.#setRemote(id, connection.profile.label, answer.requests)
-        } catch {
-          // The machine's next event brings them.
-        }
+        } catch {}
       })
     )
   }
 
-  /** The agents that wait for a tab, on all machines, oldest first. */
   requests(): TabRequest[] {
     const local = this.#local.requests().map((request) => ({
       machineId: LOCAL_MACHINE_ID,
@@ -378,7 +336,6 @@ export class BrowserExtensionHub {
     this.#matchWaitingShares(requests)
   }
 
-  /** Give the shares for "any agent" to the agents that wait. */
   #matchWaitingShares(requests: TabRequest[]) {
     const free = requests.filter(
       (request) => !this.#binding.has(keyOf(request))
@@ -435,7 +392,6 @@ export class BrowserExtensionHub {
     return connection.remote.send(action, request, connection.socket, signal)
   }
 
-  /** The state for Settings → Browser extension. */
   status() {
     const connected = new Map<string, Connection[]>()
     for (const connection of this.#connections)
@@ -476,7 +432,6 @@ export class BrowserExtensionHub {
     }
   }
 
-  /** Remove a paired extension and close its connections. */
   remove(id: string) {
     const removed = this.pairings.remove(id)
     for (const connection of this.#connections)
@@ -487,10 +442,6 @@ export class BrowserExtensionHub {
     return removed
   }
 
-  /**
-   * The extension's upgrade to `/api/browser/extension`. False when the
-   * request is not one. The caller checks the Host first.
-   */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(request.url ?? "/", "http://localhost")
     if (url.pathname !== EXTENSION_PATH) return false
@@ -733,7 +684,6 @@ export class BrowserExtensionHub {
     })
   }
 
-  /** Link a share to an agent that waits. */
   async #bind(share: Share, request: TabRequest) {
     const key = keyOf(request)
     share.binding = true
@@ -754,7 +704,6 @@ export class BrowserExtensionHub {
       this.#binding.delete(key)
     }
     share.binding = false
-    // The user stopped the share, or the extension left, meanwhile.
     if (share.connection.shares.get(share.shareId) !== share) {
       link.close("The user stopped sharing the tab")
       return
@@ -765,7 +714,6 @@ export class BrowserExtensionHub {
     }
     share.link = link
     share.agent = request
-    // The machine's event comes later: the request is taken now.
     const remote = this.#remote.get(request.machineId)
     if (remote)
       this.#remote.set(
@@ -799,7 +747,6 @@ export class BrowserExtensionHub {
     this.#requestsChanged()
   }
 
-  /** The link to the agent's machine. */
   async #open(request: TabRequest, share: Share): Promise<UserTabLink> {
     const { tab } = share
     if (request.machineId === LOCAL_MACHINE_ID) {
@@ -842,7 +789,6 @@ export class BrowserExtensionHub {
         throw new Error("This agent does not wait for a tab now.")
       throw error
     } finally {
-      // The machine's list changed: ask again.
       void this.refresh(request.machineId)
     }
   }

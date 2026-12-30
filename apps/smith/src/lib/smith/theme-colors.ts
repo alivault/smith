@@ -1,11 +1,3 @@
-/*
- * The colors of a theme: the names, what Smith works out from only three of
- * them, the contrast that text needs, and the CSS. A theme of the user is a
- * JSON file on the hub (`<data>/themes/<id>.json`). It has only colors, so a
- * file from someone else is safe. The page and the server both use this file.
- */
-
-/** Each color, with what it is for. Agents read this in the `theme` tool. */
 export const THEME_COLOR_NAMES = {
   background: "the page",
   foreground: "the text",
@@ -35,11 +27,9 @@ export type ThemeColorName = keyof typeof THEME_COLOR_NAMES
 export type ThemeColors = Record<ThemeColorName, string>
 export type ThemeMode = "light" | "dark"
 
-/** What a file gives for one mode. Smith works out the other colors. */
 export type ThemeColorInput = Partial<ThemeColors> & {
   background: string
   foreground: string
-  /** One color for `primary` and `primary-text`, in a readable lightness. */
   accent?: string
 }
 
@@ -50,10 +40,8 @@ export type ThemeFile = {
   dark?: ThemeColorInput
 }
 
-/** A theme file with its ID, which is the name of the file. */
 export type CustomTheme = ThemeFile & { id: string }
 
-/** The text, what it is on, and the least contrast. */
 export const THEME_CONTRAST_RULES: ReadonlyArray<
   readonly [text: ThemeColorName, on: ThemeColorName, least: number]
 > = [
@@ -73,7 +61,6 @@ export const THEME_CONTRAST_RULES: ReadonlyArray<
   ["code-variable", "muted", 4.5],
 ]
 
-/** The user's messages and the main buttons have white text. */
 const WHITE_ON_PRIMARY = 4.5
 
 function channels(hex: string) {
@@ -92,7 +79,6 @@ function luminance(hex: string) {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
-/** The contrast of two colors, from 1 to 21 (WCAG). */
 export function contrast(left: string, right: string) {
   const [low, high] = [luminance(left), luminance(right)].sort(
     (a, b) => a - b
@@ -100,7 +86,6 @@ export function contrast(left: string, right: string) {
   return (high + 0.05) / (low + 0.05)
 }
 
-/** `amount` of `other` in `color`, from 0 to 1. */
 function mix(color: string, other: string, amount: number) {
   const target = channels(other)
   return `#${channels(color)
@@ -112,7 +97,6 @@ function mix(color: string, other: string, amount: number) {
     .join("")}`
 }
 
-/** `color`, moved to white or black until it has enough contrast. */
 function readable(
   color: string,
   toward: string,
@@ -125,7 +109,6 @@ function readable(
   return toward
 }
 
-/** The usual colors of code and states, before they get enough contrast. */
 const USUAL = {
   light: {
     green: "#4c8a2b",
@@ -147,7 +130,6 @@ const USUAL = {
   },
 } as const
 
-/** All colors of a mode: those of the file, and the others worked out. */
 export function completeThemeColors(
   mode: ThemeMode,
   input: ThemeColorInput
@@ -201,7 +183,6 @@ export function completeThemeColors(
   }
 }
 
-/** Text that is hard to read, one line for each. Empty when all is well. */
 export function faintThemeColors(colors: ThemeColors) {
   const problems: Array<string> = []
   const check = (
@@ -211,7 +192,6 @@ export function faintThemeColors(colors: ThemeColors) {
     least: number
   ) => {
     const value = contrast(text, colors[on])
-    // The shown number must not look as if it is enough.
     if (value < least - 0.01)
       problems.push(
         `${textName} on ${on} has a contrast of ${(Math.floor(value * 10) / 10).toFixed(1)}, and needs ${least}`
@@ -223,7 +203,6 @@ export function faintThemeColors(colors: ThemeColors) {
   return problems
 }
 
-/** The faint text of all modes of a theme. */
 export function faintThemeText(theme: ThemeFile) {
   const modes = (["light", "dark"] as const).filter((mode) => theme[mode])
   return modes.flatMap((mode) =>
@@ -281,7 +260,6 @@ function parseColors(
     problems.push(`${mode}: accent is missing`)
   const { background, foreground } = parsed
   if (!background || !foreground) return undefined
-  // The rest of the page takes its shades from the mode.
   if (luminance(background) > luminance(foreground) !== (mode === "light"))
     problems.push(
       `${mode}: the background must be ${mode === "light" ? "lighter" : "darker"} than the foreground`
@@ -289,7 +267,6 @@ function parseColors(
   return { ...parsed, background, foreground }
 }
 
-/** The theme of a JSON value. Throws an error with all that is wrong. */
 export function parseThemeFile(value: unknown): ThemeFile {
   const file = record(value)
   if (!file) throw new Error("A theme is a JSON object")
@@ -326,11 +303,6 @@ export function parseThemeFile(value: unknown): ThemeFile {
   }
 }
 
-/**
- * The CSS of one theme class. The colors are checked before (`#rrggbb`), so
- * nothing else can get into the CSS. `:root` makes it stronger than Default,
- * wherever the style is in the page.
- */
 export function themeCss(
   themeClass: string,
   mode: ThemeMode,
@@ -342,10 +314,6 @@ export function themeCss(
   return `:root.${themeClass}{color-scheme:${mode};${values}}`
 }
 
-/**
- * The class of a theme of the user. Its ID has no "-" in it, because "-dark"
- * in a class means a dark theme (`styles.css`).
- */
 export function customThemeClass(id: string, mode: ThemeMode) {
   return `theme-custom-${id.replaceAll("-", "_")}-${mode}`
 }

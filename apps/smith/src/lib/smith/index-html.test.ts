@@ -9,12 +9,10 @@ import {
   THEME_COLOR_MODE_STORAGE_KEY,
 } from "./storage"
 
-// `vp test` runs in apps/smith.
 const html = readFileSync(join(process.cwd(), "index.html"), "utf8")
 const script = /<script>([^]*?)<\/script>/.exec(html)![1]!
 const root = document.documentElement
 
-/** Runs the script of index.html as the browser does before the first paint. */
 function visit(systemDark: boolean, stored: Record<string, string>) {
   for (const [key, value] of Object.entries(stored))
     localStorage.setItem(key, value)

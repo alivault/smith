@@ -26,7 +26,6 @@ import { queryClientForMachine } from "@/lib/smith/query-client"
 
 const indexSearchSchema = z.object({
   agent: z.string().optional(),
-  /** A remote machine of the hub; see `lib/smith/machine.ts`. */
   machine: z.string().optional(),
 })
 
@@ -37,13 +36,10 @@ export const Route = createFileRoute("/")({
   component: App,
 })
 
-/** The agent that the app shell of each opened machine shows. */
 type MachineWorkspaces = Record<string, { agentId?: string }>
 
-/** Where the window is. The URL holds it. */
 type WindowPlace = {
   machineId: string
-  /** The agent of the machine's shell; undefined for a new agent. */
   agentId?: string
 }
 
@@ -51,11 +47,6 @@ function placeOfSearch({ agent, machine }: IndexSearch): WindowPlace {
   return { machineId: normalizeMachineId(machine), agentId: agent }
 }
 
-/**
- * How everything goes to another agent or machine. It reads the place from
- * the URL at each call, because one click can call it more than one time
- * before React renders the first change. The object stays the same.
- */
 function useWindowNavigation() {
   const navigate = Route.useNavigate()
   const router = useRouter()
@@ -66,7 +57,6 @@ function useWindowNavigation() {
           router.options.parseSearch(router.history.location.search)
         )
       )
-    /** `replace`: in place of this entry of the history (a draft became an agent). */
     const showAgent = (
       machineId: string,
       agentId: string | undefined,
@@ -87,18 +77,6 @@ function useWindowNavigation() {
   return navigation
 }
 
-/**
- * The page keeps an app shell for each machine that it opened, like a
- * terminal multiplexer keeps a pane for each machine. The URL selects the
- * machine and the agent that show. The shells of the other machines stay
- * mounted in a hidden `Activity`: they keep their state (the composer text,
- * the right sidebar, open files), and their effects (the event stream,
- * window listeners) stop until they show again.
- *
- * The window owns its window UI one time for all shells: the left sidebar
- * (`WindowSidebar`; the shown shell fills its slots), its open state, the
- * inbox, and the dialogs about machines. Each shell owns only its machine's state.
- */
 function App() {
   const { machineId: shownMachine, agentId: agent } = placeOfSearch(
     Route.useSearch()
@@ -108,8 +86,6 @@ function App() {
   const [workspaces, setWorkspaces] = React.useState<MachineWorkspaces>(() => ({
     [shownMachine]: { agentId: agent },
   }))
-  // The URL is the source of the shown machine and agent: a click in the
-  // sidebar and the back and forward buttons both change it.
   if (
     !(shownMachine in workspaces) ||
     workspaces[shownMachine]?.agentId !== agent
@@ -125,8 +101,6 @@ function App() {
     return () => setMachineNavigator(undefined)
   }, [showAgent])
 
-  // A click on a push notification asks the service worker to open its
-  // agent in this tab without a page load (see `public/sw.js`).
   React.useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
       return
@@ -158,8 +132,6 @@ function App() {
         options: SelectAgentNavigationOptions | undefined
       ) => {
         const nextRouteAgentId = nextAgentId || undefined
-        // A hidden shell changes its own agent (for example when a request
-        // that started before the switch ends). It does not take the page back.
         if (machineId !== place().machineId) {
           setWorkspaces((current) =>
             current[machineId]?.agentId === nextRouteAgentId
@@ -206,12 +178,6 @@ function App() {
   )
 }
 
-/**
- * One machine's app shell in its frame: its machine, its query cache, and a
- * container for its floating UI. The container is a portal at the top of the
- * `Activity`, so the hidden `Activity` hides it too: a menu that was open
- * when the shell hid does not stay on the screen.
- */
 function MachineShell({
   machineId,
   agentId,
@@ -233,7 +199,6 @@ function MachineShell({
         <div ref={setPortalContainer} data-machine-portals={machineId} />,
         document.body
       )}
-      {/* `isInShownMachineShell` finds the shell by this attribute. */}
       <div data-machine-shell={machineId} className="contents">
         <MachineProvider machineId={machineId}>
           <QueryClientProvider client={queryClientForMachine(machineId)}>

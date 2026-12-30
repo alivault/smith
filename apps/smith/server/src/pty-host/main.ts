@@ -1,16 +1,3 @@
-/**
- * The pty-host: a small process that owns the pseudo-terminals of one Smith
- * data directory, so terminals and jobs keep running while the server
- * restarts. See docs/plans/pty-host.md and ./protocol.ts.
- *
- *   node pty-host.mjs --data-dir <dir>
- *
- * It runs in its own session (the server starts it detached), so a signal
- * to the server's process group or the end of an SSH session does not reach
- * it. It exits by itself when no pty runs and no server is connected for a
- * while. To stop it by hand: `kill <pid>` (the pid is in
- * `<data>/pty-host/host-v<protocol>.pid`); its ptys end with it.
- */
 import {
   appendFileSync,
   chmodSync,
@@ -47,10 +34,8 @@ import {
 const BACKLOG_MAX_CHUNKS = 500
 const BACKLOG_MAX_BYTES = 512 * 1024
 const MAX_VIEWERS = 64
-/** Exited ptys stay this long for a server to read them. */
 const EXITED_TTL_MS = 30 * 60 * 1000
 const IDLE_MS = Number(process.env.SMITH_PTY_HOST_IDLE_MS) || 10 * 60 * 1000
-/** End idle shells after this long without a server. */
 const IDLE_SHELL_MS =
   Number(process.env.SMITH_PTY_HOST_IDLE_SHELL_MS) || 12 * 60 * 60 * 1000
 
@@ -91,7 +76,6 @@ if (!dataDir) {
 const paths = ptyHostPaths(dataDir)
 process.title = `smith-pty-host ${dataDir}`
 
-/** Take the pid file; false when another host runs. */
 function lock() {
   mkdirSync(paths.dir, { recursive: true, mode: 0o700 })
   chmodSync(paths.dir, 0o700)
@@ -104,9 +88,7 @@ function lock() {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
       const pid = Number(readFileSync(paths.pidFile, "utf8").trim())
-      // A live pid that is not a pty-host is an old pid file.
       if (isPtyHost(pid)) return false
-      // A stale lock: its host is gone.
       unlinkSync(paths.pidFile)
     }
   }
@@ -121,10 +103,8 @@ if (!lock()) {
 const ptys = new Map<string, Pty>()
 const clients = new Set<Socket>()
 let lastActivity = Date.now()
-/** When a server was last connected. */
 let lastServerAt = Date.now()
 
-/** The foreground process group of a pty's terminal. */
 function foregroundGroup(pid: number) {
   try {
     return Number(
@@ -147,14 +127,11 @@ function readJournal() {
       const entry = JSON.parse(line) as JournalEntry & { forget?: boolean }
       if (entry.forget) entries.delete(entry.ptyId)
       else entries.set(entry.ptyId, entry)
-    } catch {
-      // A torn last line after a crash.
-    }
+    } catch {}
   }
   return entries
 }
 
-/** Exits that no server has taken yet; they survive a host restart. */
 const journal = readJournal()
 writeJournal()
 
@@ -166,7 +143,6 @@ function writeJournal() {
   )
 }
 
-/** Add a line to the exit journal; a full disk must not stop the host. */
 function appendJournal(entry: object) {
   try {
     appendFileSync(paths.journal, `${JSON.stringify(entry)}\n`, { mode: 0o600 })
@@ -202,7 +178,6 @@ function spawn(
   request: Extract<HostRequest, { type: "spawn" }>
 ) {
   const options = request.spawn
-  // The log first: when it cannot open, no process starts.
   const log = options.logJobId
     ? new JobLogWriter(dataDir!, options.logJobId)
     : undefined
@@ -282,7 +257,6 @@ function handle(socket: Socket, request: HostRequest & { id: number }) {
     case "list":
       return [
         ...[...ptys.values()].map(info),
-        // Exits from before a host restart.
         ...[...journal.values()]
           .filter((entry) => !ptys.has(entry.ptyId))
           .map((entry): PtyInfo => ({
@@ -311,9 +285,7 @@ function handle(socket: Socket, request: HostRequest & { id: number }) {
         if (!record.exited)
           try {
             record.process.kill()
-          } catch {
-            // Gone.
-          }
+          } catch {}
         ptys.delete(request.ptyId)
       }
       if (journal.delete(request.ptyId))
@@ -360,7 +332,6 @@ function handle(socket: Socket, request: HostRequest & { id: number }) {
     case "signal":
       if (!record.exited) {
         if (request.group && process.platform !== "win32") {
-          // The pty's child leads its own session and process group.
           process.kill(-record.process.pid, request.signal as NodeJS.Signals)
         } else record.process.kill(request.signal)
       }
@@ -406,28 +377,20 @@ function stop(code: number) {
     if (!record.exited)
       try {
         record.process.kill()
-      } catch {
-        // Gone.
-      }
+      } catch {}
   server.close()
   try {
     if (readFileSync(paths.pidFile, "utf8").trim() === String(process.pid))
       unlinkSync(paths.pidFile)
-  } catch {
-    // Gone.
-  }
+  } catch {}
   if (process.platform !== "win32")
     try {
       unlinkSync(paths.socket)
-    } catch {
-      // Gone.
-    }
+    } catch {}
   setTimeout(() => process.exit(code), 200).unref()
 }
 
-// The host outlives the terminal or SSH session that started Smith.
 process.on("SIGHUP", () => undefined)
-// An error in one request or one pty must not end every terminal.
 process.on("uncaughtException", (error) => {
   console.error("[pty-host] an error:", error)
 })
@@ -439,18 +402,14 @@ process.on("SIGINT", () => stop(0))
 
 if (process.platform !== "win32") {
   mkdirSync(dirname(paths.socket), { recursive: true, mode: 0o700 })
-  // A socket directory in /tmp could belong to another user.
   if (lstatSync(dirname(paths.socket)).uid !== process.getuid?.()) {
     console.error(`[pty-host] ${dirname(paths.socket)} is not ours`)
     process.exit(1)
   }
   chmodSync(dirname(paths.socket), 0o700)
-  // We hold the lock, so a socket file here is stale.
   try {
     unlinkSync(paths.socket)
-  } catch {
-    // None.
-  }
+  } catch {}
 }
 server.listen(paths.socket, () => {
   if (process.platform !== "win32") chmodSync(paths.socket, 0o600)
@@ -467,8 +426,6 @@ setInterval(
         now - (record.exitedAt ?? now) > EXITED_TTL_MS
       )
         ptys.delete(id)
-    // With no server for a long time, end shells that run nothing but the
-    // shell; a running command keeps its shell.
     if (clients.size === 0 && now - lastServerAt > IDLE_SHELL_MS)
       for (const record of ptys.values())
         if (
@@ -478,9 +435,7 @@ setInterval(
         )
           try {
             record.process.kill()
-          } catch {
-            // Gone.
-          }
+          } catch {}
     const running = [...ptys.values()].some((record) => !record.exited)
     if (!running && clients.size === 0 && now - lastActivity > IDLE_MS) {
       console.log("[pty-host] idle: stopping")

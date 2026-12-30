@@ -1,8 +1,3 @@
-/**
- * The GitHub tab of the right sidebar: issues, pull requests and Actions
- * runs, with a menu to switch in the header of each list. The tab keeps the
- * value "issues" (stored as the active tab), so older stored values still work.
- */
 import * as React from "react"
 import { InboxIcon, RefreshCwIcon } from "lucide-react"
 
@@ -70,7 +65,6 @@ export function GitHubPanel({
   const choose = React.useCallback((value: GitHubSection) => {
     setStored(value)
     safeLocalStorageSetItem(SEGMENT_STORAGE_KEY, value)
-    // What a link or a check opened does not open again on a later visit.
     setRequested(null)
     setRequestedRun(null)
   }, [])
@@ -80,7 +74,6 @@ export function GitHubPanel({
     setRequested(item)
   })
 
-  // A check of a pull request opens its run in the Actions segment.
   const openRun = React.useCallback((id: number) => {
     setStored("actions")
     safeLocalStorageSetItem(SEGMENT_STORAGE_KEY, "actions")

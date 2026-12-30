@@ -1,9 +1,3 @@
-/**
- * The data of the pull requests in the GitHub tab: the list, one pull
- * request with its checks, reviews and threads, its diff, the log of a
- * failed check, and the pull request of each branch (for the agent header).
- * Read only in this step.
- */
 import * as React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
@@ -34,7 +28,6 @@ type GhBranchPrsData = Extract<GhBranchPrsResponse, { ok: true }>
 
 const PRS_STALE_MS = 30_000
 const BRANCH_PRS_REFRESH_MS = 60_000
-/** With live refresh, the server sends `github_changed`; this is a fallback. */
 const BRANCH_PRS_LIVE_REFRESH_MS = 5 * 60_000
 
 function useGet() {
@@ -48,7 +41,6 @@ function useGet() {
     )
 }
 
-/** The open pull requests of one filter. Keeps the old list while a new one loads. */
 export function usePrList({
   viewerContextId,
   cwd,
@@ -76,7 +68,6 @@ export function usePrList({
   })
 }
 
-/** A pull request from a list, while the full one loads. */
 function findListedPr(
   queryClient: ReturnType<typeof useQueryClient>,
   viewerContextId: string,
@@ -174,7 +165,6 @@ export function usePrDiff({
   })
 }
 
-/** The query of a check log; the hand-off loads logs with it too. */
 export function checkLogQueryOptions({
   machineId,
   viewerContextId,
@@ -186,7 +176,6 @@ export function checkLogQueryOptions({
   viewerContextId: string
   cwd: string
   number: number
-  /** The job ID of an Actions check, or its name. */
   check: string
 }) {
   return {
@@ -200,7 +189,6 @@ export function checkLogQueryOptions({
           )
         )
       ).check,
-    // A log of a finished job does not change.
     staleTime: Infinity,
     retry: false,
   }
@@ -226,12 +214,6 @@ export function useCheckLog({
   })
 }
 
-/**
- * The pull request of each branch, for the agent header. One request for
- * all branches; the server keeps the answer 30 s. It loads again after a
- * git change or a `github_changed` event (see `use-app-shell-agent-sync.ts`),
- * and every 5 minutes (every minute on a server without live refresh).
- */
 export function useBranchPrs({
   viewerContextId,
   cwd,
@@ -263,12 +245,6 @@ export function useBranchPrs({
   })
 }
 
-/**
- * The pull request of the current branch of `cwd`: the branch of the
- * agent's own worktree, else the branch that `cwd` has checked out. For the
- * agent header and the Changes tab. Nothing (no error) when the server is
- * older, the folder is not a GitHub repository, or `gh` cannot read it.
- */
 export function useCurrentBranchPr({
   viewerContextId,
   cwd,
@@ -305,7 +281,6 @@ export function useCurrentBranchPr({
   return {
     branch,
     repo,
-    /** The pull request; null when the branch has none; undefined while it loads. */
     pr:
       repo && branch && prs.isSuccess ? (prs.data[branch] ?? null) : undefined,
   }
@@ -321,22 +296,12 @@ export function checksTitle(checks: GhCheckSummary) {
   return parts.length > 0 ? `Checks: ${parts.join(", ")}` : "No checks"
 }
 
-// ---------------------------------------------------------------------------
-// Open a pull request or an issue in the GitHub tab from elsewhere (the agent
-// header, a link in the conversation)
-
 export type GitHubItem = { kind: "pr" | "issue"; number: number }
-/** An item to open. Each request is a new object. */
 export type RequestedGitHubItem = GitHubItem & { at: number }
 
 let pendingItem: (RequestedGitHubItem & { machineId: string }) | null = null
-/** A request that no shown tab took in this time is old. */
 const OPEN_ITEM_TTL_MS = 10_000
 
-/**
- * Show the GitHub tab with a pull request or an issue. The tab may mount or
- * show after this call, so the request also waits until a shown tab takes it.
- */
 export function openGitHubItem(
   machineId: string,
   { kind, number }: GitHubItem
@@ -346,12 +311,6 @@ export function openGitHubItem(
   emitSmithEvent("smith:open-github-item", { machineId })
 }
 
-/**
- * Calls `onRequest` with the item that the GitHub tab must open. Only
- * effects take a request: a tab in a hidden Activity (a closed sidebar,
- * another tab) renders but runs no effects, and a render can be thrown away.
- * Effects run again each time the tab shows.
- */
 export function useGitHubItemRequests(
   onRequest: (item: RequestedGitHubItem) => void
 ) {
@@ -359,8 +318,6 @@ export function useGitHubItemRequests(
   const take = React.useEffectEvent(() => {
     const pending = pendingItem
     if (!pending || pending.machineId !== machineId) return
-    // Read the fields before the reset: the minifier inlines `pending` as
-    // `pendingItem`.
     const { kind, number, at } = pending
     pendingItem = null
     if (Date.now() - at <= OPEN_ITEM_TTL_MS) onRequest({ kind, number, at })

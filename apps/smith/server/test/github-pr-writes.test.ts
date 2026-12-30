@@ -1,8 +1,3 @@
-/**
- * Writes to pull requests, with a fake `gh` on PATH and real git
- * repositories. The fake logs its arguments and stdin, and reads the pull
- * request state from a JSON file.
- */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { chmod, readFile, writeFile } from "node:fs/promises"
@@ -60,7 +55,6 @@ function sh(cwd: string, ...args: Array<string>) {
   return execFileSync("git", args, { cwd }).toString().trim()
 }
 
-/** A repository with a bare origin, a pushed branch "feature", and the PR ref. */
 async function setup(dir: string) {
   const origin = join(dir, "origin.git")
   const repo = join(dir, "repo")
@@ -197,7 +191,6 @@ void test("pr writes: create checks the branch, then runs gh pr create", async (
       "--draft",
     ])
     assert.equal(call.input, "Body")
-    // Not pushed, an open PR, the default branch: no create.
     await writeFile(join(repo, "b.txt"), "b\n")
     sh(repo, "add", ".")
     sh(repo, "commit", "-qm", "Add b")
@@ -254,7 +247,6 @@ void test("pr writes: review payload, reply, resolve, comment", async () => {
       writes.submitReview(dir, 7, { event: "MERGE" }),
       /event must be/
     )
-    // An approval needs no text.
     await writes.submitReview(dir, 7, { event: "APPROVE" })
     assert.deepEqual(await writes.replyToThread(dir, "PRRT_abc", "Done"), {
       id: "C1",
@@ -299,7 +291,6 @@ void test("pr writes: review payload, reply, resolve, comment", async () => {
       ],
     })
     const mutations = calls.filter((call) => call.args[1] === "graphql")
-    // A mutation by ID needs no owner and repo.
     assert.ok(mutations.every((call) => !call.args.includes("owner={owner}")))
     assert.ok(mutations[0].args.includes("thread=PRRT_abc"))
     assert.ok(mutations[0].args.includes("body=Done"))
@@ -315,7 +306,6 @@ void test("pr writes: merge flags and the admin check", async () => {
     async (dir, log, setState) => {
       const info = await writes.mergeInfo(dir, 7)
       assert.deepEqual(info.allowed, ["squash", "rebase"])
-      // The default MERGE is not allowed: the first allowed method.
       assert.equal(info.defaultMethod, "squash")
       assert.equal(info.squashTitle, "Fix (#7)")
       await assert.rejects(
@@ -356,7 +346,6 @@ void test("pr writes: clean-up keeps a branch with unpushed commits", async () =
   await withFakeGh(
     { prState: "OPEN", headOid },
     async (_dir, log, setState) => {
-      // A worktree on the branch, with one commit that is not in the PR.
       sh(repo, "checkout", "-q", "main")
       const worktree = join(dir0, "wt")
       sh(repo, "worktree", "add", "-q", worktree, "feature")
@@ -402,11 +391,8 @@ void test("pr writes: clean-up keeps a branch with unpushed commits", async () =
         1
       )
 
-      // Without the extra commit, all of it goes. The remote is gone already.
       sh(worktree, "reset", "-q", "--hard", headOid)
       await setState({ remoteGone: true })
-      // Read from the worktree: the steps run in the main checkout, because
-      // the route can remove the worktree of an agent before them.
       info = await writes.cleanupInfo(worktree, 7)
       assert.equal(info.localBranch.unpushed, 0)
       steps = await writes.cleanupBranch(info, {

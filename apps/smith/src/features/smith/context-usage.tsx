@@ -15,7 +15,6 @@ import { ContextBar } from "@/components/ai-elements/context"
 import { cn } from "@/lib/utils"
 
 const contextUsageNumberFormatter = new Intl.NumberFormat("en-US")
-// The rings fill a 32 px icon button and leave the middle for its icon.
 const CONTEXT_USAGE_CIRCLE_CENTER = 16
 const CONTEXT_USAGE_RING_GEOMETRY = {
   1: [{ radius: 11.5, strokeWidth: 3.6 }],
@@ -48,11 +47,6 @@ function formatContextUsagePercent(value: number) {
   return String(Math.round(value))
 }
 
-/**
- * The color of a usage bar or ring. With a pace (how much of the window
- * passed), usage shows a warning (yellow, never red) only when it is ahead
- * of the pace.
- */
 function contextUsageStroke(percent: number, pacePercent?: number | null) {
   if (pacePercent != null) {
     return percent <= pacePercent ? "var(--primary)" : "var(--warning)"
@@ -72,12 +66,10 @@ type ComposerContextUsageQuotaSnapshot = {
 
 type ComposerContextUsageSnapshot = {
   contextWindow: number
-  /** Where the agent compacts, or the whole window. */
   limit: number
   tokens: number | null
   compactAt: number | null
   backgroundAt: number | null
-  /** How many times the agent was compacted. */
   compactions: number
   percent: number | null
   roundedPercent: number | null
@@ -112,13 +104,10 @@ type ProviderUsageWindow = {
   label: string
   usedPercent: number
   resetsIn?: string
-  /** How much of the window passed, for the pace marker. */
   elapsedPercent?: number
-  /** A limit for one model only, for example "Fable". */
   model?: string
 }
 
-/** Whether a limit for one model applies to the agent's model. */
 function windowAppliesToModel(
   window: ProviderUsageWindow,
   model: { id?: string; name?: string } | undefined
@@ -139,7 +128,6 @@ type ContextUsageRing = {
   key: string
   label: string
   percent: number | null
-  /** How much of the window passed, when known. */
   pacePercent?: number | null
 }
 
@@ -291,7 +279,6 @@ function getComposerContextUsageSnapshot(
   const tokens =
     typeof contextUsage.tokens === "number" ? contextUsage.tokens : null
   const compactAt = getFiniteNumber(contextUsage.compactAt)
-  // The limit that comes first: an agent compacts before its window is full.
   const limit =
     compactAt != null && compactAt > 0
       ? Math.min(compactAt, contextUsage.contextWindow)
@@ -389,7 +376,6 @@ function TooltipUsageProgress({
   pacePercent,
   percent,
 }: {
-  /** Positions, in percent, to mark on the bar. */
   marks?: Array<number>
   pacePercent?: number | null
   percent: number
@@ -406,7 +392,6 @@ function TooltipUsageProgress({
   )
 }
 
-/** The point at a percent of a ring, clockwise from the top. */
 function compactionRingPoint(
   percent: number,
   radius: number
@@ -418,10 +403,6 @@ function compactionRingPoint(
   }
 }
 
-/**
- * One compact usage line: the label, then short details and the percent on
- * the same line, and a thin bar under them.
- */
 function UsageRow({
   className,
   detail,
@@ -496,8 +477,6 @@ function ProviderUsageTooltipLine({ window }: { window: ProviderUsageWindow }) {
     .filter(Boolean)
     .join(" · ")
 
-  // The mark shows how much of the window passed: usage to the left of it
-  // is on pace, past it is ahead of pace.
   return (
     <UsageRow
       className="px-1.5 py-1"
@@ -541,7 +520,6 @@ function ringStroke(
   percent: number,
   ring: ContextUsageRing
 ) {
-  // A context at its limit compacts and goes on: that is no warning.
   if (ring.key === "context" && view.compacts) return "var(--primary)"
   return contextUsageStroke(percent, ring.pacePercent)
 }
@@ -556,7 +534,6 @@ function getContextUsageRings(
   const fiveHourProviderUsage = providerUsageWindows.find(
     isFiveHourProviderUsageWindow
   )
-  // Keep Week tied to the selected model, even when overall usage is higher.
   const modelWeekly = providerUsageWindows.find(
     (window) =>
       windowAppliesToModel(window, model) && isModelWeeklyWindow(window)
@@ -668,7 +645,6 @@ function buildContextUsageView(
         : `Context. ${displayPercent} used. ${compactTokens} / ${compactContextWindow} tokens.`
 
   return {
-    /** It compacts at the limit, so a full context is no error. */
     compacts: compactAt != null,
     limit,
     tokens,
@@ -686,10 +662,6 @@ function buildContextUsageView(
   }
 }
 
-/**
- * The context window and the provider usage of the agent, or null when the
- * agent has no usage yet.
- */
 export function useContextUsageView({
   activeAgentId,
   contextUsageStore = emptyContextUsageStore,
@@ -701,7 +673,6 @@ export function useContextUsageView({
   activeAgentId?: string
   contextUsageStore?: ComposerContextUsageStore
   disabled?: boolean
-  /** The agent's model: a limit for one model applies only to it. */
   model?: { id?: string; name?: string }
   modelProvider?: string
   viewerContextId: string
@@ -738,10 +709,6 @@ export function useContextUsageView({
   )
 }
 
-/**
- * The usage rings, drawn to fill a 32 px icon button around its icon: the
- * context window outside, then the 5h and the weekly usage.
- */
 export function ContextUsageRings({
   view,
   className,
@@ -755,8 +722,6 @@ export function ContextUsageRings({
     percent == null || !outer
       ? null
       : compactionRingPoint(percent, outer.radius)
-  // A single 5h or week ring also marks how much of its window passed:
-  // usage before the dot is on pace. The merged rings have no room for it.
   const singleRing = view.rings.length === 1 ? view.rings[0] : undefined
   const pacePoint = ringPoint(singleRing?.pacePercent)
 
@@ -798,11 +763,6 @@ export function ContextUsageRings({
             pathLength={100}
             stroke={ringStroke(view, ring.percent, ring)}
             strokeWidth={ringGeometry.strokeWidth}
-            // The round caps reach half the stroke width past each end, so
-            // the dash is one stroke width shorter and starts half a width
-            // later: the arc then ends at the percent. No non-scaling
-            // stroke: with it, the dash ignores pathLength and the arc
-            // draws too long on a small ring.
             strokeDasharray={`${dashPercent.toFixed(2)} 100`}
             strokeDashoffset={dashOffset.toFixed(2)}
             strokeLinecap="round"
@@ -823,18 +783,12 @@ export function ContextUsageRings({
   )
 }
 
-/** The label of a usage bar: a word, or one letter on a narrow row. */
 function contextUsageBarLabel(ring: ContextUsageRing, short: boolean) {
   if (ring.key === "context") return short ? "C" : "Context"
   if (ring.key === "five-hour") return "5h"
   return short ? "W" : "Week"
 }
 
-/**
- * The usage as small labeled bars in one line: the context window, then
- * the 5h and the weekly usage. The merged rings show the same where there
- * is no room for this.
- */
 export function ContextUsageBars({
   view,
   className,
@@ -844,7 +798,6 @@ export function ContextUsageBars({
   view: ContextUsageView
   className?: string
   ref?: Ref<HTMLSpanElement>
-  /** False on a narrow row: one letter for each bar (C, 5h, W). */
   labels?: boolean
 }) {
   return (
@@ -859,8 +812,6 @@ export function ContextUsageBars({
           <span className="text-muted-foreground">
             {contextUsageBarLabel(ring, !labels)}
           </span>
-          {/* The mark is how much of the 5h or week window passed: usage
-              left of it is on pace. */}
           <ContextBar
             className="w-10"
             value={ring.percent}
@@ -882,7 +833,6 @@ export function ContextUsageBars({
   )
 }
 
-/** The context window line of the usage details. */
 export function ContextUsageWindowDetails({
   view,
 }: {
@@ -908,7 +858,6 @@ export function ContextUsageWindowDetails({
   )
 }
 
-/** The provider usage lines (5h, weekly) of the usage details. */
 export function ContextUsageQuotaDetails({ view }: { view: ContextUsageView }) {
   if (view.providerUsageWindows.length > 0) {
     return view.providerUsageWindows.map((window) => (

@@ -38,7 +38,6 @@ export function modelCatalog(models: ModelOption[]) {
     const provider = model.provider || "Models"
     const name = model.name || model.id
     const short = withoutPrefix(name, prefixes.get(provider) ?? "")
-    // A catalog containing only 'Opus 5' and 'Opus 4' still needs 'Opus'.
     const label = (/^\d/.test(short) ? name : short).replace(
       /\s*\(latest\)$/i,
       ""
@@ -103,14 +102,8 @@ export function recentModels(
     .slice(0, 5)
 }
 
-/** A catalog of at most this many models needs no rows of providers. */
 const SHORT_CATALOG = 7
 
-/**
- * The models that the picker shows first. `opened` is what was current and
- * recent when it opened, so a choice does not move the rows below the
- * pointer; only a current model that is not in them comes on top.
- */
 export function firstModels(
   rows: ModelRow[],
   current: string,
@@ -125,7 +118,6 @@ export function firstModels(
   }
 }
 
-/** The recent models to save after a choice, newest first. */
 export function savedModels(
   rows: ModelRow[],
   current: string,
@@ -136,14 +128,12 @@ export function savedModels(
   )
 }
 
-/** The provider and the ID of a key; the ID of a model can have slashes. */
 export function splitModelKey(key: string) {
   const slash = key.indexOf("/")
   if (slash < 1 || slash === key.length - 1) return null
   return { provider: key.slice(0, slash), modelId: key.slice(slash + 1) }
 }
 
-/** The next level in a direction, or null at the end of the scale. */
 export function stepLevel(levels: string[], level: string, step: -1 | 1) {
   const next = Math.max(0, levels.indexOf(level)) + step
   return levels[next] ?? null

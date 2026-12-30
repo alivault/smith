@@ -8,7 +8,6 @@ import { smithQueryKeys } from "./query-keys"
 import { ProjectFileContent } from "./right-sidebar-project-files"
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }))
-// Keep the real file toolbar and mode switch; neither renderer owns the clipboard.
 vi.mock("./markdown-renderer", () => ({
   MarkdownBlock: () => "Rendered preview",
 }))

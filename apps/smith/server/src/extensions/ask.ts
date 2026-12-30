@@ -1,17 +1,3 @@
-/**
- * The `ask` extension: `ask_user` asks the user a structured question and
- * waits for the answer.
- *
- * The question is a conversation document, so it survives a restart: the tool
- * is replay-safe, and a rerun finds the same question (keyed by the call ID)
- * and waits again, or returns at once when the answer came in meanwhile. The
- * web client answers through `answerQuestion()`. A chat message that the user
- * sends while a question is open also answers it, and so does a message from
- * another agent (`agents send`, see `Agents.prompt`).
- *
- * The agent decides when to use `ask_user`. The system prompt recommends it,
- * but Smith does not check final answers for plain-text questions.
- */
 import type { JsonValue } from "@earendil-works/chord/json"
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
@@ -114,7 +100,6 @@ const createAskTool = (host?: HostBridge) =>
         ...options.flatMap(({ image }) => (image ? [image] : [])),
       ]
       let imageFiles: Question["imageFiles"]
-      // A rerun after a restart has its copies: the files can be gone now.
       if (paths.length > 0 && !(await askedAlready(api, context))) {
         const store = (await host?.ready(context.abortSignal))?.questionImages
         try {
@@ -219,7 +204,6 @@ export function createAskExtension(host?: HostBridge) {
     },
     needsInput: (state) =>
       pendingQuestions(state as QuestionsState | undefined).length > 0,
-    // The oldest question: the one that the conversation shows first.
     needsInputText: (state) =>
       pendingQuestions(state as QuestionsState | undefined)[0]?.prompt,
     async toolResult({ conversationId, callId, state, context }) {

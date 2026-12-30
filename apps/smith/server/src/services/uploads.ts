@@ -1,9 +1,3 @@
-/**
- * Files that the user attaches to a prompt and that the model cannot read
- * inline (all files that are not PNG, JPEG, GIF, or WebP images). The server
- * keeps each file in `<dataDir>/uploads/<id>/<name>` and the client puts the
- * path in the prompt, so the agent reads the file with its tools.
- */
 import { randomUUID } from "node:crypto"
 import { createWriteStream } from "node:fs"
 import { mkdir, readdir, rm, stat } from "node:fs/promises"
@@ -17,7 +11,6 @@ import { ApiError, badRequest } from "../http.ts"
 export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 
-/** A file name that is safe in a path and easy to read in a prompt. */
 export function safeUploadName(name: string) {
   const clean = basename(name.replace(/\\/g, "/"))
     .replace(/[^\w.+-]+/g, "-")
@@ -26,7 +19,6 @@ export function safeUploadName(name: string) {
   return clean || "file"
 }
 
-/** Removes uploads that are older than 30 days. Errors do not matter. */
 async function pruneUploads(root: string, now = Date.now()) {
   let entries: string[]
   try {
@@ -41,14 +33,11 @@ async function pruneUploads(root: string, now = Date.now()) {
         const info = await stat(path)
         if (now - info.mtimeMs > KEEP_MS)
           await rm(path, { recursive: true, force: true })
-      } catch {
-        // Another request removed it.
-      }
+      } catch {}
     })
   )
 }
 
-/** Writes the request body to a new upload and returns its absolute path. */
 export async function saveUpload(
   dataDir: string,
   name: string,

@@ -6,12 +6,10 @@ export function isLoopback(host: string) {
   return ["127.0.0.1", "::1", "localhost"].includes(host)
 }
 
-/** Tailscale Serve keeps the MagicDNS host when it proxies to loopback. */
 function isTailscaleHost(host: string) {
   return host.toLowerCase().endsWith(".ts.net")
 }
 
-/** Network access is controlled by Tailscale/firewall rules, not an app token. */
 export class Security {
   readonly host: string
 
@@ -19,7 +17,6 @@ export class Security {
     this.host = host
   }
 
-  /** Apply the same browser request checks to HTTP, SSE, and terminal sockets. */
   check(request: IncomingMessage) {
     const authority = this.#checkHost(request)
     const origin = request.headers.origin
@@ -27,12 +24,6 @@ export class Security {
       throw new ApiError(403, "Cross-origin requests are not allowed")
   }
 
-  /**
-   * The Smith Chrome extension's socket: its origin is
-   * `chrome-extension://<id>`, so the same-origin rule does not apply. The
-   * socket then needs the token of a paired extension
-   * (`services/browser-extension.ts`); a web page cannot use it.
-   */
   checkExtension(request: IncomingMessage) {
     this.#checkHost(request)
     const origin = request.headers.origin

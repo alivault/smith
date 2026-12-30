@@ -85,8 +85,6 @@ function eligible(
   }
 }
 
-// Chrome sometimes uses a URL as the title. Keep query strings and fragments
-// out of both the list and the hub's share metadata.
 export function remoteInfo(tab: TabInfo): TabInfo {
   const url = new URL(tab.url).origin
   const title =
@@ -98,14 +96,12 @@ export function remoteInfo(tab: TabInfo): TabInfo {
   return { title, url }
 }
 
-/** Ephemeral capabilities. Neither codes nor tab handles go to storage. */
 export class RemoteTabs {
   #code?: { value: string; expires: number; attempts: number }
   readonly #handles = new Map<string, Handle>()
   readonly #reserved = new Set<number>()
 
   generate() {
-    // Two minutes, five attempts across all callers, one use.
     const value = String(
       crypto.getRandomValues(new Uint32Array(1))[0]! % 100_000_000
     ).padStart(8, "0")
@@ -189,8 +185,6 @@ export class RemoteTabs {
     return tabs
   }
 
-  /** A successful commit transfers the attached debugger to the share, without
-   * a detach/re-attach gap. No CDP traffic goes out until the hub binds it. */
   async attach(
     api: RemoteApi & DebuggerApi,
     owner: string,

@@ -17,12 +17,10 @@ export type PendingComposerMessage = {
   streamingBehavior: "steer" | "followUp"
 }
 
-/** Where to change the queue of one agent. */
 export type PendingQueueTarget = {
   saveUrl: string
   holdUrl: string
   startUrl: string
-  /** False when the page shows another agent. */
   isShown: () => boolean
 }
 
@@ -40,7 +38,6 @@ export function pendingDraftFollowUpId(
   return message.optimisticId || `pending-draft:${index}`
 }
 
-/** A comment on a line of a diff in the Changes tab. */
 export type ComposerDiffLineComment = {
   kind?: "diff"
   id: string
@@ -54,11 +51,9 @@ export type ComposerDiffLineComment = {
   commit: string
   shortHash: string
   mode: GitCommitDiffMode
-  /** The tab of a commit diff, to open it again. */
   commitTab?: GitCommitDiffTab
 }
 
-/** A comment on lines of a project file in the file viewer. */
 export type ComposerFileLineComment = {
   kind: "file"
   id: string
@@ -66,12 +61,10 @@ export type ComposerFileLineComment = {
   path: string
   startLine: number
   endLine: number
-  /** The commented lines, so the agent sees what the user saw. */
   snippet: string
   text: string
 }
 
-/** A comment that the next prompt sends with its text. */
 export type ComposerLineComment =
   | ComposerDiffLineComment
   | ComposerFileLineComment
@@ -117,7 +110,6 @@ function sameComposerLineComments(
   if (left === right) return true
   if (left.length !== right.length) return false
 
-  // Comments are plain objects of strings and numbers, so compare their fields.
   return left.every((leftComment, index) => {
     const rightComment = right[index] as Record<string, unknown> | undefined
     if (!rightComment) return false
@@ -206,33 +198,22 @@ export type AppShellComposerActions = {
   onPickImages: (files: FileList | Array<File> | null) => void | Promise<void>
   onRemoveComposerImage: (index: number) => void
   removeLineComment: (id: string) => void
-  /** Show the lines of a comment, in the file or the diff. */
   showLineComment: (comment: ComposerLineComment) => void
-  /** Save the draft follow-up rows and return the rows for the server. */
   savePendingDraftFollowUps: (
     rows: Array<PendingQueueSaveRow>
   ) => Array<PendingQueueSaveRow>
-  /** The agent got a message that waited: show it in the sidebar. */
   noteDeliveredMessage: (text: string, imageCount: number) => void
-  /** The queue of the shown agent, for the calls below. */
   pendingQueueTarget: () => PendingQueueTarget
-  /** Resolves the queue of the server, or null when the save failed. */
   savePendingQueue: (
     target: PendingQueueTarget,
     rows: Array<PendingQueueSaveRow>,
     removedPendingIds: Array<string>,
     resume: boolean
   ) => Promise<QueueSaveResult | null>
-  /**
-   * Hold the queue for an edit. Resolves a function that resumes it, or null
-   * when the queue must stay paused.
-   */
   holdPendingQueue: (
     target: PendingQueueTarget
   ) => Promise<(() => Promise<void>) | null>
-  /** The user edits a waiting message, or its save still runs. */
   setEditsQueue: (edits: boolean) => void
-  /** Add text and images to what the composer has. */
   addToComposer: (text: string, images: Array<PromptImage>) => void
   startPendingQueue: () => void | Promise<unknown>
   runBuiltinSlashCommand: (
@@ -242,22 +223,13 @@ export type AppShellComposerActions = {
   onModelPickerOpenChange: (open: boolean) => void
   refreshModels: (force: boolean) => Promise<void>
   setModel: (key: string) => void | Promise<unknown>
-  /** Restore the shown agent when it is archived. */
   restoreCurrentAgent: () => void
   setThinkingLevel: (level: string) => void | Promise<unknown>
   submitPrompt: (
     streamingBehavior?: StreamingBehavior
   ) => void | Promise<unknown>
   syncComposerDraft: (value: string) => void
-  /**
-   * Put a user message back in the composer and go back to before it.
-   * `source` is an element in the message's row.
-   */
   editUserMessage: (entryId: string, source?: Element) => void
-  /**
-   * Start a new agent in a project of another machine. The prompt draft
-   * and images move to that machine's composer.
-   */
   moveDraftToMachine: (machineId: string, project: string) => void
 }
 

@@ -1,8 +1,3 @@
-/**
- * APNs to the native iOS app: the provider token, the request, the host of
- * each environment, removal of dead tokens, the CLI, and the API. A local
- * HTTP/2 server plays APNs; no test calls Apple.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import {
@@ -39,7 +34,6 @@ import { tempDir } from "./support.ts"
 const KEY_ID = "ABC123DEFG"
 const TOKEN = (end: string) => `${"a".repeat(58)}${end}`
 
-/** A throwaway P-256 key, as Apple gives it (PKCS #8 PEM). */
 function makeKey() {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
     namedCurve: "prime256v1",
@@ -89,10 +83,6 @@ type Received = {
   body: Record<string, unknown>
 }
 
-/**
- * A fake APNs over cleartext HTTP/2. `answers` maps the end of a device
- * token to a status and a reason; other tokens get 200.
- */
 async function fakeApns(
   name: string,
   received: Received[],
@@ -138,7 +128,6 @@ async function fakeApns(
   const { port } = server.address() as AddressInfo
   return {
     origin: `http://127.0.0.1:${port}`,
-    /** Cut every open connection, as a network error would. */
     drop() {
       for (const session of sessions) session.destroy()
     },
@@ -173,7 +162,6 @@ void test("the provider token is an ES256 JWT that lives 50 minutes", async () =
   const second = sender.token(config)
   assert.notEqual(second, first)
   assert.equal(decodeJwt(second, publicKey).claims.iat, Math.floor(now / 1000))
-  // Another key gets its own token.
   assert.notEqual(sender.token({ ...config, keyId: "ZZZ999ZZZZ" }), second)
 })
 
@@ -245,7 +233,6 @@ void test("APNs gets the headers and payload, on the host of the environment, an
 
     const byToken = (end: string) =>
       received.find((item) => item.path.endsWith(end))!
-    // Each environment has its own host.
     assert.equal(byToken("c0de01").host, "production")
     assert.equal(byToken("dead01").host, "production")
     assert.equal(byToken("c0de02").host, "development")
@@ -278,15 +265,12 @@ void test("APNs gets the headers and payload, on the host of the environment, an
         "thread-id": "box:s12",
       },
     })
-    // A device with its own bundle ID gets that topic.
     assert.equal(byToken("c0de02").headers["apns-topic"], "net.example.dev")
-    // One token for all requests.
     assert.equal(
       new Set(received.map((item) => item.headers.authorization)).size,
       1
     )
 
-    // A badge only when the notification has a count.
     received.length = 0
     await notifier.send({ title: "T", body: "B", badge: 3 })
     assert.equal((byToken("c0de01").body.aps as { badge?: number }).badge, 3)
@@ -343,7 +327,6 @@ void test("a device replaces its old token and its old entry by label", async ()
     label: "Phone",
     bundleId: "b",
   })
-  // The same token again: one entry, the same ID.
   const again = notifier.registerApns({
     token: TOKEN("AAAAAA"),
     environment: "production",
@@ -353,14 +336,12 @@ void test("a device replaces its old token and its old entry by label", async ()
   assert.equal(again.id, first.id)
   assert.equal(notifier.apnsDevices.length, 1)
   assert.equal(notifier.apnsDevices[0]!.environment, "production")
-  // A new token with the same label and bundle replaces it.
   notifier.registerApns({
     token: TOKEN("bbbbbb"),
     environment: "production",
     label: "Phone",
     bundleId: "b",
   })
-  // Another app on the same phone is another device.
   notifier.registerApns({
     token: TOKEN("cccccc"),
     environment: "production",
@@ -371,7 +352,6 @@ void test("a device replaces its old token and its old entry by label", async ()
     notifier.apnsDevices.map((device) => device.tokenSuffix),
     ["bbbbbb", "cccccc"]
   )
-  // The devices are stored in push.json.
   assert.equal(new Notifier(dir, () => "").apnsDevices.length, 2)
   assert.equal(notifier.unregisterApns({ token: TOKEN("bbbbbb") }), true)
   assert.equal(notifier.unregisterApns({ token: TOKEN("bbbbbb") }), false)
@@ -391,7 +371,6 @@ void test("without a key, APNs reports why and keeps the devices", async () => {
   assert.match(result.apns.errors[0]!, /no APNs key/)
   assert.equal(notifier.apnsDevices.length, 1)
   assert.equal(notifier.apnsStatus.configured, false)
-  // A config without its key file is not configured either.
   writeFileSync(join(dir, "apns.json"), JSON.stringify({ keyId: KEY_ID }))
   assert.deepEqual(readApnsConfig(dir).status, {
     configured: false,
@@ -402,7 +381,6 @@ void test("without a key, APNs reports why and keeps the devices", async () => {
   })
 })
 
-/** Run `smith-server …` and wait for its exit. */
 function cli(args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<{ code: number; stdout: string; stderr: string }>(
     (done) => {
@@ -585,7 +563,6 @@ void test("smith push apns stores the key, and the API never shows it", async ()
     assert.equal(tested.webPush.sent, 0)
     assert.equal(received.length, 1)
     assert.equal(received[0]!.path, `/3/device/${TOKEN("f00d01")}`)
-    // The JWT is signed with the stored key.
     const jwt = String(received[0]!.headers.authorization).slice(7)
     assert.equal(decodeJwt(jwt, createPublicKey(key.pem)).header.kid, KEY_ID)
 

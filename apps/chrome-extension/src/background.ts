@@ -1,12 +1,3 @@
-/**
- * The service worker: the connection to the Smith hub (`HubClient`), the
- * Chrome APIs for the shared tabs, and the answers to the popup and the
- * options page.
- *
- * Chrome stops an idle service worker. The connection sends a ping every
- * 20 seconds, which keeps it alive while it is connected. An alarm each
- * minute starts a stopped worker again, and the worker connects again.
- */
 import { HubClient, type SocketLike, type StoredConfig } from "./hub-client.ts"
 import type { PageReply, PageRequest, StatusChanged } from "./messages.ts"
 import type { DebuggerApi } from "./tab-session.ts"
@@ -86,7 +77,6 @@ function setBadge(tabId: number, state: "on" | "waiting" | "off") {
                 : "Smith: this tab waits for an agent",
           }),
         ]
-  // The tab can be closed already.
   void Promise.all(updates).catch(() => undefined)
 }
 
@@ -104,7 +94,6 @@ const store = {
     ) as StoredConfig
   },
   async set(config: StoredConfig) {
-    // Replace the entire pairing in a single write, including revocations.
     await chrome.storage.local.set({
       hubUrl: null,
       token: null,
@@ -119,7 +108,6 @@ const store = {
 const client = new HubClient({
   api,
   store,
-  // The browser WebSocket has the shape of `SocketLike`.
   openSocket: (url) => new WebSocket(url) as unknown as SocketLike,
   userAgent: navigator.userAgent,
   version: chrome.runtime.getManifest().version,
@@ -127,7 +115,6 @@ const client = new HubClient({
 
 client.subscribe((status) => {
   const message: StatusChanged = { type: "status-changed", status }
-  // No page is open: nobody listens.
   chrome.runtime.sendMessage(message).catch(() => undefined)
 })
 
@@ -216,14 +203,8 @@ chrome.runtime.onMessage.addListener((message: PageRequest, sender, reply) => {
 })
 
 chrome.alarms.create("smith-keepalive", { periodInMinutes: 1 })
-chrome.alarms.onAlarm.addListener(() => {
-  // The worker runs again: `start` below connected already.
-})
+chrome.alarms.onAlarm.addListener(() => {})
 
-/**
- * A new worker has no shares: detach the debuggers that a stopped worker
- * left. The debugger of another tool stays attached (its detach fails).
- */
 async function detachLeftovers() {
   const targets = await chrome.debugger.getTargets()
   await Promise.all(

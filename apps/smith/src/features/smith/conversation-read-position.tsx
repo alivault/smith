@@ -1,23 +1,11 @@
-/**
- * Keeps what the user reads in the conversation at its place when the width of
- * the conversation changes, also in each frame of an animation of the width
- * (pane-motion.ts). At the end of the conversation, it stays at the end.
- *
- * Chrome does this by itself (scroll anchoring). WebKit forgets its anchor
- * after a style change such as `visibility` on another part of the page, so
- * there the text moved when a pane went away. A class, because only a class
- * can read the page just before React changes it.
- */
 import * as React from "react"
 
 interface ReadPosition {
   viewport: HTMLElement
-  /** What the user reads; not at the end of the conversation. */
   read?: { element: Element; top: number }
 }
 
 export class ConversationReadPosition extends React.Component<{
-  /** The width of the conversation: another width moves its text. */
   width: number
   className?: string
   children: React.ReactNode
@@ -47,10 +35,8 @@ export class ConversationReadPosition extends React.Component<{
     this.stopFollowing?.()
   }
 
-  /** Keep the position in each frame while the width changes. */
   private follow(position: ReadPosition) {
     const pane = this.ref.current?.parentElement
-    // The user who scrolls meanwhile chooses another position.
     const end = new AbortController()
     for (const type of ["wheel", "pointerdown", "keydown"])
       window.addEventListener(type, () => end.abort(), {
@@ -60,7 +46,6 @@ export class ConversationReadPosition extends React.Component<{
       })
     const step = () => {
       if (end.signal.aborted) return
-      // Also in the frame after the last one, which has the final width.
       keepPosition(position)
       if (pane?.getAnimations().length) requestAnimationFrame(step)
       else end.abort()
@@ -84,7 +69,6 @@ function keepPosition({ viewport, read }: ReadPosition) {
     return
   }
   if (!read.element.isConnected) return
-  // WebKit cuts a fraction off, so the text would move at each change.
   const moved = Math.round(offsetOf(read.element, viewport) - read.top)
   if (moved !== 0) viewport.scrollTop += moved
 }
@@ -95,7 +79,6 @@ function offsetOf(element: Element, viewport: HTMLElement) {
   )
 }
 
-/** The first element that shows, as deep in the page as possible. */
 function readPosition(
   viewport: HTMLElement | null | undefined
 ): ReadPosition | null {
@@ -109,7 +92,6 @@ function readPosition(
   )?.children
   while (children?.length) {
     let next = firstBelow(children, edge)
-    // A header that sticks does not move with the text: take its content.
     if (next?.matches("[data-trace-header]"))
       next = next.nextElementSibling ?? next
     if (!next) break
@@ -122,7 +104,6 @@ function readPosition(
     : null
 }
 
-/** The first child that ends below `edge`; the children are in page order. */
 function firstBelow(children: HTMLCollection, edge: number) {
   let low = 0
   let high = children.length

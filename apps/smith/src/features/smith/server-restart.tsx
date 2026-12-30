@@ -1,10 +1,3 @@
-/**
- * The server of a machine: its version, a newer build on disk, and a
- * restart that loads it. A restart is at once: turns that it cuts off
- * continue after it,
- * and terminals and jobs run on in the pty-host. With the `self-update`
- * feature, the server also finds new releases and installs them.
- */
 import {
   useQuery,
   useQueryClient,
@@ -45,10 +38,8 @@ export type ServerHealth = {
   version: string
   pid?: number
   startedAt?: string
-  /** Not set when the server cannot restart itself. */
   restart?: object
   update?: { available: boolean; version?: string }
-  /** A newer release on the update channel (`self-update`). */
   release?: {
     available: boolean
     installing: boolean
@@ -58,7 +49,6 @@ export type ServerHealth = {
   webBuild?: string
 }
 
-/** What `/api/system/update` reports (server/src/services/self-update.ts). */
 export type UpdateStatus = {
   current: string
   installed: string
@@ -84,7 +74,6 @@ function fetchHealth(machineId: string) {
   return fetchJson<ServerHealth>(machineApiUrl(machineId, "/api/system/health"))
 }
 
-/** The health of the machine's server; it checks again each minute. */
 export function useServerHealth(machineId: string) {
   const hasFeature = useMachineFeatureCheck()
   const query = useQuery({
@@ -97,7 +86,6 @@ export function useServerHealth(machineId: string) {
   return query.data?.ok ? query.data : undefined
 }
 
-/** A short state for the settings list: an update or the version. */
 export function serverStatusLabel(health: ServerHealth | undefined) {
   if (!health) return ""
   if (health.update?.available) return "Update ready"
@@ -107,7 +95,6 @@ export function serverStatusLabel(health: ServerHealth | undefined) {
   return `v${health.version}`
 }
 
-/** Wait until a new server process answers, and give its health. */
 async function waitForNewServer(machineId: string, before: ServerHealth) {
   const deadline = Date.now() + 2 * 60_000
   while (Date.now() < deadline) {
@@ -121,14 +108,11 @@ async function waitForNewServer(machineId: string, before: ServerHealth) {
       const health = (await response.json()) as ServerHealth
       if (health.pid !== before.pid || health.startedAt !== before.startedAt)
         return health
-    } catch {
-      // The server is down for the restart.
-    }
+    } catch {}
   }
   return undefined
 }
 
-/** Restart the machine's server at once, and wait until it is back. */
 export async function restartServer({
   machineId,
   queryClient,
@@ -144,7 +128,6 @@ export async function restartServer({
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        // An older server waits for active turns without `now`.
         body: JSON.stringify({ now: true }),
       }
     )
@@ -161,13 +144,11 @@ export async function restartServer({
     queryClient.setQueryData(serverHealthKey(machineId), after)
     void queryClient.invalidateQueries({ queryKey: updateStatusKey(machineId) })
     const updated = after.version !== before.version
-    // This page comes from the local server. Load its new web client too.
     if (
       !isRemoteMachine(machineId) &&
       after.webBuild &&
       after.webBuild !== before.webBuild
     ) {
-      // Tell the reloaded page to show what is new.
       if (updated)
         sessionStorage.setItem(
           UPDATED_KEY,
@@ -187,10 +168,6 @@ export async function restartServer({
 
 const UPDATED_KEY = "smith:updated-to"
 
-/**
- * The toast after a restart. After an update, `from` is the version from
- * before, and the toast links what changed since then.
- */
 function showRunning(version: string, from?: string, id?: string) {
   toast.success(
     from ? `Smith is updated to ${version}` : `Smith ${version} is running`,
@@ -210,7 +187,6 @@ function showRunning(version: string, from?: string, id?: string) {
   )
 }
 
-// A page that an update reloaded shows the toast that the old page could not.
 if (typeof window !== "undefined") {
   const [from, version] = (sessionStorage.getItem(UPDATED_KEY) ?? "").split(" ")
   if (version) {
@@ -226,7 +202,6 @@ function updateUrl(machineId: string, path = "") {
   return machineApiUrl(machineId, `/api/system/update${path}`)
 }
 
-/** The update state of the machine's server, while a page shows it. */
 export function useUpdateStatus(machineId: string) {
   const hasFeature = useMachineFeatureCheck()
   const query = useQuery({
@@ -284,7 +259,6 @@ export async function changeUpdateSettings({
   try {
     const status = await postUpdate(machineId, "/settings", change)
     queryClient.setQueryData(updateStatusKey(machineId), status)
-    // A new channel has its own newest version.
     if (change.channel) await checkForUpdate({ machineId, queryClient })
   } catch (error) {
     toast.error("Could not change the update settings", {
@@ -293,7 +267,6 @@ export async function changeUpdateSettings({
   }
 }
 
-/** Install the newest release, then restart, so the server runs it. */
 export async function updateServer({
   machineId,
   queryClient,
@@ -329,14 +302,6 @@ export async function updateServer({
   }
 }
 
-/**
- * A row in the sidebar footer when a new release is available or installs.
- */
-/**
- * Whether the machine's server has something for the user: a newer build on
- * disk that a restart runs, or a release that it can install. The sidebar's
- * More button shows a dot for it.
- */
 export function useServerUpdateReady(machineId: string) {
   const health = useServerHealth(machineId)
   const release = health?.release
@@ -353,7 +318,6 @@ function openPage(url: string) {
   window.open(url, "_blank", "noopener,noreferrer")
 }
 
-/** Check for a new release, and say what the answer is. */
 async function checkForUpdateFromMenu(target: {
   machineId: string
   queryClient: QueryClient
@@ -383,11 +347,6 @@ async function checkForUpdateFromMenu(target: {
   }
 }
 
-/**
- * The items about Smith in the sidebar's More menu, for the Smith of the
- * shown machine. A newer build on disk needs a restart; a newer release
- * needs an install (which restarts too).
- */
 export function SmithMenuItems() {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -467,7 +426,6 @@ export function SmithMenuItems() {
   )
 }
 
-/** The dot of the More button, at the item that it is about. */
 function UpdateMark() {
   return (
     <span
@@ -478,7 +436,6 @@ function UpdateMark() {
   )
 }
 
-/** Lucide has no logos. */
 function GitHubMark() {
   return (
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -545,7 +502,6 @@ function ServerPage() {
   )
 }
 
-/** The update items of the Server page. */
 function updateSettingsItems({
   status,
   machineId,

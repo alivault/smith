@@ -19,7 +19,6 @@ const STYLES = [
   { value: "split", label: "Split", Icon: Columns2Icon },
 ] as const
 
-/** How diffs show: one choice for the changes and all commit diffs. */
 const diffStyle = createStoredChoice<DiffStyle>(DIFF_STYLE_STORAGE_KEY, [
   "unified",
   "split",
@@ -52,7 +51,6 @@ export function DiffStyleToggle() {
   )
 }
 
-/** Opens or closes all files of a list of diffs, as an Option-click on one. */
 export function ToggleAllDiffsButton({
   anyOpen,
   onToggle,

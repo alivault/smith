@@ -1,10 +1,5 @@
 import { detectPlatform } from "@tanstack/react-hotkeys"
 
-/**
- * The text of keyboard shortcuts for `Kbd`. A shortcut can come as
- * "Alt+Shift+1", "⌥ ⇧ 1", "⌘ Enter" or "Esc Esc". On macOS, `Kbd` draws
- * the modifiers as symbols; elsewhere as words: "Alt+Shift+1".
- */
 export type ShortcutModifier = "command" | "control" | "option" | "shift"
 
 export type ShortcutArrow = "down" | "left" | "right" | "up"
@@ -15,7 +10,6 @@ export type ShortcutToken =
   | { type: "separator"; value: "/" }
   | { type: "text"; value: string }
 
-/** Whether `Kbd` draws modifier symbols (macOS) or words (Windows, Linux). */
 export const kbdUsesSymbols = detectPlatform() === "mac"
 
 const modifierTokenPattern =
@@ -35,8 +29,6 @@ const modifierSymbols: Record<ShortcutModifier, string> = {
   shift: "⇧",
 }
 
-// Off macOS, Command is the Control key: the shortcuts that show ⌘ also
-// take Control there (for example ⌘↩ to send).
 const modifierWords: Record<ShortcutModifier, string> = {
   command: "Ctrl",
   control: "Ctrl",
@@ -130,11 +122,6 @@ export function tokenizeShortcut(value: string) {
   return shortcutTokens
 }
 
-/**
- * A shortcut as text: "⌥⇧1" with `symbols` (macOS), "Alt+Shift+1"
- * without. Keys after a modifier join it; other keys stay apart, as in
- * "Esc Esc".
- */
 export function formatShortcutText(value: string, symbols = kbdUsesSymbols) {
   let text = ""
   let afterModifier = false

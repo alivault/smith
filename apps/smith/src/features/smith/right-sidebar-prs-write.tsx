@@ -1,8 +1,3 @@
-/**
- * The write parts of a pull request in the GitHub tab: hand it to an
- * agent, reply to and resolve threads, the comment box and the review bar,
- * and the merge dialog with the clean-up after the merge.
- */
 import * as React from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import {
@@ -84,13 +79,6 @@ import { cn } from "@/lib/utils"
 
 type Scope = { viewerContextId: string; cwd: string }
 
-// ---------------------------------------------------------------------------
-// Hand to an agent
-
-/**
- * The agent of a pull request: what it can do for it, and what wakes it.
- * Without an agent on the branch, the work starts one in a new worktree.
- */
 export function AgentMenu({
   viewerContextId,
   cwd,
@@ -257,9 +245,6 @@ export function AgentMenu({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Threads
-
 export function ThreadActions({
   viewerContextId,
   cwd,
@@ -343,9 +328,6 @@ export function ThreadActions({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Comment box and review bar
-
 const REVIEW_EVENTS = [
   {
     event: "COMMENT",
@@ -362,11 +344,6 @@ const REVIEW_EVENTS = [
 
 type ReviewEvent = (typeof REVIEW_EVENTS)[number]["event"]
 
-/**
- * The bottom of a pull request: a comment field over the full width, or,
- * while a review draft exists, a one-line review bar. A review starts from
- * the Files tab (a line comment or "Start review"), not from here.
- */
 export function PrFooter({
   viewerContextId,
   cwd,
@@ -379,10 +356,8 @@ export function PrFooter({
 }: Scope & {
   pr: ShownPr
   review: ReviewDraftApi
-  /** True after "Start review", also with no line comments yet. */
   reviewing: boolean
   onReviewingChange: (reviewing: boolean) => void
-  /** GitHub does not let the author approve or request changes. */
   isAuthor: boolean
   buttonClassName?: string
 }) {
@@ -597,9 +572,6 @@ export function PrFooter({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Merge and clean-up
-
 const METHOD_TITLES: Record<GhMergeMethod, string> = {
   squash: "Squash",
   merge: "Merge commit",
@@ -668,7 +640,6 @@ function CleanupStep({
   const data = infoQuery.data
   const archived =
     archive ?? new Set((data?.agents ?? []).map((agent) => agent.id))
-  // GitHub says that the branch is long-lived: it stays, remote and local.
   const kept = data?.keepBranchReason ?? ""
   const cleanup = useMutation({
     mutationFn: () =>
@@ -844,7 +815,6 @@ export function MergeDialog({
 }: Scope & {
   pr: ShownPr
   open: boolean
-  /** "cleanup" for a pull request that is merged already. */
   startAt: "merge" | "cleanup"
   onOpenChange: (open: boolean) => void
 }) {
@@ -903,7 +873,6 @@ export function MergeDialog({
   const needsAdmin = info?.mergeStateStatus === "BLOCKED" && info.canAdmin
   return (
     <Dialog open={open} focusPromptOnClose={false} onOpenChange={onOpenChange}>
-      {/* GitHub answers slowly, so the title stays where it is meanwhile. */}
       <DialogContent className="sm:top-[30vh] sm:max-w-lg sm:translate-y-0">
         <DialogHeader>
           <DialogTitle>

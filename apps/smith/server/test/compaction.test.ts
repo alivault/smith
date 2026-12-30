@@ -40,7 +40,6 @@ void test("a level sets the blocking threshold on large windows", () => {
     backgroundAt: 200_000 - 32_768,
   })
 
-  // A window smaller than the level keeps its normal threshold.
   const small = modelCompactionPolicy(settings, {
     provider: "a",
     modelId: "small",
@@ -48,7 +47,6 @@ void test("a level sets the blocking threshold on large windows", () => {
   assert.equal(small.reserveTokens, 16_384)
   assert.equal(compactionLevels(small, 128_000)?.compactAt, 111_616)
 
-  // A model that is not in the catalog uses the global policy.
   const unknown = modelCompactionPolicy(settings, {
     provider: "b",
     modelId: "x",

@@ -1,7 +1,3 @@
-/**
- * The Linear integration against a fake Linear: the mappings, the OAuth
- * install as the app user, token refresh, issue queries, and Start agent.
- */
 import assert from "node:assert/strict"
 import { readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
@@ -37,7 +33,6 @@ after(async () => {
   await fake.close()
 })
 
-/** A backend that records spawns and never runs a model. */
 function fakeBackend() {
   const spawns: SpawnInput[] = []
   const backend = {
@@ -159,28 +154,24 @@ void test("the install asks for the app actor and stores the tokens on the hub o
     status.webhook.funnelCommand,
     "tailscale funnel --bg --https=8443 http://127.0.0.1:3151"
   )
-  // No secret or token in the status for the web.
   const text = JSON.stringify(status)
   assert.ok(!text.includes("secret-1"))
   assert.ok(!text.includes("access-"))
   const file = join(dir, "linear.json")
   assert.equal((await stat(file)).mode & 0o777, 0o600)
   assert.match(await readFile(file, "utf8"), /"accessToken": "access-/)
-  // A state works one time.
   await assert.rejects(linear.finish("fake-code", "unknown"), /old or unknown/)
 })
 
 void test("an access token that ends or is refused is refreshed", async () => {
   const { linear } = await connected()
   const first = linear.store.data.tokens!.accessToken
-  // It ends soon: the next request refreshes it first.
   linear.store.update({
     tokens: { ...linear.store.data.tokens!, expiresAt: Date.now() + 1000 },
   })
   await linear.service.workspace()
   const second = linear.store.data.tokens!.accessToken
   assert.notEqual(second, first)
-  // Linear refuses it before its end: refresh one time and try again.
   fake.tokens.delete(second)
   await linear.service.workspace()
   assert.notEqual(linear.store.data.tokens!.accessToken, second)
@@ -262,6 +253,5 @@ void test("Start agent uses the mapping, the branch, and the issue as the prompt
   assert.match(spawn.goal, /Checkout button does nothing in Safari/)
   assert.match(spawn.goal, /Pay now/)
   assert.match(spawn.goal, /I can reproduce this on iOS too/)
-  // DES has no mapping.
   await assert.rejects(linear.startAgent("DES-3"), /team Design/)
 })

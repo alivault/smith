@@ -1,11 +1,3 @@
-/**
- * The host that loads Smith's built-in plugins and owns their contributions.
- *
- * Plugins are staged before they take effect, so a plugin that fails to load
- * leaves no extension, state provider, or command behind. The context they
- * receive exposes registries and scoped services, never the Harness or the
- * server's service locator.
- */
 import { join } from "node:path"
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -54,16 +46,9 @@ type HostOptions = {
   registry: Registry
   settings: () => Readonly<Record<string, unknown>>
   dataDir: string
-  /** The durable database; default the one in `dataDir`. */
   database?: string
-  /** Pi's agent directory, for plugins that read Pi's configuration. */
   agentDir?: string
-  /**
-   * Smith's services for plugins that message agents, inspect permissions, or
-   * cancel background tasks. Optional for tests that only need storage.
-   */
   host?: HostBridge
-  /** Whether the host has closed; late readiness listeners are ignored. */
   isClosed?: () => boolean
 }
 
@@ -93,17 +78,14 @@ export class SmithPluginHost {
     this.#options = { ...options, isClosed: () => this.#closed }
   }
 
-  /** The plugin ids the server offers as client features. */
   features(): readonly string[] {
     return [...new Set([...this.#features, ...this.#extraFeatures])]
   }
 
-  /** A service exposed by a loaded plugin, by name. */
   service<T>(name: string): T | undefined {
     return this.#providedServices.get(name) as T | undefined
   }
 
-  /** Why a loaded plugin cannot be disabled now, if it has running work. */
   disableRefusal(pluginId: string): string | undefined {
     return this.#disableRefusals.get(pluginId)?.()
   }
@@ -112,7 +94,6 @@ export class SmithPluginHost {
     return this.#commands.has(this.#commandKey(pluginId, command))
   }
 
-  /** Whether an HTTP GET may call a plugin command. */
   canRead(pluginId: string, command: string) {
     return (
       this.#commands.get(this.#commandKey(pluginId, command))?.readOnly === true
@@ -123,7 +104,6 @@ export class SmithPluginHost {
     for (const plugin of plugins) await this.#load(plugin)
   }
 
-  /** Start background work after every plugin has declared its contributions. */
   async start() {
     if (this.#started) return
     this.#started = true
@@ -327,7 +307,6 @@ export class SmithPluginHost {
   }
 }
 
-/** The services that a built-in plugin receives, with its host capabilities. */
 export function createPluginServices(
   options: HostOptions,
   pluginId = ""

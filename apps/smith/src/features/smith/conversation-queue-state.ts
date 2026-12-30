@@ -13,26 +13,12 @@ import {
   type SentPrompt,
 } from "@/features/smith/pending-queue"
 
-/**
- * The waiting messages of one agent, for the end of its conversation. The
- * owner of the queue is the page's store, which follows the server. This
- * object only gives each message a key that stays the same, lays the changes
- * that the server does not have yet over it, and sends them one after the
- * other: each save gives the prompts new IDs, so two saves at the same time
- * would lose one of them.
- *
- * It has no React in it: `conversation-queue.tsx` draws it.
- */
 export type QueueSource<Target> = {
-  /** The queue of the page, or null while the page shows another agent. */
   getMessages: () => Array<PendingQueueMessage> | null
   subscribeMessages: (listener: () => void) => () => void
-  /** The key of the last user message of the conversation. */
   getLastSent: () => string | undefined
-  /** The user messages after the one with this key. */
   getSentAfter: (itemKey: string | undefined) => Array<SentPrompt>
   subscribeSent: (listener: () => void) => () => void
-  /** The agent does not exist yet: the queue is only on this page. */
   isDraft: () => boolean
   target: () => Target
   save: (
@@ -43,13 +29,10 @@ export type QueueSource<Target> = {
   ) => Promise<QueueSaveResult | null>
   hold: (target: Target) => Promise<(() => Promise<void>) | null>
   start: () => Promise<unknown>
-  /** A waiting message became a message of the conversation. */
   onDelivered: (row: { key: string; itemKey: string }) => void
-  /** The edited message left the queue before the save. */
   onEditLost: (draft: { text: string; images: Array<PromptImage> }) => void
 }
 
-/** `missed`: how many of the prompts were sent before the save. */
 export type QueueSaveResult = {
   messages: Array<PendingQueueMessage>
   missed: number
@@ -57,18 +40,12 @@ export type QueueSaveResult = {
 
 export type QueueSnapshot = {
   rows: Array<QueueRow>
-  /** The row that is edited. */
   editKey?: string
-  /**
-   * An edit holds the queue, or its save or resume still runs. The queue
-   * then looks paused, but it is not.
-   */
   holding: boolean
 }
 
 type EditDraft = { text: string; images: Array<PromptImage> }
 
-/** The longest wait for the server ID of a prompt that is on its way. */
 const SERVER_ID_WAIT_MS = 15_000
 
 export function createConversationQueue<Target>(source: QueueSource<Target>) {
@@ -78,7 +55,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
   let messages = source.getMessages() ?? []
   let rows = queueRowsFromMessages(messages)
   let lastSent = source.getLastSent()
-  /** Messages of the conversation that no waiting row was for, so far. */
   let unknownSent: Array<SentPrompt & { at: number }> = []
   let changes: Array<QueueChange> = []
   const removed = new Set<string>()
@@ -91,7 +67,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     draft: EditDraft
     hold: Promise<(() => Promise<void>) | null>
   } | null = null
-  /** Holds whose save or resume still runs. */
   let ending = 0
   let snapshot: QueueSnapshot = { rows, holding: false }
 
@@ -119,7 +94,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
 
   function update() {
     const next = attached ? source.getMessages() : messages
-    // The page shows another agent: this queue is about to go.
     if (!next) return
     messages = next
     const sentKey = attached ? source.getLastSent() : lastSent
@@ -139,7 +113,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
       now: now(),
     })
     rows = result.rows
-    // A message that left the queue comes with its row at most this late.
     unknownSent = unknownSent.filter(
       (prompt) =>
         now() - prompt.at < QUEUE_GAP_MS &&
@@ -164,7 +137,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     publish()
   }
 
-  /** Work goes to the server one at a time, in the order of the user. */
   let work: Promise<unknown> = Promise.resolve()
   function enqueue<T>(task: () => Promise<T>) {
     const result = work.then(task)
@@ -172,7 +144,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     return result
   }
 
-  /** A prompt queued just now has no server ID yet, and cannot be changed. */
   async function serverIds() {
     if (source.isDraft()) return
     const waits = () =>
@@ -200,7 +171,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     const target = source.target()
     publish()
     return enqueue(async () => {
-      // Whether the server took the change; an edit is lost otherwise.
       let taken = false
       let failed = false
       try {
@@ -228,7 +198,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
               saved.messages.some((message) => message.text === next.text))
           if (saved && !attached) messages = saved.messages
         }
-        // Without a save, the queue is still held.
         if (hold && (!plan || failed)) await hold.then(resumeWith)
       } finally {
         saving = false
@@ -246,7 +215,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
       : undefined
   }
 
-  /** End the hold of an edit without a save. */
   function release(hold: Promise<unknown>) {
     ending += 1
     void enqueue(() => hold.then(resumeWith)).finally(() => {
@@ -280,7 +248,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
         listeners.delete(listener)
       }
     },
-    /** Follow the page while it shows this agent. */
     attach: () => {
       attached = true
       const stops = [
@@ -294,7 +261,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
         for (const stop of stops) stop()
         clearTimeout(gapTimer)
         attached = false
-        // The agent can continue: nobody edits its queue now.
         const ended = endEdit()
         if (ended) release(ended.hold)
         publish()
@@ -303,12 +269,10 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     remove: (key: string) => change({ type: "remove", key }),
     place: (key: string, lane: QueueRow["lane"], index: number) =>
       change({ type: "place", key, lane, index }),
-    /** Start a paused queue. */
     start: () =>
       enqueue(async () => {
         await source.start()
       }),
-    /** Open the edit of a row, and hold the queue meanwhile. */
     beginEdit: (key: string) => {
       const row = snapshot.rows.find((entry) => entry.key === key)
       if (!row || edit) return false
@@ -326,7 +290,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
       publish()
       return true
     },
-    /** What the user wrote so far. */
     setDraft: (draft: EditDraft) => {
       if (edit) edit.draft = draft
     },
@@ -336,7 +299,6 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
       release(ended.hold)
       publish()
     },
-    /** Save the draft. An empty message leaves the queue. */
     saveEdit: () => {
       const ended = endEdit()
       if (!ended) return

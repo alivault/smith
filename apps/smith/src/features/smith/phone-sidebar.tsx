@@ -1,8 +1,3 @@
-/**
- * The sidebar of the phone (compact) layout: one shown tab, without panes.
- * It draws its tabs into the one tab row of the page. The desktop layout has
- * panes (right-sidebar.tsx) and its own state.
- */
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
@@ -73,7 +68,6 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** An open tab or another choice that the phone layout keeps for the window. */
 function useStoredFlag(key: string) {
   const [on, setOnState] = React.useState(
     () => safeLocalStorageGetItem(key) === "1"
@@ -90,7 +84,6 @@ export type PhoneSidebarProps = {
   agentId?: string
   cwd?: string
   diffLineComments: Array<ComposerDiffLineComment>
-  /** The model of the draft, as `provider/id`, for the system prompt preview. */
   draftModel?: string
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
@@ -101,10 +94,8 @@ export type PhoneSidebarProps = {
   onCloseOtherFiles: (path: string) => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
   onViewChange: (view: MobileView) => void
-  /** The element of the page's tab row for the tabs of the sidebar. */
   rowSlot: HTMLElement | null
   store: SmithStore<PhoneSidebarState>
-  /** The view that the page shows; the sidebar is the "git" view. */
   view: string
   viewerContextId: string
 }
@@ -186,7 +177,6 @@ export function PhoneSidebar({
   const setActiveFile = (path: string) =>
     setStoreField(store, "fileActivePath", path)
 
-  // An event can show a plugin tab that the user closed: it opens again.
   const reopenPlugin = React.useEffectEvent(() => {
     if (isPluginRightSidebarTab(activeTab)) setPluginClosed(activeTab, false)
   })
@@ -202,9 +192,6 @@ export function PhoneSidebar({
   const homeAvailable =
     !isPluginRightSidebarTab(homeTab) || hasPluginTab(homeTab)
 
-  // A document that closed, or that another folder had, and a plugin tab
-  // that this agent does not have, cannot stay the shown tab. Without a home
-  // tab (its plugin is off), the page shows the conversation.
   const activeDocument = documents.find(
     (document) => sidebarDocumentId(document) === activeDocumentId
   )
@@ -265,8 +252,6 @@ export function PhoneSidebar({
     if (!next) setActiveTab(homeTab)
   }
 
-  // A tab of the sidebar is selected only while the page shows the sidebar,
-  // and a tap on it also shows the sidebar.
   const selected = selectedTabRowItem({
     view,
     sidebarTab: activeTab,
@@ -281,16 +266,11 @@ export function PhoneSidebar({
       setActiveDocument,
     })
   }
-  // After its tab closes, the page shows the first tab. The closed tab is
-  // also no longer the tab of the sidebar: that tab counts as open.
   const leaveClosedTab = (item: TabRowItem) => {
     if (activeTab === item) setActiveTab(homeTab)
     if (selected === item) selectTab("conversation")
   }
 
-  // Each tool shows after the user adds it, or while it is the shown tab,
-  // for example from a shortcut. The Browser also comes when the agent needs
-  // the user in it.
   const treeShown = activeTab === "files" && !activeFilePath
   const open: Record<ToolTab, boolean> = {
     issues: activeTab === "issues" || (support.tools.issues && githubTabOpen),
@@ -318,7 +298,6 @@ export function PhoneSidebar({
     } else leaveClosedTab(tool)
   }
 
-  // The page draws the fixed tabs itself.
   const plugins = support.plugins.filter(
     (tab) => tab.fixedOnPhone || !closedPlugins.includes(tab.id)
   )
@@ -349,8 +328,6 @@ export function PhoneSidebar({
       leaveClosedTab(tab.id)
     },
   })
-  // Browser and Terminal are views of the page here, so they come first,
-  // after the row's fixed tabs.
   const order: ReadonlyArray<SidebarTabItem> = [
     ...new Set<SidebarTabItem>([
       "browser",

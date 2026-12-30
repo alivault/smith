@@ -1,10 +1,3 @@
-/**
- * The `smith` extension: the system prompt, built the way the Pi coding agent
- * builds it: a preamble, rules, project context (AGENTS.md), skills, and the
- * working directory. Each part is a durable prompt section, so only parts that
- * change are sent again. It also has the `load_tools` tool and the
- * `deferred_tools` section of deferred tools (see `deferred.ts`).
- */
 import { formatSkillsForPrompt } from "@earendil-works/pi-coding-agent"
 import {
   defineExtension,
@@ -38,7 +31,6 @@ const TOOL_GUIDELINES: Record<string, string[]> = {
   ],
 }
 
-/** The agent's tools, also the deferred ones that are not loaded yet. */
 function toolNames(input: PromptInput) {
   return [...input.agent.tools, ...input.agent.deferred].map(
     (tool) => tool.name

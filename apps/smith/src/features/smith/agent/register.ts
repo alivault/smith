@@ -1,7 +1,3 @@
-/**
- * Registers the tool renderers and agent settings sections of Smith's own
- * extensions. Import it once where they render.
- */
 import "@/features/smith/agent/agent-settings"
 import "@/features/smith/agent/ask"
 import "@/features/smith/agent/browser"

@@ -95,21 +95,17 @@ export type Question = {
   fields?: Array<QuestionField>
   allowOther?: boolean
   placeholder?: string
-  /** The paths of images that show with the question. */
   images?: Array<string>
-  /** The server's copies of the images, by the path that the agent gave. */
   imageFiles?: Record<string, QuestionImageFile>
 }
 
 type AskDetails = {
   questionId: string
   status: "waiting" | "answered" | "cancelled"
-  /** `agent`: another agent answered with a message (`agents send`). */
   answer?: { text: string; via: "ui" | "chat" | "agent"; value?: AnswerValue }
   imageFiles?: Question["imageFiles"]
 }
 
-/** The chosen labels of an answer, and the typed answer that no option has. */
 export function answeredChoices(
   options: Array<QuestionOption>,
   value: AnswerValue | undefined
@@ -123,11 +119,6 @@ export function answeredChoices(
   }
 }
 
-/**
- * The choices of an answered question, as they looked, but done: the
- * chosen ones checked, the others dimmed. A typed answer shows as one more
- * checked row.
- */
 function AnsweredChoices({
   multi,
   options,
@@ -148,7 +139,6 @@ function AnsweredChoices({
   ) => (
     <li
       key={key}
-      // A radio hides what is in it from a screen reader, also its image.
       {...(image
         ? { "aria-current": checked || undefined }
         : {
@@ -220,7 +210,6 @@ function AnsweredChoices({
   )
 }
 
-/** The question from the tool call's arguments, as the server stores it. */
 function questionFromArgs(args: Record<string, unknown>, id: string): Question {
   const options = Array.isArray(args.options)
     ? (args.options as Array<unknown>).map((option) =>
@@ -259,7 +248,6 @@ function SendHint() {
   )
 }
 
-/** Images that the user pastes into an answer. */
 function usePastedImages() {
   const [images, setImages] = React.useState<Array<PromptImage>>([])
   const onPaste = (event: React.ClipboardEvent) => {
@@ -307,7 +295,6 @@ function submitOnCommandEnter(event: React.KeyboardEvent, send: () => void) {
   }
 }
 
-/** A key hint, for example "⌥⇧1" on a Mac and "Alt+Shift+1" elsewhere. */
 function KeyHint({
   className,
   shortcut,
@@ -363,13 +350,6 @@ function ConfirmButtons({
   )
 }
 
-/**
- * A choice question as a Questionnaire
- * (https://ui.shadcn.com/docs/components/base/questionnaire): one choice
- * answers at once; several choices, or another answer, send with Send.
- * Alt+Shift+1…9 choose and Alt+Shift+Enter sends from the whole page (see
- * `ask-shortcuts.ts`); with `hints`, each choice shows its key.
- */
 function ChoiceQuestionForm({
   allowOther,
   disabled,
@@ -394,7 +374,6 @@ function ChoiceQuestionForm({
     <Questionnaire
       className="gap-3"
       onChange={(event) => {
-        // One choice answers at once, as a button would.
         const target = event.target
         if (
           !multi &&
@@ -402,7 +381,6 @@ function ChoiceQuestionForm({
           target.type === "radio" &&
           target.checked
         ) {
-          // After the Questionnaire stores the choice, so that it is valid.
           const form = event.currentTarget
           window.setTimeout(() => form.requestSubmit(), 0)
         }
@@ -481,7 +459,6 @@ export function QuestionForm({
   question,
 }: {
   disabled?: boolean
-  /** Show the keys of the question shortcuts. */
   hints?: boolean
   onAnswer: (value: AnswerValue, images: Array<PromptImage>) => void
   question: Question
@@ -697,11 +674,6 @@ function QuestionCard({ block }: ToolRendererProps) {
   )
 }
 
-/**
- * The card of a question that waits for the user's answer, then shows the
- * answer. `title` and `icon` replace the heading, and `actions` shows below
- * the question while it waits.
- */
 export function QuestionCardView({
   block,
   question,
@@ -724,7 +696,6 @@ export function QuestionCardView({
     open && questionId
       ? waitingCardKey(viewerContextId, agentId, questionId)
       : undefined
-  // The answer that the user typed in the composer and that is on its way.
   const chatAnswer = useChatAnswer(openKey)
   const waiting = open && chatAnswer === undefined
   const answered =
@@ -735,8 +706,6 @@ export function QuestionCardView({
     chatAnswer === undefined
       ? details.answer
       : { text: chatAnswer, via: "chat" }
-  // An answered question keeps its choices (yes and no for a confirm). The
-  // chosen ones are checked when the answer came from the card.
   const answeredOptions: Array<QuestionOption> =
     question.kind === "confirm"
       ? [{ label: "Yes" }, { label: "No" }]
@@ -753,7 +722,6 @@ export function QuestionCardView({
           ? "No"
           : undefined
       : rawValue
-  // A yes or no question that waits shows as a Confirmation.
   const confirming =
     waiting && Boolean(questionId) && question.kind === "confirm"
   const cardKey = waiting ? openKey : undefined
@@ -766,8 +734,6 @@ export function QuestionCardView({
     },
     [trackRef]
   )
-  // A new question does not take the focus, so the user can also answer in
-  // chat. The keys of `ask-shortcuts.ts` answer it from the composer.
   const takesShortcuts =
     cardKey !== undefined &&
     (question.kind === "choice" ||
@@ -780,7 +746,6 @@ export function QuestionCardView({
   const chooseOption = (index: number) => {
     const input = optionInput(index)
     if (!input || input.disabled || sending) return
-    // A click, as with the mouse: one choice answers at once.
     if (question.kind !== "multi" && input.checked) input.form?.requestSubmit()
     else input.click()
   }
@@ -804,7 +769,6 @@ export function QuestionCardView({
               (action.type === "option" && action.index === 1)
             ? "no"
             : undefined
-      // Alt+Shift+3…9 do nothing here.
       if (action.type === "send") return false
       if (value && !sending) answer(questionId, value, [])
       return true
@@ -816,7 +780,6 @@ export function QuestionCardView({
     }
     if (action.type === "send") {
       if (!multi && !question.allowOther) return false
-      // With text in the composer, Alt+Enter queues it as a follow-up.
       if (
         target === "composer" &&
         document.activeElement instanceof HTMLTextAreaElement &&
@@ -840,7 +803,6 @@ export function QuestionCardView({
   }
   const isNewest = useAskShortcuts(card, takesShortcuts, onShortcut)
   const hasFinePointer = useHasFinePointer()
-  // Only the newest waiting question shows its keys, and not on a phone.
   const hints = isNewest && hasFinePointer
 
   return (
@@ -851,7 +813,6 @@ export function QuestionCardView({
       onKeyDown={
         takesShortcuts
           ? (event) => {
-              // Esc goes back to the composer.
               if (
                 event.key !== "Escape" ||
                 event.altKey ||
@@ -929,8 +890,6 @@ export function QuestionCardView({
           />
         ) : answered ? (
           <div className="space-y-2">
-            {/* The choices stay, also after an answer in chat, so the user
-              can look them up later. */}
             {answeredOptions.length > 0 ? (
               <AnsweredChoices
                 multi={question.kind === "multi"}

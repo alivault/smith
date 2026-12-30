@@ -95,7 +95,6 @@ void test("an external plugin runs in a restricted worker with only its own capa
       "}",
     ].join("\n")
   )
-  // A plugin for a later API must not be loaded by this Smith.
   const future = join(dataDir, "plugins", "future")
   await mkdir(future, { recursive: true })
   await writeFile(

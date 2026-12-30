@@ -6,17 +6,11 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
 export type AgentSettings = {
-  /**
-   * What new agents start with. Null: the machine has no model. It is in the
-   * settings of Pi; a server without the feature `default-model` has none.
-   */
   defaultModel: { provider: string; modelId: string } | null
   defaultThinkingLevel: string
-  /** The thinking levels of the default model. */
   defaultThinkingLevels: Array<string>
   notifyTurnDone: boolean
   notifyNeedsInput: boolean
-  /** Only on the hub: no push notifications while a computer is active. */
   silencePhoneAtComputer: boolean
   ntfyUrl: string
   publicUrl: string
@@ -28,7 +22,6 @@ export type AgentSettings = {
   compactAtTokens: number
 }
 
-/** The settings of the shown machine, or of `machine` (the hub: "local"). */
 export function useAgentSettings(viewerContextId: string, machine?: string) {
   const shownMachineId = useMachineId()
   const machineId = machine ?? shownMachineId

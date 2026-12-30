@@ -78,9 +78,7 @@ function getTanStackDevtoolsReadySnapshot() {
         "true"
       )
     }
-  } catch {
-    // Ignore unavailable localStorage or malformed persisted devtools settings.
-  }
+  } catch {}
 
   return true
 }

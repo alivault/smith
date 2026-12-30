@@ -1,8 +1,3 @@
-/**
- * The search of the command palette and the settings. Each word must be in the
- * text of an item. What the user reads counts more than what only the search
- * knows: the title first, then the description, then the keywords.
- */
 export type SearchText = {
   title: string
   description?: string
@@ -16,7 +11,6 @@ function wordScore(word: string, title: string, { description }: SearchText) {
   return description?.toLowerCase().includes(word) ? 2 : 1
 }
 
-/** 0 when a word is missing; a better match has a higher number. */
 export function searchScore(text: SearchText, search: string) {
   const query = search.trim().toLowerCase()
   const words = query.split(/\s+/).filter(Boolean)
@@ -32,13 +26,6 @@ export function searchScore(text: SearchText, search: string) {
   return scores.reduce((sum, score) => sum + score, 0) / words.length
 }
 
-/**
- * The groups with only the items that match, best first. Equal matches keep
- * their order. Without a search, all stays as it is.
- *
- * Smith does this and not cmdk (`shouldFilter={false}`): cmdk moves the rows
- * in the page and leaves them there when the search is empty again.
- */
 export function searchGroups<Group, Item>(
   groups: ReadonlyArray<Group>,
   search: string,

@@ -21,14 +21,8 @@ import type { QueueRow } from "@/features/smith/pending-queue"
 import type { ConversationItem, PromptImage } from "@/lib/smith"
 import { toast } from "@/lib/smith/toast"
 
-/** The most images one prompt can have, as in the composer. */
 const MAX_PROMPT_IMAGES = 8
 
-/**
- * Keep the edit above the keyboard of a phone. The keyboard of iOS lies over
- * the page and does not make it smaller, so the conversation can be too short
- * to scroll the edit above it: then the row gets room below it.
- */
 function useAboveKeyboard(rowRef: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
     const visual = window.visualViewport
@@ -37,7 +31,6 @@ function useAboveKeyboard(rowRef: React.RefObject<HTMLElement | null>) {
     const tail = row?.closest<HTMLElement>("[data-message-scroller-tail]")
     if (!visual || !row || !scroller || !tail) return
     const room = () => {
-      // Without a keyboard there is nothing to do.
       if (visual.height > window.innerHeight - 100 || visual.scale > 1.01) {
         tail.style.paddingBottom = ""
         return
@@ -66,7 +59,6 @@ function useAboveKeyboard(rowRef: React.RefObject<HTMLElement | null>) {
   }, [rowRef])
 }
 
-/** A waiting message with its text in a field, in the same bubble. */
 export function QueuedMessageEdit({
   item,
   onEnd,
@@ -76,13 +68,10 @@ export function QueuedMessageEdit({
 }: {
   item: Extract<ConversationItem, { kind: "user" }>
   onEnd: (save: boolean) => void
-  /** The field got a line or an image: the buttons below it moved. */
   onGrow: () => void
   queue: ConversationQueueState
   row: QueueRow
 }) {
-  // The text and images from the start of the edit: the row can change
-  // below it, when the queue gets its hold.
   const [original] = React.useState(row.images)
   const [text, setText] = React.useState(row.text)
   const [images, setImages] = React.useState(row.images)
@@ -100,7 +89,6 @@ export function QueuedMessageEdit({
   React.useLayoutEffect(() => {
     queue.setDraft({ text, images })
   }, [images, queue, text])
-  // A browser without `field-sizing` gets the height from here.
   React.useLayoutEffect(() => {
     const field = fieldRef.current
     if (!field || CSS.supports("field-sizing", "content")) return
@@ -121,7 +109,6 @@ export function QueuedMessageEdit({
   ) =>
     setImages((current) => {
       const next = update(current).slice(0, MAX_PROMPT_IMAGES)
-      // The first images again: the message did not change.
       return next.length === original.length &&
         next.every((image, index) => image === original[index])
         ? original

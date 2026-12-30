@@ -1,9 +1,3 @@
-/**
- * The `todo` plugin: a task list that the agent keeps for an agent.
- *
- * The plugin owns its conversation document, tool, prompt section, Agent
- * panel state, and the command the web client uses to edit the list.
- */
 import Type from "typebox"
 import {
   defineDoc,
@@ -31,7 +25,6 @@ export type TodoItem = {
 export type TodoState = {
   items: TodoItem[]
   nextId: number
-  /** Tool calls already applied, so a rerun after a crash does not apply twice. */
   applied: string[]
   updatedAt: number
 }
@@ -63,7 +56,6 @@ export type TodoChange =
   | { op: "remove"; id: string }
   | { op: "clear"; scope?: "done" | "all" }
 
-/** Apply a change to the list. Throws when an item does not exist. */
 export function applyTodo(state: TodoState, change: TodoChange) {
   const add = ({ text, status = "pending", note }: TodoInput) => {
     const trimmed = typeof text === "string" ? text.trim() : ""
@@ -97,7 +89,6 @@ export function applyTodo(state: TodoState, change: TodoChange) {
         if (change.note.trim()) item.note = change.note.trim()
         else delete item.note
       }
-      // One item is active at a time; starting one pauses the others.
       if (change.status === "active") {
         for (const other of state.items)
           if (other !== item && other.status === "active")
@@ -204,7 +195,6 @@ const todoTool = defineTool({
       }
       return json(draft.items)
     }, context)
-    // A full list after set, add, and list; a short line after small changes.
     const text =
       change && (change.op === "update" || change.op === "remove")
         ? shortTodo(items, change)

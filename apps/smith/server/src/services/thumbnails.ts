@@ -1,12 +1,3 @@
-/**
- * Small versions of the images in conversations, for grids of many images:
- * about 20 KB each, where the image of the model has some hundred.
- *
- * The first request makes the thumbnail, with the image processor of the
- * `read` tool (in its worker thread). It stays in `<data>/thumbnails`, by the
- * SHA-256 of the image, with a size cap as the full-size originals have (see
- * `original-images.ts`). The folder can be deleted at any time.
- */
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools"
 
 import {
@@ -15,14 +6,8 @@ import {
   type OriginalImage,
 } from "./original-images.ts"
 
-/** About 5,000 thumbnails. */
 const DEFAULT_MAX_BYTES = 128 * 1024 * 1024
 
-/**
- * 480 px wide is sharp in a column of 240 px on a 2x screen. The height can
- * be more, so the top part of a tall page stays sharp too. An image that is
- * larger than `maxBytes` (base64) as PNG becomes JPEG.
- */
 const LIMITS = { maxWidth: 480, maxHeight: 1440, maxBytes: 64 * 1024 }
 
 export type ImageAnswer = { mimeType: string; bytes: Buffer } | OriginalImage
@@ -43,7 +28,6 @@ export class Thumbnails {
     })
   }
 
-  /** The thumbnail of an image, or the image itself when it is small. */
   async of(image: { mimeType: string; bytes: Buffer }): Promise<ImageAnswer> {
     const found = await this.#store.find(image.bytes)
     if (found) return found
@@ -59,7 +43,6 @@ export class Thumbnails {
     const small = await this.#processor
       .prepare(image.bytes, image.mimeType, LIMITS)
       .catch(() => undefined)
-    // The image fits already, or the processor cannot read it.
     if (!small || (!small.resized && !small.convertedFrom)) return image
     const thumbnail = {
       mimeType: small.mimeType,

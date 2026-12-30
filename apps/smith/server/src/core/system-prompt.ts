@@ -1,16 +1,3 @@
-/**
- * The system prompt of an agent, part by part, as the model gets it.
- *
- * pi-durable renders the agent's prompt sections before each request and
- * stores the changes as system messages in the transcript: one complete
- * prompt first, then only the sections that changed. The model request
- * replays these messages. This module replays them the same way (pi-ai's
- * `getCurrentSystemMessage` and `getSystemMessageText`), so the result is
- * the prompt in effect now, and cannot drift from what the model got.
- *
- * An agent without a request yet has no system messages. Then the sections
- * are rendered as the next request renders them, as a preview.
- */
 import type { Context } from "@earendil-works/chord/context"
 import {
   getCurrentSystemMessage,
@@ -28,45 +15,29 @@ import type {
 
 import type { PiResources } from "./resources.ts"
 
-/** The `kind` of the `agent_extensions` event when the prompt changes. */
 export const SYSTEM_PROMPT_KIND = "system_prompt"
 
-/** The reserved section key of the agent's own `instructions`. */
 const INSTRUCTIONS_KEY = "instructions"
 
 export type SystemPromptFile = { path: string; scope: "global" | "project" }
 
 export type SystemPromptSection = {
-  /** The section key, as in `<key>`. */
   id: string
-  /** The extension whose code renders the section, if known. */
   extension?: string
   title: string
-  /** The file that the text comes from, if one file. */
   source?: string
-  /** The context files in the section (`project_context`). */
   files?: SystemPromptFile[]
-  /** The text exactly as the model gets it, with the tags if `tagged`. */
   text: string
-  /** The text is wrapped in `<id>` and `</id>`. */
   tagged: boolean
 }
 
 export type SystemPrompt = {
   cwd: string
-  /**
-   * True: replayed from the system messages of the conversation, as the
-   * model got it. False: no request yet; rendered as the next request will.
-   */
   sent: boolean
-  /** System messages after the first that changed sections. */
   updates: number
   sections: SystemPromptSection[]
-  /** The full system prompt text, exactly as the model request renders it. */
   text: string
-  /** The tool definitions that the model request offers with the prompt. */
   tools: Tool[]
-  /** Deferred tools that are not loaded: the request does not offer them. */
   deferred: string[]
 }
 
@@ -83,7 +54,6 @@ const TITLES: Record<string, string> = {
   project_jobs: "Project jobs",
 }
 
-/** The name of a section, for the user. */
 export function titleOf(key: string) {
   return (
     TITLES[key] ??
@@ -97,10 +67,6 @@ export function titleOf(key: string) {
   )
 }
 
-/**
- * The extension whose code renders a section of `agent`: the last selected
- * one that provides or wraps it, as pi-durable resolves it.
- */
 export function sectionExtension(agent: Agent, key: string) {
   if (key === INSTRUCTIONS_KEY && agent.instructions !== undefined)
     return undefined
@@ -115,16 +81,10 @@ export function sectionExtension(agent: Agent, key: string) {
   return found
 }
 
-/** Text of a section, tagged when `tag` is not false, as pi-durable does. */
 function tagged(key: string, text: string, tag: boolean | undefined) {
   return tag === false ? text : `<${key}>\n${text}\n</${key}>`
 }
 
-/**
- * Render the agent's sections in order, as pi-durable's request
- * preparation does: `undefined` leaves a section out, and a section that
- * throws is left out (the request keeps its shown text; there is none yet).
- */
 export async function renderSections(
   agent: Agent,
   input: Omit<PromptInput, "agent" | "shown">,
@@ -146,7 +106,6 @@ export async function renderSections(
   return rendered
 }
 
-/** The sections in effect after the system messages of a model context. */
 export function replayedSections(messages: readonly Message[]) {
   const current = getCurrentSystemMessage(messages)
   if (!current) return undefined
@@ -165,10 +124,6 @@ export function replayedSections(messages: readonly Message[]) {
   }
 }
 
-/**
- * The `<project_instructions>` blocks of the global or the project files of
- * the project context section, joined as in the section.
- */
 export function scopeText(
   section: SystemPromptSection,
   scope: SystemPromptFile["scope"]
@@ -188,7 +143,6 @@ export function scopeText(
     .join("\n\n")
 }
 
-/** Describe the sections: titles, extensions, and their source files. */
 export function describeSections(
   sections: ReadonlyArray<readonly [string, string]>,
   options: {
@@ -225,12 +179,10 @@ export function describeSections(
   })
 }
 
-/** The system prompt of a conversation: replayed if sent, else rendered. */
 export async function systemPromptOf(options: {
   cwd: string
   messages: readonly Message[]
   agent: Agent
-  /** Builds the environment, as `HarnessOptions.env` does. */
   env: () => PromptInput["env"]
   read: DocumentReader
   conversationId: PromptInput["conversationId"]
@@ -269,7 +221,6 @@ export async function systemPromptOf(options: {
     sent: false,
     updates: 0,
     sections: describeSections(rendered, { agent, resources, agentDir }),
-    // As pi-ai renders a system message: the sections, joined.
     text: getSystemMessageText({
       role: "system",
       content: "",

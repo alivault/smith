@@ -1,4 +1,3 @@
-/** What the Git plugin does in a repository: stage, commit, push, and so on. */
 import {
   badRequest,
   clearGitCache,
@@ -126,8 +125,6 @@ export async function push(cwd: string, force: boolean) {
   return { ...output, pushedCommitMessages: before }
 }
 
-/** Update remote-tracking refs without merging or touching the working tree.
- * Never interpret a missing upstream as zero incoming commits. */
 export async function fetchRemotes(cwd: string) {
   if (!(await git(cwd, ["remote"])).stdout.trim())
     throw badRequest("No Git remote configured")

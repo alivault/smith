@@ -21,24 +21,15 @@ type FaviconFile = { path: string; version: string }
 type ProjectFaviconResponse = {
   ok: true
   cwd: string
-  /** `dark` is for a dark theme, when the project has one for each. */
   favicon: (FaviconFile & { dark?: FaviconFile }) | null
 }
 
-// A favicon changes seldom. The server keeps its answer for a minute too.
 const FAVICON_STALE_MS = 5 * 60_000
 
-/** The first letter or digit: "C" for ".config". */
 function firstLetter(name: string) {
   return (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? name.charAt(0)).toUpperCase()
 }
 
-/**
- * The icon of a project: its favicon when the project has
- * one (see `projectFavicon` on the server), or a folder. Where the name of
- * the project does not show, `letterHue` gives its first letter (or `letters`) on a tile of
- * this color in place of the folder.
- */
 export function ProjectIcon({
   project,
   className,
@@ -46,7 +37,6 @@ export function ProjectIcon({
   letters = firstLetter(formatFolderName(project)),
 }: {
   project: string
-  /** An OKLCH hue (see `projectHue`). */
   letterHue?: number
   letters?: string
   className?: string
@@ -81,7 +71,6 @@ export function ProjectIcon({
         },
       })
     : ""
-  // An SVG with its own dark mode must follow the theme of Smith.
   const { data: svg, isLoading: readsFile } = useQuery({
     queryKey: ["smith", "project-favicon-svg", fileSrc] as const,
     queryFn: async () => {
@@ -90,7 +79,6 @@ export function ProjectIcon({
       return followsColorScheme(text) ? text : ""
     },
     enabled: /\.svg$/i.test(favicon?.path ?? ""),
-    // The URL has the version of the file.
     staleTime: Infinity,
     retry: false,
   })
@@ -109,7 +97,6 @@ export function ProjectIcon({
         aria-hidden="true"
         className={cn(
           "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[oklch(0.89_0.075_var(--hue))] text-[11px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]",
-          // The letter does not flash before a favicon.
           isLoading && "invisible",
           className
         )}
@@ -136,7 +123,6 @@ export function ProjectIcon({
   )
 }
 
-/** A project in a list to choose from: its icon, name and parent folder. */
 export function ProjectLabel({ project }: { project: string }) {
   return (
     <>

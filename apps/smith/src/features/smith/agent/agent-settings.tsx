@@ -1,7 +1,3 @@
-/**
- * The agent settings of a machine, as pages of the settings dialog:
- * notifications, context and subagents, and tools.
- */
 import * as React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
@@ -42,7 +38,6 @@ import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import type { ModelOption } from "@/lib/smith"
 
-/** "200k" or "1.5M" as tokens; empty is 0. Undefined when it is not a count. */
 function parseTokenCount(value: string) {
   const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value.trim())
   if (!value.trim()) return 0
@@ -59,14 +54,12 @@ function formatTokenCount(value: number) {
   return String(value)
 }
 
-/** A setting that the edit page changes. */
 type TextField = {
   title: string
   description: string
   placeholder?: string
   numeric?: boolean
   format: (settings: AgentSettings) => string
-  /** The change to save, or an error text. */
   parse: (value: string) => Partial<AgentSettings> | string
 }
 
@@ -150,7 +143,6 @@ const TEXT_FIELDS: Record<string, TextField> = {
 
 type TextFieldKey = keyof typeof TEXT_FIELDS
 
-/** A settings item that shows a text setting and opens its edit page. */
 function useTextItem(settings: AgentSettings | undefined) {
   const open = useOpenSettingsPage()
   return (key: TextFieldKey, empty = "Not set") => {
@@ -220,7 +212,6 @@ function usePushState(viewerContextId: string) {
   return { status, devices, apns, refresh }
 }
 
-/** A toast text for a test notification: how many devices got it. */
 function testResultText(result: PushTestResult) {
   const parts = [
     `${result.delivered} ${result.delivered === 1 ? "device" : "devices"} got it`,
@@ -230,7 +221,6 @@ function testResultText(result: PushTestResult) {
   return `Sent a test notification: ${parts.join(", ")}`
 }
 
-/** The status line of the presence setting. */
 function presenceText(status: PresenceStatus | undefined) {
   if (!status) return "Checking for an active computer…"
   if (status.active > 0)
@@ -243,7 +233,6 @@ function presenceText(status: PresenceStatus | undefined) {
   return `No computer active. Last active at ${at}.`
 }
 
-/** A short name for a device. Older entries keep the user agent as label. */
 function deviceLabel(label: string | undefined) {
   if (!label) return "Unknown browser"
   return label.startsWith("Mozilla/") ? browserLabel(label) : label
@@ -252,7 +241,6 @@ function deviceLabel(label: string | undefined) {
 function NotificationsPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const { settings, save } = useAgentSettings(viewerContextId)
-  // The hub sends the notifications, so the presence setting is the hub's.
   const hub = useAgentSettings(viewerContextId, LOCAL_MACHINE_ID)
   const presence = useQuery({
     queryKey: ["smith", "presence", viewerContextId],
@@ -577,7 +565,6 @@ function ApnsDevicePage({ viewerContextId, params }: SettingsPageProps) {
   )
 }
 
-/** The models of the shown machine that an agent can use. */
 function useAvailableModels(viewerContextId: string) {
   const machineId = useMachineId()
   return useQuery({
@@ -592,7 +579,6 @@ function useAvailableModels(viewerContextId: string) {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            // Only when the list is old.
             body: JSON.stringify({ force: false }),
           }
         )

@@ -1,8 +1,3 @@
-/**
- * Smith's own settings, in `~/.smith/settings.json`. Model defaults, compaction,
- * and retry come from Pi's settings instead, so Smith and Pi agree. Only the
- * fixed compaction level (`compactAtTokens`) is Smith's, because Pi has none.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
@@ -15,41 +10,20 @@ export type SmithSettingsData = {
   hideThinkingBlock: boolean
   transport: Transport
   cacheRetention: CacheRetention
-  /** Save tool output larger than this many KB to the scratchpad; 0 is off. */
   scratchSpillKb: number
-  /** Files that git ignores which a new worktree gets a copy of, such as `.env*`. */
   worktreeCopy: string[]
-  /** Working subagents that one agent may have. */
   maxSubagents: number
-  /** How deep `spawn_subagent` may nest. */
   maxSubagentDepth: number
-  /** Notify devices when an agent finishes its turn. */
   notifyTurnDone: boolean
-  /** Notify devices when the agent asks a question. */
   notifyNeedsInput: boolean
-  /**
-   * Send no push (Web Push, APNs, ntfy) while the user works in Smith on a
-   * computer, where the page shows its own notice (services/presence.ts).
-   */
   silencePhoneAtComputer: boolean
-  /** An ntfy topic URL that gets the same notifications; empty is off. */
   ntfyUrl: string
-  /** The address of Smith for links in notifications, for example a Tailscale URL. */
   publicUrl: string
-  /** Run the durable browser without a window. */
   browserHeadless: boolean
-  /** Plugin ids not loaded by the host. They stay installed for a later start. */
   disabledPlugins: string[]
-  /** External plugins the user turned on. They are off until then. */
   enabledExternalPlugins: string[]
-  /** Per-plugin configuration values, validated by the plugin host. */
   pluginConfig: Record<string, Record<string, unknown>>
-  /** The user's tool profiles, added to the built-in ones by name. */
   profiles: Record<string, Omit<Profile, "name">>
-  /**
-   * Compact a conversation when its context is above this many tokens, on every
-   * model with a larger window. 0 keeps Pi's threshold near the full window.
-   */
   compactAtTokens: number
 }
 
@@ -74,7 +48,6 @@ export const DEFAULT_SETTINGS: SmithSettingsData = {
   compactAtTokens: 0,
 }
 
-/** Plugin settings that older Smith versions kept at the top level. */
 const LEGACY_PLUGIN_SETTINGS = [
   { from: "jobMemoryHigh", plugin: "jobs", key: "jobMemoryHigh" },
   { from: "jobMemoryMax", plugin: "jobs", key: "jobMemoryMax" },
@@ -91,9 +64,7 @@ export class SmithSettings {
       stored = JSON.parse(
         readFileSync(file, "utf8")
       ) as Partial<SmithSettingsData>
-    } catch {
-      // No settings yet.
-    }
+    } catch {}
     const data = { ...DEFAULT_SETTINGS, ...stored }
     const legacy = stored as Record<string, unknown>
     let migrated = false

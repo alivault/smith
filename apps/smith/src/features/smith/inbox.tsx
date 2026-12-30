@@ -31,7 +31,6 @@ export function openInboxPalette() {
   emitSmithEvent("smith:open-inbox", {})
 }
 
-/** Mounted once in the route: the inbox palette (`smith:open-inbox`). */
 export function InboxController({
   shownMachineId,
 }: {
@@ -58,17 +57,7 @@ export function InboxController({
   )
 }
 
-/**
- * The button of the inbox: a row below New agent in the open sidebar, or an
- * icon in the strip. The window draws it, because the inbox is not of one
- * machine.
- */
-export function InboxButton({
-  iconOnly = false,
-}: {
-  /** The button of the icon strip. */
-  iconOnly?: boolean
-}) {
+export function InboxButton({ iconOnly = false }: { iconOnly?: boolean }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const count = useInboxItems().length
   const props = {
@@ -111,7 +100,6 @@ export function InboxButton({
         >
           <InboxIcon
             className={cn(
-              // Around the left end of the badge, which grows to the left.
               count > 0 && "cutout [--cutout-r:9px]",
               count > 9 ? "[--cutout-at:11px_0px]" : "[--cutout-at:16px_0px]"
             )}

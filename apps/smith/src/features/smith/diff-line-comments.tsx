@@ -1,7 +1,3 @@
-/**
- * The comments on the lines of a diff: the saved ones and the open form, the
- * same in Changes and in a commit diff.
- */
 import type { AnnotationSide, DiffLineAnnotation } from "@pierre/diffs"
 
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
@@ -66,7 +62,6 @@ function PendingLineComment({ comment }: { comment: PendingDiffLineComment }) {
 
 function SavedLineComment({ comment }: { comment: ComposerDiffLineComment }) {
   const ref = useShownWhenAsked(comment.id)
-  // The shell removes a comment by its ID, on a file or on a diff.
   const remove = useFileLineComments()?.remove
   return (
     <LineCommentNote

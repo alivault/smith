@@ -1,26 +1,3 @@
-/**
- * The user's own tab, for the agents of this machine: a tab in the user's
- * Chrome that the Smith extension shares (`apps/chrome-extension`).
- *
- * The extension connects to the hub (`browser-extension.ts`). When the
- * user shares a tab with an agent, the hub gives this machine a link: a
- * channel of CDP messages to the tab. On the hub's own machine the link is
- * in the process; for a remote machine the hub dials its Smith over SSH
- * (`/api/browser/user-tab/attach`, the same way as `preview-reverse.ts`),
- * and the link is lines of JSON on that socket.
- *
- *   Playwright ⇄ ws://127.0.0.1:<random>/<secret>/<conversation>  (here)
- *              ⇄ link (in process, or SSH socket to the hub)
- *              ⇄ hub ⇄ WebSocket ⇄ extension ⇄ chrome.debugger ⇄ tab
- *
- * Playwright runs on the agent's machine, so the browser tool drives the
- * tab with the same code as its own browser (`connectOverCDP`). Only the
- * CDP messages cross the network.
- *
- * An agent asks for a tab with `ask()`. The request stays until a share
- * comes (`attach()`), or the agent stops waiting. The hub lists the
- * requests of all machines for the extension's popup.
- */
 import { randomBytes } from "node:crypto"
 import type { IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -38,29 +15,23 @@ import {
 } from "./browser.ts"
 import { HUB_HEADER, refuse } from "./preview-tunnel.ts"
 
-/** The capability of a server whose agents can use a tab of the user. */
 export const USER_TAB_FEATURE = "user-tab"
-/** The `Upgrade` protocol of a link from the hub: lines of JSON. */
 export const USER_TAB_PROTOCOL = "smith-user-tab"
 
 export type TabInfo = { title: string; url: string }
 
-/** What travels on a link between the hub and the agent's machine. */
 export type LinkMessage =
   | { type: "cdp"; message: Record<string, unknown> }
   | { type: "tab"; tab: TabInfo }
 
-/** A channel of CDP messages to a shared tab. */
 export interface UserTabLink {
   send(message: LinkMessage): void
   onMessage(listener: (message: LinkMessage) => void): void
-  /** The link closed; `reason` is for the agent. Called one time. */
   onClose(listener: (reason: string) => void): void
   close(reason: string): void
   readonly closed: boolean
 }
 
-/** Two ends of a link in one process. */
 export function linkPair(): [UserTabLink, UserTabLink] {
   const make = () => {
     const messages = new Set<(message: LinkMessage) => void>()
@@ -73,7 +44,6 @@ export function linkPair(): [UserTabLink, UserTabLink] {
   const end = (from: typeof a, to: typeof a): UserTabLink => ({
     send(message) {
       if (from.state.closed) return
-      // Async, as on a socket: a reply never runs inside the send.
       queueMicrotask(() => {
         if (to.state.closed) return
         for (const listener of to.messages) listener(message)
@@ -99,10 +69,6 @@ export function linkPair(): [UserTabLink, UserTabLink] {
   return [end(a, b), end(b, a)]
 }
 
-/**
- * A link over a socket: one JSON message on each line. The last line
- * before the close can be `{"type":"close","reason":...}`.
- */
 export function socketLink(socket: Duplex): UserTabLink {
   const messages = new Set<(message: LinkMessage) => void>()
   const closes = new Set<(reason: string) => void>()
@@ -114,7 +80,6 @@ export function socketLink(socket: Duplex): UserTabLink {
     closed = true
     for (const listener of closes) listener(reason)
   }
-  // Not `setEncoding`: an HTTP server's upgraded socket refuses it.
   const decoder = new StringDecoder("utf8")
   socket.on("data", (chunk: Buffer) => {
     buffer += decoder.write(chunk)
@@ -136,7 +101,6 @@ export function socketLink(socket: Duplex): UserTabLink {
     }
   })
   socket.on("error", () => socket.destroy())
-  // An HTTP server's socket stays half open: close it at the other's end.
   socket.once("end", () => socket.destroy())
   socket.once("close", finish)
   return {
@@ -155,7 +119,6 @@ export function socketLink(socket: Duplex): UserTabLink {
       reason = text
       if (socket.writable)
         socket.end(`${JSON.stringify({ type: "close", reason: text })}\n`)
-      // The other side closes too; do not wait long for it.
       setTimeout(() => socket.destroy(), 1000).unref()
       finish()
     },
@@ -165,7 +128,6 @@ export function socketLink(socket: Duplex): UserTabLink {
   }
 }
 
-/** An agent that waits for a tab of the user. */
 export type UserTabRequest = {
   conversationId: number
   agentId: string
@@ -182,7 +144,6 @@ type Attachment = {
   since: number
   driver?: Promise<UserTabDriver>
   socket?: WebSocket
-  // Counts only: never record page contents, expressions or CDP payloads.
   mainContexts: number
   evaluations: number
   lastEvaluation?: number
@@ -192,21 +153,18 @@ export class UserTabs {
   readonly #requests = new Map<number, Waiting>()
   #lastRequestAt = 0
   readonly #attachments = new Map<number, Attachment>()
-  /** Why the last share of a conversation ended. */
   readonly #ended = new Map<number, string>()
   readonly #requestListeners = new Set<() => void>()
   readonly #listeners = new Map<number, Set<() => void>>()
   readonly #secret = randomBytes(18).toString("hex")
   #server: Promise<{ wss: WebSocketServer; port: number }> | undefined
 
-  /** The agents that wait for a tab now, oldest first. */
   requests(): UserTabRequest[] {
     return [...this.#requests.values()]
       .map(({ onAttach: _onAttach, ...request }) => request)
       .sort((left, right) => left.at - right.at)
   }
 
-  /** Call `listener` when the list of requests changes. */
   onRequests(listener: () => void) {
     this.#requestListeners.add(listener)
     return () => {
@@ -224,10 +182,6 @@ export class UserTabs {
     }
   }
 
-  /**
-   * Call `listener` when the user's tab of a conversation comes, changes,
-   * or goes.
-   */
   watch(conversationId: number, listener: () => void) {
     let listeners = this.#listeners.get(conversationId)
     if (!listeners) {
@@ -245,18 +199,11 @@ export class UserTabs {
     for (const listener of this.#listeners.get(conversationId) ?? []) {
       try {
         listener()
-      } catch {
-        // A listener must not stop the others.
-      }
+      } catch {}
     }
   }
 
-  /**
-   * An agent asks for a tab. `onAttach` runs when a tab comes. Returns a
-   * function that takes the request back.
-   */
   ask(request: Omit<UserTabRequest, "at">, onAttach: () => void) {
-    // Replacements in the same millisecond must have different identities.
     this.#lastRequestAt = Math.max(this.#lastRequestAt + 1, Date.now())
     const waiting: Waiting = { ...request, at: this.#lastRequestAt, onAttach }
     this.#requests.set(request.conversationId, waiting)
@@ -268,15 +215,10 @@ export class UserTabs {
     }
   }
 
-  /** Whether an agent of this conversation waits for a tab. */
   waiting(conversationId: number) {
     return this.#requests.has(conversationId)
   }
 
-  /**
-   * A shared tab for an agent that asked. Throws when the agent does not
-   * wait for one.
-   */
   attach(conversationId: number, link: UserTabLink, tab: TabInfo, at?: number) {
     const waiting = this.#requests.get(conversationId)
     if (!waiting || (at !== undefined && waiting.at !== at))
@@ -326,7 +268,6 @@ export class UserTabs {
     waiting.onAttach()
   }
 
-  /** The shared tab of a conversation now. */
   attachment(conversationId: number) {
     const attachment = this.#attachments.get(conversationId)
     return attachment
@@ -342,12 +283,10 @@ export class UserTabs {
     )
   }
 
-  /** Why the last share of a conversation ended. */
   endReason(conversationId: number) {
     return this.#ended.get(conversationId)
   }
 
-  /** Stop the share of a conversation: Stop in the web, or the agent. */
   stop(conversationId: number, reason: string) {
     this.#end(conversationId, reason)
   }
@@ -356,7 +295,6 @@ export class UserTabs {
     this.#attachments.get(conversationId)?.link.close(reason)
   }
 
-  /** The Playwright driver of a conversation's shared tab. */
   driver(conversationId: number): Promise<UserTabDriver> {
     const attachment = this.#attachments.get(conversationId)
     if (!attachment)
@@ -389,14 +327,12 @@ export class UserTabs {
       )
     }
     browser.on("disconnected", () => {
-      // Playwright left: the share ends too.
       if (this.#attachments.get(conversationId) === attachment)
         attachment.link.close("The connection to the tab closed")
     })
     return new UserTabDriver(browser, () => this.#emit(conversationId))
   }
 
-  /** The loopback WebSocket server that Playwright connects to. */
   #listen() {
     this.#server ??= new Promise((resolve, reject) => {
       const wss = new WebSocketServer({
@@ -420,7 +356,6 @@ export class UserTabs {
     return this.#server
   }
 
-  /** A connection of Playwright: pipe it to the conversation's link. */
   #playwright(socket: WebSocket, request: IncomingMessage) {
     socket.on("error", () => socket.terminate())
     const match = /^\/([a-f0-9]+)\/(\d+)$/.exec(request.url ?? "")
@@ -464,13 +399,8 @@ export class UserTabs {
     })
   }
 
-  /**
-   * The hub's upgrade to `/api/browser/user-tab/attach`: a link for an
-   * agent that waits. False when the request is not one.
-   */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(request.url ?? "/", "http://localhost")
-    // A separate path fails closed on older machines that ignore `at`.
     const exact = url.pathname === "/api/browser/user-tab/attach-exact"
     if (!exact && url.pathname !== "/api/browser/user-tab/attach") return false
     if (
@@ -516,10 +446,6 @@ export class UserTabs {
   }
 }
 
-/**
- * Playwright on a shared tab, for the browser tool. The tab that the user
- * shared is `u1`; tabs that it opens get the next numbers.
- */
 export class UserTabDriver implements AgentBrowser {
   readonly #browser: Browser
   readonly #context: BrowserContext
@@ -536,7 +462,6 @@ export class UserTabDriver implements AgentBrowser {
     this.#context = context
     for (const page of context.pages()) this.#add(page)
     this.#active = [...this.#pages.keys()][0]
-    // A popup of the tab, or a tab that the agent opened.
     context.on("page", (page) => {
       if ([...this.#pages.values()].includes(page)) return
       this.#active = this.#add(page)
@@ -596,7 +521,6 @@ export class UserTabDriver implements AgentBrowser {
     return snapshotPage(page)
   }
 
-  /** Downloads go to the user's own Downloads folder. */
   async takeDownloads() {
     return []
   }

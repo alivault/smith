@@ -144,11 +144,9 @@ type UseAppShellAgentSyncOptions = {
   >
   dismissUiRequestRef: React.RefObject<(id: string) => void>
   lastSyncedEditorTextRef: React.RefObject<string>
-  /** Edits of user messages that wait for the server. */
   pendingEdits: PendingUserMessageEdits
 }
 
-/** Each machine has its own event sequence, so its own last ID. */
 function eventsLastIdStorageKey(machine: string, viewerContextId: string) {
   return `${EVENT_SOURCE_LAST_ID_STORAGE_PREFIX}${viewerContextId}${machine === LOCAL_MACHINE_ID ? "" : `@${machine}`}`
 }
@@ -173,9 +171,7 @@ function rememberStoredEventsLastId(
       eventsLastIdStorageKey(machineId, viewerContextId),
       lastEventId
     )
-  } catch {
-    // Ignore storage failures.
-  }
+  } catch {}
 }
 
 function normalizeEventSourceLastId(value: string | null | undefined) {
@@ -387,8 +383,6 @@ function visibleAssistantBlockKey(
     case "compaction":
       return `compaction:${block.tokensBefore}:${block.estimatedTokensAfter ?? ""}:${block.startedAt ?? ""}:${block.endedAt ?? ""}:${block.summary}`
     case "thinking":
-      // Hidden thinking shows as a collapsed row that can open, so its text
-      // stays part of the visible conversation.
       return `thinking:${block.summaryLabel || ""}:${block.startedAt ?? ""}:${block.endedAt ?? ""}:${block.text}`
     case "tool":
       return options.hideToolBlocks
@@ -534,10 +528,6 @@ function stateSyncPayloadDraftKey(payload: StateSyncPayload) {
   })
 }
 
-/**
- * The draft keys of a state: by the server's real path, and by the path
- * that the tab sent, when they are different (for example a symlink).
- */
 function stateSyncPayloadDraftKeys(payload: StateSyncPayload) {
   const keys = [stateSyncPayloadDraftKey(payload)]
   if (typeof payload.requestedCwd === "string")
@@ -581,8 +571,6 @@ function shouldIgnoreOptimisticDraftStateSync(options: {
   if (!payloadAgentKey || payloadAgentKey === previousAgentKey) {
     return false
   }
-  // The state of the agent that the route opens, for example an archived
-  // agent that Undo opens again before the server confirmed the draft.
   if (
     options.routeAgentId &&
     !options.payload.draft &&
@@ -783,9 +771,6 @@ export function useAppShellAgentSync({
     }
   }, [queryClient, viewerContextId])
 
-  // The stream closes for good after an error status, such as a 502 from a
-  // proxy, and data can change while the server is down. Open the stream and
-  // load the data again when the server answers again.
   React.useEffect(() => {
     if (!viewerContextId) return
     return onServerReconnect(() => {
@@ -804,7 +789,6 @@ export function useAppShellAgentSync({
     if (currentSourceRef.current !== source) return
     eventsReconnectAttemptRef.current = 0
     markServerOnline()
-    // Events may be lost while the stream was closed.
     refreshSidebarState(machineId)
     const currentState = agentStateRef.current
     if (currentState.connected) return
@@ -817,10 +801,6 @@ export function useAppShellAgentSync({
   const handleEventSourceError = (source: EventSource) => {
     if (currentSourceRef.current !== source) return
     checkServerConnection()
-    // Do not let the browser reconnect by itself: it uses the first URL,
-    // and the agent in that URL is the agent the stream opened with. The
-    // server then selects that old agent again, and a later selection is
-    // lost. Open a new stream with the agent the route shows now.
     source.close()
     currentSourceRef.current = null
     if (eventsReconnectTimerRef.current === undefined) {
@@ -858,8 +838,6 @@ export function useAppShellAgentSync({
     const payload = JSON.parse(event.data) as SmithServerEvent
 
     if (payload.type === SERVER_RESTARTING_EVENT) {
-      // Only the restart of this page's own server (the hub) pauses the
-      // page. A remote machine's stream comes through the hub.
       if (machineId === LOCAL_MACHINE_ID) markServerRestarting()
       return
     }
@@ -923,8 +901,6 @@ export function useAppShellAgentSync({
         text: localPromptText,
         skillName: composerSkillRef.current,
       })
-      // The replacement of an edit of a user message: the click owns the
-      // composer and the cut view (see `user-message-edit.ts`).
       const edit = pendingEdits.onStateSync(
         payload,
         previousState.agentId,
@@ -982,8 +958,6 @@ export function useAppShellAgentSync({
         : (readStoredPromptDraft(machineId, nextState) ??
           nextState.uiState.editorText ??
           "")
-      // Sent one time with the editor text, for example after a fork at a
-      // user message. Not kept in the agent state.
       const editorImages = payload.uiState?.editorImages
         ?.map(normalizePromptImage)
         .filter((image) => image !== null)
@@ -992,7 +966,6 @@ export function useAppShellAgentSync({
         agentStateRef.current = nextState
         if (previousState.contextUsage !== nextState.contextUsage) {
           setComposerContextUsage(nextState.contextUsage)
-          // What is open reads it again; the rest waits until it opens.
           if (nextState.agentId)
             void queryClient.invalidateQueries({
               queryKey: smithQueryKeys.agentContext(
@@ -1066,8 +1039,6 @@ export function useAppShellAgentSync({
           })
         }
 
-        // The draft became a real agent. Move the sidebar placeholder
-        // to the new agent, so it does not stay next to the real entry.
         if (previousState.draft && !nextState.draft && nextState.agentId) {
           bindOptimisticSidebarAgentRef.current({
             cwd: nextState.cwd,
@@ -1131,8 +1102,6 @@ export function useAppShellAgentSync({
     }
 
     if (isAgentDoneEvent(payload)) {
-      // The read state is global. The server sends an agent_status with
-      // unread true before this event, unless an open tab shows the agent.
       setAgentDoneEvents((current) =>
         current.some((entry) => entry.id === payload.id)
           ? current
@@ -1158,7 +1127,6 @@ export function useAppShellAgentSync({
     }
 
     if (isGitHubChangedEvent(payload)) {
-      // Rare (only on a real change), so load all GitHub data that shows.
       for (const key of ["gh-prs", "gh-branch-prs", "gh-wake", "gh-runs"])
         void queryClient
           .invalidateQueries({
@@ -1265,17 +1233,12 @@ export function useAppShellAgentSync({
         return
       }
 
-      // Older servers may forward Pi's fire-and-forget terminal updates.
-      // Only interactive methods have a request ID that can be answered.
       if (uiRequestExpectsResponse(payload.method)) {
         pendingUiRequestHandlerRef.current(payload)
       }
     }
   }
 
-  // The stream stays open when the shown agent changes: the server follows
-  // the selection. A new stream sends the whole state again, and the
-  // handlers change with the route's agent.
   const onEventSourceOpen = React.useEffectEvent(handleEventSourceOpen)
   const onEventSourceError = React.useEffectEvent(handleEventSourceError)
   const onEventSourceMessage = React.useEffectEvent(handleEventSourceMessage)
@@ -1346,8 +1309,6 @@ export function useAppShellAgentSync({
                 exact: false,
                 refetchType: "active",
               }),
-              // A push or a new branch can change the pull request of a
-              // branch (the chip in the agent header).
               queryClient.invalidateQueries({
                 queryKey: ["smith", "gh-branch-prs", viewerContextId, cwd],
                 exact: false,
@@ -1446,7 +1407,6 @@ export function useAppShellAgentSync({
       })
       .catch((error) => {
         if (abortController.signal.aborted) return
-        // Without a retry, the view shows "Loading agent…" until a reload.
         const failures = selectFailuresRef.current
         selectFailuresRef.current = failures + 1
         if (failures === 0) {
@@ -1491,10 +1451,6 @@ export function useAppShellAgentSync({
     }
 
     if (syncedAgentId !== agentId) {
-      // The sidebar opened this machine for a new agent. The shell still
-      // has the agent that it showed before, and it makes the new agent
-      // in an effect after this one. Do not take the route back to the old
-      // agent.
       if (hasPendingNewAgentAction(machineId)) return
       handleSelectAgentRef.current(syncedAgentId, { replace: true })
     }

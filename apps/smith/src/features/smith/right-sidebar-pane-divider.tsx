@@ -16,7 +16,6 @@ function css({ part, px }: Length) {
   return `calc(${part * 100}% + ${px}px)`
 }
 
-/** The line between two panes. It resizes them, as the sidebar's edge does. */
 export function PaneDivider({
   begin,
   divider,
@@ -27,24 +26,17 @@ export function PaneDivider({
   onPreview,
   share,
 }: {
-  /** Start a move: gives how far the line can move for a wanted distance. */
   begin: () => (delta: number) => number
   divider: LayoutDivider
-  /** One pane shows alone. */
   hidden?: boolean
-  /** Its name for the motion of the panes (pane-motion.ts). */
   id?: string
-  /** Move the line by pixels. */
   onCommit: (delta: number) => void
   onDoubleClick?: () => void
-  /** Show the line moved while the pointer drags; null ends the drag. */
   onPreview: (delta: number | null) => void
-  /** The part of the first pane, for screen readers. */
   share: number
 }) {
   const row = divider.direction === "row"
   const stopDrag = React.useRef<(() => void) | null>(null)
-  // A divider that goes away in a drag ends the drag of the document.
   React.useEffect(() => () => stopDrag.current?.(), [])
 
   return (

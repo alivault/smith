@@ -1,19 +1,3 @@
-/**
- * The `jobs` extension: long commands that run in the background.
- *
- * `job_start` returns at once. The command runs in a shared pseudo-terminal
- * (see `Terminals.spawnJob`), so the user can open it live in the terminal
- * panel. Output also goes to `<data>/jobs/<id>.log` for the terminal output action.
- *
- * A job's process runs in the pty-host process (see `pty-backend.ts`), so it
- * survives a server restart. The `smith.jobs` document keeps each job, and a
- * store-wide index (pi-durable scope `session`) lists the running ones. At startup, `recover` takes over
- * the jobs that the pty-host kept and records the jobs that ended while the
- * server was down. Jobs without a process become `lost` (for example after
- * the pty-host stopped, or with `--no-pty-host`), and their agent gets one
- * message about it.
- */
-
 import { utimesSync } from "node:fs"
 import { readdir, stat, unlink } from "node:fs/promises"
 import { join } from "node:path"
@@ -80,44 +64,25 @@ export type Job = {
   signal?: number
   startedAt: number
   endedAt?: number
-  /** Report: the agent gets a message when the job ends. */
   notifyOnExit: boolean
-  /**
-   * Wait: the agent goes on when the job ends, so until then it is waiting,
-   * not done (see `waiting.ts`). Only with `notifyOnExit`.
-   */
   waitOnExit?: boolean
   pid?: number
-  /** The job waits for input (see `input-wait.ts`). */
   waiting?: { since: number; prompt: string; secret: boolean }
-  /** The agent asked the user to type into the job (`terminal` focus). */
   focus?: {
     prompt: string
     at: number
-    /** The job shows in its tool call in the chat, not in a terminal tab. */
     inline?: boolean
   }
-  /** The tool call that started the job. */
   callId?: string
-  /** An interactive shell (`terminal` open without a command). */
   shell?: boolean
-  /**
-   * The first local address in the output that listens, as a dev server's
-   * `http://localhost:5173/`. The client opens it in the Preview.
-   */
   devServer?: { port: number; path: string }
 }
 
-/**
- * A running job that needs the user now: it waits for a secret (echo off),
- * or the agent asked for the user.
- */
 export function jobNeedingUser(state: JobsState | null | undefined) {
   for (const job of Object.values(state?.items ?? {})) {
     if (job.status !== "running") continue
     if (job.focus)
       return { jobId: job.id, name: job.name, prompt: job.focus.prompt }
-    // A prompt-like line is a guess: only the agent hears of it.
     if (job.waiting?.secret)
       return {
         jobId: job.id,
@@ -128,7 +93,6 @@ export function jobNeedingUser(state: JobsState | null | undefined) {
   return undefined
 }
 
-/** The running jobs that the agent waits on, for the waiting label. */
 export function jobWaiting(state: JobsState | null | undefined) {
   const running = Object.values(state?.items ?? {}).filter(
     (job) => job.status === "running" && job.notifyOnExit && job.waitOnExit
@@ -138,13 +102,8 @@ export function jobWaiting(state: JobsState | null | undefined) {
     : undefined
 }
 
-/** The most dots that one agent row shows data for. */
 const AGENT_JOBS_LIMIT = 10
 
-/**
- * The jobs of an agent for the sidebar, oldest first, or undefined. A failure
- * that ended before `turnStartedAt` does not show: a new turn clears it.
- */
 export function agentJobs(
   state: JobsState | undefined,
   turnStartedAt?: number
@@ -154,7 +113,6 @@ export function agentJobs(
     (left, right) => left.startedAt - right.startedAt
   )
   for (const job of items) {
-    // An interactive shell is the user's terminal, not a process of the agent.
     if (job.shell) continue
     if (job.status === "running") {
       result.push({
@@ -211,7 +169,6 @@ export const jobsAgentFeature: SmithAgentFeature = {
     agentJobs(state as JobsState | undefined, turnStartedAt),
 }
 
-/** Running jobs of every agent, so a restart can find the lost ones. */
 export const JobIndexDoc = defineDoc<{ running: Record<string, number> }>({
   kind: "smith.jobs.index",
   checkpointWhen: () => false,
@@ -222,18 +179,13 @@ export const JobIndexDoc = defineDoc<{ running: Record<string, number> }>({
 
 const MAX_RUNNING_PER_AGENT = 8
 const KEEP_FINISHED = 30
-/** Job logs older than this go at startup (see `deleteOldJobLogs`). */
 const OLD_LOG_MS = 7 * 24 * 60 * 60 * 1000
 
-/** How long a wait waits for an exit after a match. */
 const EXIT_SETTLE_MS = 1000
-/** How long a wait message waits for a `wait` call to report the wait first. */
 const WAITING_MESSAGE_DELAY_MS = 8000
 
-/** Plain-text lines that the terminal list and output actions show at most. */
 const MAX_TAIL_LINES = 1000
 
-/** The last plain-text lines of a job log (all of a short log). */
 export async function readJobLog(
   dataDir: string,
   jobId: string,
@@ -257,28 +209,15 @@ function describeJob(job: Job, now = Date.now()) {
   return `${job.id} (${job.name}) ${state}${waiting}: ${job.command}`
 }
 
-/**
- * What an agent may do with a job. `own`: everything. `control`: all but
- * focus, for a job of a subagent (at any depth), or of an archived agent
- * without a visible agent above it. `view`: list, output, read, and wait, for
- * the other jobs of the agent's project.
- */
 export type JobAccess = "own" | "control" | "view"
 
 type FoundJob = {
   job: Job
-  /** The conversation that keeps the job's record. */
   conversationId: ConversationId
-  /** The agent that started the job. */
   owner: string
   access: JobAccess
 }
 
-/**
- * The details of a terminal call on one job, for the client: the job's ID,
- * its name (the label that the client shows), and its agent when that is
- * another agent. The model does not see them.
- */
 function jobCallDetails(
   found: Pick<FoundJob, "job" | "owner">,
   caller: string
@@ -295,13 +234,11 @@ type JobAgentLookup = Pick<
   "current" | "has" | "meta"
 >
 
-/** The sidebar project of an agent. */
 function projectOf(services: { agents: JobAgentLookup }, id: string) {
   const meta = services.agents.meta(id)
   return meta.group ?? meta.cwd
 }
 
-/** How the agent `caller` may use a job of the agent `owner`, if at all. */
 export function jobAccess(
   services: { agents: JobAgentLookup },
   caller: string,
@@ -311,7 +248,6 @@ export function jobAccess(
   const current = agents.current(owner) ?? owner
   if (current === caller || owner === caller) return "own"
   if (!agents.has(caller) || !agents.has(current)) return undefined
-  // The agents above the job's agent control its jobs.
   let visibleAbove = false
   let parent = agents.meta(current).parent
   for (let hops = 0; parent && hops < 50; hops += 1) {
@@ -324,12 +260,9 @@ export function jobAccess(
   }
   if (projectOf(services, current) !== projectOf(services, caller))
     return undefined
-  // Nobody works in an archived agent: without a visible agent above it,
-  // every agent of the project controls its jobs.
   return agents.meta(current).archived && !visibleAbove ? "control" : "view"
 }
 
-/** An agent for a message: its ID and name. */
 function agentLabel(services: { agents: JobAgentLookup }, id: string) {
   const current = services.agents.current(id) ?? id
   const name = services.agents.has(current)
@@ -338,7 +271,6 @@ function agentLabel(services: { agents: JobAgentLookup }, id: string) {
   return name ? `agent ${current} ("${name}")` : `agent ${current}`
 }
 
-/** The longest terminal wait: a long wait keeps the agent working. */
 const MAX_WAIT_MS = 300_000
 
 function describeWait(job: Job, result: WaitResult) {
@@ -406,16 +338,13 @@ async function changeJob(
       }
     }
   }, context)
-  // A job without a record has no use for its log.
   if (dataDir) {
     for (const id of pruned) deleteJobLog(dataDir, id)
-    // The age rule of `deleteOldJobLogs` counts from the end of the job.
     if (change.status && change.status !== "running")
       touchJobLog(dataDir, jobId)
   }
 }
 
-/** Change a job record in place; nothing when it is gone or finished. */
 async function editRunningJob(
   documents: SmithPluginServices["documents"],
   conversationId: ConversationId,
@@ -435,7 +364,6 @@ async function editRunningJob(
   )
 }
 
-/** Send a steer to the agent of a conversation, or its replacement (see `notifyAgent`). */
 async function steerAgent(
   services: Pick<SmithPluginServices, "agents">,
   conversationId: ConversationId,
@@ -458,24 +386,15 @@ function configText(
   return typeof value === "string" && validSize(value) ? value : ""
 }
 
-/** Set the time of a job's log to now. */
 function touchJobLog(dataDir: string, jobId: string) {
   const now = new Date()
   for (const path of jobLogParts(dataDir, jobId)) {
     try {
       utimesSync(path, now, now)
-    } catch {
-      // Gone.
-    }
+    } catch {}
   }
 }
 
-/**
- * Delete job logs that did not change for `OLD_LOG_MS`, except the logs of
- * running jobs. This removes logs of pruned records from before Smith deleted
- * them, and of deleted conversations. The end of a job sets its log's time,
- * so a job that ended in that time keeps its log.
- */
 export async function deleteOldJobLogs(
   dataDir: string,
   running: ReadonlySet<string>,
@@ -496,9 +415,7 @@ export async function deleteOldJobLogs(
       if (now - (await stat(path)).mtimeMs < OLD_LOG_MS) continue
       await unlink(path)
       deleted += 1
-    } catch {
-      // Gone already.
-    }
+    } catch {}
   }
   return deleted
 }
@@ -508,7 +425,6 @@ type WaitEvent =
   | { type: "waiting"; prompt: string; secret: boolean }
   | { type: "exit"; exitCode: number; signal?: number }
 
-/** Takes an event; true when it reported a waiting or exit event to the agent. */
 type Waiter = (event: WaitEvent) => boolean
 
 export type WaitResult =
@@ -517,7 +433,6 @@ export type WaitResult =
       line: string
       number?: number
       earlier?: boolean
-      /** The job exited right after the match. */
       exit?: { exitCode: number }
     }
   | { type: "waiting"; prompt: string; secret: boolean }
@@ -531,21 +446,15 @@ type LiveJob = {
   conversationId: ConversationId
   watcher?: InputWaitWatcher
   waiters: Set<Waiter>
-  /** The open line of output, for waiters. */
   partial: string
-  /** Counts the times the job started to wait, for request IDs. */
   episode: number
-  /** The last wait that the agent was told of. */
   reported?: number
   device?: string
-  /** Calls for each output chunk, for `settle`. */
   outputListeners: Set<() => void>
   focused?: boolean
-  /** Finds the address of a dev server in the output. */
   devServer: DevServerScanner
 }
 
-/** The jobs that run in this process, with their open log files. */
 class JobRunner {
   readonly #services: SmithPluginServices
   readonly #dataDir: string
@@ -596,10 +505,6 @@ class JobRunner {
     return spawned
   }
 
-  /**
-   * The live state of a job and the handlers of its terminal: shared by a
-   * new job and a job that the pty-host kept over a server restart.
-   */
   #prepare(
     services: SmithPluginServices,
     conversationId: ConversationId,
@@ -655,7 +560,6 @@ class JobRunner {
       },
       onInput: (data) => {
         live.watcher?.input(data)
-        // Enter in the terminal answers a focus request.
         if (/[\r\n]/.test(data) && live.focused) {
           live.focused = false
           void editRunningJob(
@@ -672,8 +576,6 @@ class JobRunner {
       onExit: (exit) => {
         live.watcher?.stop()
         this.#live.delete(job.id)
-        // The log has all the output (the backend closed it before the
-        // exit): viewers read it from there.
         services.terminals.releaseJobOutput(job.id, (maxBytes) =>
           readLogTailRaw(jobLogParts(this.#dataDir, job.id), maxBytes)
         )
@@ -695,8 +597,6 @@ class JobRunner {
   ) {
     const { job, conversationId } = live
     if (device) live.device = device
-    // A shell's own prompt is not a question: in a shell, only a secret
-    // prompt (for example sudo) counts as a wait.
     const options = job.shell ? { promptLines: false } : {}
     live.watcher = new InputWaitWatcher(
       device,
@@ -731,7 +631,6 @@ class JobRunner {
     )
   }
 
-  /** The job started to wait for input: record it, and tell the agent once. */
   async #waiting(
     services: SmithPluginServices,
     live: LiveJob,
@@ -756,9 +655,6 @@ class JobRunner {
         BACKGROUND_CONTEXT
       )
       if (reported || !job.notifyOnExit) return
-      // The agent often asks with the terminal tool's wait right after it
-      // starts a job. Give that call a moment to report this wait, so the
-      // agent is not told twice.
       await new Promise((resolve) =>
         setTimeout(resolve, WAITING_MESSAGE_DELAY_MS).unref()
       )
@@ -787,7 +683,6 @@ class JobRunner {
     }
   }
 
-  /** Give new output lines to the waiters of a job. */
   #matchOutput(live: LiveJob, data: string) {
     if (live.waiters.size === 0) {
       live.partial = ""
@@ -796,17 +691,12 @@ class JobRunner {
     const parts = (live.partial + data).split("\n")
     live.partial = (parts.pop() ?? "").slice(-4096)
     const lines = parts.map((line) => plainLine(line))
-    // A prompt has no line break yet: test the open line too.
     const open = plainLine(live.partial)
     if (open.trim()) lines.push(open)
     for (const line of lines)
       for (const waiter of live.waiters) waiter({ type: "line", line })
   }
 
-  /**
-   * Wait until a line of output matches, the job waits for input, or it
-   * exits. Existing output is searched first.
-   */
   async waitFor(
     jobId: string,
     options: {
@@ -814,10 +704,6 @@ class JobRunner {
       timeoutMs: number
       signal?: AbortSignal
       newOnly?: boolean
-      /**
-       * Default true: a wait or exit that this call reports is not reported
-       * again to the job's agent. Another agent's wait gives false.
-       */
       claim?: boolean
     }
   ): Promise<WaitResult> {
@@ -856,7 +742,6 @@ class JobRunner {
         }) && claim
       )
     }
-    // Listen first, so no output falls between the search and the wait.
     live?.waiters.add(waiter)
     try {
       if (options.match && !options.newOnly) {
@@ -872,9 +757,6 @@ class JobRunner {
         if (found) finish({ type: "match", ...found, earlier: true })
       }
       if (!live) return done ? await result : { type: "ended" }
-      // A wait ends this call at once, unless the agent knows of it and
-      // waits for what the user's input brings: a pattern, or a focus
-      // request that is open.
       const waiting = live.watcher?.waiting
       const known = claim
         ? live.reported === live.episode && (options.match || live.focused)
@@ -893,8 +775,6 @@ class JobRunner {
       try {
         const value = await result
         if (value.type !== "match" || !this.#live.has(jobId)) return value
-        // A job often exits right after the line the agent waits for: take
-        // the exit into this result, so no exit message follows.
         const exit = await new Promise<WaitResult | undefined>((resolve) => {
           const settle = setTimeout(() => {
             live.waiters.delete(onExit)
@@ -921,10 +801,6 @@ class JobRunner {
     }
   }
 
-  /**
-   * Wait until a job's output settles after input: `quietMs` without output,
-   * at most `maxMs`.
-   */
   settle(jobId: string, claim = true, quietMs = 300, maxMs = 3000) {
     const live = this.#live.get(jobId)
     if (!live) return Promise.resolve()
@@ -937,15 +813,12 @@ class JobRunner {
         live.waiters.delete(onExit)
         resolve()
       }
-      // An exit while the input settles shows in the caller's result (the
-      // screen says "exited"): take it, so no exit message follows.
       const onExit: Waiter = (event) => {
         if (event.type !== "exit") return false
         done()
         return claim
       }
       live.waiters.add(onExit)
-      // Give the program a moment to answer before the first quiet check.
       quiet = setTimeout(done, quietMs * 2)
       const limit = setTimeout(done, maxMs)
       const onOutput = () => {
@@ -956,12 +829,10 @@ class JobRunner {
     })
   }
 
-  /** The device of a running job's terminal, to read its mode. */
   device(jobId: string) {
     return this.#live.get(jobId)?.device
   }
 
-  /** The jobs that run now, with their agent. */
   liveJobs() {
     return [...this.#live.values()].map((live) => ({
       id: live.job.id,
@@ -972,14 +843,12 @@ class JobRunner {
     }))
   }
 
-  /** One job's record, for a client opening its finished terminal. */
   async job(conversationId: ConversationId, jobId: string, context: Context) {
     const services = await this.#services.ready(context)
     const jobs = await services.documents.read(JobsDoc, conversationId, context)
     return jobs?.items[jobId]
   }
 
-  /** Stop a running job of a conversation, for the web client. */
   async stopJob(
     conversationId: ConversationId,
     jobId: string,
@@ -1003,7 +872,6 @@ class JobRunner {
     return { ok: true as const }
   }
 
-  /** A running job and the conversation of its agent. */
   live(jobId: string) {
     const live = this.#live.get(jobId)
     return live
@@ -1011,12 +879,10 @@ class JobRunner {
       : undefined
   }
 
-  /** Whether a job runs in this process. */
   running(jobId: string) {
     return this.#live.has(jobId)
   }
 
-  /** An interactive job whose call stopped: a normal job from now on. */
   release(jobId: string) {
     const live = this.#live.get(jobId)
     if (!live) return
@@ -1024,18 +890,14 @@ class JobRunner {
     live.job.notifyOnExit = true
   }
 
-  /** Mark that the agent asked the user to type into a job. */
   markFocused(jobId: string) {
     const live = this.#live.get(jobId)
     if (live) live.focused = true
   }
 
-  /** Wait up to `ms` for a job to exit; undefined when it still runs. */
   async waitForExit(jobId: string, ms: number, signal?: AbortSignal) {
     const exit = this.#exits.get(jobId)
     if (!exit) return undefined
-    // The caller reports an exit that comes during this wait: take it, so
-    // no exit message follows.
     const live = this.#live.get(jobId)
     const claim: Waiter = (event) => event.type === "exit"
     live?.waiters.add(claim)
@@ -1067,8 +929,6 @@ class JobRunner {
     whileDown = false
   ) {
     this.#exits.delete(job.id)
-    // The server stops this job as it shuts down: leave the record running,
-    // so the next start finds it again (pty-host) or reports it as lost.
     if (this.#services.stopping) return
     if (exit.lost) {
       await this.#lost(
@@ -1096,9 +956,7 @@ class JobRunner {
         BACKGROUND_CONTEXT,
         this.#dataDir
       )
-      // The record has the end: the pty-host may drop the job.
       services.terminals.forgetJob(job.id)
-      // A wait that saw the exit told the agent already.
       if (job.notifyOnExit && !stopped && !reported) {
         const output = await readJobLog(this.#dataDir, job.id, 40)
         await steerAgent(
@@ -1120,7 +978,6 @@ class JobRunner {
 
   readonly #stopping = new Set<string>()
 
-  /** The end of the plain-text log of a job. */
   log(jobId: string, lines?: number) {
     return readJobLog(this.#dataDir, jobId, lines)
   }
@@ -1132,10 +989,6 @@ class JobRunner {
     return stopped
   }
 
-  /**
-   * At startup: take over the running jobs that the pty-host kept, record the
-   * jobs that ended while the server was down, and mark the others lost.
-   */
   async recover() {
     const services = await this.#services.ready(BACKGROUND_CONTEXT)
     const index = await services.documents.readSession(
@@ -1165,8 +1018,6 @@ class JobRunner {
         if (adopted && !adopted.exited) {
           this.#watch(services, live, adopted.device)
           if (job.focus?.inline) {
-            // Its interactive call ended with the old server: the job goes
-            // on as a normal job, and tells the agent when it ends.
             job.notifyOnExit = true
             await editRunningJob(
               services.documents,
@@ -1206,7 +1057,6 @@ class JobRunner {
         "the Smith server restarted"
       )
     }
-    // Job ptys that the pty-host kept but no record took: nobody owns them.
     const dropped = services.terminals.dropUnadoptedJobs()
     if (dropped)
       console.log(`[smith] stopped ${dropped} job(s) without a record`)
@@ -1230,7 +1080,6 @@ class JobRunner {
       console.warn(`[smith] could not record that job ${jobId} is lost:`, error)
     )
     services.terminals.forgetJob(jobId)
-    // Children that ignore SIGHUP live on in the job's scope: stop it.
     void stopScope(jobId)
     if (job?.notifyOnExit) {
       await steerAgent(
@@ -1246,7 +1095,6 @@ class JobRunner {
   }
 }
 
-/** What the HTTP API and the memory guard read from the Jobs plugin. */
 export type JobsPluginService = Pick<JobRunner, "liveJobs" | "job">
 
 export const jobsStateProvider = {
@@ -1283,11 +1131,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     return jobs?.items[id.trim()]
   }
 
-  /**
-   * Find a job of this agent or of another agent that it may use, with the
-   * conversation that keeps its record. A running job's runner knows its
-   * agent; a finished one is looked for in the jobs of the project's agents.
-   */
   const findJob = async (
     api: {
       snapshot: DocumentReader["snapshot"]
@@ -1335,16 +1178,11 @@ export function createJobsExtension(smith: SmithPluginServices) {
     return undefined
   }
 
-  /** The error for a change to a job that the agent may only read. */
   const viewOnly = (services: SmithPluginServices, found: FoundJob) =>
     errorResult(
       `${found.job.name} (${found.job.id}) belongs to ${agentLabel(services, found.owner)}. You can list, read, and wait on it, and read its output. Only that agent and the agents above it can stop it, type into it, or close it.`
     )
 
-  /**
-   * Tell the agent of a job that another agent changed it. Only a busy agent
-   * hears of it: a message would start a turn in an idle one.
-   */
   const tellOwner = async (
     services: SmithPluginServices,
     found: FoundJob,
@@ -1362,11 +1200,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     ).catch(() => undefined)
   }
 
-  /**
-   * The running jobs of other agents that an agent may use, oldest first.
-   * With a reader, the records come from their documents (with their wait
-   * state); without, from the runner (for the prompt section).
-   */
   const otherJobs = async (
     services: SmithPluginServices,
     api: { conversationId: ConversationId },
@@ -1397,11 +1230,9 @@ export function createJobsExtension(smith: SmithPluginServices) {
     return found.sort((left, right) => left.job.startedAt - right.job.startedAt)
   }
 
-  /** Whose job it is, and what this agent may do with it. */
   const describeOwner = (services: SmithPluginServices, found: FoundJob) =>
     `started by ${agentLabel(services, found.owner)}${found.access === "control" ? "; you control it" : "; read only for you"}`
 
-  /** Refuse a call that brings in the user from a subagent. */
   const subagentRefusal = (
     services: SmithPluginServices,
     conversationId: ConversationId
@@ -1413,10 +1244,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     return 'A subagent cannot call the user. Ask your parent agent: end your turn with a message that starts with "Question:".'
   }
 
-  /**
-   * Start a job: the one implementation behind job_start and the terminal
-   * tool's open action.
-   */
   const startJob = async (
     api: ToolExecutionApi,
     context: Context,
@@ -1432,8 +1259,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     }
   ) => {
     const services = await smith.ready(context)
-    // A rerun of this call (after a restart) reports the job it started; it
-    // never starts a second one.
     const startedBefore = await api.memo<string>("job", context)
     if (startedBefore) {
       const jobs = await api.snapshot(JobsDoc, api.conversationId, context)
@@ -1524,16 +1349,12 @@ export function createJobsExtension(smith: SmithPluginServices) {
       return { error: error instanceof Error ? error.message : String(error) }
     }
     if (input.interactive) runner.markFocused(id)
-    // A server stop aborts the call: it must not wait for a job that the
-    // stopping server no longer watches.
     const exit = await runner.waitForExit(
       id,
       input.interactive ? 2_147_483_647 : input.waitMs,
       context.abortSignal
     )
     if (input.interactive && !exit && runner.running(id)) {
-      // The turn stopped: the job goes on as a normal job, and no longer
-      // calls the user from a tool call that is gone.
       await editRunningJob(
         services.documents,
         api.conversationId,
@@ -1602,7 +1423,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
         command: args.command,
         cwd: args.cwd,
         name: args.name,
-        // An interactive call returns with the exit: no message after it.
         notifyOnExit: args.interactive
           ? false
           : Boolean(args.wait_on_exit) || (args.notify_on_exit ?? true),
@@ -1629,7 +1449,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     },
   })
 
-  /** The list action: every job with its memory, or one job with its last output. */
   const jobStatus = async (
     args: { id?: string | undefined },
     api: ToolExecutionApi,
@@ -1638,7 +1457,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
   ) => {
     {
       const services = await smith.ready(context)
-      // The memory of each running job, with every process it started.
       const usage = new Map(
         (
           await jobResources({
@@ -1685,7 +1503,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     }
   }
 
-  /** The output action: the last lines, a line range, or the lines that match grep. */
   const jobOutput = async (
     args: {
       id: string
@@ -1744,7 +1561,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     }
   }
 
-  /** Wait for a job: the wait action of the terminal tool. */
   const waitJob = async (
     api: ToolExecutionApi,
     found: FoundJob,
@@ -1775,7 +1591,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
       MAX_WAIT_MS,
       Math.max(0, args.timeout_ms ?? 60_000)
     )
-    // While the wait runs, the client shows the job's name and the time left.
     const details = {
       ...jobCallDetails(found, agentIdOf(api.conversationId)),
       ...(args.pattern ? { pattern: args.pattern } : {}),
@@ -1802,7 +1617,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     )
   }
 
-  /** Bring the user to a job's terminal: the focus action. */
   const focusJob = async (
     api: ToolExecutionApi,
     job: Job,
@@ -1830,7 +1644,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
     }
   }
 
-  /** Refuse input when the terminal hides what is typed: only the user types secrets. */
   const secretRefusal = async (job: Job) => {
     const mode = await readTerminalMode(runner.device(job.id))
     if ((mode && !mode.echo && mode.icanon) || job.waiting?.secret)
@@ -1855,7 +1668,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
 
   const terminalTool = defineTool({
     name: "terminal",
-    // Actions on one terminal depend on each other: run calls in order.
     executionMode: "sequential",
     description: [
       "Use terminals: your jobs (from job_start or open), the running jobs of other agents in this project, and the user's terminal tabs of this agent. The jobs of other agents and the user's tabs are read only (list, output, read, wait); you can also stop, type into, and close the jobs of your subagents and of archived agents that no agent above controls.",
@@ -1916,7 +1728,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
       const services = await smith.ready(context)
       const agentId = agentIdOf(api.conversationId)
       const shells = () => services.terminals.agentShells(agentId)
-      // A user's terminal: "u-" and at least the 8 characters that list shows.
       const userShell = (id: string) =>
         id.startsWith("u-") && id.length >= 10
           ? shells().find((shell) => shell.id.startsWith(id.slice(2)))
@@ -2040,7 +1851,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
       const { job } = found
       const details = jobCallDetails(found, agentId)
 
-      // The owner's wait and exit messages stay with the owner.
       if (args.action === "wait")
         return waitJob(api, found, args, context, found.access === "own")
       if (found.access === "view") return viewOnly(services, found)
@@ -2079,7 +1889,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
         )
       }
 
-      // send_text and send_keys
       const terminalId = services.terminals.jobTerminalId(job.id)
       if (job.status !== "running" || !terminalId || !runner.running(job.id))
         return errorResult(`${job.name} (${job.id}) does not run.`)
@@ -2124,7 +1933,6 @@ export function createJobsExtension(smith: SmithPluginServices) {
           const services = await smith.ready(context)
           if (!services.agents.has(agentIdOf(input.conversationId)))
             return undefined
-          // Only what changes seldom: a new line here is a new prompt entry.
           const lines = (await otherJobs(services, input, context))
             .filter((found) => !found.job.shell)
             .map(

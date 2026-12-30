@@ -9,7 +9,6 @@ type SpinnerProps = Omit<React.ComponentProps<"svg">, "size"> & {
   size?: SpinnerSize
 }
 
-// Even sizes, so the icon sits on whole pixels when a box centers it.
 const SPINNER_SIZE_CLASS_NAMES = {
   xs: "size-3",
   sm: "size-3.5",

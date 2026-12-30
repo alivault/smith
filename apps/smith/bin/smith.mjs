@@ -8,8 +8,6 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-// `agent` and `mcp` have their own help, and take any text as a message.
-// `forward`, `project`, and `open` have their own help too.
 const ownArgs = ["agent", "mcp", "forward", "project", "open"].includes(args[0])
 if (!ownArgs && args.includes("--help")) {
   console.log(`Smith — durable Pi sessions in your browser
@@ -84,9 +82,6 @@ if (Number.parseInt(process.versions.node, 10) < 26)
     `Smith requires Node.js 26 or later. This is ${process.version}.`
   )
 const command = args[0] && !args[0].startsWith("-") ? args.shift() : "serve"
-// Open a browser only for a person who starts Smith, not for a service
-// manager: systemd sets INVOCATION_ID, and a unit that starts again after a
-// failure would open a new tab each time.
 const open =
   !args.includes("--no-open") &&
   !args.includes("--detach") &&
@@ -95,7 +90,6 @@ const open =
   command === "serve"
 const forwarded = args.filter((arg) => !["--open", "--no-open"].includes(arg))
 const expandHome = (path) => path?.replace(/^~(?=$|\/)/, homedir())
-// For `machine`, --data-dir is the remote data directory; --hub-dir is ours.
 const dataFlag = command === "machine" ? "--hub-dir" : "--data-dir"
 const dataIndex = forwarded.indexOf(dataFlag)
 const inlineData = forwarded
@@ -109,8 +103,6 @@ const dataDir = resolve(
       join(homedir(), ".smith")
   )
 )
-// `agent` takes text after `--`, so its data option goes first. `forward`
-// runs on the user's computer and has no data directory.
 if (dataIndex < 0 && !inlineData && command !== "forward") {
   if (["agent", "mcp", "project", "open"].includes(command))
     forwarded.unshift(dataFlag, dataDir)
@@ -127,25 +119,13 @@ if (
 }
 const entry = join(root, "server/dist/smith-server.mjs")
 if (command !== "serve") {
-  // Other commands run in this process: a second Node process would add
-  // about 40 ms to each command, and agents run `smith` often. The entry
-  // reads its command from process.argv, as in a child process.
   process.setSourceMapsEnabled(true)
   process.argv = [process.argv[0], entry, command, ...forwarded]
   await import(pathToFileURL(entry).href)
 } else {
-  // A server that asks for a restart exits with this code, and this launcher
-  // starts it again (the same code is in server/src/main.ts).
   const RESTART_EXIT_CODE = 75
   const supervise = !forwarded.includes("--detach")
-  // The server's output also goes to this file, as for a server in the
-  // background, so that `smith restart` can point to it when the server
-  // does not come back.
   const logFile = join(dataDir, "server.log")
-  // The server moves an old ~/.pico to ~/.smith on its first start (see
-  // server/src/services/data-migration.ts). Until then, log into the old
-  // folder, and do not make ~/.smith: the move happens only when it is
-  // missing.
   const legacyDir = join(homedir(), ".pico")
   const moving =
     dataDir === join(homedir(), ".smith") &&
@@ -159,9 +139,7 @@ if (command !== "serve") {
           : logFile,
         text
       )
-    } catch {
-      /* The terminal still shows it. */
-    }
+    } catch {}
   }
   function note(text) {
     console.error(`[smith] ${text}`)
@@ -169,12 +147,9 @@ if (command !== "serve") {
   }
   if (supervise) {
     if (!moving) mkdirSync(dataDir, { recursive: true })
-    // A closed terminal must not stop the copy of the output.
     process.stdout.on("error", () => undefined)
     process.stderr.on("error", () => undefined)
   }
-  // A server that fails at once after a restart (for example while a build
-  // rewrites server/dist) starts again, a few times.
   const RETRY_MS = 10_000
   const MAX_RETRIES = 3
   let retries = 0
@@ -237,8 +212,6 @@ if (command !== "serve") {
     })
   }
   startChild()
-  // The terminal sends these to the server too. Forward them, and wait for
-  // the server: SIGHUP drains active turns first.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
       stopSignal = signal
@@ -247,9 +220,6 @@ if (command !== "serve") {
   if (open) {
     const deadline = Date.now() + 30_000
     while (Date.now() < deadline) {
-      // Open our own server. When another server already runs, the child
-      // reports it and exits with code 0; open that server one time. Until
-      // the child has started, server.json can still name an older server.
       const exited = child.exitCode !== null
       if (exited && child.exitCode !== 0) break
       try {
@@ -279,9 +249,7 @@ if (command !== "serve") {
           browser.unref()
           break
         }
-      } catch {
-        /* Wait for the server. */
-      }
+      } catch {}
       if (exited) break
       await new Promise((done) => setTimeout(done, 250))
     }

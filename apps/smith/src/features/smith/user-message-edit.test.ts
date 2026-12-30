@@ -89,7 +89,6 @@ describe("cut at a user message", () => {
 
   test("undefined when the page does not have the message", () => {
     expect(cutAtUserMessage(view([user("1")]), "9")).toBeUndefined()
-    // An assistant item is not a user message.
     expect(cutAtUserMessage(view([assistant("2")]), "2")).toBeUndefined()
   })
 })
@@ -115,7 +114,6 @@ describe("pending user message edits", () => {
       keepView: true,
       fillImages: false,
     })
-    // The answer ends the edit.
     edits.settle("s2")
     expect(edits.active).toBe(false)
   })
@@ -132,7 +130,6 @@ describe("pending user message edits", () => {
       ).continues
     ).toBe(true)
     expect(edits.active).toBe(false)
-    // A later state of another agent is not part of the edit.
     expect(
       edits.onStateSync({ agentId: "s3", replaces: "s2" }, "s2").continues
     ).toBe(false)
@@ -152,7 +149,6 @@ describe("pending user message edits", () => {
     const edits = new PendingUserMessageEdits()
     edits.start("s1", cutView(20), false)
     edits.start("s1", cutView(10), false)
-    // The first replacement has more items than the page shows now.
     expect(
       edits.onStateSync(
         { agentId: "s2", replaces: "s1", historyTotalCount: 20 },
@@ -193,7 +189,6 @@ describe("pending user message edits", () => {
     expect(withAnswer.isLatest(first)).toBe(true)
     expect(withAnswer.settle("s2", true)).toBe(true)
 
-    // An older server: no `replaces`, no images in the answer.
     const older = new PendingUserMessageEdits()
     older.start("s1", cutView(10), true)
     expect(older.settle(undefined, false)).toBe(false)

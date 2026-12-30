@@ -7,6 +7,5 @@ test("a message stays while half of the view is free below it", () => {
   expect(hasRoomForAnswer(view, 200)).toBe(true)
   expect(hasRoomForAnswer(view, 400)).toBe(true)
   expect(hasRoomForAnswer(view, 401)).toBe(false)
-  // Below the view, for a reader who scrolled up.
   expect(hasRoomForAnswer(view, 2000)).toBe(false)
 })

@@ -182,7 +182,6 @@ function todoItemsFrom(state: AgentExtensionState | undefined) {
   return todo?.items ?? []
 }
 
-/** The change applied on the client, as the server does it in `applyTodo`. */
 function applyTodoChange(
   items: Array<TodoItem>,
   body: Record<string, unknown>
@@ -225,7 +224,6 @@ function withTodoItems(
   return { ...state, todo: { ...todo, items } }
 }
 
-/** Sends a plan change, and shows it at once. A failed change rolls back. */
 function useTodoChange(viewerContextId: string, agentId: string | undefined) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()

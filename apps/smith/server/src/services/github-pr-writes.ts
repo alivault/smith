@@ -1,9 +1,3 @@
-/**
- * Writes to GitHub pull requests, through `gh`: create, review, reply,
- * resolve, comment, merge, and the clean-up after a merge. Also the local
- * git work for them: the text for a new pull request, and a worktree on
- * the branch of a pull request for an agent.
- */
 import { badRequest } from "../http.ts"
 import { runCommand } from "../extensions/util.ts"
 import { gh, ghJson } from "./github.ts"
@@ -12,9 +6,6 @@ import { createWorktree, discardWorktree, repoRoot } from "./worktree.ts"
 
 const TEXT_LIMIT = 65_000
 const MAX_REVIEW_COMMENTS = 100
-
-// ---------------------------------------------------------------------------
-// Small parts
 
 async function git(cwd: string, args: Array<string>, timeoutMs = 60_000) {
   const result = await runCommand(["git", ...args], { cwd, timeoutMs })
@@ -46,7 +37,6 @@ function text(
   return result
 }
 
-/** A branch name that git accepts and that cannot be read as an option. */
 export function branchName(value: unknown, name = "branch") {
   const branch = typeof value === "string" ? value.trim() : ""
   if (
@@ -70,24 +60,16 @@ function threadId(value: unknown) {
   return id
 }
 
-// ---------------------------------------------------------------------------
-// Create
-
 export type CreatePrInfo = {
   branch: string
   defaultBranch: string
-  /** The remote branches, for the base menu. */
   bases: Array<string>
   upstream: string
-  /** Local commits that are not pushed. */
   ahead: number
-  /** The open pull request of the branch, if any. */
   openPr: number | null
-  /** Why a pull request cannot be made now; empty when it can. */
   reason: string
 }
 
-/** What the Create PR dialog needs to know about the branch of `cwd`. */
 export async function createPrInfo(cwd: string): Promise<CreatePrInfo> {
   const [branch, data] = await Promise.all([
     gitOr(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
@@ -145,7 +127,6 @@ export async function createPrInfo(cwd: string): Promise<CreatePrInfo> {
   return { branch, defaultBranch, bases, upstream, ahead, openPr, reason }
 }
 
-/** The commits and the diff of the branch against `base`, for the model. */
 export async function prTextContext(cwd: string, base: string) {
   const baseRef = `origin/${branchName(base, "base branch")}`
   const log = await gitOr(cwd, [
@@ -174,7 +155,6 @@ export async function prTextContext(cwd: string, base: string) {
   }
 }
 
-/** A title and body from the commits, when no model can write them. */
 export function heuristicPrText(branch: string, subjects: Array<string>) {
   const title =
     subjects.length === 1
@@ -194,7 +174,6 @@ export function heuristicPrText(branch: string, subjects: Array<string>) {
   return { title: title.slice(0, 120), body }
 }
 
-/** Read "title, empty line, body" from the answer of the model. */
 export function parsePrText(answer: string) {
   const lines = answer
     .replace(/^```[a-z]*\n?|```$/g, "")
@@ -242,9 +221,6 @@ export async function createPr(
   return { url, number, branch: info.branch }
 }
 
-// ---------------------------------------------------------------------------
-// Reviews, threads, comments
-
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES"
 
 export type ReviewCommentInput = {
@@ -278,7 +254,6 @@ function reviewComment(value: unknown, index: number) {
   return comment
 }
 
-/** Send a review with its line comments in one request. */
 export async function submitReview(
   cwd: string,
   number: number,
@@ -382,9 +357,6 @@ export async function commentPr(cwd: string, number: number, body: unknown) {
   return { url: output.trim().split("\n").pop() ?? "" }
 }
 
-// ---------------------------------------------------------------------------
-// Merge
-
 export type MergeMethod = "squash" | "merge" | "rebase"
 
 export type MergeInfo = {
@@ -394,7 +366,6 @@ export type MergeInfo = {
   isDraft: boolean
   mergeable: string
   mergeStateStatus: string
-  /** True when GitHub lets the viewer merge past the rules. */
   canAdmin: boolean
   squashTitle: string
   squashBody: string
@@ -495,7 +466,6 @@ export async function mergeInfo(
   }
 }
 
-/** The `gh pr merge` arguments; checked before anything runs. */
 export function mergeArgs(
   number: number,
   input: {
@@ -545,18 +515,13 @@ export async function mergePr(
   return { state: after?.state ?? "", merged: after?.state === "MERGED" }
 }
 
-// ---------------------------------------------------------------------------
-// Clean-up after a merge
-
 export type BranchWorktree = {
   path: string
-  /** The checkout of the repository itself; it is never removed. */
   main: boolean
   dirty: boolean
 }
 
 export type CleanupInfo = {
-  /** The main checkout; the clean-up runs there, as a worktree can go. */
   root: string
   branch: string
   state: string
@@ -566,21 +531,13 @@ export type CleanupInfo = {
   remoteBranch: { exists: boolean; matchesPr: boolean }
   localBranch: {
     exists: boolean
-    /** Commits on the local branch that are not in the pull request. */
     unpushed: number
-    /** True when the count is not known (the PR head could not be read). */
     unknown: boolean
   }
   worktrees: Array<BranchWorktree>
-  /**
-   * Why the branch must stay, remote and local, or empty: the default
-   * branch, a protected branch, or a ruleset that forbids its deletion.
-   * GitHub's own settings say that it is a long-lived branch.
-   */
   kept: string
 }
 
-/** Why GitHub says the branch stays, or empty. */
 async function keptBranchReason(
   cwd: string,
   branch: string,
@@ -628,8 +585,6 @@ export async function cleanupInfo(
   const info = await mergeInfo(cwd, number)
   const branch = info.headRefName
   const root = (await repoRoot(cwd)) ?? cwd
-  // The PR head, so the local branch can be compared to it. It stays on
-  // GitHub after a merge and after the branch is deleted.
   await gitOr(root, ["fetch", "--quiet", "origin", `pull/${number}/head`])
   const known =
     info.headRefOid !== "" &&
@@ -698,7 +653,6 @@ export type CleanupStep = {
   message: string
 }
 
-/** Why the local work on the branch must stay, or empty when it can go. */
 export function localWorkReason(info: CleanupInfo) {
   if (info.localBranch.unknown) {
     return "the pull request head could not be read, so unpushed commits are not known"
@@ -710,25 +664,17 @@ export function localWorkReason(info: CleanupInfo) {
   return ""
 }
 
-/**
- * Remove the worktrees and the local branch (when `removeLocal`), and the
- * remote branch (when `deleteRemote`). Each step reports; a step that is
- * not safe is skipped with the reason. The agents on the branch are
- * archived before this, by the route.
- */
 export async function cleanupBranch(
   info: CleanupInfo,
   options: { removeLocal: boolean; deleteRemote: boolean }
 ) {
   const steps: Array<CleanupStep> = []
-  // Not `cwd`: it can be a worktree that this clean-up removes.
   const root = info.root
   const branch = info.branch
   if (info.state !== "MERGED") {
     throw badRequest("Clean up only after the pull request is merged")
   }
   if (info.kept) {
-    // A long-lived branch: nothing of it goes, whatever the client sends.
     if (options.removeLocal || options.deleteRemote)
       steps.push({
         step: options.deleteRemote ? "remote-branch" : "local-branch",
@@ -857,14 +803,6 @@ export async function cleanupBranch(
   return steps
 }
 
-// ---------------------------------------------------------------------------
-// A worktree on the branch of a pull request, for a new agent
-
-/**
- * Make a worktree on the head branch of a pull request: fetch the head
- * (also from a fork), make the worktree, and let `gh pr checkout` set up
- * the branch, so a push goes to the right place.
- */
 export async function prWorktree(
   project: string,
   number: number,
@@ -880,8 +818,6 @@ export async function prWorktree(
       120_000
     )
   } catch (error) {
-    // GitHub makes pull/<n>/head a moment after the pull request; a branch
-    // of this repository is there at once.
     if (info.isCrossRepository) throw error
     await git(root, ["fetch", "--quiet", "origin", info.headRefName], 120_000)
   }

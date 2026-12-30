@@ -11,7 +11,6 @@ import {
   type TailscaleDevice,
 } from "../src/services/tailscale-devices.ts"
 
-/** A trimmed `tailscale status --json` of Tailscale 1.90. */
 const STATUS = {
   Version: "1.90.0",
   BackendState: "Running",
@@ -93,9 +92,7 @@ void test("parseTailscaleStatus reads self, online and offline peers", () => {
     ips: ["100.64.0.2"],
     smith: null,
   })
-  // An online device has no zero time.
   assert.equal(result.devices[1]!.lastSeen, undefined)
-  // The name is the MagicDNS label, not the OS host name.
   assert.equal(result.devices[2]!.name, "iphone182")
 })
 

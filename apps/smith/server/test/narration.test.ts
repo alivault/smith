@@ -1,8 +1,3 @@
-/**
- * Narration: text that Claude writes between tool calls can come back as a
- * `thinking` block whose signature says `narration`. Clients get it as text;
- * the model context keeps the thinking block with its signature.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -54,12 +49,6 @@ function lengthField(field: number, body: number[]) {
   return [...varint(field * 8 + 2), ...varint(body.length), ...body]
 }
 
-/**
- * A signature with the structure of the real ones: field 1 = 4, then field
- * 2 with a header (field 1 = 20, field 3 = 2, field 7 = 1, field 8 = kind)
- * and an opaque rest, so field 2 has a long (two-byte) length as in the
- * real signatures.
- */
 function signature(kind: string, restBytes = 700) {
   const header = [
     0x08,
@@ -81,9 +70,6 @@ const NARRATION = signature("narration")
 const REASONING = signature("thinking")
 
 void test("test signatures start like the real ones", () => {
-  // The decoded prefixes of two real signatures from a Smith database:
-  // 08 04 12 <long length> 0a 10 08 14 18 02 38 01 42 08 "thinking" and
-  // 08 04 12 <long length> 0a 11 08 14 18 02 38 01 42 09 "narration".
   const reasoning = Buffer.from(REASONING, "base64")
   assert.deepEqual([...reasoning.subarray(0, 3)], [0x08, 0x04, 0x12])
   assert.deepEqual(
@@ -125,9 +111,7 @@ void test("test signatures start like the real ones", () => {
 void test("thinkingKind reads the kind from a signature", () => {
   assert.equal(thinkingKind(NARRATION), "narration")
   assert.equal(thinkingKind(REASONING), "thinking")
-  // A long envelope length (two-byte varint), as in the real signatures.
   assert.equal(thinkingKind(signature("narration", 2000)), "narration")
-  // The start of a real reasoning signature from the user's database.
   assert.equal(
     thinkingKind(
       "CAQSiQYKEAgUGAI4AUIIdGhpbmtpbmcSDA/n+r6iIx52Zl1bqBoMNXlnEFszMtvldUXqIjDA/G/XoP+KTU+bs2oUlO2HQNcBhzkYGVmMNRUesfQQ7NTNvAvX8iB7b++ysNo+cTEqpgUCvZWeTIAY+TkgatNpWpfojJTsBcgmGOnY8mzproh8SPbDzNG82eLhmX9NJjPPlioiHrdlYvnR5BXunC6GVIbIK3+hbjzFK0LyRU1bUDAF2D"
@@ -149,7 +133,6 @@ void test("thinkingKind never throws on bad signatures", () => {
     Buffer.from([0x12, 0x05, 0x0a, 0x10, 0x42]).toString("base64"),
     Buffer.from(Array.from({ length: 64 }, () => 0xff)).toString("base64"),
     signature("other"),
-    // A signature cut inside the kind string.
     NARRATION.slice(0, 20),
     "x".repeat(1_000_000),
   ]) {
@@ -243,7 +226,6 @@ void test("a streaming thinking block turns into text in place when its signatur
       },
     },
   ])
-  // More narration text appends to the text block, which keeps its flag.
   assert.equal(operations[3]![0]!.op, "appendBlock")
 
   let items: ConversationItem[] = []
@@ -282,11 +264,6 @@ function pause() {
   return new Promise((done) => setTimeout(done, PAUSE_MS))
 }
 
-/**
- * A model that streams a reasoning block, then a narration block whose
- * signature comes at its end (as pi-ai's `signature_delta`), then a text
- * answer. It records the messages of each request.
- */
 function narrationModels(requests: Message[][]) {
   const model: Model<"openai-completions"> = {
     id: "test",
@@ -448,8 +425,6 @@ void test("a narration block reaches the client as text, and the model gets the 
     await new Promise((done) => setTimeout(done, 50))
     stopWatching()
 
-    // While it streamed, the block first went out as thinking, then turned
-    // into text with the same key when its signature arrived.
     const operations = sent.flatMap((payload) => {
       const value = JSON.parse(payload) as {
         operations?: Array<{ op: string; block?: { type?: string } }>
@@ -471,7 +446,6 @@ void test("a narration block reaches the client as text, and the model gets the 
       `a narration replacement in ${JSON.stringify(operations)}`
     )
 
-    // The saved message reaches the client as text.
     const sync = (await agents.stateSync(id)) as {
       items: Array<{
         kind: string
@@ -492,7 +466,6 @@ void test("a narration block reaches the client as text, and the model gets the 
       ]
     )
 
-    // The stored entry and the next request keep the thinking block.
     await agents.prompt(id, { message: "again", images: [] })
     await conversation.waitForIdle(ctx)
     const sentBack = requests[1]?.find(

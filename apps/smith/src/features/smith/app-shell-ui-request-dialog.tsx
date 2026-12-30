@@ -597,7 +597,6 @@ function AppShellUiRequestDialog({
       authUrl: string
     }
 
-    // Older machines include the device code only in Smith's login prompt.
     const code =
       authRequest.authDeviceCode ??
       (authRequest.authManualAllowed === false
@@ -725,7 +724,6 @@ function AppShellUiRequestDialog({
 
 export type AppShellUiRequestDialogHandle = {
   open: (request: ExtensionUiEvent) => void
-  /** Closes the dialog. With an ID, only when it shows that request. */
   close: (requestId?: string) => void
   isOpen: () => boolean
 }

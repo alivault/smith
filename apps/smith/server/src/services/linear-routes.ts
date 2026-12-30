@@ -1,10 +1,3 @@
-/**
- * The Linear integration of the hub: Settings → Linear (the OAuth app, the
- * install as the app user, the mappings to Smith projects, the webhook),
- * the Linear tab of the right sidebar (issues, an issue, Start agent), and
- * the hover cards of issue links. All routes are hub routes
- * (`/api/linear/...`); the tokens and secrets never leave the hub.
- */
 import type { IncomingHttpHeaders } from "node:http"
 
 import {
@@ -44,10 +37,8 @@ import { WEBHOOK_PATH, type WebhookListenerStatus } from "./linear-webhook.ts"
 import { runTailscaleCli, type TailscaleRunner } from "./tailscale-serve.ts"
 
 export const CALLBACK_PATH = "/api/linear/oauth/callback"
-/** How long an install may take, from Connect to the redirect. */
 const STATE_TTL_MS = 15 * 60_000
 
-/** The origin of a request, as the browser sees it (also behind Serve). */
 export function requestOrigin(headers: IncomingHttpHeaders, encrypted = false) {
   const first = (value: string | string[] | undefined) =>
     (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim() ?? ""
@@ -58,7 +49,6 @@ export function requestOrigin(headers: IncomingHttpHeaders, encrypted = false) {
   return `${proto}://${host}`
 }
 
-/** The tailnet name of this machine, from `tailscale status`. */
 async function selfDnsName(run: TailscaleRunner) {
   try {
     const status = JSON.parse(
@@ -70,7 +60,6 @@ async function selfDnsName(run: TailscaleRunner) {
   }
 }
 
-/** The agent operations on a machine of the hub. */
 export type BackendFor = (machineId: string) => AgentBackend
 
 export function machineBackends(
@@ -112,15 +101,12 @@ export class LinearIntegration {
   readonly #tailscale: TailscaleRunner
   readonly #states = new Map<string, { at: number; redirectUrl: string }>()
   #dnsName: Promise<string> | undefined
-  /** The webhook listener, when the hub runs one (step 2). */
   webhookStatus: () => WebhookListenerStatus | undefined = () => undefined
-  /** Called after the webhook settings changed. */
   onWebhookSettings: () => void = () => undefined
 
   constructor(options: {
     file: string
     backendFor: BackendFor
-    /** The `publicUrl` setting; empty when not set. */
     publicUrl: () => string
     tailscale?: TailscaleRunner
   }) {
@@ -136,7 +122,6 @@ export class LinearIntegration {
     return this.#backendFor(machineId)
   }
 
-  /** The base URL of the hub for links in Linear. */
   hubUrl() {
     return (this.#publicUrl() || this.store.data.hubUrl || "").replace(
       /\/+$/,
@@ -144,7 +129,6 @@ export class LinearIntegration {
     )
   }
 
-  /** The link to an agent in the Smith web. */
   agentUrl(machineId: string, agentId: string) {
     const query = new URLSearchParams()
     if (machineId && machineId !== "local") query.set("machine", machineId)
@@ -157,7 +141,6 @@ export class LinearIntegration {
     return this.#dnsName
   }
 
-  /** The status for Settings → Linear, without secrets. */
   async status(origin: string) {
     const data = this.store.data
     const dns = await this.dnsName()
@@ -188,7 +171,6 @@ export class LinearIntegration {
     }
   }
 
-  /** Change the app and webhook settings. */
   updateSettings(body: Record<string, unknown>) {
     const patch: Partial<LinearConfig> = {}
     const text = (key: string) =>
@@ -227,7 +209,6 @@ export class LinearIntegration {
       this.onWebhookSettings()
   }
 
-  /** Start an install: the URL to open, with a new state. */
   connect(origin: string) {
     const { clientId, clientSecret } = this.store.data
     if (!clientId || !clientSecret)
@@ -243,7 +224,6 @@ export class LinearIntegration {
     return { url: authorizeUrl({ clientId, redirectUrl, state }) }
   }
 
-  /** Finish an install: exchange the code, and read the workspace. */
   async finish(code: string, state: string) {
     const pending = this.#states.get(state)
     this.#states.delete(state)
@@ -269,7 +249,6 @@ export class LinearIntegration {
     this.store.update({
       workspace: workspace.organization,
       appUser: workspace.viewer,
-      // Mappings belong to a workspace.
       ...(previous && previous.id !== workspace.organization.id
         ? { mappings: [], me: undefined }
         : {}),
@@ -283,7 +262,6 @@ export class LinearIntegration {
     this.service.clear()
   }
 
-  /** Start an agent on an issue, in the Smith project of its mapping. */
   async startAgent(ref: string, extra?: string) {
     const issue = await this.service.issue(ref)
     const mapping = mappingFor(this.store.data.mappings, issue)
@@ -410,7 +388,6 @@ export function addLinearRoutes(router: Router, linear: LinearIntegration) {
     return { ok: true, mappings }
   })
 
-  // The team keys and the workspace URL key, for links in messages.
   router.get("/api/linear/keys", async () => {
     if (!linear.store.connected) return { ok: true, teamKeys: [], urlKey: "" }
     const teamKeys = await linear.service.teamKeys().catch(() => [])

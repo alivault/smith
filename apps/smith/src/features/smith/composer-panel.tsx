@@ -66,9 +66,7 @@ import {
 export type ComposerPanelHandle = {
   focusPrompt: (options?: FocusOptions) => void
   openModelPicker: () => void
-  /** Alt+Up: edit the message queued last. False when there is none. */
   editQueue: () => boolean
-  /** Attach dropped files. False when the composer is disabled. */
   attachFiles: (files: Array<File>) => boolean
 }
 
@@ -89,7 +87,6 @@ type ComposerPanelProps = ModelPickerActions & {
   composerText: string
   composerSkill?: string
   composerSyncNonce: number
-  /** The waiting messages, at the end of the conversation. */
   queueRef?: React.RefObject<ConversationQueueHandle | null>
   centerMessages: boolean
   contextUsageStore: ComposerContextUsageStore
@@ -102,7 +99,6 @@ type ComposerPanelProps = ModelPickerActions & {
   disabled?: boolean
   flush?: boolean
   topContent?: React.ReactNode
-  /** One line above the prompt card, for example for an archived agent. */
   notice?: React.ReactNode
   viewerContextId: string
   fileInputRef: React.RefObject<HTMLInputElement | null>
@@ -158,7 +154,6 @@ type ComposerPromptEditorProps = {
   ) => Promise<Array<CompletionItem>>
 }
 
-/** The label of the send buttons while the server does not answer. */
 const RECONNECTING_LABEL = "Reconnecting…"
 
 function selectionIsAtStart(textarea: HTMLTextAreaElement | null) {
@@ -350,8 +345,6 @@ export function ComposerPanel({
     []
   )
 
-  // Counts nested dragenter and dragleave events, so the highlight
-  // does not flicker when the pointer moves over child elements.
   const dragDepthRef = React.useRef(0)
   const [isDraggingImage, setIsDraggingImage] = React.useState(false)
   const resetDrag = () => {
@@ -435,10 +428,6 @@ export function ComposerPanel({
           />
         </div>
 
-        {/* Below the card, so the prompt keeps the width of its row. When
-            centered, the buttons sit in the middle of the space between the
-            card and the window edge: 8px above and below (column gap 6px
-            + 2px row padding; 2px row padding + 6px panel padding). */}
         <div
           className={`@container/composer-controls flex min-h-7 min-w-0 items-center gap-0.5 px-2 ${
             centerMessages ? "" : "-mt-2"
@@ -474,7 +463,6 @@ export function ComposerPanel({
         onChange={(event) => {
           if (disabled) return
           onPickImages(Array.from(event.target.files ?? []))
-          // Let the user pick the same file again.
           event.target.value = ""
         }}
       />
@@ -496,7 +484,6 @@ const ComposerAttachments = React.memo(function ComposerAttachments({
   if (images.length === 0) return null
 
   return (
-    // One line that scrolls sideways: many images do not push the text down.
     <div className="flex gap-3 overflow-x-auto overscroll-x-contain">
       {images.map((image, index) => (
         <ImageAttachment
@@ -539,8 +526,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   requestFileCompletions,
 }: ComposerPromptEditorProps) {
   const waitingForAnswer = useWaitingForAnswer()
-  // While the server restarts or does not answer, the draft stays editable,
-  // but nothing goes to the server.
   const serverLost = isServerLost(useServerConnection())
   const serverLostRef = useLatestRef(serverLost)
   const slashCommands = useComposerSlashCommands({
@@ -569,9 +554,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     setAssistPointerSelectionSuppressed,
   ] = React.useState(false)
 
-  // Like ChatGPT: keep the prompt on one row until the text needs a second
-  // line, then stack the prompt above the buttons. Collapse again only when
-  // the prompt is empty, so the layout does not flip while the user types.
   const measureMultiline = () => {
     const textarea = promptRef.current
     if (!textarea) return
@@ -712,8 +694,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     if (promptRef.current && promptRef.current.value !== composerText) {
       promptRef.current.value = composerText
     }
-    // A new text from outside (for example an edited message) goes on at
-    // its end.
     if (
       syncNonceChanged &&
       promptRef.current &&
@@ -856,8 +836,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       return
     }
 
-    // Backspace in an empty prompt removes the last attached file, one at a
-    // time, as it does for the skill and the line comments.
     if (
       event.key === "Backspace" &&
       !draftText &&
@@ -948,7 +926,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         return
       }
 
-      // A touch keyboard's Return key adds a line; the Send button sends.
       if (enterAddsLine(event)) return
 
       if (
@@ -1027,8 +1004,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   const hasChips = Boolean(draftSkill)
   const hasComments = composerLineComments.length > 0
   const hasImages = composerImages.length > 0
-  // Mobile is too narrow for the one-row layout, so always stack the prompt
-  // above the buttons there.
   const expanded = isMobile || multiline || hasChips || hasComments || hasImages
   const gridTemplateAreas = expanded
     ? [
@@ -1045,7 +1020,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     <div
       role="presentation"
       data-expanded={expanded ? "true" : "false"}
-      // A page in the background does not reload then (new-web-build.ts).
       data-unsent={hasSubmittableContent || undefined}
       className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[calc(18px*var(--corner-scale,1))] bg-card ${
         expanded ? "gap-y-2 px-2 pt-3 pb-2" : "p-2"
@@ -1133,8 +1107,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
             }
             className={cn(
               "max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent",
-              // The space around the text is a part of what scrolls, so a
-              // line goes out at the edge of the composer and not before it.
               expanded &&
                 "-my-2 max-h-[calc(min(40dvh,18rem)+1.25rem)] min-h-[38px] py-2",
               expanded && !hasChips && "-mx-3 max-w-none px-3",
@@ -1191,7 +1163,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                 blockInitialSubmit ||
                 (!hasSubmittableContent && !isStreaming && !slashMenuState)
               }
-              // Keep the tooltip: it tells why the button waits.
               focusableWhenDisabled={serverLost}
               aria-label={serverLost ? RECONNECTING_LABEL : "Send"}
               onClick={() => {

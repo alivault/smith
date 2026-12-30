@@ -1,13 +1,3 @@
-/**
- * The panes move to their new places when the layout changes: a pane that
- * opens or closes slides in or out at the edge, and its neighbours get wider
- * or narrower with it, as the left sidebar does.
- *
- * The page has the new layout at once. The animations only add the distance
- * from the old places to it, so a change during another one starts from what
- * shows. A drag of a line, another width of the window, and the layout of
- * another agent do not animate.
- */
 import * as React from "react"
 
 import type {
@@ -16,42 +6,31 @@ import type {
   Size,
 } from "@/features/smith/right-sidebar-layout"
 
-/**
- * A quick start and a soft landing, as the sidebar of the phone
- * (`components/ui/sidebar.tsx`). All parts of a change share it, so the edges
- * of two panes stay together.
- */
 const TIMING = {
   duration: 300,
   easing: "cubic-bezier(0.32, 0.72, 0, 1)",
   composite: "add",
 } satisfies KeyframeAnimationOptions
 
-/** A pane, or the line between two panes. */
 export interface ScenePart {
-  /** Its place while more than one pane shows. */
   split: Rect
   onScreen: boolean
 }
 
 export interface Scene {
   parts: ReadonlyMap<string, ScenePart>
-  /** The pane that shows alone, in the whole area. */
   alone: string | undefined
   area: Size
 }
 
 export interface PartMotion {
   key: string
-  /** `move`: from this distance. `leave`: to it, and then hidden. */
   type: "move" | "leave"
   by: Rect
 }
 
-/** How far a part goes when `base` takes the whole area: out at its side. */
 function wayOut(part: Rect, base: Rect, area: Size): Rect {
   const along = (start: number, length: number, from: number, to: number) =>
-    // Half a pixel for the rounding of the fractions.
     start >= to - 0.5 ? 1 : start + length <= from + 0.5 ? -1 : 0
   const x = along(part.x, part.width, base.x, base.x + base.width)
   const y = along(part.y, part.height, base.y, base.y + base.height)
@@ -65,7 +44,6 @@ function wayOut(part: Rect, base: Rect, area: Size): Rect {
 
 const EDGES = ["x", "y", "width", "height"] as const
 
-/** What moves between two scenes, without what changes less than a pixel. */
 export function motionsBetween(from: Scene, to: Scene): Array<PartMotion> {
   const placeIn = (scene: Scene, key: string, part: ScenePart) =>
     scene.alone === key ? { x: 0, y: 0, ...scene.area } : part.split
@@ -92,10 +70,8 @@ export function motionsBetween(from: Scene, to: Scene): Array<PartMotion> {
   })
 }
 
-/** The parts that slide out now, to turn them back when they open again. */
 const leaving = new WeakMap<Element, { animation: Animation; by: Rect }>()
 
-/** The edges of an element, moved from their places. */
 function edges({ x, y, width, height }: Rect): Keyframe {
   return {
     left: `${x}px`,
@@ -134,13 +110,11 @@ function play(area: HTMLElement, { key, type, by }: PartMotion) {
   }
 }
 
-/** Animate the changes of the layout of one agent. */
 export function usePaneMotion(
   areaRef: React.RefObject<HTMLElement | null>,
   now: {
     agentId: string | undefined
     layout: SidebarLayout
-    /** The pointer drags a line; the panes follow it. */
     resizing: boolean
     scene: Scene
   }
@@ -152,9 +126,6 @@ export function usePaneMotion(
     last.current = now
     if (change.current) return
     if (before?.agentId === now.agentId && before?.layout === now.layout) return
-    // A change of the layout can need more than one render before the paint:
-    // the window gives the panes their widths, and another agent brings its
-    // layout. All of them are one change.
     change.current =
       before && before.agentId === now.agentId && !before.resizing
         ? "moves"

@@ -1,8 +1,3 @@
-/**
- * The card of the `open_file` tool (server extensions/open-file.ts): the
- * file and its lines, the agent's note, and an Open button that shows the
- * file in the viewer again, also long after the call.
- */
 import { FileSymlinkIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -30,9 +25,6 @@ function OpenFileCard({ block, fallback }: ToolRendererProps) {
   const details = toolDetails<OpenFileDetails>(block)
   if (block.isError || !details.path) return <>{fallback}</>
   const reference = {
-    // A relative path is from the folder of the call. When the agent's
-    // folder changed after it, the viewer opens the absolute path. A file
-    // outside the folder has its absolute path already.
     path:
       details.cwd &&
       scope &&

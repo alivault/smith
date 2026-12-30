@@ -1,8 +1,3 @@
-/**
- * What the page does when an agent calls `open_file` while the Files tab
- * does not show: open the file at once (the default), or ask first with a
- * toast. Window state, kept in this browser.
- */
 import * as React from "react"
 
 import {
@@ -10,7 +5,6 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
 
-// Stored name: do not change.
 export const OPEN_AGENT_FILES_STORAGE_KEY = "smith-open-agent-files"
 
 const listeners = new Set<() => void>()
@@ -20,7 +14,6 @@ function read() {
   return safeLocalStorageGetItem(OPEN_AGENT_FILES_STORAGE_KEY) !== "ask"
 }
 
-/** True: open a file that an agent opens at once. False: ask first. */
 export function getOpenAgentFiles() {
   openAgentFiles ??= read()
   return openAgentFiles

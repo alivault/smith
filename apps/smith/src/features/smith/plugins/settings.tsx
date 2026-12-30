@@ -31,7 +31,6 @@ type PluginInfo = {
   source?: string
   enabled: boolean
   active: boolean
-  /** Why the plugin did not load. */
   error?: string
   configuration?: Array<PluginConfigField>
   config?: Record<string, unknown>

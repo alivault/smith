@@ -1,7 +1,3 @@
-/**
- * Text for the MCP server and the `smith agent` command: agent lists and
- * the results of runs.
- */
 import { questionText } from "../core/question-text.ts"
 import type {
   AgentInfo,
@@ -11,10 +7,6 @@ import type {
   WaitResult,
 } from "./agent-route.ts"
 
-/**
- * The open question of an agent as text. A server of an older version
- * sends only the prompt and the option labels.
- */
 export function openQuestionText(question: OpenQuestion | undefined) {
   if (!question) return ""
   return questionText([
@@ -28,7 +20,6 @@ export function openQuestionText(question: OpenQuestion | undefined) {
   ])
 }
 
-/** The state of a listed agent, in a few words. */
 export function listState(item: AgentListItem) {
   if (item.needsInput) return "needs input"
   if (item.busy) return "working"
@@ -36,10 +27,6 @@ export function listState(item: AgentListItem) {
   return item.unread ? "done, unread" : "idle"
 }
 
-/**
- * One line for each agent: ID, state, title, and directory, in columns.
- * The tool calls that run now follow a working agent.
- */
 export function formatAgentList(
   items: AgentListItem[],
   name: (id: string) => string
@@ -68,14 +55,12 @@ export function formatAgentList(
     .join("\n")
 }
 
-/** Where an agent works. */
 export function formatPlace(info: AgentInfo) {
   return info.worktree
     ? `in worktree ${info.worktree.path} (branch ${info.worktree.branch})`
     : `in ${info.cwd}`
 }
 
-/** What a state means, for a sentence about agent `name`. */
 export function formatWaitResult(
   name: string,
   result: WaitResult & { state: RunState },

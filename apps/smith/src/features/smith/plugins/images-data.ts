@@ -1,4 +1,3 @@
-/** What the views of the Images tab read from the server, and the stars. */
 import { useQueryClient } from "@tanstack/react-query"
 
 import { postAgentJson } from "@/features/smith/agent/agent-extensions"
@@ -18,7 +17,6 @@ export type ImagesScope = { agentId: string; viewerContextId: string }
 export function useImagesApi({ agentId, viewerContextId }: ImagesScope) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
-  /** The start of the key of all that the tab reads about this agent. */
   const key = ["smith", "images", viewerContextId, agentId]
   const get = <T>(command: string, searchParams: Record<string, string>) =>
     fetchJson<T>(
@@ -37,7 +35,6 @@ export function useImagesApi({ agentId, viewerContextId }: ImagesScope) {
   const star = (image: CatalogImage) => {
     const starred = !image.starred
     setStar(image.id, starred)
-    // The server tells the clients about the star, also this one.
     postAgentJson(
       machineId,
       viewerContextId,

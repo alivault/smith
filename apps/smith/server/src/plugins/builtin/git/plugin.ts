@@ -1,13 +1,3 @@
-/**
- * The `git` plugin: the Changes and History tabs of the web client, and the
- * commit, push, fetch and pull actions.
- *
- * Its addresses are older than plugins, and the clients of other versions
- * use them, so they stay `/api/git-*`. They work on a folder (`cwd`), not on
- * an agent. The status of a folder and its branches are not here: Smith
- * needs them also while this plugin is off (`services/git.ts`).
- */
-
 import type {
   SmithPlugin,
   SmithPluginRoute,
@@ -46,7 +36,6 @@ function limitOf(query: URLSearchParams, name: string) {
   return text && Number.isFinite(value) ? value : undefined
 }
 
-/** A read of the repository of a folder. */
 const read = (
   path: SmithPluginRoute["path"],
   run: (
@@ -66,7 +55,6 @@ const read = (
   },
 })
 
-/** A change of the repository of a folder. All clients hear of it. */
 const act = (
   path: SmithPluginRoute["path"],
   run: (
@@ -88,7 +76,6 @@ const act = (
   },
 })
 
-/** A message of the model, or a simple one when the model gives none. */
 async function commitMessage(request: SmithPluginRouteRequest) {
   const body = await request.body<GitBody>()
   const cwd = await request.folder(body.cwd)
@@ -124,15 +111,10 @@ const routes: readonly SmithPluginRoute[] = [
     )
   }),
 
-  // All that the branch changes since it left its base, also what is not
-  // committed. `git-diff` and `git-review` take `base.commit` as `base`.
   read("/api/git-branch-files", async (_query, folder) =>
     changes.branchFiles(await folder())
   ),
 
-  // Search the history of HEAD: `mode` is message (default), code, author, or
-  // file; `q` is the text or the path. The rows and `commitsHasMore` are the
-  // same as in `/api/git-changes`.
   read("/api/git-commits-search", async (query, folder) => {
     const mode = changes.commitSearchMode(query.get("mode"))
     return changes.searchCommits(
@@ -268,6 +250,5 @@ export const gitPlugin: SmithPlugin = {
     ],
   },
   routes,
-  // The routes and the views of the web client are all it has.
   contribute: () => {},
 }

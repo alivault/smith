@@ -10,13 +10,6 @@ import {
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-/**
- * An image attached to a prompt, from the Attachment part of Prompt Input
- * (https://ui.shadcn.com/docs/ai-elements/base/prompt-input): the image at
- * its own aspect ratio, with a round remove button in its corner. Sizes:
- * `lg` in the composer, `xl` in the edit of a queued message (as in the
- * message itself), `sm` in answers.
- */
 function ImageAttachment({
   alt = "Attachment preview",
   disabled = false,
@@ -28,7 +21,6 @@ function ImageAttachment({
   alt?: string
   disabled?: boolean
   onRemove?: () => void
-  /** For a remove button that must not take the focus. */
   onRemoveMouseDown?: React.MouseEventHandler<HTMLButtonElement>
   size?: "sm" | "md" | "lg" | "xl"
   src: string
@@ -69,8 +61,6 @@ function ImageAttachment({
               aria-label="Remove image"
               disabled={disabled}
               className={cn(
-                // Solid, because it is on the image. Under the pointer it gets
-                // stronger, not more transparent as other ghost buttons.
                 "rounded-full border border-border bg-background shadow-sm disabled:cursor-not-allowed disabled:opacity-60",
                 "hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)]",
                 large ? "size-7" : "size-5"

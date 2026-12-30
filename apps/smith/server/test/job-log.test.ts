@@ -22,7 +22,6 @@ void test("a job log keeps its newest output in two parts", async () => {
   writer.end()
   const parts = jobLogParts(dir, "jlog")
   assert.equal(parts.length, 2)
-  // The oldest lines are gone; the newest are kept.
   const lines: string[] = []
   const total = await scanLogLines(parts, (line) => {
     lines.push(line)
@@ -35,7 +34,6 @@ void test("a job log keeps its newest output in two parts", async () => {
     "line 299",
     "line 300",
   ])
-  // A raw tail starts at a line break, not in an escape sequence.
   const raw = readLogTailRaw(parts, 50)
   assert.ok(raw.startsWith("\x1b[32mline"))
   assert.match(plainText(raw), /line 300/)

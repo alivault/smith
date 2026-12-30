@@ -1,9 +1,3 @@
-/**
- * The size of the context at each reply, with a line at each compaction. The
- * steps are replies, not hours: a night without work takes no space.
- *
- * The drawing stretches with its box, so its text is HTML beside it.
- */
 import * as React from "react"
 
 import {
@@ -15,10 +9,8 @@ import {
 import { dayTime } from "@/features/smith/agent/day-time"
 import { cn } from "@/lib/utils"
 
-/** The units of the drawing. They have nothing to do with pixels. */
 const WIDTH = 1000
 const HEIGHT = 100
-/** With more climbs, the lines would hide the chart: only the shapes show. */
 const MAX_LINES = 40
 
 export function ContextChart({
@@ -26,7 +18,6 @@ export function ContextChart({
   onOpen,
 }: {
   history: ContextHistory
-  /** Show the reply in the conversation. */
   onOpen: (entryId: string) => void
 }) {
   const [found, setFound] = React.useState<number | null>(null)
@@ -38,7 +29,6 @@ export function ContextChart({
   const y = (tokens: number) => HEIGHT - (tokens / top) * HEIGHT
   const climbs = contextClimbs({ compactions, points })
   const dense = climbs.length > MAX_LINES
-  // New points can come while the pointer rests.
   const at = found === null ? null : Math.min(found, last)
   const point = at === null ? undefined : points[at]
 
@@ -72,7 +62,6 @@ export function ContextChart({
         onBlur={() => setFound(null)}
         onPointerDown={(event) => {
           if (event.pointerType === "mouse") return
-          // A finger first shows a place; a tap on the same place opens it.
           const index = indexAt(event.clientX)
           event.currentTarget.dataset.again = String(
             index !== null &&
@@ -162,7 +151,6 @@ export function ContextChart({
               data-context-point
               className={cn(
                 "pointer-events-none absolute bottom-full z-10 mb-1 rounded-md bg-tooltip px-2 py-1 text-xs whitespace-nowrap text-tooltip-foreground tabular-nums shadow-sm",
-                // It stays inside the pane at both ends.
                 x(at) < WIDTH * 0.25
                   ? "left-0"
                   : x(at) > WIDTH * 0.75

@@ -1,9 +1,3 @@
-/**
- * A hub for tests: a normal Smith server whose machines use a transport to a
- * Smith on this computer instead of SSH. The test bundles and runs it.
- *
- *   node local-hub.mjs <data-dir> <remote-port> [<web-dir>]
- */
 import { writeFileSync } from "node:fs"
 import { Agent } from "node:http"
 import { join } from "node:path"
@@ -15,7 +9,6 @@ import type {
 } from "../../src/machines/transport.ts"
 import { startServer } from "../../src/server.ts"
 
-/** No SSH; the same protocol to a server on this computer. */
 class LocalTransport implements MachineTransport {
   readonly #port: number
   readonly #agent = new Agent({ keepAlive: true })

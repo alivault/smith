@@ -3,22 +3,6 @@ import * as React from "react"
 import { askShortcutModifiers } from "@/features/smith/keyboard-shortcuts"
 import { isInShownMachineShell } from "@/lib/smith/machine-context"
 
-/**
- * Keyboard shortcuts for the question that waits for the user (`ask_user`
- * of kind choice, multi or confirm). They work from the whole page, also
- * while the composer has the focus, so a waiting question does not take
- * the focus:
- *
- * - Modifiers+1…9 chooses option N (Yes and No for a confirm).
- * - Modifiers+Y and Modifiers+N answer Yes and No.
- * - Modifiers+Enter sends several choices, or the other answer.
- * - Modifiers+0 moves the focus into the question; Esc there goes back.
- *
- * The modifiers are `askShortcutModifiers` (keyboard-shortcuts.ts):
- * Alt+Shift, so plain Alt+1…9 still opens agents. The keys match by
- * `event.code`, because Option+Shift+1 types "⁄" on a Mac. Only the newest
- * waiting question of the shown agent takes the keys.
- */
 export type AskShortcutAction =
   | { type: "option"; index: number }
   | { type: "yes" }
@@ -31,12 +15,10 @@ export type AskShortcutKeys = Pick<
   "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
 >
 
-/** The action of a key press, or `null` when it is not a question shortcut. */
 export function askShortcutAction(
   event: AskShortcutKeys,
   modifiers: { alt: boolean; shift: boolean } = askShortcutModifiers
 ): AskShortcutAction | null {
-  // Exactly the modifiers: never with Control or Command.
   if (
     event.altKey !== modifiers.alt ||
     event.shiftKey !== modifiers.shift ||
@@ -61,7 +43,6 @@ export function askShortcutAction(
   }
 }
 
-/** The parts of an event target that `askShortcutTarget` reads. */
 export type AskShortcutTargetLike = {
   tagName?: string
   type?: string
@@ -70,7 +51,6 @@ export type AskShortcutTargetLike = {
   closest?: (selector: string) => unknown
 }
 
-/** Input types that do not take typed text. */
 const NON_TEXT_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -83,11 +63,6 @@ const NON_TEXT_INPUT_TYPES = new Set([
   "image",
 ])
 
-/**
- * Where a key press comes from: the composer, a field of the question
- * card, another field where the user types (the shortcuts do not work
- * there), or another element.
- */
 export function askShortcutTarget(
   target: AskShortcutTargetLike | null | undefined
 ): "composer" | "question" | "editable" | "other" {
@@ -108,10 +83,6 @@ export function askShortcutTarget(
   return editable ? "editable" : "other"
 }
 
-/**
- * The newest card: the last one in the page of those that `isShown`
- * accepts. `isBefore(a, b)` is true when `a` comes before `b` in the page.
- */
 export function newestAskCard<T>(
   cards: Iterable<T>,
   isBefore: (a: T, b: T) => boolean,
@@ -125,7 +96,6 @@ export function newestAskCard<T>(
   return newest
 }
 
-/** What a question card does for a shortcut; `false` lets the key go on. */
 export type AskShortcutHandler = (
   action: AskShortcutAction,
   context: { target: ReturnType<typeof askShortcutTarget> }
@@ -141,7 +111,6 @@ function isBeforeInPage(a: HTMLElement, b: HTMLElement) {
   )
 }
 
-/** The newest card of each agent conversation in the page. */
 function computeNewestCards() {
   const byContent = new Map<Element | null, Array<HTMLElement>>()
   for (const card of handlers.keys()) {
@@ -170,7 +139,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** Whether a modal dialog of the shown shell is open. */
 function isModalOpen() {
   const active = document.activeElement
   if (active?.closest("[role=dialog],[role=alertdialog]")) return true
@@ -189,7 +157,6 @@ function onKeyDown(event: KeyboardEvent) {
     event.target instanceof Element ? event.target : null
   )
   if (target === "editable" || isModalOpen()) return
-  // Not the cards of a machine's shell that is hidden.
   const card = newestAskCard(
     handlers.keys(),
     isBeforeInPage,
@@ -201,11 +168,6 @@ function onKeyDown(event: KeyboardEvent) {
   event.stopPropagation()
 }
 
-/**
- * Give the shortcuts to a waiting question card while `enabled`. Returns
- * whether the card is the newest waiting question of its conversation,
- * which is the one that shows the key hints.
- */
 export function useAskShortcuts(
   card: HTMLElement | null,
   enabled: boolean,
@@ -218,7 +180,6 @@ export function useAskShortcuts(
   React.useEffect(() => {
     if (!enabled || !card) return
     if (handlers.size === 0) {
-      // In the capture phase, before the composer and the app shortcuts.
       window.addEventListener("keydown", onKeyDown, true)
     }
     handlers.set(card, handlerRef)
@@ -247,7 +208,6 @@ function subscribeFinePointer(listener: () => void) {
   return () => query.removeEventListener("change", listener)
 }
 
-/** False on a phone or a tablet without a mouse: no key hints there. */
 export function useHasFinePointer() {
   return React.useSyncExternalStore(
     subscribeFinePointer,

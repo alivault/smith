@@ -54,7 +54,6 @@ void test("external plugins are opt-in, and a broken one does not stop the serve
       entry: "index.mjs",
     })
   )
-  // Enabled, but they cannot load: a syntax error, and a tool of Smith.
   const broken = {
     syntax: "export default {",
     duplicate:
@@ -111,9 +110,7 @@ void test("external plugins are opt-in, and a broken one does not stop the serve
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        // Wait for startup.
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }

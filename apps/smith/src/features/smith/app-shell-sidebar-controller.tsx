@@ -130,9 +130,6 @@ function useAppShellSidebarControllerView({
     sidebarStore,
     (snapshot) => snapshot.derived.pinnedSidebarAgents
   )
-  // Until the agent list of a project loads, the project shows the agents
-  // of the machine's hub summary: the rows that the window showed while
-  // another machine showed. So the rows stay when the machine opens.
   const machineSummary = useActiveMachine()?.summary
   const unloadedProjects = useAppShellSidebarValue(
     sidebarStore,
@@ -247,9 +244,6 @@ function useAppShellSidebarControllerView({
   const projectIndexRequestIdsByPathRef = React.useRef<Record<string, number>>(
     {}
   )
-  // Projects whose first load failed. The load effect skips them, else
-  // each failure starts the next request at once, in a loop. They load again
-  // when the server answers again after a failure.
   const failedProjectIndexesRef = React.useRef(new Set<string>())
   const [projectIndexRetryNonce, setProjectIndexRetryNonce] = React.useState(0)
   React.useEffect(
@@ -435,8 +429,6 @@ function useAppShellSidebarControllerView({
         projectIndexLoading[project] ||
         projectIndexRequestIdsByPathRef.current[project]
       ) {
-        // The load can be older than the change. Look at the count again
-        // when the load ends.
         nextCounts[project] = previousCount
         continue
       }
@@ -445,10 +437,7 @@ function useAppShellSidebarControllerView({
         continue
       }
 
-      // A new or removed agent (for example a subagent that the streaming
-      // agent spawned) shows at once. Other changes wait for the stream.
       if (activeSidebarAgentStreaming && previousCount === nextCount) {
-        // Keep the old revision, so the index refreshes when streaming stops.
         nextRevisions[project] = previousRevision
         continue
       }

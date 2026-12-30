@@ -19,7 +19,6 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
 type TreeMoveAnswer = {
-  /** The replacement agent; older servers leave it out. */
   agentId?: string
   editorImages?: Array<{ mimeType: string; data: string }>
 }
@@ -30,11 +29,6 @@ type ComposerContent = {
   images: Array<PromptImage>
 }
 
-/**
- * The Edit button of a user message. The click puts the message in the
- * composer and cuts the conversation before it in the same frame; the
- * server's move of the agent follows (see `user-message-edit.ts`).
- */
 export function useUserMessageEdit({
   viewerContextId,
   agentStateRef,
@@ -68,7 +62,6 @@ export function useUserMessageEdit({
 }) {
   const machineId = useMachineId()
   const [pendingEdits] = React.useState(() => new PendingUserMessageEdits())
-  // One move at a time: a second edit starts from the first one's agent.
   const queueRef = React.useRef<Promise<void>>(Promise.resolve())
 
   const requestMove = (agentId: string, entryId: string, client: boolean) =>
@@ -110,7 +103,6 @@ export function useUserMessageEdit({
     composer: ComposerContent,
     editText: string
   ) => {
-    // An earlier edit failed, or the page shows another agent.
     if (!pendingEdits.active) return
     const agentId = agentStateRef.current.agentId
     if (!agentId) return
@@ -120,7 +112,6 @@ export function useUserMessageEdit({
         pendingEdits.clear()
         batch(() => {
           const restored = showView(before)
-          // Give the composer back, unless the user changed it.
           if (composerTextRef.current === editText) {
             replaceComposerDraftRef.current(
               serializeComposerDraft({
@@ -148,7 +139,6 @@ export function useUserMessageEdit({
     if (latest && fillImages) setComposerImages(images)
   }
 
-  /** An edit when the page does not have the message: the server's way. */
   const editFromServer = async (agentId: string, entryId: string) => {
     const result = await requestMove(agentId, entryId, false)
     if (!result.ok) {
@@ -178,7 +168,6 @@ export function useUserMessageEdit({
     const frame = conversationFrameRef.current
     batch(() => {
       const next = { ...agentStateRef.current, ...view }
-      // A cut in the tail can go in steps; see `cutConversation`.
       if (frame && cut.headItems === state.headItems) {
         frame.cutConversation(view.items, source)
       } else {

@@ -1,9 +1,3 @@
-/**
- * The demo project of the website media: `tiny-tasks`, a small task list
- * for the terminal. It is a Git repository with one bug: `daysUntilDue`
- * subtracts the dates the wrong way round, so `tasks list --overdue` shows
- * nothing. Its tests pass, because no test covers the filters yet.
- */
 import { execFileSync } from "node:child_process"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -135,7 +129,6 @@ test("completeTask marks only that task as done", () => {
 `,
 }
 
-/** Make the demo project in `dir`, a new Git repository. */
 export function createDemoProject(dir) {
   rmSync(dir, { recursive: true, force: true })
   for (const [path, text] of Object.entries(FILES)) {

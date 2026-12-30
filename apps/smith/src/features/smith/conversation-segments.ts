@@ -4,21 +4,6 @@ import type {
   ConversationItem,
 } from "@/lib/smith"
 
-/**
- * The rows of a conversation, before the visibility settings apply.
- *
- * An answered `ask_user` question is a turn of the user, like a user
- * message: it gets its own row, which the scroller anchors to the top. The
- * blocks before it stay in the assistant row above, and the blocks after it
- * start a new assistant row. An open or a closed question stays in its
- * assistant row.
- *
- * A compaction in the middle of a turn is a step of the work and stays in the
- * assistant row, so the turn has one "Worked for" and one footer. Any other
- * compaction gets its own row.
- */
-
-/** The blocks `[start, end)` of an item. `end: null` is to the last block. */
 export type ConversationItemPart = {
   itemKey: string
   start: number
@@ -32,11 +17,6 @@ export type ConversationSegment =
       kind: "assistant"
       key: string
       parts: Array<ConversationItemPart>
-      /**
-       * An answered question comes after this row. The row stays in the list
-       * also when it shows nothing, so the question row is a new row at the
-       * end and the scroller sees it as a new turn.
-       */
       beforeQuestion: boolean
     }
   | { kind: "question"; key: string; parts: Array<ConversationItemPart> }
@@ -52,10 +32,6 @@ export function isCompactionItem(item: ConversationItem) {
   )
 }
 
-/**
- * Whether the turn goes on after the compaction at `index`: the agent had not
- * answered yet, or its next message follows without one of the user.
- */
 function isCompactionInWork(items: Array<ConversationItem>, index: number) {
   const previous = items[index - 1]
   const last = previous?.kind === "assistant" && previous.blocks.at(-1)
@@ -67,7 +43,6 @@ function isCompactionInWork(items: Array<ConversationItem>, index: number) {
 
 type QuestionDetails = { status?: unknown }
 
-/** The same test as the question card (`agent/ask.tsx`). */
 export function isAnsweredQuestionBlock(block: AssistantBlock) {
   if (block.type !== "tool" || block.name !== "ask_user") return false
   const details = block.details as QuestionDetails | undefined
@@ -102,7 +77,6 @@ function questionSegmentKey(
   return callId ? `question:${callId}` : `question:${itemKey}:${index}`
 }
 
-/** The key of an assistant row that starts at block `start` of an item. */
 function assistantSegmentKey(itemKey: string, start: number) {
   return start === 0 ? itemKey : `${itemKey}#from:${start}`
 }
@@ -165,8 +139,6 @@ export function segmentConversationItems(
       if (questionIndex > start) {
         addPart({ itemKey: key, start, end: questionIndex })
       }
-      // Keep the row that held the question before the answer, also when
-      // nothing is left in it.
       pending ??= {
         kind: "assistant",
         key: assistantSegmentKey(key, start),
@@ -198,13 +170,6 @@ const slicedItemsByItem = new WeakMap<
   Map<string, AssistantItem>
 >()
 
-/**
- * The blocks of a part, as an item. A part before or at a question is done:
- * its response ended when the user answered. It gets no end time, because
- * the end time of the item includes the wait for the answer. A part after a
- * question gets no start time, for the same reason. The result is the same
- * object for the same item and part, so snapshots can compare items.
- */
 export function sliceAssistantItem(
   item: AssistantItem,
   part: Pick<ConversationItemPart, "start" | "end">

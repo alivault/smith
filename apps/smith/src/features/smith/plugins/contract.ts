@@ -10,7 +10,6 @@ import type {
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { ToolRenderer } from "@/features/smith/tool-renderers/registry"
 
-/** The comments on lines of a diff, which go to the agent with the prompt. */
 type LineCommentProps = {
   diffLineComments: Array<ComposerDiffLineComment>
   onAddDiffLineComment: (
@@ -24,58 +23,32 @@ export type RightSidebarPluginProps = Pick<
 > &
   LineCommentProps & {
     cwd: string
-    /** Open a file. Its tab stays (`pin`) unless the options say otherwise. */
     onOpenFile: NonNullable<RightSidebarProps["onOpenFile"]>
-    /** Open a document of a kind that a plugin contributes. */
     onOpenDocument: (document: SidebarDocument) => void
   }
 
-/** What the server must have for a view of a plugin. */
 type RequiredFeature = {
-  /** The server feature that must exist. Defaults to the plugin id. */
   feature?: string
-  /**
-   * For a view that Smith had before it was a plugin: the feature that each
-   * server with the plugin names, also while the plugin is off. The view
-   * also shows on an older server, which does not name it.
-   */
   featureMarker?: string
 }
 
 export type RightSidebarPluginTab = RequiredFeature & {
   id: RightSidebarPluginTabId
   title: string
-  /** Other words that find the tab in the command palette. */
   keywords?: Array<string>
   icon: React.ReactNode
   requiresAgent?: boolean
-  /** Also shows for a new agent before its first prompt, when a folder is known. */
   preview?: boolean
-  /** Closed until the user opens it. Other plugin tabs are open at first. */
   onDemand?: boolean
-  /** A new tab goes before Smith's own tools, not after them. */
   leading?: boolean
-  /** The tab row of the phone always has it, next to the conversation. */
   fixedOnPhone?: boolean
-  /** A number or a dot while the agent has live work in this tab. */
   indicator?(state: AgentExtensionState): TabIndicator | undefined
-  /** A live value after the title, for example a count. */
   Extra?: React.ComponentType<{ cwd: string; viewerContextId: string }>
-  /**
-   * Load the code of a lazy `Component`. The sidebar waits for it before it
-   * shows for the first time, so the tab does not show a second spinner.
-   */
   preload?(): Promise<unknown>
   Component: React.ComponentType<RightSidebarPluginProps>
 }
 
-/**
- * A kind of document tab. A document is a tab of the agent's folder, as a
- * file is; its data comes back from storage, so the views must accept any
- * JSON object.
- */
 export type RightSidebarDocumentKind = RequiredFeature & {
-  /** The `kind` of its documents. Stored name: do not change. */
   kind: string
   icon(document: SidebarDocument): React.ReactNode
   Component: React.ComponentType<

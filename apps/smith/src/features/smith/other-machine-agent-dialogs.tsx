@@ -32,13 +32,6 @@ import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { settle } from "@/lib/settle"
 
-/**
- * Rename, archive, and read state for the agents of another machine in the
- * sidebar.
- * The requests go to that machine. The hub then sends a new summary of the
- * machine, which updates its sidebar group.
- */
-
 async function postToMachine(
   machineId: string,
   path: string,
@@ -57,7 +50,6 @@ async function postToMachine(
   )
 }
 
-/** Gives false, and tells the user, when an agent did not change. */
 export async function setOtherMachineAgentsUnread(
   machineId: string,
   entries: Array<AgentListEntry>,
@@ -85,7 +77,6 @@ export function OtherMachineRenameDialog({
 }: {
   machineId: string
   machineLabel: string
-  /** The agent to rename; the dialog is open while it is set. */
   entry: AgentListEntry | undefined
   onOpenChange: (open: boolean) => void
 }) {
@@ -157,7 +148,6 @@ export function OtherMachineRenameDialog({
   )
 }
 
-/** Archive an agent of another machine at once, with Undo in the toast. */
 export async function archiveOtherMachineAgent(
   machineId: string,
   entry: AgentListEntry
@@ -193,10 +183,6 @@ export async function archiveOtherMachineAgent(
   return true
 }
 
-/**
- * Asks before archiving an agent of another machine whose subagents still
- * work: an archived agent does not get their reports.
- */
 export function OtherMachineArchiveDialog({
   machineId,
   machineLabel,
@@ -206,9 +192,7 @@ export function OtherMachineArchiveDialog({
 }: {
   machineId: string
   machineLabel: string
-  /** The agent to archive; the dialog is open while it is set. */
   entry: AgentListEntry | undefined
-  /** The working subagents of the agent. */
   subagents: Array<AgentListEntry>
   onOpenChange: (open: boolean) => void
 }) {

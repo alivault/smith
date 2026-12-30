@@ -4,7 +4,6 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
 
-// Stored name: do not change.
 export const SHOW_AGENT_PREVIEWS_STORAGE_KEY = "smith-sidebar-session-previews"
 
 const listeners = new Set<() => void>()
@@ -41,7 +40,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** Show the last message preview line under each sidebar agent. Off by default. */
 export function useShowAgentPreviews() {
   return React.useSyncExternalStore(
     subscribe,
@@ -56,11 +54,6 @@ export function setShowAgentPreviews(enabled: boolean) {
   notify()
 }
 
-/**
- * What stays of the collapsed sidebar on the desktop: a strip with an icon
- * for each project, or nothing. It is window state: one value for the
- * browser.
- */
 export type CollapsedSidebar = "icons" | "hidden"
 
 const COLLAPSED_SIDEBAR_STORAGE_KEY = "smith-sidebar-collapsed"

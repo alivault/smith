@@ -1,16 +1,3 @@
-/**
- * The `browser` extension: a durable browser for the agent.
- *
- * Each conversation has its own Chrome context. Its cookies and local storage
- * survive restarts (a file per conversation), and its open tabs are kept in
- * the `smith.browser` document, so they open again after a restart.
- *
- * With `use_user_tab`, the agent drives a tab in the user's own Chrome
- * instead (`services/user-tab.ts`, through the Smith Chrome extension), with
- * the same actions, until `release_user_tab`. The document notes it
- * (`userTab`), so a lost tab is an error and never a silent switch back to
- * the agent's own browser.
- */
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
@@ -53,7 +40,6 @@ export type BrowserState = {
   tabs: BrowserTab[]
   active?: string
   updatedAt: number
-  /** The agent drives a tab of the user (`use_user_tab`). */
   userTab?: { title: string; url: string; since: number }
 }
 
@@ -79,13 +65,8 @@ export const browserStateProvider = {
   },
 }
 
-/** A page script may never settle; give up after this time. */
 const EVAL_TIMEOUT_MS = 60_000
 
-/**
- * Wait for `work`, but stop when `signal` aborts. Browser calls do not take a
- * signal, and a page script that never settles must not block an abort.
- */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined) {
   if (!signal) return work
   if (signal.aborted)
@@ -101,7 +82,6 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined) {
 
 class BrowserTimeout extends Error {}
 
-/** Reject when `work` takes longer than `ms`. */
 function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -110,7 +90,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
-/** Actions that work on a tab of the user, as on the agent's own browser. */
 const USER_TAB_ACTIONS = new Set([
   "open",
   "snapshot",
@@ -131,7 +110,6 @@ const USER_TAB_ACTIONS = new Set([
   "close_tab",
 ])
 
-/** Wait until `read` gives a value, for at most `ms`. */
 async function waitFor<T>(read: () => Promise<T | undefined>, ms: number) {
   const deadline = Date.now() + ms
   for (;;) {
@@ -142,7 +120,6 @@ async function waitFor<T>(read: () => Promise<T | undefined>, ms: number) {
 }
 
 export function createBrowserExtension(smith: SmithPluginServices) {
-  /** The tab of the user, for an agent in user-tab mode. */
   const withUserTab = async (
     api: ToolExecutionApi,
     context: Context,
@@ -248,7 +225,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
       Boolean(args.new_tab)
     )
     const snapshot = await browser.snapshot(page)
-    // A local address: the user can see the page in the Preview too.
     const local = findLocalUrls(url)[0]
     if (local) {
       const services = await smith.ready()
@@ -325,7 +301,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
     )
   }
 
-  /** Upload files: on a file input, or on the button that opens a dialog. */
   const upload: Action = async (browser, tabs, args, api) => {
     const paths = (args.paths ?? []).map((path) =>
       path.startsWith("~/") ? join(homedir(), path.slice(2)) : path
@@ -354,17 +329,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
     )
   }
 
-  /**
-   * The model API refuses an image larger than 8000 px, and larger than
-   * 2000 px when a request has many images. That error comes back on every
-   * later turn, because the image stays in the history. So a full-page
-   * screenshot is cut into parts of at most SHOT_PART_PX, and each image is
-   * fitted to 2000 px and 4.5 MB.
-   *
-   * The model gets each shot at CSS size (1280 px wide for the agent's
-   * browser), as the page's coordinates are. The browser renders at 2x, and
-   * the 2x shot goes to `originals`, for the user's image viewer.
-   */
   const SHOT_PART_PX = 2000
   const SHOT_MAX_PARTS = 4
 
@@ -385,9 +349,7 @@ export function createBrowserExtension(smith: SmithPluginServices) {
         image = { type: "image", mimeType: fitted.mimeType, data: fitted.data }
         resized = true
       }
-    } catch {
-      // Send the original image.
-    }
+    } catch {}
     const original = shot.device ?? (resized ? png : undefined)
     if (original)
       await smith.originals?.keep(image, {
@@ -397,10 +359,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
     return image
   }
 
-  /**
-   * A shot at CSS size for the model and, on a page with a device scale
-   * factor above 1, one at device size for the user.
-   */
   const takeShot = async (
     page: Awaited<ReturnType<AgentBrowser["page"]>>["page"],
     options: Parameters<typeof page.screenshot>[0],
@@ -511,12 +469,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
     )
   }
 
-  /**
-   * Let the user use the browser, for example to log in, and wait until the
-   * user answers. The Browser tab of the web client shows the page live and
-   * sends the user's clicks and keys to it. The wait is a question, so the
-   * agent shows that it needs the user, and a notification goes out.
-   */
   const handoff: Action = async (browser, tabs, args, api, context) => {
     const reason = args.text?.trim()
     if (!reason) throw new Error("handoff needs text: what the user should do")
@@ -577,11 +529,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
       draft.updatedAt = Date.now()
     }, context)
 
-  /**
-   * Ask the user for a tab of their own Chrome, and wait until they share
-   * one with the Smith extension, deny, or answer in chat. The wait is a
-   * question, so the web shows a card and a notification goes out.
-   */
   const useUserTab = async (
     args: Args,
     api: ToolExecutionApi,
@@ -607,8 +554,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
         options: [{ label: "Deny" }],
         userTab: true,
       })
-      // The request shows in the extension after the card is there, so
-      // a share always finds the question to answer.
       await waitFor(async () => {
         const state = await api.snapshot(
           QuestionsDoc,
@@ -665,8 +610,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
       }
     }
     const attachment = userTabs.attachment(conversation)!
-    // A page evaluation can hang even after Chrome disconnects. Bound the
-    // first read, not the user's time to decide whether to share the tab.
     const current = () =>
       userTabs.attachment(conversation)?.since === attachment.since
     const ended = new AbortController()
@@ -682,8 +625,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
       const driver = await untilAborted(userTabs.driver(conversation), signal)
       const { page } = await driver.page()
       signal.throwIfAborted()
-      // Access is already granted. The initial snapshot is a convenience,
-      // not a condition of the grant. Stop and unshare still cancel it.
       const snapshot = await untilAborted(
         withTimeout(
           driver.snapshot(page),
@@ -716,7 +657,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
     }
   }
 
-  /** Stop using the user's tab: back to the agent's own browser. */
   const releaseUserTab = async (
     api: ToolExecutionApi,
     context: Context
@@ -764,7 +704,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
 
   const browserTool = defineTool({
     name: "browser",
-    // Actions share pages, so a round that uses them runs in order.
     executionMode: "sequential",
     description: [
       "Your own browser; logins and cookies persist. Actions:",
@@ -827,7 +766,6 @@ export function createBrowserExtension(smith: SmithPluginServices) {
   return defineExtension({ name: "browser", tools: [browserTool] })
 }
 
-/** Lines that tell the agent where its downloads went, or "". */
 export function downloadNotes(downloads: SavedDownload[]) {
   return downloads
     .map((download) =>

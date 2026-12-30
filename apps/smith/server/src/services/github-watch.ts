@@ -1,22 +1,3 @@
-/**
- * Live GitHub pull requests: a poller for each repository that a client
- * looks at, or that has a wake subscription.
- *
- * - Live refresh: about every 60 s, one GraphQL query per repository reads
- *   the open pull requests (and the subscribed ones in more detail). When
- *   the answer changes, the server drops its branch PR cache and pushes a
- *   `github_changed` event; clients load their GitHub data again.
- * - Wake: an agent can subscribe to the pull request of its branch. When CI
- *   fails, a new review comment comes, or the pull request is merged or
- *   closed, the agent gets a follow-up prompt. The IDs of the checks and
- *   comments it saw are saved in `<data>/github-wakes.json`, before the
- *   prompt goes, so a restart does not wake it twice for the same event.
- *
- * Why a poller and not the durable `watch` tool: a watch fires one time and
- * belongs to one conversation. A wake subscription stays for the life of the
- * pull request, can fire many times, and shares one query per repository
- * with the live refresh of all clients.
- */
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -34,27 +15,22 @@ import { repoRoot } from "./worktree.ts"
 
 export const POLL_INTERVAL_MS = 60_000
 const MAX_BACKOFF_MS = 15 * 60_000
-/** A client counts as looking at a repository this long after it said so. */
 export const VIEW_TTL_MS = 150_000
 const TICK_MS = 5_000
 const MAX_SEEN = 500
 const MAX_LOGS = 3
 const LOG_LINES = 60
 const TEXT_LIMIT = 1_500
-/** Below this many GraphQL points, wait for the reset. */
 const RATE_LIMIT_FLOOR = 100
 
 export type WakeEvents = { ci: boolean; comments: boolean; state: boolean }
 
 export type WakeSub = {
   agentId: string
-  /** The main checkout of the repository; the queries run there. */
   root: string
-  /** The folder of the agent, for the `github_changed` event. */
   cwd: string
   number: number
   events: WakeEvents
-  /** False until the first poll saw the pull request: then nothing wakes. */
   initialized: boolean
   seen: { checks: Array<string>; comments: Array<string> }
   state: string
@@ -64,9 +40,7 @@ export type WakeSub = {
 type Store = { version: 1; subs: Record<string, WakeSub> }
 
 export type WakeTarget = {
-  /** True while the agent exists and is not archived. */
   alive: (agentId: string) => boolean
-  /** True while the agent works; then a comment of the viewer is its own. */
   busy: (agentId: string) => boolean
   prompt: (agentId: string, message: string, requestId: string) => Promise<void>
 }
@@ -79,12 +53,8 @@ type RepoState = {
   viewersUntil: number
   fingerprint: string
   polling: boolean
-  /** The folders that clients asked about, for the `github_changed` event. */
   cwds: Set<string>
 }
-
-// ---------------------------------------------------------------------------
-// The query
 
 type RawCheck = RollupNode & {
   databaseId?: number
@@ -219,7 +189,6 @@ export function failedChecks(pr: RawSubPr): Array<FailedCheck> {
 
 type NewComment = { key: string; place: string; author: string; body: string }
 
-/** Review thread comments, PR comments and reviews with text. */
 export function commentsOf(pr: RawSubPr): Array<NewComment> {
   const result: Array<NewComment> = []
   const add = (key: string, place: string, comment: RawComment) => {
@@ -257,9 +226,6 @@ function keep(list: Array<string>) {
   return list.slice(-MAX_SEEN)
 }
 
-// ---------------------------------------------------------------------------
-// The watcher
-
 export class GitHubWatcher {
   readonly #path: string
   readonly #hub: Hub
@@ -287,9 +253,7 @@ export class GitHubWatcher {
       try {
         const raw = JSON.parse(await readFile(this.#path, "utf8")) as Store
         if (raw?.version === 1 && raw.subs) this.#store = raw
-      } catch {
-        // No file yet, or a broken one: start empty.
-      }
+      } catch {}
     })()
     await this.#loaded
   }
@@ -327,12 +291,10 @@ export class GitHubWatcher {
     return repo
   }
 
-  /** A client looks at the GitHub data of `cwd`: poll its repository. */
   async viewing(cwd: string) {
     const root = (await repoRoot(cwd).catch(() => undefined)) ?? cwd
     const repo = this.#repo(root)
     const now = this.#now()
-    // A client that comes back after a pause gets fresh data soon.
     if (repo.viewersUntil < now && repo.failures === 0)
       repo.nextAt = Math.min(repo.nextAt, now)
     repo.viewersUntil = now + VIEW_TTL_MS
@@ -340,13 +302,11 @@ export class GitHubWatcher {
     return root
   }
 
-  /** The state of the poller of a repository, for tests. */
   repoState(root: string) {
     const repo = this.#repos.get(root)
     return repo ? { nextAt: repo.nextAt, failures: repo.failures } : undefined
   }
 
-  /** Smith changed a pull request of `cwd`: tell all clients at once. */
   async changed(cwd: string) {
     const root = (await repoRoot(cwd).catch(() => undefined)) ?? cwd
     const repo = this.#repo(root)
@@ -367,7 +327,6 @@ export class GitHubWatcher {
       : null
   }
 
-  /** Subscribe an agent to a pull request; all events off ends it. */
   async subscribe(input: {
     agentId: string
     cwd: string
@@ -409,7 +368,6 @@ export class GitHubWatcher {
     await this.#save()
   }
 
-  /** The repositories to poll now; also drops subscriptions of gone agents. */
   async #due() {
     const now = this.#now()
     let changed = false
@@ -434,7 +392,6 @@ export class GitHubWatcher {
     return roots
   }
 
-  /** One pass: poll each repository that is due. */
   async tick() {
     await this.load()
     await Promise.all((await this.#due()).map((root) => this.poll(root)))
@@ -477,7 +434,6 @@ export class GitHubWatcher {
     }
   }
 
-  /** Tell clients when the pull requests of a repository changed. */
   #noteChange(root: string, repo: RepoState, data: RawAnswer) {
     const list = (data.repository?.pullRequests?.nodes ?? []).map((pr) =>
       [
@@ -485,7 +441,6 @@ export class GitHubWatcher {
         pr.updatedAt,
         pr.headRefOid,
         pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? "",
-        // Resolving a thread does not change updatedAt, so count them.
         (pr.reviewThreads?.nodes ?? []).filter((thread) => !thread.isResolved)
           .length,
       ].join(":")
@@ -557,15 +512,12 @@ export class GitHubWatcher {
     }
     sub.state = state
     const wakeFailed = sub.events.ci ? newFailed : []
-    // The agent posts with the login of the user. A comment of that login
-    // that comes while the agent works is likely its own: it does not wake.
     const busy = this.#target.busy(sub.agentId)
     const wakeComments = sub.events.comments
       ? newComments.filter((comment) => !(busy && comment.author === viewer))
       : []
     const wakeEnded = sub.events.state && ended
     if (ended) delete this.#store.subs[sub.agentId]
-    // Save first: a crash after this point loses a wake, never doubles it.
     await this.#save()
     if (wakeFailed.length === 0 && wakeComments.length === 0 && !wakeEnded)
       return

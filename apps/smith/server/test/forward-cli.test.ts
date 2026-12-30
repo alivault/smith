@@ -37,7 +37,6 @@ function close(server: Server | NetServer) {
   return new Promise<void>((resolve) => server.close(() => resolve()))
 }
 
-/** A port that is free now. */
 async function freePort() {
   const server = createNetServer()
   const port = await listen(server)
@@ -119,12 +118,10 @@ void test("chooseForwards picks one machine for each port and warns", () => {
     ]
   )
   assert.match(chosen.warnings[0]!, /Port 3000 runs on m_oasis and local/)
-  // --all keeps the dev servers that do not listen.
   assert.deepEqual(
     chooseForwards(list, { all: true }).targets.map((target) => target.port),
     [3000, 5173, 8080]
   )
-  // --machine picks one; --ports adds a port the hub does not know.
   const picked = chooseForwards(list, {
     all: false,
     machine: "macbook",
@@ -148,7 +145,6 @@ void test("chooseForwards picks one machine for each port and warns", () => {
   )
 })
 
-/** A dev server that sets a cookie and reads it back. */
 async function devServer() {
   const server = createServer((request, response) => {
     if (request.url === "/page") {
@@ -157,7 +153,6 @@ async function devServer() {
       return
     }
     if (request.url === "/big") {
-      // The whole body must arrive before the close goes through.
       response.writeHead(200, { connection: "close" })
       response.end(Buffer.alloc(3 * 1024 * 1024, "y"))
       return
@@ -182,11 +177,6 @@ async function devServer() {
   return { server, port: await listen(server) }
 }
 
-/**
- * A fake hub: `/api/preview/forward` and the real tunnel endpoint. The
- * hub's "machine port" `remotePort` goes to the dev server's real port,
- * because the helper needs that port free on this computer.
- */
 async function fakeHub(remotePort: number, devPort: number) {
   const servers = new PreviewServers()
   servers.record({ port: remotePort, path: "/", cwd: "/work/shop" })
@@ -230,8 +220,6 @@ async function fakeHub(remotePort: number, devPort: number) {
     }
     response.writeHead(404).end()
   })
-  // Upgraded sockets leave the server's connection list: close them in
-  // close(), or one left open keeps the test process waiting.
   const upgraded = new Set<Duplex>()
   hub.on("upgrade", (request: IncomingMessage, socket: Duplex, head) => {
     upgraded.add(socket)
@@ -289,12 +277,10 @@ void test("smith forward forwards a hub's dev server to localhost, with cookies"
     const me = await fetch(`${local}/me?x=1`, { headers: { cookie } })
     assert.deepEqual(await me.json(), {
       url: "/me?x=1",
-      // Raw bytes: the dev server sees the browser's own Host.
       host: `127.0.0.1:${remotePort}`,
       cookie: "session=abc123",
     })
 
-    // An iframe document gets the Preview's page script; a tab does not.
     const framed = await fetch(`${local}/page`, {
       headers: { "sec-fetch-dest": "iframe" },
     })
@@ -313,7 +299,6 @@ void test("smith forward forwards a hub's dev server to localhost, with cookies"
     const big = await fetch(`${local}/big`)
     assert.equal((await big.arrayBuffer()).byteLength, 3 * 1024 * 1024)
 
-    // The status endpoint answers the hub's page only.
     const statusUrl = `http://127.0.0.1:${statusPort}/smith-forward`
     const fromHub = await fetch(statusUrl, { headers: { origin: hub.url } })
     assert.equal(fromHub.status, 200)
@@ -365,7 +350,6 @@ void test("smith forward forwards a hub's dev server to localhost, with cookies"
 
 void test("smith forward skips a busy port, or moves with --any-port, and survives a hub drop", async () => {
   const dev = await devServer()
-  // The port is busy on this computer.
   const busy = createNetServer()
   const remotePort = await listen(busy)
   const hub = await fakeHub(remotePort, dev.port)
@@ -400,7 +384,6 @@ void test("smith forward skips a busy port, or moves with --any-port, and surviv
       { port: remotePort, localPort: moved!.localPort, machineId: "local" },
     ])
 
-    // The hub goes away: the helper says so and keeps its ports.
     await hub.close()
     await moving.poll()
     assert.equal(moving.status().hubState, "unreachable")

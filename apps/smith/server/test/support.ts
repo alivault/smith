@@ -1,9 +1,3 @@
-/**
- * Test support: a scripted model and a Harness on a temporary SQLite file.
- *
- * The script receives the request's messages and returns the next answer:
- * text, or tool calls. Extension tests use it to run real durable turns.
- */
 import { rmSync } from "node:fs"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -115,7 +109,6 @@ export function scriptedModels(script: Script) {
   return models
 }
 
-/** The text of the newest tool result message, for scripts. */
 export function lastToolResult(messages: readonly Message[]) {
   const last = messages.at(-1)
   if (!last || last.role !== "toolResult") return undefined
@@ -125,7 +118,6 @@ export function lastToolResult(messages: readonly Message[]) {
 }
 
 const tempDirs: string[] = []
-// The tests remove their temp directories when they end.
 process.on("exit", () => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true })
 })
@@ -136,11 +128,6 @@ export async function tempDir(prefix = "smith-ext-test-") {
   return dir
 }
 
-/**
- * A test clock for the Harness: real time plus an offset that `advance`
- * moves. Its timers fire at least every 25 ms, so a Harness sees the clock
- * jump soon (callers check the clock again when a timer fires).
- */
 export class TestClock {
   offset = 0
   now = () => Date.now() + this.offset
@@ -154,7 +141,6 @@ export class TestClock {
   }
 }
 
-/** Open a Harness with `extensions` on `database`; reopen it with the same arguments. */
 export async function openHarness(
   database: string,
   extensions: Extension[],
@@ -181,7 +167,6 @@ export async function openHarness(
 
 export { ctx }
 
-/** The host capabilities of the timers plugin, for tests with a bridge. */
 export function timeHostForTest(host: HostBridge): TimeHost {
   return {
     notify: async (conversationId, text, requestId, context) => {

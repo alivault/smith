@@ -29,7 +29,6 @@ async function listen(server: Server) {
 const DARK_PAGE =
   '<!doctype html><HTML><HEAD lang="en"><style>html{background:#111}</style></HEAD><body>Hi</body></HTML>'
 
-/** A dev server with pages in different forms. */
 async function devServer() {
   const server = createServer((request, response) => {
     const html = { "content-type": "text/html; charset=utf-8" }
@@ -71,7 +70,6 @@ async function devServer() {
         response.end(DARK_PAGE)
         return
       case "/stream": {
-        // The head comes in two chunks; the rest comes later.
         response.writeHead(200, html)
         response.write("<!doctype html><he")
         setTimeout(() => {
@@ -127,12 +125,10 @@ void test("injectPreviewScript puts the script after the head tag", () => {
     injectPreviewScript(Buffer.from('<HEAD lang="en">x')).toString(),
     `<HEAD lang="en">${TAG}x`
   )
-  // Not <header>.
   assert.equal(
     injectPreviewScript(Buffer.from("<html lang=en><header>")).toString(),
     `<html lang=en>${TAG}<header>`
   )
-  // After the doctype, so the page does not go into quirks mode.
   assert.equal(
     injectPreviewScript(Buffer.from("<!doctype html><p>")).toString(),
     `<!doctype html>${TAG}<p>`
@@ -141,7 +137,6 @@ void test("injectPreviewScript puts the script after the head tag", () => {
     injectPreviewScript(Buffer.from("<p>x")).toString(),
     `${TAG}<p>x`
   )
-  // The bytes of other characters stay as they are.
   const latin = Buffer.from([0x3c, 0x70, 0x3e, 0xe9])
   assert.deepEqual(
     injectPreviewScript(latin),
@@ -159,7 +154,6 @@ void test("allowPreviewScript adds the script hash to the policy", () => {
     `default-src 'self'; script-src 'nonce-a' ${HASH}`
   )
   assert.equal(allowPreviewScript("script-src 'none'"), `script-src ${HASH}`)
-  // 'unsafe-inline' already allows it; a hash would turn it off.
   assert.equal(
     allowPreviewScript("script-src 'self' 'unsafe-inline'"),
     "script-src 'self' 'unsafe-inline'"
@@ -233,7 +227,6 @@ void test("the preview sends other replies as they are", async () => {
     const head = await fetch(`${origin}/plain`, { method: "HEAD" })
     assert.equal(head.status, 200)
 
-    // A fetch of an HTML fragment is not a page.
     const fragment = await fetch(`${origin}/plain`, {
       headers: { "sec-fetch-dest": "empty" },
     })
@@ -243,7 +236,6 @@ void test("the preview sends other replies as they are", async () => {
     })
     assert.match(await frame.text(), /data-smith-preview/)
 
-    // Hot reload sockets still go through.
     const message = await new Promise<string>((resolve, reject) => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/hmr`)
       socket.once("message", (data) => {
@@ -257,7 +249,6 @@ void test("the preview sends other replies as they are", async () => {
 })
 
 void test("the background script parses", () => {
-  // Compiles the script without running it.
   assert.doesNotThrow(() => new Script(PREVIEW_BACKGROUND_SCRIPT))
 })
 
@@ -271,7 +262,6 @@ void test("the CSP hash is the hash of the current script", () => {
   assert.match(PREVIEW_BACKGROUND_SCRIPT, /smith-preview-command/)
 })
 
-/** Run the script in a fake frame. */
 function runInFakeFrame(options: { navigation?: boolean } = {}) {
   type Listener = (event: Record<string, unknown>) => void
   const listeners = new Map<string, Listener[]>()
@@ -345,7 +335,6 @@ void test("the script reports the location and takes commands", () => {
   assert.deepEqual(locations(), ["load http://127.0.0.1:4000/"])
   frame.history.pushState(null, "", "/settings")
   frame.history.replaceState(null, "", "/settings?tab=a")
-  // The same address again: no message.
   frame.history.replaceState(null, "", "/settings?tab=a")
   frame.location.href = "http://127.0.0.1:4000/#top"
   frame.fire("hashchange")
@@ -365,11 +354,8 @@ void test("the script reports the location and takes commands", () => {
       source,
       data: { type: "smith-preview-command", action, href },
     })
-  // Without the Navigation API, the page loads the address in place.
   command("back", "http://127.0.0.1:4000/settings")
   command("forward", "/about")
-  // Not from the parent, another origin, no address, the page's own
-  // address, or another action: nothing.
   command("back", "http://127.0.0.1:4000/x", {})
   command("back", "http://evil.example/")
   command("back", undefined)
@@ -394,7 +380,6 @@ void test("the script uses the Navigation API when there is one", () => {
       },
     })
   command("back")
-  // Nothing to go forward to.
   command("forward")
   assert.deepEqual(frame.calls, ["navigation.back"])
 })

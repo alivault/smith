@@ -51,7 +51,6 @@ function SheetContent({
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
-  /** Keep the sheet in the page, hidden, while it is closed. */
   keepMounted?: boolean
 }) {
   return (

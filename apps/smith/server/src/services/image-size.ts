@@ -1,6 +1,3 @@
-/** The width and height of an image, from the first bytes of its data. */
-
-/** The start of a JPEG: its size comes after the metadata of the camera. */
 const JPEG_HEAD_CHARS = 256 * 1024
 
 export function imageSize(
@@ -38,12 +35,10 @@ export function imageSize(
   while (at + 9 < jpeg.length) {
     if (jpeg[at] !== 0xff) return undefined
     const marker = jpeg[at + 1]!
-    // Fill bytes before a marker.
     if (marker === 0xff) {
       at += 1
       continue
     }
-    // SOF0 to SOF15, but not DHT, JPG and DAC, which are between them.
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&

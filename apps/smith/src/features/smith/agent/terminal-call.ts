@@ -1,33 +1,16 @@
 import type { ConversationItem, ToolBlock } from "@/lib/smith"
 
-/**
- * A call of the `terminal` tool, read from its arguments and details.
- *
- * The server puts the job's name in the details (`name`, and `agentId` for a
- * job of another agent). A wait sets them when it starts, with `pattern`,
- * `timeoutMs`, and `waitStartedAt`, and adds `result` when it ends. Older
- * calls have only `id` and `result` (wait) or no details: the client then
- * looks the name up in the jobs it knows, or shows the ID.
- */
 export type TerminalCall = {
   action: string
-  /** The job ID, or a user terminal ID (`u-…`). */
   id?: string
-  /** The job's name from the details. */
   name?: string
-  /** The agent that started the job, when it is another agent. */
   agentId?: string
-  /** wait: the text or expression that ends the wait. */
   pattern?: string
-  /** wait: how long it waits at most, in milliseconds. */
   timeoutMs: number
-  /** wait: when the wait started, in epoch milliseconds. */
   waitStartedAt?: number
-  /** wait: how it ended (`match`, `waiting`, `exit`, `ended`, `timeout`, `aborted`). */
   result?: string
 }
 
-/** The longest wait of the terminal tool, as the server clamps it. */
 const MAX_WAIT_MS = 300_000
 const DEFAULT_WAIT_MS = 60_000
 
@@ -80,11 +63,6 @@ export function terminalCall(
   }
 }
 
-/**
- * The name to show for the job of a call: the name in the details, then the
- * name that `lookup` knows for the ID, then the ID. A user terminal without
- * a name is "your terminal".
- */
 export function terminalJobLabel(
   call: Pick<TerminalCall, "id" | "name">,
   lookup?: (id: string) => string | undefined
@@ -96,7 +74,6 @@ export function terminalJobLabel(
   return call.id
 }
 
-/** How a finished wait ended, in a few words. */
 export function terminalWaitOutcome(
   result: string | undefined,
   output = ""
@@ -114,7 +91,6 @@ export function terminalWaitOutcome(
     case "aborted":
       return "stopped"
   }
-  // An old call without a result in its details: read its text.
   if (/^(Matched new output|Found in earlier output)/.test(output))
     return "matched"
   if (output.startsWith("The job waits for input")) return "input wanted"
@@ -124,7 +100,6 @@ export function terminalWaitOutcome(
   return undefined
 }
 
-/** The time a wait has left, as "1m 28s left". */
 export function formatTimeLeft(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
   const minutes = Math.floor(seconds / 60)
@@ -132,7 +107,6 @@ export function formatTimeLeft(ms: number) {
   return minutes > 0 ? `${minutes}m ${rest}s left` : `${rest}s left`
 }
 
-/** When the wait ends at the latest, or undefined without a start. */
 export function terminalWaitDeadline(
   call: Pick<TerminalCall, "timeoutMs" | "waitStartedAt">,
   startedAt: number | undefined
@@ -141,7 +115,6 @@ export function terminalWaitDeadline(
   return start === undefined ? undefined : start + call.timeoutMs
 }
 
-/** The title of a terminal call's header, in place of the tool name. */
 export function terminalLabel(
   block: Pick<ToolBlock, "args" | "details" | "running">
 ) {
@@ -149,10 +122,6 @@ export function terminalLabel(
   return block.running ? "Waiting for" : "Waited for"
 }
 
-/**
- * The one-line summary of a terminal call, as plain text. A wait's summary
- * follows its title (`terminalLabel`): "engine builder until ready · matched".
- */
 export function terminalSummary(
   block: Pick<ToolBlock, "args" | "details" | "running" | "output">,
   lookup?: (id: string) => string | undefined
@@ -172,7 +141,6 @@ export function terminalSummary(
     .join(" · ")
 }
 
-/** A running wait of the terminal tool: the agent waits on this job. */
 export type RunningTerminalWait = {
   callId: string
   jobId: string
@@ -181,10 +149,6 @@ export type RunningTerminalWait = {
   pattern?: string
 }
 
-/**
- * The running waits of the terminal tool in a conversation. They are in the
- * newest turn: the scan stops at the user's last sent prompt.
- */
 export function runningTerminalWaits(
   items: ReadonlyArray<ConversationItem>
 ): Array<RunningTerminalWait> {

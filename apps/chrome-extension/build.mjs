@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Build the extension into `dist/`: the scripts (esbuild), the pages, the
- * manifest (with the version of package.json), and the icons. Load `dist`
- * in chrome://extensions with "Load unpacked".
- */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"

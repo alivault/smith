@@ -32,18 +32,9 @@ export type AppCommand = {
   description: string
   group: string
   shortcut?: string
-  /** The current value of a setting, for example "On" or "Off". */
   valueLabel?: string
-  /**
-   * The state of an on/off setting. The row shows a switch, and choosing it
-   * flips the switch and keeps the palette open.
-   */
   toggled?: boolean
   keywords?: Array<string>
-  /**
-   * Not in "Recent": the first row there runs with Enter, so a command that
-   * acts at once and is hard to undo must not be it.
-   */
   notInRecent?: boolean
   onSelect: () => void | Promise<void>
 }
@@ -53,7 +44,6 @@ type AppShellCommandPaletteProps = {
   onOpenChange: (open: boolean) => void
   commands: Array<AppCommand>
   onCommandError?: (error: unknown) => void
-  /** A command changed a setting: read the commands again. */
   onCommandsStale?: () => void
 }
 
@@ -77,7 +67,6 @@ function AppShellCommandPalette({
   onCommandsStale,
 }: AppShellCommandPaletteProps) {
   const [query, setQuery] = React.useState("")
-  // Read when the palette opens, so a switch does not move when it flips.
   const [recentIds, setRecentIds] = React.useState(readRecentCommands)
   const isMobile = useIsMobile()
   const groups = new Map<string, Array<AppCommand>>()
@@ -98,8 +87,6 @@ function AppShellCommandPalette({
     (command) => command
   )
 
-  // Clear the search when the palette opens, not when it closes: the list
-  // must not change while the palette fades out.
   const [wasOpen, setWasOpen] = React.useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
@@ -110,8 +97,6 @@ function AppShellCommandPalette({
   const handleSelect = (command: AppCommand) => {
     if (!command.notInRecent) rememberCommand(command.id)
     if (command.toggled !== undefined) {
-      // Keep the palette open and read the commands again, so the switch
-      // and the next choice use the new value.
       void Promise.resolve(command.onSelect())
         .then(() => requestAnimationFrame(() => onCommandsStale?.()))
         .catch((error: unknown) => {
@@ -151,7 +136,6 @@ function AppShellCommandPalette({
                 </div>
                 {command.toggled !== undefined ? (
                   <span
-                    // The command item hides its check mark next to a shortcut slot.
                     data-slot="command-shortcut"
                     className="flex shrink-0 items-center self-center pl-2"
                   >
@@ -262,8 +246,6 @@ export function AppShellCommandPaletteController({
     <AppShellCommandPalette
       open={open}
       onOpenChange={setOpenState}
-      // Keep the commands while the palette fades out, so it does not flash
-      // "No commands found".
       commands={openedCommands}
       onCommandsStale={() => {
         if (openRef.current) setOpenedCommands(readCommands())

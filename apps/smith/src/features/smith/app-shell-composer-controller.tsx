@@ -158,11 +158,6 @@ function localBranchTrackText(branch: GitLocalBranch) {
   return "synced"
 }
 
-/**
- * The projects of a machine in the project picker of a new agent, the one
- * that you used last first. This is also the place that takes a project out
- * of the sidebar.
- */
 function ProjectPickerItems({
   machineId,
   projects,
@@ -171,7 +166,6 @@ function ProjectPickerItems({
   onSelect,
 }: {
   machineId: string
-  /** The projects, while the sidebar has none for the machine. */
   projects: ReadonlyArray<string>
   selected?: string
   disabled?: boolean
@@ -219,7 +213,6 @@ function ProjectPickerItems({
                   tabIndex={-1}
                   aria-label={`Remove ${formatFolderName(project)} from the sidebar`}
                   className="-my-1 -mr-1 shrink-0 text-muted-foreground opacity-0 group-hover/project:opacity-100 group-data-highlighted/project:opacity-100 [@media(hover:none)]:opacity-100"
-                  // The item below it would choose the project.
                   onMouseUp={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -237,10 +230,6 @@ function ProjectPickerItems({
   )
 }
 
-/**
- * The projects of another machine. A choice opens that machine and starts
- * the agent there; the prompt draft goes with it.
- */
 function OtherMachineProjectGroup({
   machine,
   onSelect,
@@ -297,7 +286,6 @@ export function NewAgentComposerSelectors({
   defaultNewAgentProject: string
   projectOptions: string[]
   onCreateAgent: (cwdOverride?: string) => void
-  /** Start the agent on another machine, with the prompt draft. */
   onMoveDraftToMachine: (machineId: string, project: string) => void
   onOpenAddProjectDialog: () => void
   viewerContextId: string
@@ -604,21 +592,18 @@ export const AppShellComposerController = React.memo(
     displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
     fileInputRef: React.RefObject<HTMLInputElement | null>
     agentStore: SmithStore<AgentState>
-    /** The waiting messages, at the end of the conversation. */
     queueRef?: React.RefObject<ConversationQueueHandle | null>
     store: SmithStore<AppShellComposerSnapshot>
     topContent?: React.ReactNode
   }) {
     const machineId = useMachineId()
     const snapshot = useAppShellComposerSnapshot(store)
-    // An offline machine is read-only until it is back.
     const machineReadOnly = useMachineReadOnly()
     const centerMessages = useSelector(
       displaySettingsStore,
       (settings) => settings.centerMessages
     )
     const snapshotRef = useLatestRef(snapshot)
-    // An archived agent takes no prompts: the server refuses them.
     const archived = useSelector(
       agentStore,
       (agentState) => Boolean(agentState.archived) && !agentState.draft
@@ -769,7 +754,6 @@ export const AppShellComposerController = React.memo(
   }
 )
 
-/** Above the composer of an archived agent, which takes no prompts. */
 function ArchivedAgentNotice({ onRestore }: { onRestore: () => void }) {
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-xl border bg-muted/40 py-1 pr-1 pl-3 text-xs text-muted-foreground">

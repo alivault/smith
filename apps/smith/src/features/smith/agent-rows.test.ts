@@ -84,7 +84,6 @@ describe("buildAgentTree", () => {
       agent("a", 1, { waiting: "subagents" }),
       agent("b", 1, { parent: "a", waiting: "subagents" }),
       agent("c", 1, { parent: "b", streaming: true }),
-      // A question is not work, although its turn runs.
       agent("d", 1, { waiting: "subagents" }),
       agent("e", 1, { parent: "d", streaming: true, needsInput: true }),
     ]
@@ -237,7 +236,6 @@ describe("a drop in Pinned", () => {
   })
 
   test("gives new pins a place, and keeps the pins that do not show", () => {
-    // "a" is new (on top), and "off" is of a machine that is not there.
     const stored = ["mac\nb", "gone\noff", "hub\nc"]
     expect(pinDrop(pinned, stored, row("hub", "c"), 1).order).toEqual([
       "hub\na",

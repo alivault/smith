@@ -1,13 +1,3 @@
-/**
- * The devices of the user's tailnet, from `tailscale status --json`, for
- * `GET /api/tailscale/devices`. The iOS app and the web Add Machine dialog
- * list them. For each online device (and this machine), the server asks
- * `https://<dnsName>/api/system/health` whether Smith runs there behind
- * Tailscale Serve.
- *
- * `tailscale status --json` does not tell the Serve ports of a peer, so the
- * check uses only port 443.
- */
 import { runTailscaleCli, type TailscaleRunner } from "./tailscale-serve.ts"
 
 export type TailscaleSmith = { url: string; version?: string }
@@ -17,7 +7,6 @@ export type TailscaleSelf = {
   dnsName: string
   os: string
   ips: string[]
-  /** Smith on this machine over Tailscale Serve, if it answers. */
   smith: TailscaleSmith | null
 }
 
@@ -27,7 +16,6 @@ export type TailscaleDevice = {
   dnsName: string
   os: string
   online: boolean
-  /** ISO time. Absent when the device is online or Tailscale does not know. */
   lastSeen?: string
   ips: string[]
   smith: TailscaleSmith | null
@@ -41,7 +29,6 @@ export type TailscaleDevicesResponse = {
   devices: TailscaleDevice[]
 }
 
-/** Asks one Smith URL for its health; null when it is not Smith. */
 export type SmithProber = (url: string) => Promise<TailscaleSmith | null>
 
 const STATUS_TIMEOUT_MS = 5_000
@@ -81,7 +68,6 @@ function nodeIps(node: StatusNode) {
     : []
 }
 
-/** An ISO time, or undefined for a missing or zero time (`0001-01-01`). */
 function isoTime(value: unknown) {
   const raw = text(value)
   if (!raw || raw.startsWith("0001-")) return undefined
@@ -89,7 +75,6 @@ function isoTime(value: unknown) {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined
 }
 
-/** Why Tailscale cannot list devices, from its backend state. */
 function backendReason(state: string) {
   switch (state) {
     case "Running":
@@ -105,7 +90,6 @@ function backendReason(state: string) {
   }
 }
 
-/** Why the tailscale command failed, in words for the user. */
 export function commandReason(error: unknown) {
   const failure = error as NodeJS.ErrnoException
   if (failure.code === "ENOENT") return "Tailscale is not installed"
@@ -116,10 +100,6 @@ export function commandReason(error: unknown) {
   return message.split("\n")[0]?.trim() || "Tailscale did not answer"
 }
 
-/**
- * Parses `tailscale status --json` into the response, with `smith: null`
- * everywhere. The Smith check comes later.
- */
 export function parseTailscaleStatus(output: string): TailscaleDevicesResponse {
   let status: Status
   try {
@@ -136,7 +116,6 @@ export function parseTailscaleStatus(output: string): TailscaleDevicesResponse {
   if (reason) return { ok: true, available: false, reason, devices: [] }
   const self = status.Self
   const devices = Object.values(status.Peer ?? {})
-    // Mullvad exit nodes are not devices of the user.
     .filter((node) => !text(node.DNSName).endsWith(".mullvad.ts.net."))
     .map((node): TailscaleDevice => {
       const online = node.Online === true
@@ -168,7 +147,6 @@ export function parseTailscaleStatus(output: string): TailscaleDevicesResponse {
   }
 }
 
-/** Smith first, then online, then by name. */
 export function sortDevices(devices: TailscaleDevice[]) {
   return [...devices].sort(
     (a, b) =>
@@ -179,7 +157,6 @@ export function sortDevices(devices: TailscaleDevice[]) {
   )
 }
 
-/** Asks `<url>/api/system/health` with a short timeout. */
 export const fetchSmithHealth: SmithProber = async (url) => {
   try {
     const response = await fetch(`${url}/api/system/health`, {
@@ -199,7 +176,6 @@ export const fetchSmithHealth: SmithProber = async (url) => {
   }
 }
 
-/** Runs the tasks with at most `limit` at a time. */
 async function pool(tasks: Array<() => Promise<void>>, limit: number) {
   let next = 0
   const worker = async () => {
@@ -210,7 +186,6 @@ async function pool(tasks: Array<() => Promise<void>>, limit: number) {
   )
 }
 
-/** Adds the Smith check to a parsed response, and sorts the devices. */
 export async function probeSmith(
   response: TailscaleDevicesResponse,
   probe: SmithProber,
@@ -236,10 +211,6 @@ export async function probeSmith(
   }
 }
 
-/**
- * The devices, cached for 30 seconds. Requests at the same time share one
- * run of `tailscale status` and of the Smith checks.
- */
 export class TailscaleDevices {
   readonly #run: TailscaleRunner
   readonly #probe: SmithProber
@@ -265,7 +236,6 @@ export class TailscaleDevices {
       return this.#cached.result
     const result = this.#load()
     this.#cached = { at: now, result }
-    // The cache time starts when the answer is ready.
     void result.then(() => {
       if (this.#cached?.result === result) this.#cached.at = this.#now()
     })

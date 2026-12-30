@@ -1,13 +1,3 @@
-/**
- * The `web-access` extension: pi-web-access's web tools as durable tools.
- * `web_search`, and `fetch_content`, which also reads stored content (what
- * pi-web-access's `get_search_content` does). Smith leaves out `source_check`:
- * web_search and fetch_content do the same work.
- *
- * pi-web-access keeps its tool behavior in a host-neutral core, which its own
- * MCP server also uses. Smith drives the same core and its MCP tool schemas.
- * Configuration is pi-web-access's own `~/.pi/web-search.json`.
- */
 import type { TSchema } from "typebox"
 import {
   defineExtension,
@@ -35,7 +25,6 @@ function core() {
   return sharedCore
 }
 
-/** Say `fetch_content` with `responseId` where pi-web-access says `get_search_content`. */
 function retext(text: string) {
   return text
     .replace(
@@ -61,14 +50,11 @@ function webTool(
     description: overrides.description ?? retext(definition.description),
     parameters:
       overrides.parameters ?? (definition.inputSchema as unknown as TSchema),
-    // Searches and fetches have no side effects worth guarding; a rerun after a
-    // crash only repeats the request.
     replay: "safe",
     async execute(args, _api, context) {
       const signal = context.abortSignal ?? new AbortController().signal
       const result = await run(args as Record<string, unknown>, signal)
       return {
-        // The core names get_search_content; here fetch_content does its work.
         output: result.content.map((part) =>
           part.type === "text"
             ? {
@@ -87,14 +73,6 @@ function webTool(
   }
 }
 
-/**
- * The search providers that `provider` may name: the allowed ones of
- * `~/.pi/web-search.json` (`webSearch.allowedProviders`), else all. Kimi
- * signs in only through Pi, so it is left out, as in pi-web-access's MCP
- * server. Which providers have credentials is known only when a search runs
- * (some checks read browser cookies), so a provider without them returns an
- * error then.
- */
 export function searchProviders(): string[] {
   let allowed: readonly string[]
   try {
@@ -105,11 +83,6 @@ export function searchProviders(): string[] {
   return allowed.filter((provider) => provider !== "kimi")
 }
 
-/**
- * An object schema whose properties are all optional, as plain JSON Schema.
- * pi-web-access's properties carry TypeBox's `~optional` marker as a plain
- * key, which pi-ai would send to the model with each property.
- */
 function optionalObject(
   properties: Record<string, TSchema>,
   options: { additionalProperties?: boolean } = {}
@@ -125,7 +98,6 @@ function optionalObject(
   return { type: "object", properties: plain, ...options } as TSchema
 }
 
-/** Shorter descriptions of `web_search` parameters. */
 const SEARCH_DESCRIPTIONS: Record<string, string> = {
   query: "One query",
   queries: "Several queries, searched in parallel",
@@ -136,12 +108,6 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   proxy: "Proxy URL for this call; empty: direct",
 }
 
-/**
- * `web_search` with a compact `provider`: one enum, not pi-web-access's
- * union of a single provider and a list of providers, which lists each
- * provider twice. A list of providers is rarely needed; `all` searches
- * every provider that has credentials.
- */
 function searchTool(search: Definition) {
   const schema = search.inputSchema as unknown as Schema & {
     additionalProperties?: boolean
@@ -170,7 +136,6 @@ function searchTool(search: Definition) {
   )
 }
 
-/** Shorter descriptions of `fetch_content` parameters. */
 const FETCH_DESCRIPTIONS: Record<string, string> = {
   urls: "Several URLs, fetched in parallel",
   mode: "readable (default): markdown; raw: the exact body",
@@ -185,11 +150,6 @@ const FETCH_DESCRIPTIONS: Record<string, string> = {
   findMode: "exact, case-insensitive (default), or fuzzy",
 }
 
-/**
- * `fetch_content` that also reads stored content: with `responseId` it does
- * what pi-web-access's `get_search_content` does, so the model has one tool
- * for both.
- */
 function fetchTool(fetch: Definition, get: Definition | undefined) {
   if (!get)
     return webTool(fetch, (args, signal) =>
@@ -221,7 +181,6 @@ function fetchTool(fetch: Definition, get: Definition | undefined) {
     {
       description:
         "Fetch URLs (web pages, GitHub repositories, PDFs) and return bounded content. The full content is stored under a responseId: read more of it (offset, limit) or find passages (findText). This also reads web_search results.",
-      // Every property is optional: a call gives url, urls, or responseId.
       parameters: optionalObject(properties),
     }
   )

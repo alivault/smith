@@ -1,35 +1,15 @@
-/**
- * Running bash tool calls, and a watchdog that finds the ones that hang.
- *
- * The bash tool (see `coding-tools.ts`) registers each call here with its
- * command, its start time, and the time of its last output. Each call runs
- * with `SMITH_TOOL_CALL=<marker>` in its environment, so the watchdog can find
- * its processes (Linux: `/proc/<pid>/environ`) and read their CPU time and
- * I/O.
- *
- * A call of a subagent that runs longer than `STALL_MS` with no new
- * output, and whose processes use almost no CPU or I/O in the last check
- * interval, is reported one time to the parent agent. It probably waits
- * for input (an editor or a prompt) or for something that does not come.
- */
 import { readdir, readFile } from "node:fs/promises"
 
 import type { HostBridge } from "../extensions/host.ts"
 
-/** Time with no output before a call can count as stalled. */
 export const STALL_MS = 10 * 60_000
-/** How often the watchdog looks at the running calls. */
 export const CHECK_MS = 60_000
-/** Less CPU time (ms) than this in one check interval is "almost no CPU". */
 const IDLE_CPU_MS = 500
-/** Less I/O (bytes) than this in one check interval is "almost no I/O". */
 const IDLE_IO_BYTES = 256 * 1024
-/** Clock ticks per second of `/proc/<pid>/stat` (USER_HZ, 100 on Linux). */
 const USER_HZ = 100
 
 export type ProcessSample = {
   at: number
-  /** CPU time (ms) and I/O bytes of each process, by PID. */
   processes: Map<number, { cpuMs: number; io: number; command: string }>
 }
 
@@ -50,7 +30,6 @@ function key(agentId: string, callId: string) {
   return `${agentId}\u0000${callId}`
 }
 
-/** Start to track a bash call. Returns the call; give it to `endBashCall`. */
 export function startBashCall(input: {
   agentId: string
   callId: string
@@ -75,17 +54,14 @@ export function endBashCall(call: BashCall) {
   if (calls.get(id) === call) calls.delete(id)
 }
 
-/** The running bash call of an agent with this call ID. */
 export function bashCall(agentId: string, callId: string) {
   return calls.get(key(agentId, callId))
 }
 
-/** All running bash calls. */
 export function bashCalls(): BashCall[] {
   return [...calls.values()]
 }
 
-/** A duration such as `45s`, `12 min`, or `1 h 51 min`. */
 export function formatDuration(ms: number) {
   const seconds = Math.max(0, Math.round(ms / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -96,7 +72,6 @@ export function formatDuration(ms: number) {
   return rest ? `${hours} h ${rest} min` : `${hours} h`
 }
 
-/** The first line of a command, shortened for a status line. */
 export function commandLine(command: string, max = 200) {
   const lines = command.trim().split("\n")
   const first = lines[0] ?? ""
@@ -109,9 +84,6 @@ async function readProcess(pid: number) {
     const stat = await readFile(`/proc/${pid}/stat`, "utf8")
     const close = stat.lastIndexOf(")")
     const command = stat.slice(stat.indexOf("(") + 1, close)
-    // Fields after the command, from field 3 (state): utime is field 14,
-    // stime 15, cutime 16, cstime 17. cutime and cstime count children that
-    // ended, so short-lived subprocesses count as activity.
     const fields = stat
       .slice(close + 2)
       .split(" ")
@@ -126,19 +98,13 @@ async function readProcess(pid: number) {
       const text = await readFile(`/proc/${pid}/io`, "utf8")
       for (const match of text.matchAll(/^(?:rchar|wchar): (\d+)$/gm))
         io += Number(match[1])
-    } catch {
-      // Not readable: count no I/O.
-    }
+    } catch {}
     return { cpuMs: (ticks * 1000) / USER_HZ, io, command }
   } catch {
     return undefined
   }
 }
 
-/**
- * The processes of each marker, with their CPU time and I/O. Linux only;
- * undefined on other platforms.
- */
 export async function sampleProcesses(
   markers: string[]
 ): Promise<Map<string, ProcessSample> | undefined> {
@@ -179,10 +145,6 @@ export async function sampleProcesses(
   return result
 }
 
-/**
- * Whether the processes were almost idle from `before` to `after`. A process
- * that is new in `after` counts as activity.
- */
 export function almostIdle(before: ProcessSample, after: ProcessSample) {
   let cpu = 0
   let io = 0
@@ -195,7 +157,6 @@ export function almostIdle(before: ProcessSample, after: ProcessSample) {
   return cpu < IDLE_CPU_MS && io < IDLE_IO_BYTES
 }
 
-/** The message to the parent about a call that seems to hang. */
 export function stallMessage(input: {
   agentId: string
   title?: string
@@ -218,10 +179,6 @@ export function stallMessage(input: {
   ].join("\n")
 }
 
-/**
- * Look at the running calls one time: report the calls of subagents
- * that seem to hang. Returns the reported calls.
- */
 export async function checkBashCalls(
   host: HostBridge,
   options: {
@@ -238,7 +195,6 @@ export async function checkBashCalls(
   const candidates = bashCalls().filter((call) => {
     if (call.reported || !services.agents.has(call.agentId)) return false
     if (!services.agents.meta(call.agentId).parent) return false
-    // Start to sample one interval early, so a sample is there to compare.
     return now - call.lastOutputAt >= stallMs - CHECK_MS
   })
   if (candidates.length === 0) return []
@@ -285,7 +241,6 @@ export async function checkBashCalls(
 
 let watchdog: NodeJS.Timeout | undefined
 
-/** Check the running calls every `CHECK_MS` while there are any. */
 export function ensureWatchdog(host: HostBridge) {
   if (watchdog) return
   let checking = false

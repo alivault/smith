@@ -59,9 +59,6 @@ export function gitStatusQueryOptions({
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,
-    // The server stops watching a repository that no client asked about for
-    // ten minutes. Asking each minute keeps the live updates on while the
-    // status shows.
     refetchInterval: GIT_STATUS_KEEP_WATCHING_MS,
   }
 }
@@ -144,13 +141,10 @@ export function gitCommitsSearchQueryOptions({
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,
-    // A bad query (for example a path outside the repository) does not get
-    // better on a retry.
     retry: false,
   }
 }
 
-/** All that the branch changes since it left its base. */
 export function gitBranchFilesQueryOptions({
   machineId,
   viewerContextId,
@@ -180,7 +174,6 @@ type GitFileQuery = {
   cwd: string
   path: string
   previousPath?: string
-  /** The commit to compare with; HEAD when not given. */
   base?: string
 }
 
@@ -536,10 +529,6 @@ export function gitCommitsSummaryText(
   return `${count.toLocaleString()} ${count === 1 ? "commit" : "commits"}`
 }
 
-/**
- * The refs to show at a commit: a remote branch only when the local branch
- * of that name is not at the same commit.
- */
 export function gitCommitRefsToShow(refs: ReadonlyArray<GitCommitRef>) {
   const local = new Set(
     refs
@@ -554,7 +543,6 @@ export function gitCommitRefsToShow(refs: ReadonlyArray<GitCommitRef>) {
 }
 
 const GIT_COMMIT_FIELD_SEPARATOR = "\u001f"
-// Newer servers end the row with the author email in angle brackets.
 const GIT_COMMIT_EMAIL_FIELD = /^<([^<>\s]*)>$/
 
 export function parseGitCommitGraphLine(line: string) {
@@ -592,8 +580,6 @@ export function parseGitCommitGraphLine(line: string) {
     const hasFullDate = /^\d{4}-\d{2}-\d{2}T/.test(maybeFullDate)
     const fullDate = hasFullDate ? maybeFullDate : ""
     const fields = hasFullDate ? rest : [maybeFullDate, ...rest]
-    // The email is a last field after the subject. Rows of older servers
-    // have no email; a stats field never has angle brackets.
     const emailMatch =
       fields.length > 1
         ? GIT_COMMIT_EMAIL_FIELD.exec(fields[fields.length - 1] ?? "")
@@ -702,9 +688,7 @@ export async function copyRightSidebarTextToClipboard(text: string) {
     try {
       await navigator.clipboard.writeText(text)
       return
-    } catch {
-      // Fall through to the textarea fallback below.
-    }
+    } catch {}
   }
 
   const textarea = document.createElement("textarea")

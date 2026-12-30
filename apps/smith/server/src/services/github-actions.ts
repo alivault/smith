@@ -1,9 +1,3 @@
-/**
- * GitHub Actions workflow runs of a project, through `gh`: the list, one
- * run with its jobs and steps, the failed log of a job, and run again or
- * cancel. The runner and the error texts are those of `github.ts`; the log
- * is cut like the log of a pull request check (`github-prs.ts`).
- */
 import { badRequest } from "../http.ts"
 import { gh, ghJson } from "./github.ts"
 import { logTail, type GhCheckLog } from "./github-prs.ts"
@@ -13,18 +7,11 @@ const MAX_LIST_LIMIT = 100
 const LOG_OUTPUT_LIMIT = 64 * 1024 * 1024
 const LOG_TIMEOUT_MS = 60_000
 
-// ---------------------------------------------------------------------------
-// Types
-
 export type GhRun = {
   databaseId: number
-  /** The name of the workflow run. */
   name: string
-  /** The commit or pull request title. */
   displayTitle: string
-  /** queued, in_progress, completed, waiting, requested, or pending. */
   status: string
-  /** success, failure, cancelled, skipped, timed_out, ...; empty while it runs. */
   conclusion: string
   event: string
   headBranch: string
@@ -60,10 +47,6 @@ export type GhRunDetail = GhRun & {
   jobs: Array<GhRunJob>
 }
 
-// ---------------------------------------------------------------------------
-// Input checks
-
-/** The ID of a run or a job: digits only, so it cannot be a flag. */
 export function runId(value: unknown, name = "run ID") {
   const text =
     typeof value === "string"
@@ -75,7 +58,6 @@ export function runId(value: unknown, name = "run ID") {
   return text
 }
 
-/** A branch name for `--branch`. It cannot start with a dash. */
 function branchFilter(value: unknown) {
   if (value === undefined || value === null) return ""
   if (typeof value !== "string") throw badRequest("branch must be a text")
@@ -84,9 +66,6 @@ function branchFilter(value: unknown) {
     throw badRequest(`Not a branch name: ${branch}`)
   return branch
 }
-
-// ---------------------------------------------------------------------------
-// List and detail
 
 const RUN_FIELDS =
   "databaseId,name,displayTitle,status,conclusion,event,headBranch,headSha,createdAt,updatedAt,url,workflowName"
@@ -113,7 +92,6 @@ function run(raw: RawRun): GhRun {
   }
 }
 
-/** The runs of the repository, newest first; of one branch when given. */
 export async function listRuns(
   cwd: string,
   options: { branch?: unknown; limit?: number }
@@ -160,7 +138,6 @@ export async function viewRun(cwd: string, id: string): Promise<GhRunDetail> {
   }
 }
 
-/** The end of the failed steps of a job, as for a pull request check. */
 export async function jobLog(
   cwd: string,
   id: string,
@@ -184,10 +161,6 @@ export async function jobLog(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Writes
-
-/** Run all jobs again, or only the failed ones. */
 export async function rerunRun(cwd: string, id: string, failedOnly: boolean) {
   const args = ["run", "rerun", id]
   if (failedOnly) args.push("--failed")

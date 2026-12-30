@@ -1,15 +1,4 @@
-/*
- * The colors of Smith's own themes, except Default (`styles/themes/default.css`).
- * They come from the official palettes; a color moved in lightness only where
- * its text was too faint. `success` is always a clear green, also where the
- * palette has an olive or a teal: it is the dot of what runs.
- * `themes.test.ts` measures the contrast of each theme.
- *
- * `vite.config.ts` puts them as CSS into index.html, so they are there before
- * the first paint. The server reads them for the `theme` tool of the agents.
- */
 export const THEME_PALETTES = {
-  // https://github.com/kepano/flexoki
   flexoki: {
     light: {
       background: "#fffcf0",
@@ -60,7 +49,6 @@ export const THEME_PALETTES = {
       "code-selection": "#403e3c",
     },
   },
-  // Latte, https://catppuccin.com/palette
   catppuccin: {
     light: {
       background: "#eff1f5",
@@ -111,7 +99,6 @@ export const THEME_PALETTES = {
       "code-selection": "#45475a",
     },
   },
-  // Dawn, https://rosepinetheme.com/palette
   "rose-pine": {
     light: {
       background: "#faf4ed",
@@ -162,7 +149,6 @@ export const THEME_PALETTES = {
       "code-selection": "#403d52",
     },
   },
-  // https://github.com/morhetz/gruvbox
   gruvbox: {
     light: {
       background: "#fbf1c7",
@@ -213,7 +199,6 @@ export const THEME_PALETTES = {
       "code-selection": "#504945",
     },
   },
-  // https://github.com/sainnhe/everforest
   everforest: {
     light: {
       background: "#fdf6e3",
@@ -264,7 +249,6 @@ export const THEME_PALETTES = {
       "code-selection": "#4f585e",
     },
   },
-  // Day, https://github.com/folke/tokyonight.nvim
   "tokyo-night": {
     light: {
       background: "#e1e2e7",
@@ -315,7 +299,6 @@ export const THEME_PALETTES = {
       "code-selection": "#33467c",
     },
   },
-  // Wave, https://github.com/rebelot/kanagawa.nvim
   kanagawa: {
     dark: {
       background: "#1f1f28",
@@ -342,7 +325,6 @@ export const THEME_PALETTES = {
       "code-selection": "#2d4f67",
     },
   },
-  // https://github.com/raunofreiberg/vesper
   vesper: {
     dark: {
       background: "#101010",
@@ -369,7 +351,6 @@ export const THEME_PALETTES = {
       "code-selection": "#343434",
     },
   },
-  // https://draculatheme.com/contribute
   dracula: {
     dark: {
       background: "#282a36",
@@ -396,7 +377,6 @@ export const THEME_PALETTES = {
       "code-selection": "#44475a",
     },
   },
-  // https://www.nordtheme.com
   nord: {
     dark: {
       background: "#2e3440",
@@ -423,7 +403,6 @@ export const THEME_PALETTES = {
       "code-selection": "#4c566a",
     },
   },
-  // One Dark, https://github.com/atom/atom/tree/master/packages/one-dark-syntax
   one: {
     dark: {
       background: "#282c34",

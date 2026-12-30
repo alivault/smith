@@ -1,6 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable"
 
-/** Public agent IDs are `s<conversation id>`; see `core/agents.ts`. */
 export function agentIdOf(conversationId: ConversationId) {
   return `s${conversationId}`
 }

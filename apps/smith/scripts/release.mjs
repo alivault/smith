@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Release Smith: check, bump the version, build, commit, tag, and push.
-// The tag push starts .github/workflows/release.yml, which publishes to npm
-// and creates the GitHub release.
-//
-//   pnpm release patch|minor|major|<version> [--no-push]
 import { spawnSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 

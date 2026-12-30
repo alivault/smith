@@ -8,7 +8,6 @@ import { subagentsWebPlugin } from "./subagents"
 import { timersWebPlugin } from "./timers"
 import { todoWebPlugin } from "./todo"
 
-// Git is first: a new layout shows the first tab.
 installSmithWebPlugin(gitWebPlugin)
 installSmithWebPlugin(todoWebPlugin)
 installSmithWebPlugin(scratchpadWebPlugin)

@@ -11,7 +11,6 @@ import { BrowserManager } from "../src/services/browser.ts"
 
 const tempDir = () => mkdtemp(join(tmpdir(), "smith-browser-scheme-"))
 
-/** A page that records its `emulateMedia` calls. */
 class FakePage extends EventEmitter {
   media: Array<{ colorScheme?: string }> = []
   closed = false
@@ -100,7 +99,6 @@ void test("the color scheme is light first, and a change is saved", async () => 
   } finally {
     await browser.shutdown()
   }
-  // A restart keeps it.
   const again = manager(dir, new FakeBrowser())
   try {
     assert.equal(again.colorScheme, "dark")
@@ -131,13 +129,11 @@ void test("a change goes to open pages and to pages opened later", async () => {
   try {
     const { page } = await browser.open(1, [], "https://example.com/", false)
     const first = page as unknown as FakePage
-    // The context has the scheme already: no call.
     assert.deepEqual(first.media, [])
 
     await browser.setColorScheme("dark")
     assert.deepEqual(first.media, [{ colorScheme: "dark" }])
 
-    // A new page in the old context: the context still has light.
     const { page: next } = await browser.open(
       1,
       [],
@@ -148,7 +144,6 @@ void test("a change goes to open pages and to pages opened later", async () => {
       { colorScheme: "dark" },
     ])
 
-    // A closed page gets no call.
     first.closed = true
     await browser.setColorScheme("light")
     assert.deepEqual(first.media, [{ colorScheme: "dark" }])

@@ -1,7 +1,3 @@
-/**
- * Tool renderers of the browser, and of the removed preview and notify tools
- * for earlier transcripts.
- */
 import * as React from "react"
 import { AppWindowIcon, GlobeIcon } from "lucide-react"
 
@@ -19,27 +15,18 @@ import {
 } from "@/features/smith/tool-renderers/registry"
 import { ShowContent } from "@/features/smith/tool-renderers/show"
 
-/** The handoffs that opened the Browser tab, so each opens it one time. */
 const openedHandoffs = new Set<string>()
 
 function openBrowserTab() {
   emitSmithEvent("smith:open-sidebar-tab", { tab: "browser" })
 }
 
-/**
- * A handoff: the agent waits until the user used its browser, for example
- * to log in. The card opens the Browser tab one time when it starts.
- */
 function BrowserCard(props: ToolRendererProps) {
   if (toolArgs(props.block).action === "use_user_tab")
     return <UserTabCard {...props} />
   return <HandoffCard {...props} />
 }
 
-/**
- * The agent asks for a tab of the user's Chrome. The user shares one with
- * the Smith extension (the server then answers the question), or denies.
- */
 function UserTabCard({ block }: ToolRendererProps) {
   const args = toolArgs(block)
   const details = toolDetails<{ questionId: string; status: string }>(block)
@@ -133,7 +120,6 @@ function ImageResult({ block }: ToolRendererProps) {
   const details = toolDetails<{ kind: "image"; title?: string; data: string }>(
     block
   )
-  // The header shows the images of the result, also when the card is closed.
   if (!details.data || (block.images?.length ?? 0) > 0)
     return <pre className="text-xs whitespace-pre-wrap">{block.output}</pre>
   return (
@@ -156,7 +142,6 @@ for (const name of ["preview_screenshot", "browser_screenshot"]) {
   })
 }
 
-// The removed preview tools, in earlier transcripts.
 registerToolRenderer("preview_url", {
   summary: (block) => {
     const args = toolArgs(block)
@@ -216,7 +201,6 @@ registerToolRenderer("browser", {
   showImages: true,
 })
 
-// The old browser tools, in earlier transcripts.
 registerToolRenderer("browser_open", {
   summary: (block) => {
     const url = toolArgs(block).url
@@ -228,7 +212,6 @@ registerToolRenderer("browser_act", {
   summary: (block) => browserActSummary(toolArgs(block)),
 })
 
-// The removed notify tool, in earlier transcripts.
 registerToolRenderer("notify", {
   summary: (block) => {
     const title = toolArgs(block).title

@@ -1,7 +1,4 @@
-/** The hub owns the quiet period: a suspended or closed desktop page can't
- * reliably keep a timer alive. New reports carry the age of the last input. */
 export const QUIET_PERIOD_MS = 10 * 60_000
-/** Legacy clients report only focus and send a heartbeat every 30 seconds. */
 export const PRESENCE_TTL_MS = 75_000
 const MAX_CLIENTS = 200
 
@@ -13,7 +10,6 @@ export type PresenceStatus = {
 export class Presence {
   readonly #now: () => number
   readonly #ttl: number
-  /** Expiry in hub time, exclusive. */
   readonly #clients = new Map<string, number>()
   #lastActiveAt = 0
 
@@ -33,7 +29,6 @@ export class Presence {
     this.#lastActiveAt = Math.max(this.#lastActiveAt, at)
     const until =
       at + (inputAgeMs === undefined ? this.#ttl + 1 : QUIET_PERIOD_MS)
-    // A delayed report must not shorten a newer quiet period.
     if (until <= now || until <= (this.#clients.get(clientId) ?? 0)) return
     this.#clients.delete(clientId)
     this.#clients.set(clientId, until)

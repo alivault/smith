@@ -20,8 +20,6 @@ function TooltipProvider({
   )
 }
 
-// Tooltips ignore the pointer, so they do not block the controls behind
-// them. They close when the pointer leaves the trigger.
 function Tooltip({
   disableHoverablePopup = true,
   ...props
@@ -79,8 +77,6 @@ function TooltipContent({
           )}
           {...props}
         >
-          {/* The text is cut here, because the arrow is outside the box. It is
-              above the arrow, which reaches under the shortcut. */}
           <div className="relative z-10 flex max-h-[min(24rem,calc(100vh-2rem))] min-w-0 items-center gap-1.5 overflow-hidden wrap-anywhere whitespace-pre-wrap">
             {children}
           </div>
@@ -118,17 +114,12 @@ function TooltipText({ title, kbd, rows }: TooltipTextProps) {
   )
 }
 
-/**
- * One tooltip for a row of buttons: it moves from button to button. Give the
- * group to the `TitleTooltip` of each button, and draw one `GroupTooltip`.
- */
 type TooltipGroup = TooltipPrimitive.Handle<TooltipTextProps>
 
 function createTooltipGroup(): TooltipGroup {
   return TooltipPrimitive.createHandle<TooltipTextProps>()
 }
 
-/** The tooltip stays open while the pointer crosses the gap to a neighbor. */
 const GROUP_CLOSE_DELAY_MS = 80
 
 function GroupTooltip({
@@ -144,7 +135,6 @@ function GroupTooltip({
       handle={group}
       disableHoverablePopup
       onOpenChange={(open, details) => {
-        // The menu or the popover of the button shows already.
         if (open && details.trigger?.ariaExpanded === "true") details.cancel()
       }}
     >
@@ -190,11 +180,8 @@ function TitleTooltip({
   group,
 }: TooltipTextProps & {
   children: React.ReactElement
-  /** The tooltip of the row of buttons that shows this title. */
   group?: TooltipGroup
-  /** Open only when the text of the trigger does not fit, so it is cut off. */
   onlyWhenTruncated?: boolean
-  /** Open only when this returns true for the trigger element. */
   openWhen?: (trigger: HTMLElement) => boolean
 } & Pick<
     React.ComponentProps<typeof TooltipContent>,

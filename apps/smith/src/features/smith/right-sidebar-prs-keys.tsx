@@ -1,9 +1,3 @@
-/**
- * The keyboard of the pull requests in the GitHub tab. The keys work only
- * while the focus is in the tab and not in a text field, and they have no
- * modifier (Shift only for capitals), so they do not clash with the app
- * shortcuts: those use Control (macOS) or Alt (`keyboard-shortcuts.ts`).
- */
 import {
   Dialog,
   DialogContent,
@@ -39,7 +33,6 @@ export const PR_SHORTCUTS: Array<{
   key: string
   label: string
   action: PrKeyAction
-  /** The key in the list; absent for a key that only the list shows. */
   group: "Move" | "Pull request" | "List"
 }> = [
   { key: "j", label: "Next pull request", action: "next", group: "Move" },
@@ -116,11 +109,6 @@ function isTextTarget(target: EventTarget | null) {
   return !["button", "checkbox", "radio", "submit", "reset"].includes(type)
 }
 
-/**
- * The action of a key press in the tab, or null. `container` is the tab:
- * a key in a dialog or a menu (portals, out of the tab in the DOM) does
- * not count, though React sends it up through the tab.
- */
 export function prKeyAction(
   event: React.KeyboardEvent,
   container: HTMLElement | null
@@ -130,7 +118,6 @@ export function prKeyAction(
   if (!container || !(event.target instanceof Node)) return null
   if (!container.contains(event.target)) return null
   if (isTextTarget(event.target)) return null
-  // Enter on a button is a click of it, not "open".
   if (
     event.key === "Enter" &&
     event.target instanceof HTMLElement &&

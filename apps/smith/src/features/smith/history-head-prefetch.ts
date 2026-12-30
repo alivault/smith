@@ -5,19 +5,8 @@ import {
   type HistoryWindow,
 } from "@/features/smith/conversation-history-window"
 
-// "Jump to first message" in a long conversation needs the first page of
-// the history (the head). The page loads in the background before the
-// click: when the conversation is idle, and when the pointer comes to the
-// button. The click then shows the head and scrolls in the same frame.
-
-/**
- * The head items that render in one task. The rows of a whole page take
- * 100 ms on a slow phone, and only the first rows are in view after a jump
- * to the first message.
- */
 export const HEAD_RENDER_CHUNK = 10
 
-/** Load the head when idle only for conversations of at least this many items. */
 export const HEAD_PREFETCH_MIN_ITEMS = 500
 
 export type HeadPrefetchState = HistoryWindow & {
@@ -43,7 +32,6 @@ function agentOf(state: HeadPrefetchState) {
   return { agentId, agentKey: state.agentKey }
 }
 
-/** Whether the head of this conversation should load when the page is idle. */
 export function shouldPrefetchHeadWhenIdle(
   state: HeadPrefetchState,
   minItems = HEAD_PREFETCH_MIN_ITEMS
@@ -55,11 +43,6 @@ export function shouldPrefetchHeadWhenIdle(
   )
 }
 
-/**
- * Keeps the first page of one agent (the one that the view shows). The page
- * does not change: entries only add to the end of a history, and an edit
- * makes a new agent.
- */
 export function createHeadPrefetcher(
   fetchPage: (agentId: string, limit: number) => Promise<HeadPage>
 ) {
@@ -75,7 +58,6 @@ export function createHeadPrefetcher(
   }
 
   return {
-    /** Start the load of the head of `state`'s agent, if it needs one. */
     prefetch(state: HeadPrefetchState) {
       const agent = agentOf(state)
       if (!agent || firstHeadPageRequest(state) === null) return
@@ -96,12 +78,10 @@ export function createHeadPrefetcher(
       }
       entry = next
     },
-    /** The loaded head of `state`'s agent, or undefined. */
     ready(state: HeadPrefetchState): HeadPage | undefined {
       const page = matches(state)?.page
       return page && page.offset === 0 ? page : undefined
     },
-    /** The running load of the head of `state`'s agent, or undefined. */
     pending(state: HeadPrefetchState): Promise<HeadPage | null> | undefined {
       const current = matches(state)
       return current && !current.page && !current.failed
@@ -113,11 +93,6 @@ export function createHeadPrefetcher(
 
 export type HeadPrefetcher = ReturnType<typeof createHeadPrefetcher>
 
-/**
- * The next part of the head from the loaded first page: the items from
- * `after` on, at most `chunk`. `more` tells whether the page has items after
- * them. Undefined when the page does not have the item at `after`.
- */
 export function headChunk(
   page: HeadPage | undefined,
   after: number,

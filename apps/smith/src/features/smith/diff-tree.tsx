@@ -1,7 +1,3 @@
-/**
- * The files of the changes and of a commit diff, as a list of paths or as a
- * tree of folders. The diff of a file opens below its row in both.
- */
 import * as React from "react"
 import { ChevronDownIcon, ChevronRightIcon, ListTreeIcon } from "lucide-react"
 
@@ -20,7 +16,6 @@ const filesView = createStoredChoice(DIFF_FILES_STORAGE_KEY, ["list", "tree"])
 const ROW_PADDING_PX = 12
 const INDENT_PX = 14
 
-/** The space before a row of the tree. */
 export function diffTreeIndent(depth: number) {
   return { paddingLeft: ROW_PADDING_PX + depth * INDENT_PX }
 }
@@ -44,7 +39,6 @@ export function DiffTreeButton() {
   )
 }
 
-/** The folders of the tree that the user closed. `scope` names the list. */
 export function useClosedDiffFolders(scope: string) {
   const [state, setState] = React.useState<{
     scope: string
@@ -59,7 +53,6 @@ export function useClosedDiffFolders(scope: string) {
   }
 }
 
-/** The files of an accordion, with rows for the folders in the tree. */
 export function DiffFileRows<T>({
   files,
   pathOf,
@@ -69,7 +62,6 @@ export function DiffFileRows<T>({
   files: ReadonlyArray<T>
   pathOf: (file: T) => string
   folders: ReturnType<typeof useClosedDiffFolders>
-  /** `depth` is undefined in the list: then the row shows the whole path. */
   children: (
     file: T,
     index: number,
@@ -85,7 +77,6 @@ export function DiffFileRows<T>({
   const toggle = (path: string, all: boolean) => {
     const opens = closed.has(path)
     if (all) {
-      // An Option-click opens or closes all folders.
       setClosed(
         opens
           ? []
@@ -126,7 +117,6 @@ export function DiffFileRows<T>({
   })
 }
 
-/** The path of a file, or its name in the tree, where the folders are above. */
 export function DiffFileName({
   path,
   previousPath,

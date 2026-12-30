@@ -1,4 +1,3 @@
-/** The options page: the hub URL, the pairing code, and the state. */
 import type { ClientStatus } from "./hub-client.ts"
 import { ask, askPage, onStatus } from "./messages.ts"
 import { normalizeHubUrl } from "./protocol.ts"

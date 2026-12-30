@@ -74,7 +74,6 @@ void test("toolAccess and missingToolsText follow the profile and the limits", (
     missingToolsText(toolAccess(findProfile("researcher"), undefined)),
     "No: write, edit; bash is sandboxed (read-only, with network)"
   )
-  // A parent that adds bash gives bash without the sandbox.
   assert.equal(
     missingToolsText(toolAccess(reviewer, { add: ["write", "edit", "bash"] })),
     ""
@@ -131,7 +130,6 @@ void test("spawnRefusal refuses a change goal and a missing sandbox, and names t
   })
   assert.match(noSandbox ?? "", /this machine has none/)
   assert.match(noSandbox ?? "", /add: \["bash"\]/)
-  // With bash added, the sandbox does not matter.
   assert.equal(
     spawnRefusal({
       goal: "Review the diff.",

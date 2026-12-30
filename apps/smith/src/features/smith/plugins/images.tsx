@@ -1,7 +1,3 @@
-/**
- * The web part of the Images plugin: a tab with all images of the agent and
- * its subagents. The view is in `images-view.tsx`, which loads with the tab.
- */
 import { ImagesIcon } from "lucide-react"
 
 import type { SmithWebPlugin } from "@/features/smith/plugins/contract"

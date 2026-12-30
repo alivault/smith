@@ -1,12 +1,3 @@
-/**
- * A fake Linear for tests and local trials: OAuth (authorize, token,
- * revoke) and the GraphQL operations that Smith sends, with a small
- * workspace. It records the mutations, and it signs webhooks as Linear
- * does.
- *
- * Run it alone: `node test/fixtures/fake-linear.ts <port>`. Then
- * `GET /__mutations` lists the recorded mutations.
- */
 import { createHmac } from "node:crypto"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -244,9 +235,7 @@ export type FakeLinear = {
   url: string
   issues: FakeIssue[]
   mutations: Mutation[]
-  /** The tokens that it gave; a test can expire them. */
   tokens: Set<string>
-  /** Wait until a mutation matches. */
   waitFor(
     test: (mutation: Mutation) => boolean,
     timeoutMs?: number
@@ -349,7 +338,6 @@ export async function startFakeLinear(
         response.end(JSON.stringify(body))
       }
       if (url.pathname === "/oauth/authorize") {
-        // Approve at once: back to the app with a code.
         const redirect = new URL(url.searchParams.get("redirect_uri") ?? "")
         redirect.searchParams.set("code", "fake-code")
         redirect.searchParams.set("state", url.searchParams.get("state") ?? "")
@@ -454,7 +442,6 @@ export async function startFakeLinear(
   }
 }
 
-/** A signed agent session webhook, as Linear sends it. */
 export function agentSessionEvent(input: {
   action: "created" | "prompted"
   sessionId: string
@@ -512,7 +499,6 @@ export function agentSessionEvent(input: {
   }
 }
 
-/** Post a webhook body to a listener, signed with `secret`. */
 export async function postWebhook(
   url: string,
   secret: string,

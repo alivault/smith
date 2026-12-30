@@ -1,12 +1,3 @@
-/**
- * The `images` plugin: a catalog of all images of an agent and its subagents.
- *
- * The images are in the conversations; the plugin has an index of where they
- * are (`services/image-index.ts`) and which ones have a star. A star belongs
- * to the image, not to the agent that shows it: it is in a document of the
- * conversation that wrote the entry. An edit of a user message makes a new
- * conversation that shares the entries before the edit, so their stars stay.
- */
 import { homedir } from "node:os"
 import { join, relative, resolve } from "node:path"
 
@@ -33,7 +24,6 @@ import {
   type IndexedRequest,
 } from "../toolkit.ts"
 
-/** The stars of the images that a conversation wrote: `entry:index` to time. */
 export const ImageStarsDoc = defineDoc<{ stars: Record<string, number> }>({
   kind: "smith.image-stars",
   checkpointWhen: () => false,
@@ -46,46 +36,36 @@ export const ImageStarsDoc = defineDoc<{ stars: Record<string, number> }>({
 
 const PAGE_SIZE = 60
 const MAX_PAGE_SIZE = 2000
-/** How much of a user message a group shows. */
 const REQUEST_CHARS = 300
 const MAX_SEARCH_CHARS = 300
-/** New images of a moment make one event. */
 const EVENT_DELAY_MS = 250
 
 export type CatalogImage = {
-  /** `entry:index`, the same for the same image in each agent. */
   id: string
-  /** The agent whose conversation has it: the image route needs it. */
   agentId: string
   entryId: string
   index: string
   source: "agent" | "user"
   tool?: string
-  /** The absolute path of the file, when the agent read one. */
   path?: string
   title?: string
   at?: number
   width?: number
   height?: number
   starred: boolean
-  /** The name of the subagent that has it. */
   subagent?: string
-  /** The entry of the user message of its group. */
   request?: string
 }
 
 export type CatalogRequest = { id: string; text: string; at?: number }
 
-/** A turn of the user that has images, with how many. */
 export type CatalogTurn = CatalogRequest & { count: number }
 
 const imageId = (image: { entry: number; index: string }) =>
   `${image.entry}:${image.index}`
 
-/** `details` is the only image of its entry, so it has no order. */
 const indexOrder = (index: string) => Number(index) || 0
 
-/** Newest entry first; the images of one entry in their order. */
 export function compareImages(
   left: { entry: number; index: string },
   right: { entry: number; index: string }
@@ -95,12 +75,6 @@ export function compareImages(
   )
 }
 
-/**
- * The user message that an entry was made for: the last one before it. A
- * report of a subagent or a job also comes as a user message, but it is not
- * a request. An agent that got only such messages has the first one.
- * `requests` is in the order of the entries.
- */
 export function requestOf(
   requests: readonly IndexedRequest[],
   entry: number
@@ -132,7 +106,6 @@ async function catalog(
   const found = new Map<string, Found>()
   for (const agent of [{ id: agentId, title: undefined }, ...subagents])
     for (const image of await index.images(Number(conversationOf(agent.id)))) {
-      // A subagent that started as a fork shares entries with its parent.
       if (found.has(imageId(image))) continue
       found.set(imageId(image), {
         ...image,
@@ -155,7 +128,6 @@ async function catalog(
   }
 
   const used = new Map<string, CatalogRequest>()
-  /** The whole text of the user messages, for the search. */
   const texts = new Map<string, string>()
   const images = [...found.values()].sort(compareImages).map((image) => {
     const request = requestOf(requests, image.entry)
@@ -172,7 +144,6 @@ async function catalog(
       agentId: image.agentId,
       entryId: String(image.entry),
       index: image.index,
-      // The user can answer a question of the agent with an image.
       source:
         image.kind === "user" || image.tool === "ask_user" ? "user" : "agent",
       ...(image.tool ? { tool: image.tool } : {}),
@@ -192,7 +163,6 @@ async function catalog(
   return { images, requests: used, texts }
 }
 
-/** A path without the folders that most images of an agent share. */
 function pathToSearch(path: string, cwd: string) {
   for (const folder of [cwd, homedir()]) {
     const inside = relative(folder, path)
@@ -203,17 +173,12 @@ function pathToSearch(path: string, cwd: string) {
 
 const forSearch = (text: string) => text.normalize("NFC").toLowerCase()
 
-/**
- * Whether an image has all words of a search: in its file, its title (the
- * address of a browser page), its subagent, or the message of its group.
- */
 function imageSearch(
   query: string,
   cwd: string,
   texts: ReadonlyMap<string, string>
 ): (image: CatalogImage) => boolean {
   const words = forSearch(query).split(/\s+/).filter(Boolean)
-  // Many images have the same message.
   const messages = new Map<string, string>()
   const messageOf = (id: string) => {
     let text = messages.get(id)
@@ -261,7 +226,6 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         services.agents.meta(agentId).cwd,
         texts
       )
-      // Only the images of one turn.
       const turn = body.request === undefined ? null : String(body.request)
       const matching: CatalogImage[] = []
       for (const image of images) {
@@ -277,9 +241,7 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         ok: true,
         images: page,
         requests: [...requests.values()].filter(({ id }) => named.has(id)),
-        /** How many images the filter and the search have, over all pages. */
         total: matching.length,
-        /** All images, without a filter or a search. */
         all: images.length,
         ...(last && start + limit < matching.length ? { next: last.id } : {}),
       }
@@ -287,7 +249,6 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
   }
 }
 
-/** The turns that have images, the newest first. */
 function turnsCommand(index: ImageIndex): SmithPluginCommand {
   return {
     readOnly: true,
@@ -301,7 +262,6 @@ function turnsCommand(index: ImageIndex): SmithPluginCommand {
       const counts = new Map<string, number>()
       for (const { request } of images)
         if (request) counts.set(request, (counts.get(request) ?? 0) + 1)
-      // `requests` has them in the order of the images.
       const turns: CatalogTurn[] = [...requests.values()].map((request) => ({
         ...request,
         count: counts.get(request.id) ?? 0,
@@ -311,7 +271,6 @@ function turnsCommand(index: ImageIndex): SmithPluginCommand {
   }
 }
 
-/** Where the page after the image `before` starts, also when it is gone. */
 function startAfter(images: readonly CatalogImage[], before: unknown) {
   if (before === undefined) return 0
   const match = /^(\d+):(\w+)$/.exec(String(before))
@@ -364,8 +323,6 @@ export const imagesPlugin: SmithPlugin = {
     )
     contributions.dispose(() => index.close())
 
-    // The catalog of an agent also has the images of its subagents, so a
-    // change goes to each agent above it.
     const waiting = new Set<string>()
     let timer: NodeJS.Timeout | undefined
     const changed = (conversation: ConversationId) => {

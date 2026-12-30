@@ -32,7 +32,6 @@ const WINDOW: TabsWindow = {
   defaults: ["files"],
 }
 
-/** The panes of the text, without the lines around them. */
 function panes(layout: SidebarLayout) {
   return describeTabs(layout, WINDOW, shownPanes(layout, true))
     .split("\n")
@@ -83,7 +82,6 @@ describe("applyTabsChanges", () => {
       "    - browser* (700 × 450 px)",
       "    - changes*, terminal (700 × 450 px)",
     ])
-    // Once more: nothing moves and no size changes.
     expect(
       panes(apply(next, open("browser", { side: "right", of: "conversation" })))
     ).toEqual(panes(next))
@@ -111,7 +109,6 @@ describe("applyTabsChanges", () => {
       "    - changes*, history (500 × 450 px)",
       "  - terminal* (1400 × 450 px)",
     ])
-    // A pane of its own goes from the row to the whole width.
     const alone = apply(
       createLayout(),
       open("terminal"),
@@ -143,7 +140,6 @@ describe("applyTabsChanges", () => {
     )
     expect(sized(100)[1]).toBe("  - conversation* (440 × 900 px)")
     expect(sized(1)[2]).toBe("  - changes*, history (220 × 900 px)")
-    // The conversation has its least width: the other neighbour gives the rest.
     expect(
       panes(
         apply(start, open("browser", { side: "right", of: "conversation" }), {

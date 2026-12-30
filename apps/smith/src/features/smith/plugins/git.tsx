@@ -1,8 +1,3 @@
-/**
- * The web part of the Git plugin: the Changes and History tabs, and the
- * commit diffs that History opens. The views are in `git-views.tsx`, which
- * loads with the sidebar.
- */
 import { DiffIcon, FileDiffIcon, HistoryIcon } from "lucide-react"
 
 import {
@@ -39,7 +34,6 @@ export const gitWebPlugin: SmithWebPlugin = {
       leading: true,
       fixedOnPhone: true,
       Extra: GitChangesTabCount,
-      // The commit diffs are in the same chunk.
       preload: () => Promise.all([changes.preload(), commitDiff.preload()]),
       Component: changes.Component,
     })

@@ -27,7 +27,6 @@ import { pluginServicesForTest } from "./plugin-services.ts"
 
 const base64 = (text: string) => Buffer.from(text).toString("base64")
 
-/** The width and height of a PNG, from its header. */
 function pngSize(bytes: Buffer) {
   assert.equal(bytes.subarray(1, 4).toString(), "PNG")
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
@@ -47,13 +46,11 @@ void test("a kept original is found by the bytes of its model image", async () =
   assert.equal(found?.size, "large original".length)
   assert.equal(found?.path, join(dir, `${imageKey(Buffer.from("small"))}.jpg`))
   assert.equal(await readFile(found.path, "utf8"), "large original")
-  // A type that a browser could run (SVG) is not kept.
   await originals.keep(
     { data: base64("other") },
     { bytes: Buffer.from("<svg/>"), mimeType: "image/svg+xml" }
   )
   assert.equal(await originals.find(Buffer.from("other")), undefined)
-  // A second keep of the same image does not write again.
   await originals.keep(model, {
     bytes: Buffer.from("changed"),
     mimeType: "image/jpeg",
@@ -73,7 +70,6 @@ void test("over the size cap, the least recently used originals go", async () =>
       { data: base64(name) },
       { bytes, mimeType: "image/png" }
     )
-  // "a" is the oldest, but a read uses it now; then "b" is the oldest.
   const at = (seconds: number) => new Date(Date.now() - seconds * 1000)
   const path = (name: string) => join(dir, `${imageKey(Buffer.from(name))}.png`)
   await utimes(path("a"), at(180), at(180))
@@ -81,7 +77,6 @@ void test("over the size cap, the least recently used originals go", async () =>
   await utimes(path("c"), at(60), at(60))
   assert.ok(await originals.find(Buffer.from("a")))
   await new Promise((resolve) => setTimeout(resolve, 20))
-  // 1200 bytes > 1000: prune to 900 or less, least recently used first.
   await originals.keep({ data: base64("d") }, { bytes, mimeType: "image/png" })
   assert.equal(await originals.find(Buffer.from("b")), undefined)
   for (const name of ["a", "c", "d"])
@@ -120,7 +115,6 @@ void test("the read tool's image processor keeps the original of a shrunk image"
   const found = await originals.find(Buffer.from("fitted"))
   assert.equal(found?.mimeType, "image/png")
   assert.equal(await readFile(found.path, "utf8"), "a large png file")
-  // An image that fits stays as it is: nothing to keep.
   assert.equal(await originals.find(Buffer.from("small")), undefined)
 })
 
@@ -207,7 +201,6 @@ void test("a missing original falls back to nothing, and a bad folder is not an 
   const dir = await tempDir("smith-originals-")
   const file = join(dir, "file")
   await writeFile(file, "x")
-  // The folder path is a file: keep cannot write, and does not throw.
   const originals = new OriginalImages(file)
   const warn = console.warn
   console.warn = () => undefined

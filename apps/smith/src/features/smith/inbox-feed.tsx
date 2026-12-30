@@ -6,14 +6,6 @@ import { announceQuestions } from "@/features/smith/question-notices"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { useOrderedAgentSources } from "@/features/smith/sidebar"
 
-/**
- * Keeps the inbox current, also while it is closed: its button has the
- * count. It draws nothing, so a change of an agent draws only the parts
- * of the inbox that show it. The agents come from the agent sources of the
- * sidebar; `inbox-model.ts` says which of them are in the list. The agents of
- * a machine that is not online are out: the state can be old, and the user
- * cannot act there.
- */
 export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
   const sources = useOrderedAgentSources(machines)
   React.useEffect(answerWhenInFront, [])
@@ -26,8 +18,6 @@ export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
     const online = sources.filter((source) => !offline.has(source.machineId))
     let scheduled = false
     let stopped = false
-    // One update after all changes of a commit: when the page opens another
-    // agent, the shown agent and the read states change one after the other.
     const update = () => {
       if (scheduled) return
       scheduled = true

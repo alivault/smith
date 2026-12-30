@@ -100,18 +100,6 @@ import { queryClientForMachine } from "@/lib/smith/query-client"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-/**
- * The machines of the hub, in a palette (on the phone, a sheet). It has two
- * levels, as the model picker: the list, and one machine with its facts and
- * all that you can do with it. A line of the list says only what is not
- * normal and which agents wait, work, or are done and unread.
- *
- * States, agents and updates come from `machine-store.ts`. The numbers of a
- * machine (CPU, memory, disk) come from its own server, so a slow machine
- * does not hold the others.
- */
-
-/** How often the palette asks a machine for its numbers. */
 const MACHINE_RESOURCES_MS = 7000
 const LIST_RESOURCES_MS = 60_000
 const RESOURCES_TIMEOUT_MS = 5000
@@ -119,13 +107,11 @@ const RESOURCES_TIMEOUT_MS = 5000
 const ADD = "add-machine"
 const UPDATE_ALL = "update-all"
 const ROW_CLASS = "min-h-11 md:min-h-8"
-/** Without the space for a check mark. */
 const PLAIN_ROW_CLASS = cn(ROW_CLASS, "[&>svg:last-child]:hidden")
 
 type PaletteProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The machine of the shell behind it. */
   shownMachineId: string
 }
 
@@ -138,7 +124,6 @@ export function MachinesPalette({
   const inputRef = React.useRef<HTMLInputElement>(null)
   const title = "Machines"
   const description = "See how your computers do, update and repair them."
-  // Everything of the hub (its health, a restart) uses its own query cache.
   const panel = (
     <OfMachine id={LOCAL_MACHINE_ID}>
       <Panel
@@ -167,8 +152,6 @@ export function MachinesPalette({
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      // It hangs from its top, so the search stays in place when a machine,
-      // which has more rows, opens.
       className="max-md:top-[12vh] max-md:translate-y-0 sm:max-w-lg"
       initialFocus={inputRef}
     >
@@ -193,19 +176,15 @@ function OfMachine({
   )
 }
 
-/** Something to do with a machine. */
 type Action = {
   id: string
   label: string
   run: () => void
-  /** The palette closes: the action shows something else. */
   closes?: boolean
-  /** For an action that switches something on and off. */
   checked?: boolean
   destructive?: boolean
 }
 
-/** What is useful to do now, the best first, or the step that runs. */
 type MachineTask = { actions: Array<Action>; progress?: string }
 
 function Panel({
@@ -221,29 +200,24 @@ function Panel({
   const { fileError, loaded } = useMachines()
   const machines = hubFirst(useOrderedMachines())
   const forwards = useForwards(true)
-  // The idle times of the ports, and how long a machine is down.
   const now = useNow(30_000)
   const hub = hubVersion(machines)
   const hubTask = useHubTask()
   const [machineId, setMachineId] = React.useState<string>()
   const [query, setQuery] = React.useState("")
   const [active, setActive] = React.useState("")
-  // A machine that is gone leaves the list.
   const machine = machines.find(({ id }) => id === machineId)
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = (text: string) =>
     words.every((word) => text.toLowerCase().includes(word))
 
-  // Not on the phone: its keyboard would open.
   const focusInput = () => {
     if (!isMobile) inputRef.current?.focus()
   }
-  /** Without `highlight`, the first row has it. */
   const goTo = (id: string | undefined, highlight?: string) => {
     setMachineId(id)
     setQuery("")
     focusInput()
-    // After the rows changed: cmdk then changes the highlight by itself.
     requestAnimationFrame(() => {
       const root = inputRef.current?.closest("[cmdk-root]")
       const value =
@@ -251,7 +225,6 @@ function Panel({
         root?.querySelector("[cmdk-item]")?.getAttribute("data-value") ??
         ""
       setActive(value)
-      // The first row has the facts above it: they must stay in view.
       if (highlight) showCommandItem(inputRef.current, value)
       else root?.querySelector("[cmdk-list]")?.scrollTo({ top: 0 })
     })
@@ -265,7 +238,6 @@ function Panel({
     <div
       className="flex min-h-0 flex-col"
       onKeyDown={(event) => {
-        // The shortcuts of the app, also Escape, are not for this moment.
         const { altKey, ctrlKey, metaKey, key } = event
         if (altKey || ctrlKey || metaKey) {
           event.stopPropagation()
@@ -297,14 +269,12 @@ function Panel({
         onValueChange={setActive}
         className="h-auto min-h-0"
         onKeyDown={(event) => {
-          // A held Enter would open a machine and at once do something.
           if (event.key === "Enter" && event.repeat) event.preventDefault()
         }}
       >
         <div
           className="flex shrink-0 items-center gap-0.5 p-1 pb-0 [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1 [&>[data-slot=command-input-wrapper]]:p-0"
           onKeyDown={(event) => {
-            // Enter on the button is not for the highlighted row.
             if (event.key === "Enter" && event.target !== inputRef.current)
               event.stopPropagation()
           }}
@@ -426,7 +396,6 @@ function Panel({
   )
 }
 
-/** The numbers of a machine that is connected. */
 function useSystemResources<T>(
   machine: MachineInfo,
   refetchMs: number,
@@ -487,7 +456,6 @@ function remoteTask(
         },
       ]
     : []
-  // A Smith that is too old for the hub connects only after its update.
   const updateFirst = machine.problem?.kind === "update"
   return {
     actions: [
@@ -525,7 +493,6 @@ function remoteTask(
   }
 }
 
-/** The hub updates itself, as from the More menu of the sidebar. */
 function useHubTask(): MachineTask {
   const queryClient = useQueryClient()
   const machineId = LOCAL_MACHINE_ID
@@ -558,7 +525,6 @@ function useHubTask(): MachineTask {
   return { actions: [] }
 }
 
-/** The state in words, when it is not simply online. */
 function stateText(machine: MachineInfo, now: number) {
   if (machine.state === "online")
     return machine.id === LOCAL_MACHINE_ID ? "hub" : ""
@@ -610,7 +576,6 @@ function MachineItem({
     LIST_RESOURCES_MS,
     (resources) => machineProblemText(machine, hub, resources) ?? null
   )
-  // The state says enough about a machine that is away.
   const problem =
     online && !progress
       ? (machineProblemText(machine, hub, undefined) ?? lowText)
@@ -639,14 +604,13 @@ function MachineItem({
               "truncate text-xs",
               problem
                 ? "text-destructive"
-                : // On a phone, the name needs the room.
-                  "hidden text-muted-foreground sm:inline"
+                : "hidden text-muted-foreground sm:inline"
             )}
           >
             {problem ?? news}
           </span>
         ) : null}
-        {/* The states of a machine that is away are old. */}
+
         {online ? <AgentStatusCounts counts={agentCounts(machine)} /> : null}
         <ChevronRightIcon className="text-muted-foreground" />
       </span>
@@ -669,12 +633,9 @@ function setLocalhostForward(machineId: string, enabled: boolean) {
 
 type MachineViewProps = {
   machine: MachineInfo
-  /** The version of the hub. */
   hub: string | undefined
   task: MachineTask
-  /** Its shell is behind the palette. */
   shown: boolean
-  /** The hub has no other machine. */
   only: boolean
   now: number
   forwards: ForwardsList
@@ -686,7 +647,6 @@ type MachineViewProps = {
   focusInput: () => void
 }
 
-/** One machine: the facts, then all that you can do. */
 function MachineView(props: MachineViewProps) {
   const { forwards, searching, matches, close, focusInput, now } = props
   const [renaming, setRenaming] = React.useState(false)
@@ -773,7 +733,6 @@ function MachineView(props: MachineViewProps) {
   )
 }
 
-/** What the machine can do now, in groups. What it cannot do is not there. */
 function useMachineActions(
   { machine, task, shown, only }: MachineViewProps,
   onRename: () => void
@@ -832,7 +791,6 @@ function useMachineActions(
           ]
         : []),
       { id: "rename", label: "Rename…", run: onRename },
-      // The machine that shows is always in the sidebar.
       ...(only || shown
         ? []
         : [
@@ -915,7 +873,6 @@ function useMachineActions(
   ]
 }
 
-/** The name, the state, the facts, and the full text of a problem. */
 function MachineFacts({
   machine,
   hub,
@@ -946,7 +903,6 @@ function MachineFacts({
       <div className="flex h-7 min-w-0 items-center gap-2">
         <Dot machine={machine} />
         {renaming ? (
-          // Its keys are not for the list.
           <span
             className="flex min-w-0 flex-1"
             onKeyDown={(event) => event.stopPropagation()}
@@ -997,7 +953,6 @@ function MachineFacts({
   )
 }
 
-/** Why the machine is not connected, and why its update failed. */
 function MachineProblem({
   machine,
   hub,

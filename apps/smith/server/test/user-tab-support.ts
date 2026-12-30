@@ -1,13 +1,3 @@
-/**
- * A stand-in for the user's Chrome and the Smith extension, for tests.
- *
- * Chrome runs headless with a temp profile (never the user's). `CdpDebugger`
- * plays `chrome.debugger` and `chrome.tabs` over Chrome's own CDP socket:
- * tabs are page targets, `attach` is `Target.attachToTarget` with flat
- * sessions, and the events of a tab and of its frames and workers come
- * with the tab's ID, as `chrome.debugger.onEvent` gives them. The real
- * extension code (`HubClient`, `TabSession`) runs on top of it.
- */
 import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -41,10 +31,8 @@ export class CdpDebugger implements DebuggerApi {
   readonly #pending = new Map<number, Pending>()
   readonly #tabOfTarget = new Map<string, number>()
   readonly #targetOfTab = new Map<number, string>()
-  /** The session of each attached tab. */
   readonly #sessionOfTab = new Map<number, string>()
   readonly #tabOfSession = new Map<string, number>()
-  /** Sessions of frames and workers: their tab. */
   readonly #childOf = new Map<string, number>()
   #nextId = 1
   #nextTab = 100
@@ -52,8 +40,6 @@ export class CdpDebugger implements DebuggerApi {
 
   private constructor(socket: WebSocket) {
     this.#socket = socket
-    // One message a task, as Chrome gives them to an extension: the
-    // promise of a response settles before the next event comes.
     socket.on("message", (data) => {
       const text = String(data)
       setImmediate(() => this.#onMessage(text))
@@ -155,7 +141,6 @@ export class CdpDebugger implements DebuggerApi {
     return tabId
   }
 
-  /** The page tabs now, as `chrome.tabs.query` gives them. */
   async pages() {
     const { targetInfos } = (await this.#send("Target.getTargets")) as {
       targetInfos: Array<{
@@ -174,7 +159,6 @@ export class CdpDebugger implements DebuggerApi {
       }))
   }
 
-  /** Run a command in a tab, as the user's own page does. */
   async evaluate(tabId: number, expression: string) {
     const { sessionId } = (await this.#send("Target.attachToTarget", {
       targetId: this.#targetOfTab.get(tabId),
@@ -213,7 +197,6 @@ export class CdpDebugger implements DebuggerApi {
     await this.#send("Target.detachFromTarget", { sessionId })
   }
 
-  /** Detach as the user does with Chrome's debugging bar. */
   async userDetach(tabId: number) {
     await this.detach(tabId)
     this.events?.debuggerDetached(tabId, "canceled_by_user")
@@ -255,7 +238,6 @@ export class CdpDebugger implements DebuggerApi {
   }
 }
 
-/** Headless Chrome with a temp profile, and its CDP socket URL. */
 export async function launchChrome() {
   const executable = findChrome()
   if (!executable) throw new Error("No Chrome")
@@ -293,7 +275,6 @@ export async function launchChrome() {
   }
 }
 
-/** Keep the extension's config in memory. */
 export function memoryStore() {
   let config = {}
   return {

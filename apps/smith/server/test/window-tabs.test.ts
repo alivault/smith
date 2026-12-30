@@ -1,7 +1,3 @@
-/**
- * The `tabs` tool asks the user's Smith window (services/window-tabs.ts):
- * the page that the user used last gets the changes and answers.
- */
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -20,7 +16,6 @@ type Sent = {
   changes?: TabsChange[]
 }
 
-/** Pages by context ID: how long ago the user used each, or null for never. */
 function setup(
   pages: Record<string, number | null>,
   answer: (page: string) => { text: string } | { error: string } | undefined,
@@ -70,7 +65,6 @@ void test("the page that the user used last gets the changes", async () => {
     contextId: "last",
     changes: CHANGES,
   })
-  // Nothing waits any more.
   assert.equal(
     tabs.reply({ id: sent[0]!.id, contextId: "last", text: "late" }),
     false

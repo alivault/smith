@@ -15,10 +15,6 @@ import {
   useFileLinkScope,
 } from "@/features/smith/file-links"
 
-/**
- * The comments on files and diffs in a sent message, as the composer showed
- * them, but with their full text. A click opens the file at the lines.
- */
 export function SentLineComments({
   comments,
 }: {
@@ -51,7 +47,6 @@ function SentLineComment({ comment }: { comment: ComposerLineComment }) {
         <MessageSquareIcon className="size-3.5" />
       </span>
       <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">
-        {/* The next lines of a long comment go below the place. */}
         <span className="float-right ml-4 flex max-w-full gap-1 whitespace-nowrap text-primary-foreground/80">
           <span className="truncate">{place.file}</span>
           <span className="shrink-0 tabular-nums">{place.lines}</span>
@@ -60,7 +55,6 @@ function SentLineComment({ comment }: { comment: ComposerLineComment }) {
       </span>
     </>
   )
-  // The place of a file that is gone is text only.
   if (!scope || !file) return <div className={ROW_CLASS}>{content}</div>
   return (
     <TitleTooltip title={formatComposerLineCommentReference(comment)}>

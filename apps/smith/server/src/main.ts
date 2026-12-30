@@ -1,42 +1,3 @@
-/**
- * `smith-server`: run, inspect, and stop the Smith server.
- *
- *   smith-server serve [--port 3141] [--host 127.0.0.1] [--data-dir ~/.smith] [--web-dir dir] [--detach]
- *     Terminals and jobs run in a pty-host process, so they survive a restart;
- *     `--no-pty-host` (or SMITH_NO_PTY_HOST=1) keeps them in the server.
- *   smith-server status [--json]
- *   smith-server stop [--wait] [--pty-host]
- *     `--pty-host` also stops the pty-host, so terminals and jobs end too.
- *   smith-server restart
- *     Stop at once and start again with the same options. Turns that the
- *     restart cuts off continue. (`--now` is accepted and ignored.)
- *   smith-server update [version] [--check] [--channel stable|preview] [--no-restart]
- *     Install the newest version on the update channel the way this copy
- *     was installed, and restart a running server (see services/self-update.ts).
- *   smith-server channel [show | set stable|preview]
- *   smith-server machine add|list|status|reconnect|rename|enable|disable|remove|update …
- *   smith-server agent list|start|send|show|wait|stop …   (see control/cli.ts)
- *   smith-server project list|add|remove|move|collapse|expand|pin|unpin …
- *   smith-server open <agent|path>   the sidebar projects of a running
- *     Smith, and show an agent or a project in the open pages (see
- *     control/project-cli.ts)
- *   smith-server mcp      the MCP URL (see control/mcp.ts)
- *   smith-server forward --hub <url> …   dev servers of a hub at localhost
- *     on this computer (see forward/cli.ts)
- *   smith-server move-project <old-path> <new-path>
- *     After a project folder moved, rewrite the stored paths and repair its
- *     worktrees (see services/data-migration.ts).
- *
- * The first `serve` on the default data directory moves an old `~/.pico`
- * to `~/.smith` (see services/data-migration.ts), before it opens the
- * database.
- *
- * Only one server may own a data directory: the durable database has no
- * locking across processes. A second `serve` finds the running server and
- * reports it instead of starting. When that server answers, the exit code
- * is 0, so a supervisor (a systemd unit with `Restart=on-failure`) does not
- * start `serve` again and again.
- */
 import {
   closeSync,
   copyFileSync,
@@ -64,19 +25,10 @@ import {
 } from "./config.ts"
 import type { SmithServer } from "./server.ts"
 
-// Node keeps the compiled code of the modules that load after this, in a
-// folder of the system's temp directory, so the next start is faster (most
-// for `serve`). NODE_DISABLE_COMPILE_CACHE=1 turns it off; an error only
-// means no cache.
 try {
   enableCompileCache()
-} catch {
-  // Start without the cache.
-}
+} catch {}
 
-// Only small modules load at the start. Each command loads its own code
-// with import(), so a command like `smith project list` does not load the
-// whole server (see build.mjs).
 const dataMigration = () => import("./services/data-migration.ts")
 const selfUpdate = () => import("./services/self-update.ts")
 
@@ -106,7 +58,6 @@ function parseArgs(argv: string[]) {
   return { command, options }
 }
 
-/** The data directory option; a leading `~` is the home directory. */
 function dataDirOption(options: Map<string, string | boolean>) {
   const value = options.get("data-dir")
   return resolve(
@@ -151,15 +102,12 @@ async function health(state: ServerState) {
   }
 }
 
-/** Remove the lock file when this process still owns it. */
 function lockReleaser(lockFile: string) {
   return () => {
     try {
       if (readFileSync(lockFile, "utf8").trim() === String(process.pid))
         unlinkSync(lockFile)
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   }
 }
 
@@ -167,11 +115,6 @@ function dataLog(message: string) {
   console.log(`[smith] data: ${message}`)
 }
 
-/**
- * Stop a command that would make the default data directory while an old
- * `~/.pico` still waits for its move: the move happens only when no
- * `~/.smith` exists.
- */
 async function refuseBeforeLegacyMove(dataDir: string) {
   const { legacyDataDirFor } = await dataMigration()
   const legacy = legacyDataDirFor(dataDir)
@@ -181,11 +124,6 @@ async function refuseBeforeLegacyMove(dataDir: string) {
     )
 }
 
-/**
- * Take the data directory's lock for a server. First move an old `~/.pico`
- * there when needed, and finish an interrupted move and the queued project
- * moves, before anything opens the database.
- */
 async function takeDataDir(paths: ServerPaths): Promise<() => void> {
   const {
     applyQueuedProjectMoves,
@@ -213,7 +151,6 @@ async function takeDataDir(paths: ServerPaths): Promise<() => void> {
       releaseLegacy()
       throw error
     }
-    // The lock file moved with the folder.
     release = lockReleaser(paths.lockFile)
   } else {
     release = await acquireLock(paths)
@@ -229,11 +166,8 @@ async function takeDataDir(paths: ServerPaths): Promise<() => void> {
   return release
 }
 
-/** Take the data directory's lock, or report the server that holds it. */
 async function acquireLock(paths: ServerPaths): Promise<() => void> {
   mkdirSync(paths.dataDir, { recursive: true })
-  // Serialize lock creation and stale-owner takeover. Without this guard,
-  // two starting processes could both remove the same stale PID file.
   const guard = `${paths.lockFile}.guard`
   try {
     mkdirSync(guard)
@@ -264,7 +198,6 @@ async function acquireLock(paths: ServerPaths): Promise<() => void> {
             `Smith is already running (pid ${owner})${where}. Stop it with \`smith-server stop\`.`
           )
         }
-        // A crashed server left the lock; take it over.
         unlinkSync(paths.lockFile)
       }
     }
@@ -279,11 +212,6 @@ function defaultWebDir() {
   return resolve(here, "..", "..", ".output", "public")
 }
 
-/**
- * The pty-host program next to this one, so terminals and jobs survive a
- * restart; undefined with `--no-pty-host`, `SMITH_NO_PTY_HOST=1`, or when
- * the program is missing (then they run in the server).
- */
 function ptyHostOption(options: Map<string, string | boolean>) {
   if (options.get("no-pty-host") || process.env.SMITH_NO_PTY_HOST === "1")
     return undefined
@@ -297,26 +225,11 @@ function ptyHostOption(options: Map<string, string | boolean>) {
   return { script }
 }
 
-/**
- * The exit code that asks a launcher (`bin/smith.mjs`, `build.mjs --watch`)
- * to start the server again. The launchers have their own copy of it.
- */
 const RESTART_EXIT_CODE = 75
 
-/**
- * A launcher waits for this process (SMITH_SUPERVISED=1). Read it one time
- * and take it out of the environment: terminals, jobs, and the servers that
- * they start have no launcher, so they must not exit to one.
- */
 const SUPERVISED = process.env.SMITH_SUPERVISED === "1"
 delete process.env.SMITH_SUPERVISED
 
-/**
- * Start this server again, after it closed and released its lock. A
- * launcher (SMITH_SUPERVISED=1) starts the new process, so that it stays in
- * the launcher's terminal. Without one, start it in the background like
- * `serve --detach`, with its output in `<data>/server.log`.
- */
 function relaunch(paths: ServerPaths) {
   if (SUPERVISED) process.exit(RESTART_EXIT_CODE)
   const log = openSync(paths.logFile, "a")
@@ -361,10 +274,6 @@ async function listen(
   throw lastError
 }
 
-/**
- * `serve --detach`: start the server in the background with its output in
- * `<data>/server.log`, and return when it is healthy.
- */
 async function serveDetached(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
   const running = readState(paths)
@@ -374,8 +283,6 @@ async function serveDetached(options: Map<string, string | boolean>) {
     )
     return
   }
-  // Before the server moves an old ~/.pico here, log into it: the open
-  // file moves with the folder.
   const { legacyDataDirFor } = await dataMigration()
   const legacy = legacyDataDirFor(paths.dataDir)
   if (!legacy) mkdirSync(paths.dataDir, { recursive: true })
@@ -389,7 +296,6 @@ async function serveDetached(options: Map<string, string | boolean>) {
     {
       detached: true,
       stdio: ["ignore", log, log],
-      // No launcher waits for this server: it starts itself again.
       env: { ...process.env, SMITH_SUPERVISED: undefined },
     }
   )
@@ -468,8 +374,6 @@ async function serve(options: Map<string, string | boolean>) {
   console.log(`Data: ${dataDir}${webDir ? `\nWeb: ${webDir}` : ""}`)
 
   let stopping = false
-  // What happens after the stop. A stop request during a restart wins.
-  // Only a stop drains (waits for active turns); a restart is at once.
   let restartAfter = false
   const stop = async (drain: boolean, restart = false) => {
     if (stopping) {
@@ -483,10 +387,6 @@ async function serve(options: Map<string, string | boolean>) {
     console.log(
       `Smith is ${restart ? "restarting" : "stopping"}${waits ? " after active turns finish" : ""}…`
     )
-    // This timer also keeps the process alive until the stop ends. Without
-    // it, a step below that waits only for an unref'd timer (or for nothing)
-    // lets Node exit with code 0 before the relaunch, and a launcher then
-    // does not start the server again.
     const limit = drain ? 11 * 60_000 : 15_000
     setTimeout(() => {
       console.error(
@@ -512,10 +412,6 @@ async function serve(options: Map<string, string | boolean>) {
   process.on("SIGHUP", () => void stop(true))
 }
 
-/**
- * The server state as JSON. When Smith is not running, the exit code is 1;
- * with `--json`, stdout is then empty.
- */
 async function status(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
   const json = Boolean(options.get("json"))
@@ -539,7 +435,6 @@ async function status(options: Map<string, string | boolean>) {
 async function stopCommand(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
   const state = readState(paths)
-  // `--pty-host`: also stop the terminals and jobs (see stopPtyHost).
   const stopHost = async () => {
     if (!options.get("pty-host")) return
     const { stopPtyHost } = await import("./pty-host/client.ts")
@@ -574,11 +469,6 @@ async function stopCommand(options: Map<string, string | boolean>) {
   await stopHost()
 }
 
-/**
- * `smith-server restart`: ask the server to restart at once, and wait until
- * the new process answers. `--now` is accepted and ignored: a restart
- * never waits for active turns.
- */
 async function restartCommand(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
   const state = readState(paths)
@@ -594,7 +484,6 @@ async function restartCommand(options: Map<string, string | boolean>) {
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      // An older server waits for active turns without `now`.
       body: JSON.stringify({ now: true }),
     }
   )
@@ -616,8 +505,6 @@ async function restartCommand(options: Map<string, string | boolean>) {
       return
     }
   }
-  // A launcher (`smith serve`, `pnpm start`) and a server in the
-  // background both write the server's output to the log file.
   throw new Error(
     `Smith did not start again in time. ${
       alive(state.pid)
@@ -627,10 +514,6 @@ async function restartCommand(options: Map<string, string | boolean>) {
   )
 }
 
-/**
- * `smith-server update`: install the newest version on the channel, then
- * restart a running server so that it runs it.
- */
 async function updateCommand(
   argv: string[],
   options: Map<string, string | boolean>
@@ -703,7 +586,6 @@ async function updateCommand(
   await restartCommand(options)
 }
 
-/** The words that are not options or option values. */
 function positional(argv: string[], valueOptions: string[]) {
   return argv.filter(
     (arg, index) =>
@@ -712,7 +594,6 @@ function positional(argv: string[], valueOptions: string[]) {
   )
 }
 
-/** `smith-server channel [show | set stable|preview]`. */
 async function channelCommand(
   argv: string[],
   options: Map<string, string | boolean>
@@ -742,13 +623,6 @@ async function channelCommand(
   process.exitCode = 2
 }
 
-/**
- * `smith-server move-project <old-path> <new-path>`: after the user moved a
- * project folder, rewrite the stored paths (agent and project cwd values,
- * sidebar, settings) and repair the project's worktrees in the data
- * directory. A running server applies it in a restart, before it opens
- * the database; else this process does it with the lock.
- */
 async function moveProjectCommand(
   argv: string[],
   options: Map<string, string | boolean>
@@ -819,12 +693,6 @@ async function moveProjectCommand(
   }
 }
 
-/**
- * `smith-server push apns --key-id X --key AuthKey_X.p8 [--team-id T]
- * [--bundle-id B]`: store the APNs key on the hub, for the native iOS app.
- * Without options, it prints the APNs status. A running server reads the
- * new config at its next notification.
- */
 async function pushCommand(
   argv: string[],
   options: Map<string, string | boolean>
@@ -934,7 +802,6 @@ async function importCommand(options: Map<string, string | boolean>) {
 
 async function main() {
   const argv = process.argv.slice(2)
-  // `smith forward` runs on the user's computer, without a data directory.
   if (argv[0] === "forward") {
     const { forwardCommand } = await import("./forward/cli.ts")
     process.exitCode = await forwardCommand(argv.slice(1))

@@ -1,13 +1,3 @@
-/**
- * The `open-file` extension: the `open_file` tool shows a file, or lines of
- * it, in the user's file viewer (the Files tab of the right sidebar).
- *
- * The tool only reads: it checks that the file exists, and sends an
- * `open_file` event. A file inside the agent's folder goes as a path from
- * it; any other file of this machine goes as its absolute path. A client that
- * shows the agent opens the file, or shows a notice with a button; the tool
- * card in the conversation keeps an Open button for later.
- */
 import { readFile, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
@@ -22,13 +12,11 @@ import { cwdOf, errorResult, textResult } from "./util.ts"
 export type OpenFileEvent = {
   type: "open_file"
   agentId: string
-  /** The agent's folder; a relative `path` is from it. */
   cwd: string
   path: string
   line?: number
   endLine?: number
   note?: string
-  /** The tool call, so a client opens one call one time. */
   callId: string
 }
 
@@ -39,7 +27,6 @@ export type OpenFileTarget = {
   note?: string
 }
 
-/** Files up to this size get their lines counted, to check `line`. */
 const COUNT_LIMIT = 5_000_000
 const NOTE_LIMIT = 200
 
@@ -57,12 +44,6 @@ function lineNumber(value: unknown, name: string) {
   return number
 }
 
-/**
- * Check the arguments of `open_file` for an agent in `cwd`. Returns the file
- * as a path from `cwd` (inside it) or an absolute path (outside it) with its
- * line range, or throws with a message for
- * the model.
- */
 export async function resolveOpenFile(
   cwd: string,
   args: { path?: unknown; line?: unknown; end_line?: unknown; note?: unknown }
@@ -77,8 +58,6 @@ export async function resolveOpenFile(
     throw new Error("end_line must not be before line")
   if (endLine === line) endLine = undefined
 
-  // A relative path is from the agent's folder. With `..` it can leave the
-  // folder: then the file goes as its absolute path.
   const absolute = resolve(cwd, expandHome(requested))
   const path =
     (await projectFileTarget(cwd, requested)) ??
@@ -121,7 +100,6 @@ export async function resolveOpenFile(
   }
 }
 
-/** `path:10` or `path:10-20`. */
 export function formatFileTarget(target: OpenFileTarget) {
   if (target.line === undefined) return target.path
   return target.endLine !== undefined

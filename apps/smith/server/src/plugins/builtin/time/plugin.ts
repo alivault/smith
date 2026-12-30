@@ -1,7 +1,3 @@
-/**
- * The timers plugin: durable timers and watches, their shared document, the
- * Agent-panel state, and cancelling from the web client.
- */
 import { PluginCommandError, type SmithPlugin } from "../../contract.ts"
 import { timeHost } from "./host.ts"
 import { createScheduleExtension } from "./schedule.ts"

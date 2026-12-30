@@ -1,4 +1,3 @@
-/** The result of a project move (see the server's `moveProjectPaths`). */
 export type ProjectMoveResult = {
   from: string
   to: string
@@ -8,13 +7,11 @@ export type ProjectMoveResult = {
   worktrees: Array<{ path: string; ok: boolean; error?: string }>
 }
 
-/** The last part of a path: `/a/b/smith/` gives `smith`. */
 export function projectName(path: string) {
   const parts = path.replace(/\/+$/, "").split("/")
   return parts.at(-1) || path
 }
 
-/** One line for the toast after a move. */
 export function moveResultText(result: ProjectMoveResult) {
   const failed = result.worktrees.filter((worktree) => !worktree.ok)
   const repaired = result.worktrees.length - failed.length

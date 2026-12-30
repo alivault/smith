@@ -1,10 +1,3 @@
-/**
- * The `tabs` extension: the deferred `tabs` tool lets an agent open, close
- * and arrange the tabs and panes beside its own conversation, in the window
- * that the user used last (see `services/window-tabs.ts`). The page does the
- * work, with the same rules as the user's own drags and shortcuts
- * (`features/smith/tabs-request.ts`).
- */
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 
@@ -68,7 +61,6 @@ export function createTabsExtension(host: HostBridge) {
         const changes = await Promise.all(
           ((args.changes ?? []) as TabsChange[]).map(async (change) => {
             if (change.action !== "open" || !change.tab) return change
-            // The page looks for a tab with this name first.
             const target = await resolveOpenFile(cwd, {
               path: change.tab,
             }).catch(() => undefined)

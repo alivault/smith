@@ -1,13 +1,9 @@
-/** Copies text, with a fallback for pages where the clipboard API is denied. */
 export async function copyTextToClipboard(text: string) {
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
       return
-    } catch {
-      // Fall through to the textarea fallback below. The async clipboard API
-      // can be denied even on secure origins.
-    }
+    } catch {}
   }
 
   if (copyTextWithTextarea(text)) {

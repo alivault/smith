@@ -24,19 +24,6 @@ import { SidebarStrip } from "@/features/smith/sidebar-strip"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-/**
- * The left sidebar of the window. The page draws it one time, above the app
- * shells of its machines, with the agents of all machines, so the rows and
- * the scroll position stay when you switch machines.
- *
- * The shell of the shown machine fills the slots of its machine (see
- * `sidebar-slots.ts`): the header and the footer. It gives its live agents;
- * those of the other machines come from their hub summaries.
- *
- * On the desktop, the button that opens and collapses the sidebar is over
- * the sidebar, the icon strip, or the first pane row: one button in the
- * corner of the window, which does not move and keeps the focus.
- */
 export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
@@ -49,7 +36,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
     <>
       <InboxFeed machines={machines} />
       {isMobile ? null : (
-        // The background covers the sidebar that slides under the button.
         <div
           className={cn(
             "fixed top-0 left-0 z-32 flex h-[calc(var(--header-height)-1px)] w-10 items-end justify-end pb-[7px]",
@@ -64,15 +50,11 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
         strip={<SidebarStrip shownMachineId={shownMachineId} />}
         className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
       >
-        {/* The header (mark, Search, New agent, inbox) covers all machines. It
-          stays above their groups and does not scroll. */}
         <div
           key={`top:${shownMachineId}`}
           ref={sidebarSlotRef("top", shownMachineId)}
           className="contents"
         />
-        {/* The places of the inbox button are in that header and in the strip.
-            In the modal sheet, their tooltips render in the sheet. */}
         <PortalContainerProvider value={portalsSlot ?? portalContainer ?? null}>
           {inboxSlot ? createPortal(<InboxButton />, inboxSlot) : null}
           {stripInboxSlot
@@ -89,7 +71,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             />
           </PortalContainerProvider>
         </SidebarContent>
-        {/* As high as the bottom row of the icon strip. */}
         {isMobile ? null : (
           <div
             key={`bottom:${shownMachineId}`}
@@ -97,7 +78,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             className="flex h-12 shrink-0 items-center border-t border-border/70 px-(--sidebar-gutter)"
           />
         )}
-        {/* In the modal sheet, the menus of the rows render here. */}
         {isMobile ? (
           <div
             key={`portals:${shownMachineId}`}
@@ -105,7 +85,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           />
         ) : null}
         <SidebarRail />
-        {/* The agents of the other machines, from their summaries. */}
         {machines
           .filter((machine) => machine.id !== shownMachineId)
           .map((machine) => (

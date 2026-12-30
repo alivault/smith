@@ -154,9 +154,7 @@ void test("history pages and search use the same item keys and indices", async (
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -235,7 +233,6 @@ void test("history pages and search use the same item keys and indices", async (
       manifest.capabilities.features.includes("conversation-history-after")
     )
 
-    // Forward from the start.
     const first = await page(long, "after=0&limit=3")
     assert.deepEqual(texts(first), ["Message 0", "Message 1", "Message 2"])
     assert.equal(first.offset, 0)
@@ -244,7 +241,6 @@ void test("history pages and search use the same item keys and indices", async (
     assert.equal(first.hasMoreBefore, false)
     assert.equal(first.hasMoreAfter, true)
 
-    // The last page stops at the end.
     const last = await page(long, "after=5&limit=3")
     assert.deepEqual(texts(last), ["Message 5", "Message 6"])
     assert.equal(last.offset, 5)
@@ -252,22 +248,18 @@ void test("history pages and search use the same item keys and indices", async (
     assert.equal(last.hasMoreBefore, true)
     assert.equal(last.hasMoreAfter, false)
 
-    // Beyond the end: no items, offset at the end.
     const beyond = await page(long, "after=50&limit=3")
     assert.deepEqual(beyond.items, [])
     assert.equal(beyond.offset, 7)
     assert.equal(beyond.end, 7)
     assert.equal(beyond.hasMoreAfter, false)
 
-    // A negative start is the first item.
     const negative = await page(long, "after=-4&limit=2")
     assert.deepEqual(texts(negative), ["Message 0", "Message 1"])
 
-    // The limit has bounds: at least 1, at most 200.
     assert.equal((await page(long, "after=0&limit=0")).items.length, 1)
     assert.equal((await page(long, "after=0&limit=999")).limit, 200)
 
-    // `before` works as before, and now tells the end too.
     const older = await page(long, "before=4&limit=3")
     assert.deepEqual(texts(older), ["Message 1", "Message 2", "Message 3"])
     assert.equal(older.offset, 1)
@@ -278,7 +270,6 @@ void test("history pages and search use the same item keys and indices", async (
     assert.deepEqual(texts(latest), ["Message 5", "Message 6"])
     assert.equal(latest.hasMoreAfter, false)
 
-    // An empty conversation.
     const none = await page(empty, "after=0&limit=50")
     assert.deepEqual(none.items, [])
     assert.equal(none.offset, 0)

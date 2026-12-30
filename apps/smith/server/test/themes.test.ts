@@ -55,7 +55,6 @@ void test("a change of a file by hand reaches the pages", async () => {
   try {
     await new Promise<void>((resolve) => {
       stop = themes.subscribe(resolve)
-      // macOS can miss a write from just after the start of the watcher.
       const write = () =>
         writeFileSync(join(themes.dir, "ocean.json"), JSON.stringify(OCEAN))
       write()

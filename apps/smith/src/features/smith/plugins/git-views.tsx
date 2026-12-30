@@ -1,4 +1,3 @@
-/** The views of the Git plugin (`git.tsx`), in one chunk. */
 import type * as React from "react"
 
 import { useMachineReadOnly } from "@/features/smith/machine-store"
@@ -35,7 +34,6 @@ export function ChangesTab({
       cwd={cwd}
       diffLineComments={diffLineComments}
       onAddDiffLineComment={onAddDiffLineComment}
-      // A file of the review opens in the preview tab.
       onOpenFile={(path, options = {}) => onOpenFile(path, options)}
       viewerContextId={viewerContextId}
     />
@@ -52,7 +50,6 @@ export function HistoryTab({
   const machineReadOnly = useMachineReadOnly()
   const rowClassName = cn(
     "flex min-w-0 shrink-0 flex-col justify-center border-b border-border/70 bg-background p-2",
-    // As high as with its buttons, also before they load.
     isMobile ? "min-h-[49px]" : "min-h-[45px]"
   )
   return (
@@ -87,7 +84,6 @@ export function HistoryTab({
   )
 }
 
-/** The commit diff of a stored document, or undefined when it has no commit. */
 function commitDiffOf({ data }: SidebarDocument) {
   return [data.key, data.commit, data.shortHash, data.title, data.mode].every(
     (field) => typeof field === "string" && field !== ""

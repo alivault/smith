@@ -1,9 +1,3 @@
-/**
- * The Issues tab: the GitHub issues of the project. Its layout follows the
- * Apple HIG: one toolbar line, rows like Mail, a split view when the panel is
- * wide, a navigation bar with one main action, and the comment field at the
- * bottom. The data and the writes are in `right-sidebar-issues-data.ts`.
- */
 import * as React from "react"
 
 import { useElementWidth } from "@/hooks/use-element-width"
@@ -93,13 +87,8 @@ import type { GhIssueSummary, GhLabel } from "@/lib/smith/api"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-/** From this panel width, the list and the issue show side by side. */
 export const SPLIT_VIEW_MIN_WIDTH = 640
-/** How far a row slides to show its swipe actions, in pixels. */
 const SWIPE_ACTION_WIDTH = 76
-
-// ---------------------------------------------------------------------------
-// Small parts
 
 export function formatAge(value: string) {
   const time = Date.parse(value)
@@ -131,7 +120,6 @@ function labelColor(label: GhLabel) {
   return /^[0-9a-f]{6}$/i.test(label.color) ? `#${label.color}` : "#888"
 }
 
-/** A label as a colored dot and its name: light enough for rows. */
 export function LabelDot({ label }: { label: GhLabel }) {
   return (
     <span
@@ -148,7 +136,6 @@ export function LabelDot({ label }: { label: GhLabel }) {
   )
 }
 
-/** A label as a chip, for the pickers. */
 export function LabelChip({ label }: { label: GhLabel }) {
   const color = labelColor(label)
   return (
@@ -217,7 +204,6 @@ function StatePill({
       )}
     >
       <IssueStateIcon issue={issue} className="size-3 text-current" />
-      {/* The same words as the state menu. */}
       {open ? "Open" : notPlanned ? "Not planned" : "Completed"}
     </span>
   )
@@ -255,10 +241,6 @@ function stateTitle(issue: Pick<GhIssueSummary, "state" | "stateReason">) {
   )
 }
 
-/**
- * The state of an issue as a menu, as the status of a todo: Open, Completed,
- * or Not planned. Without write access, only the state shows.
- */
 function StateMenu({
   issue,
   canWrite,
@@ -268,7 +250,6 @@ function StateMenu({
   issue: GhIssueSummary
   canWrite: boolean
   actions: IssueActions
-  /** The state as the trigger shows it: the icon, or the pill. */
   trigger: "icon" | "pill"
 }) {
   const isMobile = useIsMobile()
@@ -343,7 +324,6 @@ function StateMenu({
   )
 }
 
-/** A centered message for an empty list or an empty detail. */
 export function EmptyState({
   icon,
   title,
@@ -369,13 +349,9 @@ export function EmptyState({
   )
 }
 
-/** Toolbar buttons are at least 44 pt on touch screens (HIG). */
 export function useToolbarButtonSize() {
   return useIsMobile() ? "size-11" : undefined
 }
-
-// ---------------------------------------------------------------------------
-// Menus
 
 function LabelPicker({
   labels,
@@ -426,7 +402,6 @@ type MenuItemProps = {
   render?: React.ReactElement
 }
 
-/** The parts of a menu: the same items go in a context menu and a ⋯ menu. */
 export type MenuParts = {
   Item: React.ComponentType<MenuItemProps>
   Separator: React.ComponentType
@@ -468,7 +443,6 @@ function IssueMenuItems({
   repo: AvailableRepo
   labels: Array<GhLabel>
   actions: IssueActions
-  /** Show "Open" (in the list, not on the issue page). */
   onOpen?: () => void
   showStartAgent: boolean
 }) {
@@ -554,9 +528,6 @@ function IssueMenuItems({
     </>
   )
 }
-
-// ---------------------------------------------------------------------------
-// New issue
 
 function NewIssueDialog({
   open,
@@ -651,9 +622,6 @@ function NewIssueDialog({
     </Dialog>
   )
 }
-
-// ---------------------------------------------------------------------------
-// The list
 
 const STATE_TITLES: Record<IssueState, string> = {
   open: "Open",
@@ -769,7 +737,6 @@ function FilterMenu({
   )
 }
 
-/** A removable token for a filter that is not the default. */
 export function FilterToken({
   children,
   onRemove,
@@ -796,11 +763,6 @@ export function FilterToken({
   )
 }
 
-/**
- * A row like Mail: the title and age, then the number, labels and comments.
- * The state icon is a button of its own (a menu), so the row is a group of
- * two buttons; it takes the props of a context menu trigger.
- */
 function IssueRow({
   issue,
   selected,
@@ -839,7 +801,6 @@ function IssueRow({
         type="button"
         aria-current={selected || undefined}
         onClick={onOpen}
-        // The separator starts at the text, as in Mail (an inset separator).
         data-row-separator
         className="grid min-w-0 flex-1 gap-0.5 rounded-r-lg border-b border-border/60 py-2 pr-2.5 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
@@ -880,10 +841,6 @@ type SwipeAction = {
   onAction: () => void
 }
 
-/**
- * Swipe actions on touch screens: swipe right for the leading action, left
- * for the trailing one. A long swipe runs the action at once.
- */
 function SwipeRow({
   open,
   onOpenChange,
@@ -891,7 +848,6 @@ function SwipeRow({
   trailing,
   children,
 }: {
-  /** The side that shows its action, or null. */
   open: "leading" | "trailing" | null
   onOpenChange: (open: "leading" | "trailing" | null) => void
   leading?: SwipeAction
@@ -938,7 +894,6 @@ function SwipeRow({
     setDrag(null)
     if (value === null || !horizontal.current) return
     const width = rowRef.current?.offsetWidth ?? 320
-    // A long swipe runs the action, as in Mail.
     if (leading && value > width * 0.55) {
       onOpenChange(null)
       leading.onAction()
@@ -989,13 +944,11 @@ function SwipeRow({
           drag === null && "transition-transform duration-200"
         )}
         style={{ transform: `translateX(${offset}px)`, touchAction: "pan-y" }}
-        // Capture: the context menu trigger inside stops touch events.
         onTouchStartCapture={onTouchStart}
         onTouchMoveCapture={onTouchMove}
         onTouchEndCapture={onTouchEnd}
         onTouchCancelCapture={onTouchEnd}
         onClickCapture={(event) => {
-          // A tap on a row with open actions closes them.
           if (open) {
             event.stopPropagation()
             event.preventDefault()
@@ -1034,7 +987,6 @@ function IssueList({
   issues: Array<GhIssueSummary> | undefined
   loading: boolean
   error: unknown
-  /** The list of the old filter shows while the new one loads. */
   stale: boolean
   state: IssueState
   label: string
@@ -1218,9 +1170,6 @@ function IssueList({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The issue
-
 function IssueDetail({
   viewerContextId,
   cwd,
@@ -1240,7 +1189,6 @@ function IssueDetail({
   labels: Array<GhLabel>
   mutations: ReturnType<typeof useIssueMutations>
   actions: IssueActions
-  /** The back button; absent in the split view. */
   onBack?: () => void
 }) {
   const buttonSize = useToolbarButtonSize()
@@ -1256,7 +1204,6 @@ function IssueDetail({
     setComment("")
     mutations.comment.mutate(
       { number, body, pendingId: `pending:${Date.now()}` },
-      // Give the text back, so that it is not lost.
       { onError: () => setComment((current) => current || body) }
     )
   }
@@ -1319,7 +1266,6 @@ function IssueDetail({
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
-          // Without the comment form, it is at the bottom edge.
           !issue && "safe-scroll-end"
         )}
       >
@@ -1461,9 +1407,6 @@ function IssueDetail({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The panel
-
 export function IssuesPanel({
   viewerContextId,
   cwd,
@@ -1473,7 +1416,6 @@ export function IssuesPanel({
   viewerContextId: string
   cwd: string
   active: boolean
-  /** An issue to open, from a link. */
   requested: { number: number } | null
 }) {
   const repoQuery = useGitHubRepo({ viewerContextId, cwd, enabled: active })
@@ -1658,7 +1600,6 @@ export function IssuesPanel({
       </div>
     ) : (
       <>
-        {/* Keep the list, with its scroll place, under the issue. */}
         <div className={cn("h-full", detail && "hidden")}>{list}</div>
         {detail}
       </>

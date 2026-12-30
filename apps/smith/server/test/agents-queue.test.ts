@@ -1,8 +1,3 @@
-/**
- * The `queue` and `unsend` actions of the agents tool on Smith's real
- * `Agents` class: senders of the user's prompts and of agent messages, the
- * permission rule, a paused queue, and the composer's queue in `state_sync`.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -59,12 +54,10 @@ void test("agents queue and unsend work on Smith's agents", async () => {
   const script: Script = (messages) => {
     const user = lastUser(messages)
     const result = lastToolResult(messages)
-    // The subagent works until the test releases it, so messages queue.
     if (user.startsWith("Slow work"))
       return release
         ? { text: "The work is done." }
         : { tools: [{ name: "agents", arguments: { action: "list" } }] }
-    // `call {...}` makes one agents tool call with these arguments.
     if (user.startsWith("call "))
       return result !== undefined
         ? { text: "ok" }
@@ -144,7 +137,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     dataDir: dir,
   })
 
-  /** Run one agents call as `agent`; returns its result. */
   const call = async (agent: string, args: Record<string, unknown>) => {
     await agents.prompt(agent, {
       message: `call ${JSON.stringify(args)}`,
@@ -171,7 +163,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     [...text.matchAll(/^\d+\. ((?:pending|held):\d+) from (.+?)(?:,|$)/gm)].map(
       (match) => ({ id: match[1]!, from: match[2]! })
     )
-  /** The texts of the composer queue in the newest state_sync of B. */
   const composerQueue = () => {
     const sync = events.findLast(
       (event) =>
@@ -189,8 +180,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await agents.prompt(b, { message: "Slow work", images: [] })
     await eventually(async () => (agents.isBusy(b) ? true : undefined))
 
-    // The time of a turn counts from the user's last message, also when a
-    // working agent takes it up; a message of another agent changes nothing.
     const deliver = async (message: string, from?: string) => {
       const before = agents.meta(b).turnStartedAt!
       const sent = agents.meta(b).messageCount
@@ -216,8 +205,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await eventually(async () =>
       fromUser.after() > started ? true : undefined
     )
-    // Clients do not load the agent list while the shown agent works, so the
-    // time also comes with a status event.
     const times = events.flatMap(({ payload }) =>
       payload.type === "agent_status" &&
       payload.agentId === b &&
@@ -229,8 +216,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     assert.equal(times.at(-1), fromUser.after())
     assert.ok(agents.isBusy(b))
 
-    // Withdrawal follows a report through pause, resume and reorder. A
-    // user prompt with the same text is not a report.
     const report = `report:${c}:e1`
     const question = `report:${c}:q2`
     await agents.followUp(b, "same text", report, c)
@@ -261,7 +246,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     )
     await agents.removePending(b, remaining[0]!.itemId)
 
-    // While the user edits the queue, no message starts it with the old text.
     const send = (message: string, streamingBehavior: "steer" | "followUp") =>
       agents.prompt(b, {
         message,
@@ -283,7 +267,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await agents.holdQueue(b)
     const later = await send("Later", "followUp")
     assert.equal(later.queued, true)
-    // A retry of the same request does not queue it again.
     assert.equal((await send("Later", "followUp")).pendingId, later.pendingId)
     await send("Slow work, now", "steer")
     await call(c, { action: "send", id: b, message: "From other" })
@@ -291,7 +274,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     const waiting = await agents.pendingMessages(b)
     const other = waiting.find((item) => item.text.includes("From other"))!
     assert.match(other.pendingId, /^pending:/)
-    // Save the edit, remove the message of the agent, and start the queue.
     await agents.requeue(
       b,
       [{ pendingId: waiting[0]!.pendingId, text: "New text" }],
@@ -303,7 +285,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
       (await agents.queue(b)).map((item) => item.text),
       ["New text", "Later"]
     )
-    // The next message of the user starts a paused queue.
     await agents.holdQueue(b)
     await agents.prompt(b, {
       message: "Next",
@@ -315,7 +296,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     for (const item of await agents.queue(b))
       await agents.removePending(b, item.itemId)
 
-    // (1) The user's prompts wait in B's queue.
     await agents.prompt(b, {
       message: "First user prompt",
       images: [],
@@ -326,7 +306,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
       images: [],
       streamingBehavior: "followUp",
     })
-    // (2) A sends to its subagent B; C, not B's parent, sends too.
     await call(a, { action: "send", id: b, message: "From the parent" })
     await call(c, { action: "send", id: b, message: "From other" })
 
@@ -341,7 +320,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     assert.match(first.text, /queued \d{4}-\d\d-\d\dT/)
     assert.equal(first.text.match(/queued \d{4}-/g)?.length, 4, first.text)
 
-    // (3) C sees only its own message and may not remove the user's.
     const otherView = await call(c, { action: "queue", id: b })
     assert.deepEqual(
       listed(otherView.text).map((item) => item.id),
@@ -356,8 +334,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     assert.equal(refused.isError, true)
     assert.match(refused.text, /not your subagent/)
 
-    // (4) A removes the user's first prompt: the composer queue updates and
-    // the user gets a notice.
     const removed = await call(a, {
       action: "unsend",
       id: b,
@@ -381,7 +357,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
       )
     )
 
-    // (5) A paused queue keeps the senders, and so does a resumed one.
     await agents.holdQueue(b)
     const held = await call(a, { action: "queue", id: b })
     assert.deepEqual(
@@ -406,7 +381,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
       ],
       resumed.text
     )
-    // C can still remove its own message after the queue moved.
     const own = await call(c, {
       action: "unsend",
       id: b,
@@ -414,8 +388,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     })
     assert.equal(own.isError, false, own.text)
 
-    // (5b) A edits its own message and moves it first; C may edit only its
-    // own messages and may not move anything. The items keep their senders.
     const beforeEdit = listed((await call(a, { action: "queue", id: b })).text)
     const edited = await call(a, {
       action: "edit",
@@ -467,7 +439,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     })
     assert.equal(otherMove.isError, true)
 
-    // (6) After B got the messages, unsend fails.
     release = true
     await eventually(async () =>
       (await agents.queue(b)).length === 0 ? true : undefined
@@ -491,8 +462,6 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     assert.doesNotMatch(delivered, /First user prompt/)
     assert.doesNotMatch(delivered, /From other/)
     stopWatching()
-    // The reports of B's answer reach A and C; let their turns end before
-    // the harness closes.
     for (const agent of [a, c]) {
       const conversation = (await harness.conversation(
         conversationIdOf(agent),

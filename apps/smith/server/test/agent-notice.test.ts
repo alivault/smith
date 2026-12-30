@@ -61,8 +61,6 @@ void test("the client reads the reports of agents as notices", () => {
     assert.match(question?.hint ?? "", /agents send \(id s7\)/)
   }
 
-  // The report of an ask_user question: the question is the body, and the
-  // guidance is the hint.
   const asked = parseAgentNotice(
     reportMessage({
       name: "s7",

@@ -46,7 +46,6 @@ function source(
 const idOf = (id: string, machineId = "local") =>
   inboxItemId(machineId, `path:smith:${id}`)
 
-/** The inbox after each of these states, one after the other. */
 const after = (states: Array<Array<InboxSource>>, start: Inbox = EMPTY_INBOX) =>
   states.reduce(nextInbox, start)
 
@@ -124,7 +123,6 @@ describe("the agent on the screen is not in the inbox", () => {
 
   test("a finished agent leaves when the user opens it, for good", () => {
     expect(shown(after([list("b", done)]))).toEqual(["done:local/a"])
-    // The page shows it before the server says that it is read.
     expect(after([list("b", done), list("a", done)]).items).toHaveLength(0)
     expect(
       after([list("b", done), list("a", {}), list("b", {})]).items
@@ -169,7 +167,6 @@ describe("Done", () => {
   test("holds until the list says that they are read", () => {
     const inbox = dismissInboxItems(after([states]), all)
     expect(shown(after([states], inbox))).toEqual(["waiting:local/c"])
-    // Read, then finished again: a new item.
     const read = [source("local", [agent("a", 1)])]
     expect(shown(after([read, states], inbox))).toContain("done:local/a")
   })

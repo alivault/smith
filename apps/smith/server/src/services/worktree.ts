@@ -1,10 +1,3 @@
-/**
- * Git worktrees for agents.
- *
- * An agent can work in its own worktree, so parallel agents do not edit
- * the same files. Worktrees go to `<data>/worktrees/<repository>/<slug>`,
- * outside the repository, so tools in one worktree do not see the others.
- */
 import { randomBytes } from "node:crypto"
 import { copyFile, mkdir, readdir, stat } from "node:fs/promises"
 import { basename, join, relative, sep } from "node:path"
@@ -23,7 +16,6 @@ async function git(cwd: string, args: string[], timeoutMs = 60_000) {
   return result.stdout.trim()
 }
 
-/** The top directory of the main repository of `cwd`, or undefined outside git. */
 export async function repoRoot(cwd: string) {
   try {
     const common = await git(cwd, [
@@ -31,7 +23,6 @@ export async function repoRoot(cwd: string) {
       "--path-format=absolute",
       "--git-common-dir",
     ])
-    // The common dir of a worktree is the main repository's .git directory.
     if (basename(common) === ".git") return join(common, "..")
     return await git(cwd, ["rev-parse", "--show-toplevel"])
   } catch {
@@ -63,7 +54,6 @@ async function branchExists(root: string, branch: string) {
   }
 }
 
-/** Copy top-level files that git ignores but the project needs, such as `.env`. */
 async function copyIgnoredFiles(
   root: string,
   target: string,
@@ -92,10 +82,6 @@ async function copyIgnoredFiles(
   return copied
 }
 
-/**
- * Make a worktree for a new agent. `cwd` may be a subdirectory of the
- * repository; the returned `cwd` is the same subdirectory in the worktree.
- */
 export async function createWorktree(
   cwd: string,
   options: {
@@ -148,13 +134,6 @@ export async function createWorktree(
   }
 }
 
-/**
- * Undo `createWorktree` when a later step fails, for example when the agent
- * cannot be created: remove the worktree, and the branch when
- * `createWorktree` made it. Else the branch stays checked out in a
- * worktree that nothing uses, and the next try with the same branch name
- * fails with "already used by worktree".
- */
 export async function discardWorktree(
   created: Worktree & { createdBranch?: boolean }
 ) {
@@ -178,7 +157,6 @@ export async function worktreeClean(path: string) {
   }
 }
 
-/** Remove a worktree. Without `force`, refuse when it has changes. The branch stays. */
 export async function removeWorktree(
   worktree: Worktree,
   options: { force?: boolean } = {}

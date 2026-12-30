@@ -1,7 +1,3 @@
-/**
- * The parts that the turn and the search of the Images tab share: the tile of
- * an image, what the user can do with it, and the lightbox.
- */
 import * as React from "react"
 import {
   BotIcon,
@@ -53,16 +49,11 @@ export type TileActions = {
   onStar: (image: CatalogImage) => void
 }
 
-/** The menu of an image, at its button or at the pointer. */
 type ImageMenu = {
   image: CatalogImage
   anchor: { getBoundingClientRect: () => DOMRect }
 }
 
-/**
- * What the user can do with an image of a list, and the menu that has it.
- * The actions stay the same, so a new page does not render the tiles again.
- */
 export function useImageActions({
   agentId,
   images,
@@ -128,7 +119,6 @@ export function useImageActions({
         {menu ? (
           <ImageMenuItems
             actions={actions}
-            // The star can change while the menu shows.
             image={images.find(({ id }) => id === menu.image.id) ?? menu.image}
             machineId={machineId}
             ofSubagent={menu.image.agentId !== agentId}
@@ -140,16 +130,11 @@ export function useImageActions({
   return { actions, menuElement }
 }
 
-/** The buttons over an image: readable on each image, and not on touch. */
 const OVER_IMAGE = cn(
   "border-border/60 bg-background/90 shadow-xs hover:bg-background dark:hover:bg-background",
   REVEAL_ON_HOVER
 )
 
-/**
- * One image. In a turn it has no text, so the turn stays calm: the name is in
- * the lightbox. The search shows the names.
- */
 export const ImageTile = React.memo(function ImageTile({
   actions,
   className,
@@ -163,11 +148,8 @@ export const ImageTile = React.memo(function ImageTile({
   className?: string
   image: CatalogImage
   machineId: string
-  /** Show the name below the image, and mark the images of the user. */
   named?: boolean
-  /** How often the agent looked at this file in the turn. */
   versions?: number
-  /** As wide as the list and sharp there, with nothing cut off. */
   whole?: boolean
 }) {
   const [failed, setFailed] = React.useState(false)
@@ -201,14 +183,12 @@ export const ImageTile = React.memo(function ImageTile({
             <img
               src={machineApiUrl(
                 machineId,
-                // A thumbnail is not sharp in the whole width.
                 `${catalogImageUrl(image)}${whole ? "" : "?size=thumb"}`
               )}
               alt=""
               loading="lazy"
               decoding="async"
               draggable={false}
-              // Out of the flow: else WebKit lays out the grid for each image.
               className={cn(
                 "absolute inset-0 size-full",
                 whole ? "object-scale-down" : tileFit(image)
@@ -348,7 +328,6 @@ function fullUrl(image: CatalogImage) {
   return fullImageUrl(url) ?? url
 }
 
-/** The lightbox of the conversation, over the images of the list. */
 export function CatalogLightbox({
   actions,
   agentId,
@@ -363,18 +342,15 @@ export function CatalogLightbox({
 }: {
   actions: TileActions
   agentId: string
-  /** Also the images that are not loaded yet. */
   count: number
   images: ReadonlyArray<CatalogImage>
   index: number
   machineId: string
-  /** What the caption says about an image after its name. */
   noteOf?: (image: CatalogImage) => string | undefined
   onClose: () => void
   onIndexChange: (index: number) => void
   onLoadMore?: () => void
 }) {
-  // An image can go from the filter, as when its star goes.
   const index = Math.min(wanted, count - 1)
   const image = images[index]
   const loaded = images.length
@@ -491,7 +467,6 @@ function LightboxAction({
   )
 }
 
-/** The arrow keys go from image to image, also to the row above or below. */
 export function moveBetweenImages(event: React.KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const from = event.target
@@ -501,7 +476,6 @@ export function moveBetweenImages(event: React.KeyboardEvent<HTMLElement>) {
   )
   const at = all.indexOf(from)
   const { left, top } = from.getBoundingClientRect()
-  /** The nearest image of the next row, in reading order from this one. */
   const inRow = (others: Array<HTMLElement>, below: boolean) => {
     let best: { element: HTMLElement; row: number; distance: number } | null =
       null
@@ -526,9 +500,7 @@ export function moveBetweenImages(event: React.KeyboardEvent<HTMLElement>) {
             ? inRow(all.slice(0, at).reverse(), false)
             : undefined
   if (!event.key.startsWith("Arrow")) return
-  // Also at the first and last image: the key does not go to the sidebar.
   event.preventDefault()
   if (next) next.focus()
-  // The header of the first group is above its images.
   else if (event.key === "ArrowUp") event.currentTarget.scrollTop = 0
 }

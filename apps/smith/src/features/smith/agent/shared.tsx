@@ -30,30 +30,15 @@ import {
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** Hidden until hover or focus, except on touch screens. */
 export const REVEAL_ON_HOVER =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
 
-/**
- * The colors of the buttons that float over the messages: the jump buttons
- * and those above the composer. For the outline variant; solid, so no text
- * shows through.
- */
 export const FLOATING_BUTTON_CLASS =
   "bg-secondary text-secondary-foreground hover:bg-accent dark:bg-secondary dark:hover:bg-accent"
 
-/**
- * Fades the right end of a row's text where hover actions overlay it. Set the
- * width of the actions in the `--actions-width` CSS variable.
- */
 export const FADE_UNDER_ACTIONS =
   "group-focus-within/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] group-hover/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] [@media(hover:none)]:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))]"
 
-/**
- * An icon-only action with a tooltip and an accessible name. The default size
- * gives a 28 px hit target, the smallest that the Apple HIG suggests for
- * controls on a Mac.
- */
 export function IconAction({
   className,
   disabled,
@@ -70,7 +55,6 @@ export function IconAction({
   icon: React.ReactNode
   label: string
   onClick: () => void
-  /** For an action that switches something on and off. */
   pressed?: boolean
   size?: "icon-xs" | "icon-sm"
   tone?: "default" | "destructive"
@@ -98,7 +82,6 @@ export function IconAction({
   )
 }
 
-/** A short hint that clarifies a control, with a tooltip on hover. */
 export function HintText({
   children,
   hint,
@@ -116,7 +99,6 @@ export function HintText({
 
 export { relativeTime } from "@/features/smith/agent/relative-time"
 
-/** Re-render every `ms`, for times relative to now. */
 export function useNow(ms = 15_000) {
   const [now, setNow] = React.useState(() => Date.now())
   React.useEffect(() => {
@@ -130,7 +112,6 @@ export function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** A dialog that shows text from an agent route, with a refresh button. */
 export function TextDialog({
   open,
   onOpenChange,
@@ -154,15 +135,10 @@ export function TextDialog({
   agentId: string
   viewerContextId: string
   refreshMs?: number
-  /** Show the end of the text first, as for a log. */
   scrollToEnd?: boolean
-  /** Render the text as Markdown, with a switch to the raw text. */
   markdown?: boolean
-  /** Change the text before it renders as Markdown (not the raw view). */
   prepareMarkdown?: (text: string) => string
-  /** Show a button that copies the text. */
   copy?: boolean
-  /** Lines under the title, such as what the text is and where it comes from. */
   details?: React.ReactNode
 }) {
   const machineId = useMachineId()
@@ -202,7 +178,6 @@ export function TextDialog({
   }, [copied])
   return (
     <Dialog open={open} loading={query.isPending} onOpenChange={onOpenChange}>
-      {/* The text takes the focus, so the arrow keys scroll it. */}
       <DialogContent className="sm:max-w-3xl" initialFocus={textRef}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -271,10 +246,6 @@ export function TextDialog({
   )
 }
 
-/**
- * Finished items under a "Show N finished" line, closed at first, so active
- * items stay at the top of a section.
- */
 export function FinishedGroup({
   children,
   count,
@@ -283,7 +254,6 @@ export function FinishedGroup({
 }: {
   children: React.ReactNode
   count: number
-  /** Controls the group, for example to show a row in it. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {

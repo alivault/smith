@@ -139,7 +139,6 @@ void test("SSH attach forwards again when a stale api.sock file stays", async ()
   const api = endpoint.socketPath
   mkdirSync(join(machinesDir, profile.id), { recursive: true })
   await transport.attach(3141)
-  // The forward is gone, but the socket file stays.
   writeFileSync(api, "")
   await transport.attach(3141)
   const forwards = (await readFile(log, "utf8"))
@@ -182,8 +181,6 @@ void test("remote discovery picks a new enough node and the first smith", () => 
       "/d",
     ]
   )
-  // The PATH of an SSH command stays, after the node, so that commands on
-  // NixOS find git in /run/current-system/sw/bin.
   const nix = parseDiscovery(
     "path=/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin\nnode=/n v26.0.0"
   )
@@ -287,7 +284,6 @@ void test("the offline cache follows state patches and agent lists", () => {
   )
 })
 
-/** Timers that run only when the test says so. */
 function manualTimers() {
   let now = 1_000_000
   let next = 0
@@ -305,9 +301,7 @@ function manualTimers() {
   }
   return {
     timers,
-    /** The delays of the waiting timers, from now. */
     delays: () => [...pending.values()].map((entry) => entry.at - now),
-    /** Move the clock to the next timer and run it. */
     async runNext() {
       const [id, entry] = [...pending.entries()].sort(
         (left, right) => left[1].at - right[1].at
@@ -391,7 +385,6 @@ void test("network failures back off up to two minutes", async () => {
   for (let attempt = 0; attempt < 9; attempt += 1) {
     await clock.runNext()
     assert.equal(manager.list()[0]!.state, "offline")
-    // A new try changes `since`, but the machine is down since the first.
     assert.equal(manager.list()[0]!.downSince, downSince)
     assert.equal(manager.list()[0]!.problem?.kind, "error")
     delays.push(clock.delays()[0]!)
@@ -403,7 +396,6 @@ void test("network failures back off up to two minutes", async () => {
   assert.equal(backoffMs(0), 1000)
   assert.equal(transport.connects, 9)
 
-  // A manual retry starts at once and resets the backoff.
   manager.retry("workbox")
   await clock.runNext()
   assert.equal(clock.delays()[0], 1000)
@@ -470,9 +462,6 @@ void test("disable stops a machine and enable connects it again", async () => {
   await manager.close()
 })
 
-// -----------------------------------------------------------------------------
-// A hub and a remote Smith on this computer, with a fake transport.
-
 type Started = {
   url: string
   port: number
@@ -480,7 +469,6 @@ type Started = {
   stop(): Promise<void>
 }
 
-/** Bundle the test hub like the server (see `build.mjs`). */
 async function buildLocalHub() {
   const esbuild = await import("esbuild")
   const pkg = JSON.parse(await readFile("package.json", "utf8")) as {
@@ -491,7 +479,6 @@ async function buildLocalHub() {
   )
   await esbuild.build({
     entryPoints: ["test/fixtures/local-hub.ts"],
-    // In node_modules: the checks skip it, and it finds the dependencies.
     outfile: "node_modules/.cache/smith-test/local-hub.mjs",
     bundle: true,
     platform: "node",
@@ -595,7 +582,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     })
     assert.equal(online.machines[0]!.id, "local")
 
-    // HTTP through the proxy.
     const manifest = (await (
       await fetch(`${hub.url}/m/m_remote/api/client/manifest`)
     ).json()) as { capabilities: { features: string[] } }
@@ -617,7 +603,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     assert.ok(resources.memory.total > 0)
     assert.ok(resources.disk.free > 0)
 
-    // The hub's machine stream starts with all machines.
     const machinesAbort = new AbortController()
     const machineEvents = await fetch(`${hub.url}/api/machines/events`, {
       signal: machinesAbort.signal,
@@ -637,7 +622,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     ).json()) as { ok: boolean; path: string }
     assert.equal(directory.ok, true)
 
-    // The browser checks still apply, and shutdown never goes through.
     assert.equal(
       (
         await fetch(`${hub.url}/m/m_remote/api/system/health`, {
@@ -657,7 +641,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     assert.equal((await fetch(`${hub.url}/m/m_remote/`)).status, 403)
     assert.equal((await fetch(`${hub.url}/m/m_nope/api/x`)).status, 404)
 
-    // SSE streams through without buffering.
     const abort = new AbortController()
     const events = await fetch(`${hub.url}/m/m_remote/events?context=t`, {
       signal: abort.signal,
@@ -673,7 +656,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     assert.match(text, /state_sync/)
     abort.abort()
 
-    // A terminal WebSocket through the proxy.
     const scope = new URLSearchParams({
       context: "t",
       agentKey: `draft:${remoteData}`,
@@ -696,7 +678,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     assert.match(ready, /"type":"ready"/)
     socket.close()
 
-    // The hub sees the remote stop and answers 503 at once.
     await remote.stop()
     await until(async () => {
       const list = (await (await fetch(`${hub.url}/api/machines`)).json()) as {
@@ -708,12 +689,10 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     const offline = await fetch(`${hub.url}/m/m_remote/api/system/health`)
     assert.equal(offline.status, 503)
     assert.equal(((await offline.json()) as { state: string }).state, "offline")
-    // Old numbers would look like new ones, so the hub keeps no copy.
     assert.equal(
       (await fetch(`${hub.url}/m/m_remote/api/system/resources`)).status,
       503
     )
-    // The offline view: copies of GET answers and the last event state.
     const cached = await fetch(`${hub.url}/m/m_remote/api/client/manifest`)
     assert.equal(cached.status, 200)
     assert.equal(cached.headers.get("x-smith-offline"), "1")
@@ -743,7 +722,6 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
       503
     )
 
-    // The local machine still works.
     assert.equal((await fetch(`${hub.url}/api/system/health`)).status, 200)
   } finally {
     await hub.stop()

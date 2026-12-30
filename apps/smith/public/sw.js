@@ -1,4 +1,3 @@
-// Smith's service worker: shows push notifications and opens the session on click.
 self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (event) =>
   event.waitUntil(self.clients.claim())
@@ -30,8 +29,6 @@ self.addEventListener("notificationclick", (event) => {
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((windows) => {
-        // Use an open Smith tab: focus it and tell the app to open the
-        // session. A navigation would load the whole app again.
         const client =
           windows.find((item) => item.focused) ??
           windows.find((item) => item.visibilityState === "visible") ??

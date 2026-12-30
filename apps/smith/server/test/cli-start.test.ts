@@ -1,8 +1,3 @@
-/**
- * The CLI starts fast: a command that does not serve loads only its own
- * chunks of the build (see build.mjs and the import() calls in
- * src/main.ts), and no package of the server, such as the agent runtime.
- */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { resolve } from "node:path"
@@ -13,7 +8,6 @@ import { tempDir } from "./support.ts"
 const SCRIPT = resolve("dist/smith-server.mjs")
 const LAUNCHER = resolve("../bin/smith.mjs")
 
-/** A module hook that writes each package import to stderr. */
 const HOOK = `data:text/javascript,${encodeURIComponent(`
 import { registerHooks } from "node:module"
 registerHooks({

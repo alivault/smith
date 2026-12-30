@@ -1,8 +1,3 @@
-/**
- * Smith's own extensions, in install order. Their prompt sections render after
- * the `smith` prompt extension, so sections that change often come last and
- * keep the provider prompt cache warm.
- */
 import type { Extension } from "@earendil-works/pi-durable"
 
 import { createAskExtension } from "./ask.ts"

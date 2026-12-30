@@ -54,13 +54,8 @@ import {
   machineVersion,
 } from "@/features/smith/machine-update"
 
-/**
- * The updates that this window started, for the toasts: machine ID → the
- * `startedAt` of the update.
- */
 const updatesStartedHere = new Map<string, number>()
 
-/** A toast for each update of this window that ended. */
 function reportEndedUpdates(machines: ReadonlyArray<MachineInfo>) {
   for (const machine of endedUpdates(machines, updatesStartedHere)) {
     updatesStartedHere.delete(machine.id)
@@ -94,11 +89,6 @@ type UpdatePlanEntry = {
   reason?: string
 }
 
-/**
- * Update Smith on machines to the hub's version. The hub answers at once;
- * the machine list shows the progress, and `MachineDialogs`
- * shows a toast when an update ends.
- */
 export async function updateMachines(ids: Array<string>) {
   try {
     const result = await fetchJson<{
@@ -117,7 +107,6 @@ export async function updateMachines(ids: Array<string>) {
       if (entry.action === "update" && startedAt !== undefined)
         updatesStartedHere.set(entry.id, startedAt)
     }
-    // An update can end before this answer comes.
     reportEndedUpdates(currentMachines())
     const skipped = plan.filter((entry) => entry.action === "skip")
     if (skipped.length)
@@ -192,7 +181,6 @@ export function MachineStateDot({
   )
 }
 
-/** A finished turn that nobody has read yet. */
 export function isMachineAgentUnread(agent: MachineAgentSummary) {
   return (
     !agent.busy &&
@@ -202,7 +190,6 @@ export function isMachineAgentUnread(agent: MachineAgentSummary) {
   )
 }
 
-/** Count only the agents that the sidebar shows: those in its projects. */
 export function agentCounts(machine: MachineInfo) {
   const projects = new Set(machine.summary?.projects ?? [])
   const agents = (machine.summary?.agents ?? []).filter((agent) =>
@@ -211,7 +198,6 @@ export function agentCounts(machine: MachineInfo) {
   return {
     total: agents.length,
     working: agents.filter((agent) => agent.busy && !agent.needsInput).length,
-    // Not done yet, but not working.
     pending: agents.filter(
       (agent) => agent.waiting && !agent.busy && !agent.needsInput
     ).length,
@@ -223,12 +209,10 @@ export function agentCounts(machine: MachineInfo) {
   }
 }
 
-/** The machine has a done agent that nobody has read yet. */
 export function machineHasUnreadAgents(machine: MachineInfo) {
   return agentCounts(machine).done > 0
 }
 
-/** The machine has an agent that works now (not one that waits on a job). */
 export function machineHasBusyAgents(machine: MachineInfo) {
   const projects = new Set(machine.summary?.projects ?? [])
   return (machine.summary?.agents ?? []).some(
@@ -239,15 +223,10 @@ export function machineHasBusyAgents(machine: MachineInfo) {
   )
 }
 
-/**
- * Whether an empty label is a reset: the hub goes back to its default label
- * (the computer name). Another machine needs a label.
- */
 function canResetLabel(machine: MachineInfo) {
   return machine.id === LOCAL_MACHINE_ID
 }
 
-/** A text field that renames a machine. Return saves; Escape cancels. */
 export function MachineLabelField({
   machine,
   onDone,
@@ -260,8 +239,6 @@ export function MachineLabelField({
   const ref = React.useRef<HTMLInputElement>(null)
   const doneRef = React.useRef(false)
   React.useEffect(() => {
-    // The context menu gives the focus back to its trigger when it closes.
-    // Take it after that.
     const frame = window.requestAnimationFrame(() => {
       ref.current?.focus()
       ref.current?.select()
@@ -358,13 +335,8 @@ export function copyMachineLink(machine: MachineInfo) {
   void copyText(url.toString(), "the link")
 }
 
-/**
- * The order of the machine groups and the hidden machines. It is window
- * state: one copy for the browser, in local storage.
- */
 type MachineSidebarPrefs = { order: Array<string>; hidden: Array<string> }
 
-// Stored name: do not change.
 const MACHINE_SIDEBAR_STORAGE_KEY = "smith-sidebar-machines"
 
 let prefsSnapshot: MachineSidebarPrefs | undefined
@@ -399,9 +371,7 @@ function setMachineSidebarPrefs(next: MachineSidebarPrefs) {
       MACHINE_SIDEBAR_STORAGE_KEY,
       JSON.stringify(next)
     )
-  } catch {
-    // Ignore storage failures.
-  }
+  } catch {}
   for (const listener of prefsListeners) listener()
 }
 
@@ -418,7 +388,6 @@ export function useMachineSidebarPrefs() {
   )
 }
 
-/** The machines in the order of the user; new machines in hub order last. */
 function orderMachines(machines: Array<MachineInfo>, order: Array<string>) {
   const rank = (machine: MachineInfo, index: number) => {
     const position = order.indexOf(machine.id)
@@ -430,7 +399,6 @@ function orderMachines(machines: Array<MachineInfo>, order: Array<string>) {
     .map((entry) => entry.machine)
 }
 
-/** The machines that the sidebar shows. The shown machine never hides. */
 function visibleMachines(
   machines: Array<MachineInfo>,
   prefs: MachineSidebarPrefs,
@@ -448,20 +416,17 @@ export function setMachineHidden(id: string, hidden: boolean) {
   setMachineSidebarPrefs({ ...prefs, hidden: hidden ? [...rest, id] : rest })
 }
 
-/** All machines, also the hidden ones, in the order of the user. */
 export function useOrderedMachines() {
   const { machines } = useMachines()
   return orderMachines(machines, useMachineSidebarPrefs().order)
 }
 
-/** The machines that the sidebar shows, in the order of the user. */
 export function useSidebarMachines(shownMachineId: string) {
   const { machines } = useMachines()
   const prefs = useMachineSidebarPrefs()
   return visibleMachines(machines, prefs, shownMachineId)
 }
 
-/** Whether the hub has more than one machine, so the sidebar has groups. */
 export function useHasMachineGroups() {
   const machineId = useMachineId()
   return useHasMachineGroupsFor(machineId)
@@ -484,10 +449,6 @@ function useNow(active: boolean) {
   return now
 }
 
-/**
- * A notice above the agent when the machine of this page is not online.
- * The page keeps the last state that it has; requests fail at once.
- */
 export function MachineConnectionBanner() {
   const { loaded, machines } = useMachines()
   const activeId = useMachineId()
@@ -569,7 +530,6 @@ export function MachineConnectionBanner() {
   )
 }
 
-/** The machines that need the user, in words, for the button of the palette. */
 export function useMachinesAttention() {
   const { machines } = useMachines()
   const hub = hubVersion(machines)
@@ -585,7 +545,6 @@ const machinesPalette = preloadableLazy(async () => {
   return module.MachinesPalette
 })
 
-/** Loads the code of the palette before the user opens it. */
 export function preloadMachinesPalette() {
   void machinesPalette.preload().catch(() => undefined)
 }
@@ -594,10 +553,6 @@ export function openMachinesPalette() {
   emitSmithEvent("smith:open-machines", {})
 }
 
-/**
- * Mounted once in the route: the dialogs about machines, which show above
- * each shell, and the machines palette (`smith:open-machines`).
- */
 export function MachineDialogs({ shownMachineId }: { shownMachineId: string }) {
   const [palette, setPalette] = React.useState<{
     key: number
@@ -612,7 +567,6 @@ export function MachineDialogs({ shownMachineId }: { shownMachineId: string }) {
   useSmithEvent("smith:remove-machine", ({ machineId }) =>
     setRemovingId(machineId)
   )
-  // A toast when an update that this window started ends.
   React.useEffect(() => reportEndedUpdates(machines), [machines])
   const removing = machines.find((machine) => machine.id === removingId)
   return (

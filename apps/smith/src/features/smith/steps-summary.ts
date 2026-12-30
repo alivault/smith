@@ -1,21 +1,14 @@
-/**
- * What the steps of an agent were, in a few words: "Read 6 files, ran 2
- * searches". For the line of a group of tool calls (`AssistantStepsGroup`).
- */
 import type { AssistantConversationBlock } from "@/features/smith/assistant-blocks"
 
 type ToolCall = Extract<AssistantConversationBlock, { type: "tool" }>
 
-/** What a call did. `thing` counts one time: a file that is read twice. */
 type Deed = { verb: string; one: string; many?: string; thing?: string }
 
 const SEARCHES = new Set("ag egrep fd fgrep find grep mdfind rg".split(" "))
-/** Commands that only go to a folder, or shape what a search found. */
 const SEARCH_HELPERS = new Set(
   "awk cat cd cut echo head ls sed sort tail tr true uniq wc".split(" ")
 )
 
-/** Whether a shell command only searches, as `cd app && rg foo | head`. */
 export function isSearchCommand(command: string) {
   const bare = command
     .replace(/\\./g, "_")
@@ -33,7 +26,6 @@ export function isSearchCommand(command: string) {
   return searches
 }
 
-/** A command without the `cd` (and `set -e`) before it: in one line, the work comes first. */
 export function withoutLeadingCd(command: string) {
   return command.replace(
     /^\s*(?:set\s+-\S+(?:\s+pipefail)?\s*(?:&&|;|\n)\s*)?cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|\n)\s*(?=\S)/,
@@ -46,7 +38,6 @@ function argsOf({ args }: ToolCall): Record<string, unknown> {
   try {
     return (JSON.parse(args) ?? {}) as Record<string, unknown>
   } catch {
-    // Its arguments still stream.
     return {}
   }
 }
@@ -102,7 +93,6 @@ function deedOf(call: ToolCall, displayName: (name: string) => string): Deed {
   }
 }
 
-/** Empty without a tool call. */
 export function stepsSummary(
   blocks: Iterable<AssistantConversationBlock | undefined>,
   displayName: (name: string) => string
@@ -120,7 +110,6 @@ export function stepsSummary(
     if (deed.thing) kind.things.add(deed.thing)
     else kind.calls += 1
   }
-  // "Ran 8 commands and 1 search", not "Ran 8 commands, ran 1 search".
   const parts = new Map<string, string[]>()
   for (const { deed, calls, things } of kinds.values()) {
     const counts = parts.get(deed.verb) ?? []

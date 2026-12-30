@@ -1,16 +1,8 @@
-/**
- * The sounds that tell the user about agents that they do not look at: a turn
- * ended (a subagent has its own, quieter sound), an agent or a job waits for
- * the user, a turn stopped on an error.
- * The most important one is first: of sounds at the same time, only that one
- * plays.
- */
 const SOUNDS = ["error", "needs-input", "done", "subagent-done"] as const
 export type SmithSound = (typeof SOUNDS)[number]
 
 const soundUrl = (sound: SmithSound) => `/sounds/${sound}.mp3`
 const SOUND_GAIN = 0.9
-/** Sounds that come within this time are at the same time. */
 const SAME_TIME_MS = 150
 
 type AudioContextConstructor = typeof AudioContext
@@ -40,21 +32,12 @@ function hasTransientUserActivation() {
   return userActivation ? userActivation.isActive : true
 }
 
-/**
- * WebKit (Safari, and every browser on iOS) starts audio only in a user
- * gesture, so the context is made in the first gesture of the page
- * (`primeSounds`). Chrome and Firefox start it after any earlier
- * gesture (sticky activation). In Chrome, making an AudioContext blocks the
- * page for 200 to 300 ms, which made the first click of the page stutter, so
- * there the context waits until a sound plays.
- */
 function audioNeedsGesture() {
   if (typeof navigator === "undefined") return true
   const agent = navigator.userAgent
   return /AppleWebKit/.test(agent) && !/(Chrome|Chromium|Edg)\//.test(agent)
 }
 
-/** Whether audio can start now (see `audioNeedsGesture`). */
 function canStartAudio() {
   if (audioNeedsGesture()) return hasTransientUserActivation()
   const userActivation =
@@ -102,7 +85,6 @@ function loadSound(audioContext: AudioContext, sound: SmithSound) {
     })
     .then((arrayBuffer) => audioContext.decodeAudioData(arrayBuffer))
     .catch(() => {
-      // Try again the next time.
       buffers.delete(sound)
       return null
     })
@@ -114,7 +96,6 @@ function loadSounds(audioContext: AudioContext) {
   return Promise.all(SOUNDS.map((sound) => loadSound(audioContext, sound)))
 }
 
-/** For a sound that did not load. */
 function playGeneratedSound(audioContext: AudioContext) {
   const oscillator = audioContext.createOscillator()
   const gainNode = audioContext.createGain()
@@ -143,14 +124,6 @@ function playGeneratedSound(audioContext: AudioContext) {
   oscillator.stop(audioContext.currentTime + 0.3)
 }
 
-/**
- * Make the audio context and load the sounds before the first gesture, where
- * audio needs one (see `audioNeedsGesture`). A context made without a
- * gesture starts suspended, and the gesture only resumes it
- * (`primeSounds`). Made in the gesture, the context took the time of
- * the first tap of the page: on an iPhone, the tap's result (for example a
- * jump in the conversation) showed after it.
- */
 export function prepareSounds() {
   if (!audioNeedsGesture()) return
   const AudioContextConstructor = audioContextConstructor()
@@ -160,7 +133,6 @@ export function prepareSounds() {
 }
 
 export async function primeSounds() {
-  // Without the need of a gesture, a sound loads when it plays.
   if (!audioNeedsGesture()) return true
   const audioContext = getSharedAudioContext({ requireUserActivation: true })
   if (!audioContext) return false
@@ -173,10 +145,6 @@ export async function primeSounds() {
 
 let waiting: { sounds: Set<SmithSound>; played: Promise<boolean> } | undefined
 
-/**
- * Plays a sound, or a more important one that comes at the same time. Resolves
- * false when the browser does not let the page play it.
- */
 export function playSound(sound: SmithSound) {
   if (waiting) {
     waiting.sounds.add(sound)

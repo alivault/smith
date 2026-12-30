@@ -1,11 +1,3 @@
-/**
- * The images of a search, or those with a star, from all turns: a grid below
- * the message that each was made for. The newest are at the top.
- *
- * It loads the list in pages, and again when the server says that it changed.
- * While the user reads further down, new images wait behind a button, so
- * nothing moves. A hidden tab does no work.
- */
 import * as React from "react"
 import {
   keepPreviousData,
@@ -39,17 +31,10 @@ import {
 } from "@/features/smith/plugins/images-state"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** Small, to keep the frame short in which a new page appears. */
 const PAGE_SIZE = 30
-/** The next page loads this far before its place comes into view. */
 const LOAD_MARGIN_PX = 1000
-/** Closer to the top than this, new images show at once. */
 const TOP_PX = 8
 
-/**
- * The loaded part of the catalog. The changes of it (the next page, a new
- * read) run one after the other, so an old answer never replaces a new one.
- */
 function useCatalog(
   scope: ImagesScope,
   { search, starred }: ImageFilter,
@@ -70,9 +55,7 @@ function useCatalog(
     queryKey,
     queryFn: () => load({ limit: PAGE_SIZE }),
     enabled: active,
-    // The events of the server tell when to read it again.
     staleTime: Infinity,
-    // The images stay until those of the new search or filter come.
     placeholderData: keepPreviousData,
   })
 
@@ -101,12 +84,9 @@ function useCatalog(
     ).catch(() => setMoreFailed(true))
   }
 
-  // One read for all that changed while the last one ran. It has as many
-  // images as the tab shows already.
   const refreshWaitsRef = React.useRef(false)
   const refresh = () => {
     if (!queryClient.getQueryData(queryKey)) {
-      // The first read still runs, and can miss the change: start it again.
       void queryClient.refetchQueries({ queryKey, exact: true })
       return
     }
@@ -121,7 +101,6 @@ function useCatalog(
   }
 
   const onShow = React.useEffectEvent(() => {
-    // A tab that comes back missed the events; the first read is the query's.
     if (query.data && !query.isPlaceholderData) refresh()
   })
   const shown = queryKey.join("\n")
@@ -146,7 +125,6 @@ export function ImageResults({
   active: boolean
   filter: ImageFilter
   onOpenTurn: (id: string) => void
-  /** How many images there are, for the header. */
   onTotal: (total: number | undefined) => void
   scope: ImagesScope
 }) {
@@ -162,7 +140,6 @@ export function ImageResults({
   const tellTotal = React.useEffectEvent(onTotal)
   React.useEffect(() => tellTotal(total), [total])
 
-  // The newest entry that shows while newer ones wait; null at the top.
   const [held, setHeld] = React.useState<number | null>(null)
   const [scroller, setScroller] = React.useState<HTMLElement | null>(null)
   const scrollTopRef = React.useRef(0)
@@ -178,7 +155,6 @@ export function ImageResults({
     if (scroller.scrollTop > TOP_PX) hold()
     else setHeld(null)
   }
-  // A hidden element loses its scroll position.
   React.useLayoutEffect(() => {
     if (active && scroller) scroller.scrollTop = scrollTopRef.current
   }, [active, scroller])
@@ -194,7 +170,6 @@ export function ImageResults({
     agentId,
     images,
     onOpen: (image) => {
-      // The images keep their places while the lightbox shows them.
       hold()
       setOpenIndex(images.findIndex(({ id }) => id === image.id))
     },
@@ -228,8 +203,6 @@ export function ImageResults({
             onOpenTurn={onOpenTurn}
           />
         )}
-        {/* This box stays: WebKit styles all images again when a sibling of
-            theirs comes or goes. */}
         <div>
           {catalog?.next ? (
             <LoadMore
@@ -296,14 +269,12 @@ export function LoadingImages() {
   )
 }
 
-/** Loads the next page before its place comes into view. */
 function LoadMore({
   cursor,
   failed,
   onLoad,
   scroller,
 }: {
-  /** The page to load: the next one can be in view already. */
   cursor: string
   failed: boolean
   onLoad: () => void

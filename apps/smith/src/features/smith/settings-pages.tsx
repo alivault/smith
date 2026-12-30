@@ -1,9 +1,3 @@
-/**
- * Pages of the settings dialog. A setting with more parts, such as the agent
- * notifications, opens a page in the same dialog. Each page is a command
- * list: the arrow keys select, Return opens or toggles, Escape goes back.
- * Modules register their pages with `registerSettingsPage`.
- */
 import * as React from "react"
 import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react"
 
@@ -27,7 +21,6 @@ import { settle } from "@/lib/settle"
 export type SettingsPageRef = {
   key: string
   params?: Record<string, string>
-  /** The item that was selected on this page, to select it again on return. */
   selected?: string
 }
 
@@ -46,12 +39,10 @@ function useSettingsNav() {
   return nav
 }
 
-/** Open a page from a settings page. */
 export function useOpenSettingsPage() {
   return useSettingsNav().push
 }
 
-/** Go back one page. */
 export function useCloseSettingsPage() {
   return useSettingsNav().pop
 }
@@ -64,14 +55,12 @@ export type SettingsPageProps = {
 type SettingsPageDefinition = {
   key: string
   Component: React.ComponentType<SettingsPageProps>
-  /** Show the page in the settings list, as an item that opens it. */
   entry?: {
     group: string
     title: string
     description: string
     keywords: Array<string>
     order: number
-    /** Show the entry only when the server of the machine has this feature. */
     feature?: string
   }
 }
@@ -82,7 +71,6 @@ export function registerSettingsPage(definition: SettingsPageDefinition) {
   settingsPages.set(definition.key, definition)
 }
 
-/** The pages that the settings list shows as items, in order. */
 export function settingsPageEntries() {
   return [...settingsPages.values()]
     .flatMap((page) => (page.entry ? [{ ...page.entry, key: page.key }] : []))
@@ -124,7 +112,6 @@ function shouldAutoFocus() {
   return !getShellLayout().compact
 }
 
-/** A page: a fixed header with a back button, and the content under it. */
 function SettingsPageFrame({
   title,
   subtitle,
@@ -133,7 +120,6 @@ function SettingsPageFrame({
 }: {
   title: string
   subtitle?: string
-  /** Small buttons at the right of the title. */
   actions?: React.ReactNode
   children: React.ReactNode
 }) {
@@ -174,7 +160,6 @@ function SettingsPageFrame({
   )
 }
 
-/** A switch that only shows a state. The command item handles the input. */
 export function SwitchIndicator({ checked }: { checked: boolean }) {
   return (
     <span
@@ -193,13 +178,9 @@ export type SettingsItem = {
   description?: string
   keywords?: Array<string>
   icon?: React.ReactNode
-  /** An on/off setting shows a switch. */
   checked?: boolean
-  /** The current value, on the right. */
   value?: string
-  /** The item opens a page. */
   submenu?: boolean
-  /** A check mark for the chosen option of a list. */
   chosen?: boolean
   destructive?: boolean
   disabled?: boolean
@@ -212,7 +193,6 @@ export type SettingsItemGroup = {
   items: Array<SettingsItem>
 }
 
-/** The value, switch, or chevron on the right of a settings item. */
 export function SettingsItemTrailing({
   busy,
   checked,
@@ -222,7 +202,6 @@ export function SettingsItemTrailing({
   if (!busy && checked === undefined && !submenu && !value) return null
   return (
     <span
-      // The command item hides its check mark next to a shortcut slot.
       data-slot="command-shortcut"
       className="flex shrink-0 items-center gap-2 self-center pl-2"
     >
@@ -284,7 +263,6 @@ function SettingsItemView({ item }: { item: SettingsItem }) {
   )
 }
 
-/** The key hints at the bottom of a page. */
 export function SettingsFooter({ children }: { children: React.ReactNode }) {
   return (
     <div className="hidden shrink-0 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:block">
@@ -293,7 +271,6 @@ export function SettingsFooter({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** A page with a searchable list of settings. */
 export function SettingsListPage({
   title,
   subtitle,
@@ -305,12 +282,10 @@ export function SettingsListPage({
 }: {
   title: string
   subtitle?: string
-  /** Small buttons at the right of the title. */
   actions?: React.ReactNode
   groups: Array<SettingsItemGroup>
   loading?: boolean
   emptyText?: string
-  /** A short text under the list, for example where a setting comes from. */
   note?: React.ReactNode
 }) {
   const nav = useSettingsNav()
@@ -337,7 +312,6 @@ export function SettingsListPage({
           placeholder={`Search ${title.toLowerCase()}`}
           className="text-base md:text-sm"
           onKeyDown={(event) => {
-            // Backspace in an empty search field goes back, as in Spotlight.
             if (event.key === "Backspace" && !query) {
               event.preventDefault()
               nav.pop()
@@ -385,11 +359,6 @@ export function SettingsListPage({
   )
 }
 
-/**
- * A page that changes one text value. Return saves and goes back; Escape
- * goes back without a change. `onSave` returns an error text when the value
- * is not valid.
- */
 export function SettingsEditPage({
   title,
   description,
@@ -404,7 +373,6 @@ export function SettingsEditPage({
   description?: React.ReactNode
   initial: string
   placeholder?: string
-  /** A text area. Command-Return or Control-Return saves. */
   multiline?: boolean
   inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]
   onSave: (value: string) => Promise<string | undefined> | string | undefined
@@ -430,7 +398,6 @@ export function SettingsEditPage({
       return
     }
     setSaving(true)
-    // A promise, so that a throw in onSave is also an error result.
     const settled = await settle(Promise.resolve().then(() => onSave(value)))
     setSaving(false)
     if (!settled.ok) {

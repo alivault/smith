@@ -1,60 +1,4 @@
 #!/usr/bin/env node
-/**
- * Measure how smooth the conversation draws while an agent streams.
- *
- *   node apps/smith/scripts/perf/render-bench.mjs              # 3 runs per mode, 1 per throttled mode
- *       (about 50 s per run; the default modes take about 8 minutes)
- *   node apps/smith/scripts/perf/render-bench.mjs --runs 5 --throttled 2
- *   node apps/smith/scripts/perf/render-bench.mjs --modes normal,follow
- *       modes: normal (auto-scroll off, the default: the prompt pins to the
- *       top and the reply grows below), follow (the "Follow new messages"
- *       setting on), throttled and throttled-follow (4× CPU throttling).
- *       A mode can end in a CSS variant, to test a cause without changing
- *       the app: follow+noshimmer (no shimmer animation), follow+noanim (no
- *       CSS animations or transitions), follow+nospin (no loader spinners).
- *       See CSS_VARIANTS.
- *   node apps/smith/scripts/perf/render-bench.mjs --no-trace   # no Chrome trace (less overhead)
- *   node apps/smith/scripts/perf/render-bench.mjs --no-build   # use the builds as they are
- *   node apps/smith/scripts/perf/render-bench.mjs --headed     # show the browser
- *   node apps/smith/scripts/perf/render-bench.mjs --no-profile # no CPU profile (less overhead)
- *   node apps/smith/scripts/perf/render-bench.mjs --out DIR    # default: /tmp/render-perf
- *   node apps/smith/scripts/perf/render-bench.mjs --shots      # screenshots every 2 s (costs frames)
- *   node apps/smith/scripts/perf/render-bench.mjs --web DIR    # the web build (default: <out>/web)
- *
- * What it does:
- *   1. Builds the server and the web. The web goes to <out>/web with hidden
- *      source maps (the same JavaScript as the product build), so the CPU
- *      profile can name the functions.
- *   2. Starts a fake OpenAI-compatible model in this process, and a Smith of
- *      its own (free port, data folder <out>/data, Pi agent folder
- *      <out>/agent). Your Smith, ~/.smith, and real models are not touched.
- *   3. For each run: starts a new agent and plays SEED_TURNS fast turns, so
- *      the conversation has about 60 items. Then it opens the agent in
- *      Chromium (1440×900), sends one more prompt from the composer, and
- *      the model plays a fixed turn at about 65 tokens/s: thinking, a
- *      markdown reply, a bash tool with 40 lines over 4 s, a 1.5 s gap, more
- *      text, a second tool, and a long final reply with a table and code.
- *   4. While the turn plays, the page records each frame (requestAnimationFrame
- *      deltas, the scroll position of the conversation, DOM mutations, React
- *      commits through a minimal devtools hook), Long Animation Frames, long
- *      tasks, layout shifts, the running CSS animations, each SSE message
- *      (type, size, handler time with the React render that it starts), a
- *      CPU profile (CDP Profiler), and a Chrome trace (style, layout, paint).
- *      The fake model logs its phases. After the turn, the wheel scrolls the
- *      history to the top and back (phase history-scroll).
- *   5. Writes <out>/runs/<mode>-<n>.json (analysis), .raw.json (samples),
- *      .cpuprofile and .trace.json (open them in Chrome DevTools,
- *      Performance), and <out>/summary.md and <out>/summary.json (medians of
- *      the runs, per mode and per phase).
- *
- * Caveats: headless Chrome; the frame sampler reads scrollTop and
- * scrollHeight in each frame (this forces the style and layout of that
- * frame early; the profile names it benchFindViewport); 4× throttling adds
- * 33 ms frames at a regular 500 ms beat that no main thread work explains.
- *
- * Normal and throttled runs alternate, because the machine is often loaded.
- * Needs Chrome (CHROME_BIN, or Google Chrome in /Applications).
- */
 import { spawn, spawnSync } from "node:child_process"
 import {
   existsSync,
@@ -77,7 +21,6 @@ const { chromium } = require("playwright-core")
 const SEED_TURNS = 8
 const TOKENS_PER_SECOND = 65
 const TOKENS_PER_CHUNK = 2
-/** CSS that a mode such as `follow+noshimmer` adds to the page. */
 const CSS_VARIANTS = {
   noshimmer: ".shimmer { animation: none !important; }",
   nospin:
@@ -88,10 +31,27 @@ const CSS_VARIANTS = {
 
 const PROMPT = "Build the module index, run the tests, and explain the result."
 
-// ---------------------------------------------------------------------------
-// Options
+const HELP = `Measure how smooth the conversation draws while an agent streams.
+It uses a fake model and its own Smith. One run takes about 50 s.
+
+--runs N          runs per mode (default: 3)
+--throttled N     runs per mode with 4x CPU throttling (default: 1)
+--modes A,B       normal, follow, throttled, throttled-follow (default: all)
+                  Add a CSS variant to find a cause: follow+noshimmer,
+                  follow+noanim, follow+nospin
+--no-trace        no Chrome trace (less overhead)
+--no-profile      no CPU profile (less overhead)
+--no-build        use the builds as they are
+--headed          show the browser
+--shots           screenshots every 2 s (costs frames)
+--web DIR         the web build (default: <out>/web)
+--out DIR         the output folder (default: /tmp/render-perf)`
 
 function parseOptions(argv) {
+  if (argv.includes("--help")) {
+    console.log(HELP)
+    process.exit(0)
+  }
   const value = (flag, fallback) => {
     const index = argv.indexOf(flag)
     return index >= 0 ? argv[index + 1] : fallback
@@ -141,9 +101,6 @@ function findChromium() {
   }
   return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 }
-
-// ---------------------------------------------------------------------------
-// The scripted turn
 
 const THINKING_1 =
   "The user wants the module index built and the tests run. I should look at the build script first, then run it, and read its output. If the build passes I run the test suite and summarize what changed. The index lives in src/index.ts and the generator walks src/modules. I will start with a short plan so the user knows what happens."
@@ -238,7 +195,6 @@ function bashScript(lines, label, slow) {
     : `for i in $(seq 1 ${lines}); do echo "ok $i - index exports case $i"${pause}; done; echo "# tests ${lines}"; echo "# pass ${lines}"`
 }
 
-/** The steps of the turn; a step is the answer after `step` tool results. */
 function turnSteps(fast) {
   return [
     {
@@ -254,9 +210,6 @@ function turnSteps(fast) {
     { delayMs: 1000, thinking: THINKING_3, text: REPLY_3 },
   ]
 }
-
-// ---------------------------------------------------------------------------
-// The fake model
 
 function tokenize(text) {
   return text.match(/\s*[^\s]{1,4}|\s+/g) ?? []
@@ -303,7 +256,6 @@ function startFakeModel() {
     response.writeHead(200, { "content-type": "text/event-stream" })
     const messages = body.messages ?? []
     if (!body.tools?.length) {
-      // A side request, such as the agent name.
       send({ role: "assistant", content: "Render bench" })
       send({}, "stop")
       response.end("data: [DONE]\n\n")
@@ -354,9 +306,6 @@ function startFakeModel() {
     )
   )
 }
-
-// ---------------------------------------------------------------------------
-// Smith
 
 async function startSmith(out, modelPort, webDir) {
   const dataDir = join(out, "data")
@@ -451,7 +400,6 @@ async function startSmith(out, modelPort, webDir) {
   }
 }
 
-/** A new agent with SEED_TURNS fast turns of history. */
 async function seededAgent(smith, model, project, index) {
   model.state.fast = true
   try {
@@ -475,9 +423,6 @@ async function seededAgent(smith, model, project, index) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The page instruments (runs before the app)
-
 function pageInstruments() {
   const bench = {
     recording: false,
@@ -493,7 +438,6 @@ function pageInstruments() {
   let mutations = 0
   let commitsThisFrame = 0
 
-  // React calls this hook in production builds too; it only counts commits.
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     supportsFiber: true,
     renderers: new Map(),
@@ -538,8 +482,6 @@ function pageInstruments() {
   }
   requestAnimationFrame(benchFrame)
 
-  // Which CSS animations run, once a second: a running animation that is
-  // not composited costs style and paint in every frame.
   bench.animations = []
   setInterval(() => {
     if (!bench.recording) return
@@ -621,7 +563,6 @@ function pageInstruments() {
     })
   )
 
-  // Log every SSE message: its type, size, and the time of its handler.
   const NativeEventSource = window.EventSource
   class LoggedEventSource extends NativeEventSource {
     set onmessage(handler) {
@@ -638,8 +579,6 @@ function pageInstruments() {
                   ms: end - start,
                   bytes: event.data.length,
                 }
-                // React renders sync updates in a microtask that the handler
-                // queued; this one runs after it.
                 bench.sse.push(entry)
                 queueMicrotask(() =>
                   queueMicrotask(() => {
@@ -676,18 +615,12 @@ function pageInstruments() {
   window.EventSource = LoggedEventSource
 }
 
-/** A busy function to align the CPU profile clock with performance.now(). */
 function benchClockMarker() {
   performance.mark("bench-sync")
   const start = performance.now()
-  while (performance.now() - start < 30) {
-    // busy
-  }
+  while (performance.now() - start < 30) {}
   return start
 }
-
-// ---------------------------------------------------------------------------
-// One run
 
 async function measuredRun(
   browser,
@@ -772,10 +705,7 @@ async function measuredRun(
     await smith.cli(["wait", agentId, "--timeout", "180"])
     shooting = false
     await shots
-    // The end of the turn: final parse, highlight, "Worked for" fold.
     await page.waitForTimeout(4000)
-    // Scroll the history up to the top and down again with the wheel, as a
-    // person does: rows with content-visibility: auto draw as they come in.
     await page.mouse.move(800, 450)
     const historyAt = await page.evaluate(() => performance.now())
     for (const direction of [-1, 1])
@@ -837,9 +767,6 @@ async function measuredRun(
     await context.close()
   }
 }
-
-// ---------------------------------------------------------------------------
-// Source maps
 
 const VLQ = Object.fromEntries(
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -951,9 +878,6 @@ function createMapper(webDir) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Analysis
-
 function quantile(values, q) {
   if (!values.length) return 0
   const sorted = [...values].sort((a, b) => a - b)
@@ -965,7 +889,6 @@ const sum = (values) => values.reduce((total, value) => total + value, 0)
 const round = (value, digits = 1) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : value
 
-/** The phases of the turn, in page time: [{ t, phase }], sorted. */
 function phaseMarks(result) {
   const marks = [{ t: result.sentAt, phase: "send" }]
   const sse = result.bench.sse
@@ -1038,12 +961,10 @@ function analyzeRun(result, mapper) {
       over16: dts.filter((dt) => dt > 18).length,
       over33: dts.filter((dt) => dt > 33.4).length,
       over50: dts.filter((dt) => dt > 50).length,
-      // Frames lost: each delta of n vsyncs loses n - 1.
       dropped: sum(dts.map((dt) => Math.max(0, Math.round(dt / 16.67) - 1))),
     }
   }
 
-  // Scroll: is the view pinned to the bottom while it follows?
   let unpinned = 0
   let maxGap = 0
   const scrollSteps = []
@@ -1099,7 +1020,6 @@ function analyzeRun(result, mapper) {
     phase: phaseAt(marks, shift.startTime),
   }))
 
-  // The CPU profile: self time per function, per phase and in long frames.
   let cpu
   if (result.profile) cpu = analyzeProfile(result, marks, loafs, mapper)
 
@@ -1109,7 +1029,6 @@ function analyzeRun(result, mapper) {
   const turnLoafs = loafs.filter((l) => l.startTime < turnEnd)
   const turnShifts = shifts.filter((s) => s.startTime < turnEnd)
 
-  // How often the conversation visibly changes: frames with DOM mutations.
   const updateIntervals = []
   let lastUpdate
   for (const [t, , , , mutations] of frames) {
@@ -1117,8 +1036,6 @@ function analyzeRun(result, mapper) {
     if (lastUpdate !== undefined) updateIntervals.push(t - lastUpdate)
     lastUpdate = t
   }
-  // While the history scrolls: how often the content height changes (rows
-  // with content-visibility: auto get their real height), and by how much.
   const historyFrames = frames.filter(
     ([t]) => result.historyAt && t >= result.historyAt
   )
@@ -1193,7 +1110,6 @@ function analyzeRun(result, mapper) {
     throttle: result.throttle,
     items: result.items,
     durationS: round((turnEnd - result.sentAt) / 1000, 1),
-    // The turn only; the history scroll is its own phase.
     overall: {
       ...frameStats(deltas.filter((d) => d.t < turnEnd)),
       longTasks: turnLongTasks.length,
@@ -1289,7 +1205,6 @@ function analyzeRun(result, mapper) {
   }
 }
 
-/** The running CSS animations: in how many 1 s samples, and in which phases. */
 function runningAnimations(bench, marks) {
   const seen = {}
   for (const sample of bench.animations ?? [])
@@ -1304,7 +1219,6 @@ function runningAnimations(bench, marks) {
     .map(([name, value]) => ({ name, ...value }))
 }
 
-/** The SSE message with the slowest handler in [from, to]. */
 function sseIn(sse, from, to) {
   const entries = sse.filter((s) => s.t >= from && s.t <= to)
   if (!entries.length) return undefined
@@ -1318,7 +1232,6 @@ function sseIn(sse, from, to) {
 function analyzeProfile(result, marks, loafs, mapper) {
   const { profile, bench } = result
   const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
-  // Align: the first sample in benchClockMarker is at markerStart.
   let t = profile.startTime
   const times = []
   for (const delta of profile.timeDeltas) {
@@ -1406,10 +1319,6 @@ function analyzeProfile(result, marks, loafs, mapper) {
   }
 }
 
-/**
- * The Chrome trace: main thread time per event name (style, layout, paint,
- * tasks), per phase, and the biggest layouts and style recalcs.
- */
 function analyzeTrace(result, marks) {
   const events = result.trace.traceEvents ?? result.trace
   const sync = events.find((e) => e.name === "bench-sync")
@@ -1497,9 +1406,6 @@ function analyzeTrace(result, marks) {
     biggest: big.sort((a, b) => b.ms - a.ms).slice(0, 15),
   }
 }
-
-// ---------------------------------------------------------------------------
-// Summary
 
 const SUMMARY_KEYS = [
   ["durationS", "turn length (s)"],
@@ -1701,8 +1607,6 @@ function markdown(summary, analyses) {
   }
   return `${lines.join("\n")}\n`
 }
-
-// ---------------------------------------------------------------------------
 
 async function main() {
   const options = parseOptions(process.argv.slice(2))

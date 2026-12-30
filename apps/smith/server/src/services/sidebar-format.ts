@@ -1,13 +1,7 @@
-/**
- * The text of a sidebar result, for the `sidebar` tool and `smith project`.
- * It is its own small module, so that the CLI does not load the server
- * code of services/sidebar.ts.
- */
 import { basename } from "node:path"
 
 import type { SidebarListResult, SidebarResult } from "./sidebar.ts"
 
-/** The text of a list, for the tool and the CLI. */
 export function formatSidebarList(result: SidebarListResult) {
   if (result.projects.length === 0 && result.pinned.length === 0)
     return "The sidebar has no projects."
@@ -29,7 +23,6 @@ export function formatSidebarList(result: SidebarListResult) {
   return lines.join("\n")
 }
 
-/** The text of a result, for the tool and the CLI. */
 export function formatSidebarResult(result: SidebarResult) {
   return result.action === "list" ? formatSidebarList(result) : result.message
 }

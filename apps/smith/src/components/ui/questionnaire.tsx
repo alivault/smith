@@ -103,9 +103,7 @@ function QuestionnaireChoice({
   media,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Choice> & {
-  /** Shown above the row, for example an image: the choice is a card then. */
   media?: React.ReactNode
-  /** A key hint at the end of the row, for example a `Kbd`. */
   hint?: React.ReactNode
 }) {
   return (

@@ -1,27 +1,3 @@
-/**
- * `smith agent …` and `smith mcp`: control the agents of a running
- * Smith from a shell or a script.
- *
- *   agent list [--project DIR] [--machine M] [--json]
- *   agent start [DIR] GOAL [--name N] [--model M] [--thinking L] [--profile P]
- *               [--worktree] [--branch B] [--base B] [--machine M]
- *               [--wait] [--timeout S] [--json]
- *   agent send ID MESSAGE [--steer] [--wait] [--timeout S] [--json]
- *   agent search QUERY [--project DIR] [--limit N] [--machine M] [--json]
- *   agent show ID [--last N] [--tools] [--entry E] [--json]
- *   agent wait ID [--timeout S] [--json]
- *   agent stop ID
- *   mcp      print the MCP URL and how to add it to Claude Code and Codex
- *
- * A GOAL or MESSAGE of `-` comes from stdin. The command finds the server in
- * `<data>/server.json`; `--url` (or `SMITH_URL`) names another one, for
- * example a hub on the tailnet. An ID such as `workbox:s12`, or `--machine`,
- * names an agent on another machine of the hub.
- *
- * Exit codes of `--wait` and `wait`: 0 done, 1 failed or stopped (and
- * every error), 2 the agent waits for the user, 3 it still works when the
- * timeout passes.
- */
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -142,7 +118,6 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8")
 }
 
-/** A JSON request to the Smith server at `base`. */
 export function requester(base: string) {
   return async (
     method: "GET" | "POST",
@@ -188,10 +163,6 @@ export function requester(base: string) {
 
 type MachineEntry = { id: string; label: string; state: string }
 
-/**
- * The machine of a command and the agent ID on it, from `--machine` or an ID
- * such as `workbox:s12`.
- */
 async function resolveTarget(
   request: ReturnType<typeof requester>,
   machine: string | undefined,
@@ -246,7 +217,6 @@ function print(json: boolean, value: unknown, text: string) {
   console.log(json ? JSON.stringify(value, null, 2) : text)
 }
 
-/** `smith agent …`. Returns the exit code. */
 export async function agentCommand(
   argv: string[],
   dataDir: string
@@ -279,7 +249,6 @@ export async function agentCommand(
     const text = async (value: string) =>
       value === "-" ? (await readStdin()).trim() : value
 
-    /** Wait for a run, print how it ended, and give the exit code. */
     const finish = async (
       target: Awaited<ReturnType<typeof resolveTarget>>,
       id: string,
@@ -329,7 +298,6 @@ export async function agentCommand(
         if (!goal) throw new UsageError("The goal is empty.")
         const target = await resolveTarget(request, machine)
         const dir = rest.length === 2 ? rest[0] : undefined
-        // A directory on this computer means nothing to another server.
         const local = !target.remote && !explicitUrl
         const cwd = dir
           ? local
@@ -504,7 +472,6 @@ export async function agentCommand(
   }
 }
 
-/** `smith mcp`: the MCP URL, and how to add it to MCP clients. */
 export function mcpCommand(argv: string[], dataDir: string) {
   const { options } = parseCommandArgs(argv)
   let base: string

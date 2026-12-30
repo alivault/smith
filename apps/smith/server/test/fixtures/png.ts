@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { deflateSync } from "node:zlib"
 
-/** A PNG with noise, so its file is large. */
 export function png(width: number, height: number) {
   const crc = (bytes: Buffer) => {
     let value = ~0

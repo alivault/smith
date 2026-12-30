@@ -24,22 +24,13 @@ export type RenderConversationGroupDescriptor =
   | {
       kind: "assistant"
       key: string
-      /**
-       * The row shows nothing, but stays in the list because an answered
-       * question follows it (see `conversation-segments.ts`).
-       */
       hidden?: boolean
     }
   | {
-      // An answered question is a turn of the user: its own row, which the
-      // scroller anchors to the top like a user message.
       kind: "question"
       key: string
     }
   | {
-      // A compaction between turns is a turn boundary: it gets its own row that
-      // the scroller treats as a new turn. A pending row stands in for the
-      // summary while compaction runs.
       kind: "compaction"
       key: string
       pending: boolean
@@ -57,7 +48,6 @@ function partItems(
 
 export function groupConversationItemsForRender(options: {
   items: Array<ConversationItem>
-  /** The items by key, when the caller has them. */
   itemByKey?: Map<string, ConversationItem>
   hideFooter: boolean
   hideThinking: boolean
@@ -184,7 +174,6 @@ const EMPTY_PARTS: Array<ConversationItemPart> = []
 
 export type ConversationItemsStore = {
   getSnapshot: () => ConversationItemsSnapshot
-  /** The item blocks that an assistant, question, or compaction row shows. */
   getGroupParts: (groupKey: string) => Array<ConversationItemPart>
   getItem: (key: string) => ConversationItem | undefined
   setItems: (items: Array<ConversationItem>) => void
@@ -230,8 +219,6 @@ export function createConversationItemsStore(
     for (const listener of listenersForItem) listener()
   }
 
-  // The parts of each row, again after each change of the items. A row
-  // keeps its parts array while its parts stay the same.
   const getGroupParts = (groupKey: string) => {
     if (partsRevision !== snapshot.revision) {
       const nextPartsByGroup = new Map<string, Array<ConversationItemPart>>()
@@ -483,7 +470,6 @@ type PendingCompactionRowState = {
   phase: "idle" | "pending" | "resolved"
   rowKey: string
   baselineKey: string | null
-  /** The last group when the compaction began; the pending row stays after it. */
   afterKey: string | null
   count: number
   rowKeysByGroupKey: Map<string, string>
@@ -499,11 +485,6 @@ function lastCompactionGroupKey(
   return null
 }
 
-/**
- * Put the pending row after the group that was last when the compaction
- * began. A message sent while it runs comes below the row, as the last row,
- * so the scroller anchors it as a new turn and it stays in view.
- */
 function withPendingRow(
   groups: Array<RenderConversationGroupDescriptor>,
   rowKey: string,
@@ -521,16 +502,6 @@ function withPendingRow(
   return [...groups.slice(0, index + 1), row, ...groups.slice(index + 1)]
 }
 
-// While compaction runs, add a pending compaction row at the end. The
-// summary that arrives takes over the row key of the pending row, so React
-// keeps the same row element. The scroller anchors to the pending row as a
-// new turn and then keeps the summary in that place.
-//
-// A compaction that starts while the agent runs (a background compaction)
-// gets no pending row. The stream continues in the row above it, and the
-// scroller would anchor to the pending row again on each resize, so the
-// scroll position would reset while the answer streams. The working footer
-// stays in the streaming row and shows the compaction state.
 export function usePendingCompactionRow(
   groups: Array<RenderConversationGroupDescriptor>,
   compacting: boolean,
@@ -547,8 +518,6 @@ export function usePendingCompactionRow(
     }))
   const lastKey = lastCompactionGroupKey(groups)
 
-  // Derive the next state during render. React renders again at once when
-  // the state changes, before it commits, so the row keys stay stable.
   let state = storedState
   if (state.phase === "idle" && compacting && !streaming) {
     const count = state.count + 1

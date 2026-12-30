@@ -22,17 +22,10 @@ import { useMachineResources } from "@/features/smith/resources-dialog"
 import { FILE_LINK_CLASS } from "@/features/smith/file-links"
 import { cn } from "@/lib/utils"
 
-/**
- * The job of a terminal call, as the client knows it: its name and its
- * agent. The details of the call come first; older calls look in the jobs
- * of the agent and in the running jobs of the machine, without a new
- * request for them.
- */
 function useTerminalJob(call: TerminalCall) {
   const { viewerContextId, agentId } = useToolRenderContext()
   const lookup = Boolean(call.id && !call.name)
   const { jobs } = useAgentJobs(viewerContextId, lookup ? agentId : undefined)
-  // Only the data that the jobs section or the resources dialog loaded.
   const resources = useMachineResources(viewerContextId, false)
   const own = call.id ? jobs.find((job) => job.id === call.id) : undefined
   const other =
@@ -46,16 +39,13 @@ function useTerminalJob(call: TerminalCall) {
   return { label, jobAgentId, known: Boolean(call.name || own || other) }
 }
 
-/** The job's name; a tap shows the job in its agent's Jobs tab. */
 function JobName({ call }: { call: TerminalCall }) {
   const { label, jobAgentId, known } = useTerminalJob(call)
   if (!label) return null
   const jobId = call.id
-  // A user's terminal has no row in the Jobs tab.
   if (!jobId || !known || jobId.startsWith("u-"))
     return <span className="font-medium text-foreground/90">{label}</span>
   const open = (event: React.MouseEvent | React.KeyboardEvent) => {
-    // The header opens the card: the name does its own work.
     event.preventDefault()
     event.stopPropagation()
     if (jobAgentId) emitSmithEvent("smith:open-agent", { agentId: jobAgentId })
@@ -78,7 +68,6 @@ function JobName({ call }: { call: TerminalCall }) {
   )
 }
 
-/** The time a running wait has left, counted down each second. */
 function TimeLeft({ deadline }: { deadline: number }) {
   const now = useNow(1000)
   return <span className="tabular-nums">{formatTimeLeft(deadline - now)}</span>

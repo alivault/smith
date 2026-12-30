@@ -52,7 +52,6 @@ jobs:
 
       - name: Pack
         working-directory: apps/smith
-        # pnpm replaces catalog: versions; npm publishes with trusted publishing.
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
 
       - name: Publish to npm

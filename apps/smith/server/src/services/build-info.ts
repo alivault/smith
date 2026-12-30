@@ -1,8 +1,3 @@
-/**
- * What the server runs, and whether a newer build is on disk: a `pnpm build`
- * or a package upgrade replaces the files, and a restart loads them. The web
- * client is a separate build; a page reload loads it.
- */
 import { readFileSync, statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -10,9 +5,7 @@ import { fileURLToPath } from "node:url"
 import { VERSION } from "../config.ts"
 
 export type ServerUpdate = {
-  /** A restart runs newer server code. */
   available: boolean
-  /** The version on disk, when it is not the running version. */
   version?: string
 }
 
@@ -24,13 +17,6 @@ function mtime(path: string) {
   }
 }
 
-/**
- * The entry of this program (`server/dist/smith-server.mjs`) and the package
- * root above it: `apps/smith` in the repository, the package in an install.
- * This module is in a chunk next to the entry (see build.mjs). Each build
- * writes the entry again, but gives a changed chunk a new name and deletes
- * the old one, so the entry tells when a newer build is on disk.
- */
 const script = join(dirname(fileURLToPath(import.meta.url)), "smith-server.mjs")
 const packageFile = resolve(dirname(script), "..", "..", "package.json")
 const startedWith = mtime(script)
@@ -58,7 +44,6 @@ export function serverUpdate(): ServerUpdate {
   }
 }
 
-/** A value that changes with each build of the web client. */
 export function webBuildId(webDir: string | undefined) {
   if (!webDir) return undefined
   const time = mtime(join(webDir, "index.html"))

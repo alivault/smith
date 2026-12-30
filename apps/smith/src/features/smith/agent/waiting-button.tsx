@@ -21,7 +21,6 @@ import { cn } from "@/lib/utils"
 const hasActiveSubagents = (state: AgentExtensionState) =>
   Boolean(activeSubagents(state))
 
-/** What the button says that the agent waits on, or "" without a button. */
 export function useShownWaiting(viewerContextId: string, agentId?: string) {
   const waiting = useAgentWaiting(agentId)
   const active = useAgentExtensions(
@@ -33,10 +32,6 @@ export function useShownWaiting(viewerContextId: string, agentId?: string) {
   return waitingHasButton(waiting, active === true) ? waiting : ""
 }
 
-/**
- * Floats above the composer while the agent waits on a job, a timer, a watch
- * or subagents. A click opens the tab that shows it.
- */
 export function WaitingButton({ waiting }: { waiting: string }) {
   const label = agentWaitingLabel(waiting)
   return (

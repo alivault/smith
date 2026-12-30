@@ -64,7 +64,6 @@ import type { PendingQueueTarget } from "@/features/smith/app-shell-composer-sta
 
 type DirectoryResolveData = Extract<DirectoryResolveResponse, { ok: true }>
 
-/** `create` makes a missing folder (inside the home folder) first. */
 export type ProjectPathOptions = { create?: boolean }
 type AgentNewData = Extract<AgentNewResponse, { ok: true }>
 
@@ -121,16 +120,11 @@ function pendingMessagesFromResponse(
   }))
 }
 
-/**
- * Send the prompts of the offline queue of a machine, in order. Stop at the
- * first failure. Returns how many prompts were sent.
- */
 async function sendOfflinePrompts(
   machineId: string,
   contextId: string,
   failureToastIds: Set<string>
 ) {
-  // The prompts of a machine go only to that machine.
   const queuedPrompts = await readOfflinePrompts(machineId, contextId)
   let sentCount = 0
   for (const item of queuedPrompts) {
@@ -222,10 +216,6 @@ type UseAppShellPromptMutationsOptions = {
   setPendingMessages: React.Dispatch<
     React.SetStateAction<Array<PendingComposerMessage>>
   >
-  /**
-   * The count of queue saves that run. While it is not zero, the queue
-   * shows the saved rows, and server states do not replace them.
-   */
   pendingQueueSaveCountRef: React.RefObject<number>
   setAwaitingFirstTurn: React.Dispatch<React.SetStateAction<boolean>>
   setIsSubmitting: React.Dispatch<React.SetStateAction<boolean>>
@@ -302,7 +292,6 @@ function normalizeQueuedStreamingBehavior(
   return streamingBehavior === "followUp" ? "followUp" : "steer"
 }
 
-/** The text of a message as the sidebar shows it below its agent. */
 export function promptSidebarPreview(message: string, imageCount: number) {
   const text = message.replace(/\s+/g, " ").trim()
   if (text) return text
@@ -341,7 +330,6 @@ function isOfflinePromptSubmissionError(error: unknown) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return true
   }
-  // The machine of the page is offline: keep the prompt until it is back.
   if (error instanceof MachineOfflineError) return true
 
   const message = error instanceof Error ? error.message.toLowerCase() : ""
@@ -381,9 +369,6 @@ function buildCurrentAgentRequestUrl(
     agentState.agentKey && !agentState.agentKey.startsWith("optimistic:")
       ? agentState.agentKey
       : undefined
-  // Drafts do not expose a stable agent id yet. During a new-agent
-  // transition, callbacks can still carry the previous route agent id as a
-  // fallback; never use that previous id while the current snapshot is a draft.
   const shouldUseAgentKey = Boolean(
     agentKey && (agentState.draft || !agentState.agentId)
   )
@@ -530,7 +515,6 @@ export function useAppShellPromptMutations({
     )
   }
 
-  /** Resolves a typed folder; with `create`, the server makes it first. */
   const resolveProjectDirectory = async (
     requestedPath: string,
     options?: ProjectPathOptions
@@ -792,10 +776,6 @@ export function useAppShellPromptMutations({
     return true
   }
 
-  /**
-   * The user edits a waiting message. A message that is sent meanwhile must
-   * not start the held queue: it would go with the old text.
-   */
   const editsQueueRef = React.useRef(false)
   const setEditsQueue = (edits: boolean) => {
     editsQueueRef.current = edits
@@ -970,10 +950,6 @@ export function useAppShellPromptMutations({
       currentAgentState.agentKey?.startsWith("optimistic:") &&
       !targetAgentKey
     ) {
-      // The server does not know this draft yet, and no request for it
-      // runs (the check above). Request it: the request holds the prompt,
-      // sends it when the draft is ready, or puts it back into the
-      // composer when it fails.
       void createAgent(currentAgentState.cwd)
       return queuePendingDraftPrompt(streamingBehavior)
     }
@@ -1021,8 +997,6 @@ export function useAppShellPromptMutations({
           })
         : undefined)
 
-    // A message that waits in the queue can still be edited or removed. The
-    // sidebar shows it when the agent gets it (see `noteDeliveredMessage`).
     if (!treatAsQueuedPrompt) {
       updateOptimisticSidebarAgentPreview({
         ...(optimisticSidebarAgentId ? { optimisticSidebarAgentId } : {}),
@@ -1030,8 +1004,6 @@ export function useAppShellPromptMutations({
       })
     }
 
-    // A message for now answers the oldest open question of the agent, as on
-    // the server: it shows in the card of the question and not in the queue.
     const openQuestion =
       normalizedStreamingBehavior === "steer" &&
       message &&
@@ -1107,7 +1079,6 @@ export function useAppShellPromptMutations({
         (!response.queued || response.canceled)
       ) {
         removeOptimisticPendingMessage(queuedPendingId)
-        // The agent was idle after all, and got the message at once.
         if (
           !response.canceled &&
           smithAgentScopeKey(agentStateRef.current) ===
@@ -1116,10 +1087,6 @@ export function useAppShellPromptMutations({
           updateOptimisticSidebarAgentPreview({ preview: sidebarPreview })
         }
       }
-      // The response names the agent that got the prompt. Move the
-      // sidebar placeholder to it now. The state sync can come late or
-      // not show the change from draft to agent, and then the
-      // placeholder stays next to the real entry.
       if (optimisticSidebarAgentId && "agentId" in response) {
         bindOptimisticSidebarAgent(optimisticSidebarAgentId, {
           agentId: response.agentId,
@@ -1453,10 +1420,6 @@ export function useAppShellPromptMutations({
     })
   }
 
-  /**
-   * The queue of the shown agent, also after a switch to another agent: an
-   * edit that ends with the switch still resumes the queue that it held.
-   */
   const pendingQueueTarget = (): PendingQueueTarget => {
     const url = (path: string) =>
       buildCurrentAgentRequestUrl(path, {
@@ -1483,11 +1446,6 @@ export function useAppShellPromptMutations({
       refetchType: "active",
     })
 
-  /**
-   * Save the queue after one change: text, order, lanes, and removals. The
-   * page shows the rows at once. Resolves the queue of the server, or null
-   * when the save failed; the old rows are then back.
-   */
   const savePendingQueue = async (
     target: PendingQueueTarget,
     rows: Array<PendingQueueSaveRow>,
@@ -1542,7 +1500,6 @@ export function useAppShellPromptMutations({
       if (showsTarget && target.isShown()) {
         updatePendingMessages((current) => [
           ...previous,
-          // A prompt queued during the save stays.
           ...current.filter(
             (message) =>
               !previous.some((entry) => entry.pendingId === message.pendingId)
@@ -1559,7 +1516,6 @@ export function useAppShellPromptMutations({
     if (target.isShown()) {
       updatePendingMessages((current) => [
         ...messages,
-        // A prompt that is on its way to the server is not in its answer.
         ...current.filter(
           (message) =>
             isOptimisticPendingId(message.pendingId) &&
@@ -1574,10 +1530,6 @@ export function useAppShellPromptMutations({
     return { messages, missed }
   }
 
-  /**
-   * Hold the queue for an edit. Resolves a function that resumes it, or null
-   * when the queue must stay paused.
-   */
   const holdPendingQueue = async (
     target: PendingQueueTarget
   ): Promise<(() => Promise<void>) | null> => {
@@ -1611,7 +1563,6 @@ export function useAppShellPromptMutations({
         )
         return
       }
-      // Show the result only while the held agent is still shown.
       const startedMessages = pendingMessagesFromResponse(started.value)
       if (startedMessages && target.isShown()) {
         updatePendingMessages(() => startedMessages)

@@ -55,7 +55,6 @@ void test("a thumbnail is made once, and the oldest go at the cap", async () => 
   assert.equal(made, 1)
   assert.deepEqual(one, same)
   assert.ok("bytes" in one && one.bytes.length < 48 * 1024)
-  // Noise is hard to compress, so it can be smaller than the 480 px limit.
   assert.ok(imageSize(one.bytes.toString("base64"))!.width <= 480)
   const again = await thumbnails.of(first)
   assert.ok("path" in again)
@@ -67,7 +66,6 @@ void test("a thumbnail is made once, and the oldest go at the cap", async () => 
     total += (await stat(join(dir, name))).size
   assert.ok(total <= 100_000, `${total} bytes`)
 
-  // A small image has no thumbnail: the answer is the image itself.
   const small = { mimeType: "image/png", bytes: png(20, 20) }
   assert.equal(await thumbnails.of(small), small)
 })

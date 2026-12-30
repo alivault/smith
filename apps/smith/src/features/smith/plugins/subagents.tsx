@@ -88,9 +88,7 @@ export type Subagent = {
   cwd: string
   busy: boolean
   needsInput: boolean
-  /** It is done and the user has not opened it since. */
   unread?: boolean
-  /** What the idle subagent waits for before it continues. */
   waiting?: string
   worktreeBranch?: string
   messageCount: number
@@ -112,7 +110,6 @@ function stopAgent(
   ).catch((error: unknown) => toast.error(errorText(error)))
 }
 
-/** The same rule as for the row of an agent in the sidebar. */
 function subagentState(
   subagent: Subagent,
   workingParents: ReadonlySet<string>
@@ -136,7 +133,6 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
     case "working":
       return <Spinner size="xs" aria-label="Working" />
     case "pending":
-      // The same clock as the agent's row in the left sidebar.
       return (
         <ClockIcon
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -144,7 +140,6 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
         />
       )
     case "done":
-      // As in the left sidebar: a blue dot until the user opens it.
       return (
         <span
           role="img"
@@ -172,7 +167,6 @@ function subagentStatusText(
     : "Idle"
 }
 
-/** What the shell can do with a subagent, as with an agent of the sidebar. */
 function useSubagentActions(subagent: Subagent) {
   const machineId = useMachineId()
   const path = `smith:${subagent.id}`
@@ -193,7 +187,6 @@ function useSubagentActions(subagent: Subagent) {
   return { entry, key, pinned, run }
 }
 
-/** The menu of the agent's row in the sidebar, which a subagent does not have. */
 function SubagentMenu({
   subagent,
   viewerContextId,
@@ -223,7 +216,6 @@ function SubagentMenu({
   )
 }
 
-/** The start of the last message, without the usual Markdown marks. */
 function previewText({ lastMessagePreview = "" }: Subagent) {
   return lastMessagePreview
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -337,7 +329,6 @@ type SubagentsListProps = {
   viewerContextId: string
 }
 
-/** How many subagents are in each state, as in their rows. */
 function subagentCounts(
   subagents: Array<Subagent>,
   workingParents: ReadonlySet<string>
@@ -353,14 +344,12 @@ function subagentsSummary(counts: ReturnType<typeof subagentCounts>) {
     counts.waiting && `${counts.waiting} waiting for you`,
     counts.working && `${counts.working} working`,
     counts.pending && `${counts.pending} waiting`,
-    // Only what the user has not seen: the others can be old.
     counts.done && `${counts.done} done`,
   ]
     .filter(Boolean)
     .join(", ")
 }
 
-/** The subagents that work, ask or wait. The others are done. */
 export function activeSubagents(
   state: AgentExtensionState
 ): TabIndicator | undefined {
@@ -406,7 +395,6 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
 const hasSubagents = (state: AgentExtensionState) =>
   subagentsFrom(state).length > 0
 
-/** Whether the button shows, so that the conversation leaves space for it. */
 export function useHasSubagents(viewerContextId: string, agentId?: string) {
   return (
     useAgentExtensions(viewerContextId, agentId, true, hasSubagents).data ===
@@ -414,7 +402,6 @@ export function useHasSubagents(viewerContextId: string, agentId?: string) {
   )
 }
 
-/** The most important state of the subagents, as the icon of the button. */
 function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
   const workingParents = useWorkingParents()
   const states = subagents.map((item) => subagentState(item, workingParents))
@@ -428,10 +415,6 @@ function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
   )
 }
 
-/**
- * What each subagent does, behind a button that floats above the composer
- * while the agent has subagents.
- */
 export function SubagentsButton({
   agentId,
   viewerContextId,
@@ -448,7 +431,6 @@ export function SubagentsButton({
   const summary = subagentsSummary(counts)
   const all =
     subagents.length === 1 ? "1 subagent" : `${subagents.length} subagents`
-  // A question comes first: its amber icon is not about those that work.
   const working = counts.waiting ? 0 : counts.working
   const label = working ? subagentsWorkingLabel(working) : all
   return (
@@ -471,7 +453,6 @@ export function SubagentsButton({
         <span
           className={cn(
             "truncate tabular-nums",
-            // Milder than in the conversation: it stays easy to read.
             working > 0 && "shimmer shimmer-color-secondary-foreground/45"
           )}
         >
@@ -584,9 +565,6 @@ function SpawnCard({ block }: ToolRendererProps) {
   const goal = typeof args.goal === "string" ? args.goal : ""
   const running = live?.busy ?? block.running
   const hasDetails = Boolean(goal || details.worktree || block.isError)
-  // Subagent, the AI Elements pattern
-  // (https://ui.shadcn.com/docs/ai-elements/base/subagent): one Trace line
-  // for the run, open to its goal. The Open button sits beside the trigger.
   return (
     <TraceCollapsible defaultOpen data-conversation-row="true">
       <div className="flex max-w-full min-w-0 items-center gap-2">
@@ -601,7 +579,6 @@ function SpawnCard({ block }: ToolRendererProps) {
             <TraceSummary className="text-foreground">{title}</TraceSummary>
           </TraceLine>
         </TraceCollapsibleTrigger>
-        {/* The status icon of the line shows that it works. */}
         {live && !live.busy ? <SubagentStatus subagent={live} /> : null}
         {details.agentId ? (
           <Button
@@ -649,14 +626,11 @@ registerToolRenderer("agents", {
     const args = toolArgs(block)
     const action = typeof args.action === "string" ? args.action : ""
     if (action === "send") {
-      // The send action shows its target and message, as the old
-      // send_to_session tool did.
       const id = typeof args.id === "string" ? args.id : ""
       const message = typeof args.message === "string" ? args.message : ""
       return [action, id, message].filter(Boolean).join(" · ")
     }
     if (action === "unsend") {
-      // The text that the call took out of the queue, or the item ID.
       const id = typeof args.id === "string" ? args.id : ""
       const removed = toolDetails<{ removed: string }>(block).removed
       const item = typeof args.item === "string" ? args.item : ""

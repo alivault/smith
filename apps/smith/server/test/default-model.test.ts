@@ -100,7 +100,6 @@ void test("the default model goes to Pi's settings, new agents and open drafts",
     })
     assert.equal(first.body.defaultThinkingLevel, "low")
 
-    // A page with a new agent that has no model of its own yet.
     const syncs: Payload[] = []
     const stream = await fetch(
       `${url}/events?context=page&agentKey=${encodeURIComponent(`draft:${data}`)}`,
@@ -148,7 +147,6 @@ void test("the default model goes to Pi's settings, new agents and open drafts",
     })
     assert.equal(saved.body.defaultThinkingLevel, "high")
     await until(shows("two", "high"))
-    // The other settings of Pi stay.
     assert.deepEqual(JSON.parse(await readFile(settingsFile, "utf8")), {
       defaultProvider: "fake",
       defaultModel: "two",

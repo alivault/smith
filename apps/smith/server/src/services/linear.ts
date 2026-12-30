@@ -1,18 +1,9 @@
-/**
- * Linear data for the web and the agent session bridge: the workspace, its
- * teams, projects and users, issues, and the agent activities of Smith.
- * The requests go through `LinearClient` (`linear-api.ts`) as the app user.
- *
- * Small answers that many views ask for (the workspace, the issue cards of
- * hover cards) stay in a short cache.
- */
 import { badRequest } from "../http.ts"
 import type { LinearClient } from "./linear-api.ts"
 
 export type LinearState = {
   id: string
   name: string
-  /** triage, backlog, unstarted, started, completed, canceled. */
   type: string
   color: string
 }
@@ -141,7 +132,6 @@ function issueOf(raw: RawIssue): LinearIssue {
   }
 }
 
-/** An issue identifier such as ABC-123, or a Linear issue URL. */
 export function issueRef(value: unknown) {
   const text = typeof value === "string" ? value.trim() : ""
   const fromUrl = /\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)/.exec(text)?.[1]
@@ -162,7 +152,6 @@ export const STATE_TYPES = [
 
 type Cached<T> = { at: number; value: Promise<T> }
 
-/** The Linear operations of the hub, with a short cache. */
 export class LinearService {
   readonly client: LinearClient
   readonly #cache = new Map<string, Cached<unknown>>()
@@ -171,7 +160,6 @@ export class LinearService {
     this.client = client
   }
 
-  /** Forget cached answers, for example after a new connection. */
   clear() {
     this.#cache.clear()
   }
@@ -191,7 +179,6 @@ export class LinearService {
     return value
   }
 
-  /** The app user and its workspace. */
   async workspace(): Promise<LinearWorkspace> {
     const data = await this.client.graphql<{
       viewer: { id: string; name?: string; displayName?: string }
@@ -209,7 +196,6 @@ export class LinearService {
     }
   }
 
-  /** Teams, projects and people, for the settings and the filters. */
   directory() {
     return this.#cached("directory", 60_000, async () => {
       const data = await this.client.graphql<{
@@ -255,15 +241,10 @@ export class LinearService {
     })
   }
 
-  /** The team keys of the workspace, for links in messages. */
   async teamKeys() {
     return (await this.directory()).teams.map((team) => team.key)
   }
 
-  /**
-   * Issues: `mine` (assigned to `meId`, or delegated to Smith) or `all`,
-   * with filters by team, state type, and text.
-   */
   async listIssues(options: {
     scope?: string
     meId?: string
@@ -316,7 +297,6 @@ export class LinearService {
     return data.issues.nodes.map(summary)
   }
 
-  /** An issue with its description and comments. */
   async issue(id: string): Promise<LinearIssue> {
     const data = await this.client.graphql<{ issue: RawIssue }>(
       `query SmithIssue($id: String!) {
@@ -338,7 +318,6 @@ export class LinearService {
     return issueOf(data.issue)
   }
 
-  /** The short card of an issue for a hover card, cached for a minute. */
   card(id: string) {
     return this.#cached(`card:${id}`, 60_000, async () => {
       const data = await this.client.graphql<{ issue: RawIssue }>(
@@ -351,7 +330,6 @@ export class LinearService {
     })
   }
 
-  /** Post an agent activity to a session. */
   async activity(
     sessionId: string,
     content: Record<string, unknown>,
@@ -371,7 +349,6 @@ export class LinearService {
     )
   }
 
-  /** Add links to the session (the Smith agent, a pull request). */
   async addSessionUrls(
     sessionId: string,
     urls: Array<{ label: string; url: string }>
@@ -386,7 +363,6 @@ export class LinearService {
   }
 }
 
-/** The first prompt of an agent for an issue. */
 export function issuePrompt(issue: LinearIssue, extra?: string) {
   const lines = [
     `Work on the Linear issue ${issue.identifier}: ${issue.title}`,

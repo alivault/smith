@@ -1,29 +1,3 @@
-/**
- * The page script for previews at `http://localhost:<port>` that come
- * through a raw TCP forward: the reverse forwards to the browser's computer
- * (`preview-reverse.ts`) and `smith forward` (`forward/cli.ts`). The
- * Preview iframe can then load the dev server at its real origin, and still
- * get the script for Back, Forward, the address, and the background color
- * (`preview-background.ts`).
- *
- * Only iframe documents change. The forward reads the head of each request
- * on a connection:
- *
- * - A GET with `Sec-Fetch-Dest: iframe` (or `frame`) goes to the dev server
- *   on a new connection, through Node's HTTP client. The answer gets the
- *   same changes as on the hub's preview listener (`previewReply`: the
- *   script and its CSP hash in an HTML page, no frame block). The request
- *   headers stay as they are (Host, Origin, Cookie), and the answer has
- *   `Connection: close`: the connection closes after it.
- * - Any other request goes on as bytes, unchanged, on one connection to the
- *   dev server; its response comes back unchanged. A request with a body
- *   (`Content-Length`) goes on as bytes too, then the next head is read.
- * - An upgrade (WebSocket, hot reload), a chunked request, or a head that
- *   is not HTTP/1: from then on, the connection is a raw tunnel.
- *
- * Browsers send the next request on a connection only after the full
- * response (no pipelining), so a response is never cut in two.
- */
 import {
   request as httpRequest,
   STATUS_CODES,
@@ -36,12 +10,10 @@ import type { Duplex } from "node:stream"
 
 import { previewReply } from "./preview-proxy.ts"
 
-/** The longest request head that the forward reads. */
 const MAX_HEAD = 64 * 1024
 
 const FRAME_DESTINATIONS = new Set(["iframe", "frame"])
 
-/** Headers for one connection only: not sent on to the dev server. */
 const CONNECTION_HEADERS = new Set([
   "connection",
   "keep-alive",
@@ -55,13 +27,10 @@ const CONNECTION_HEADERS = new Set([
 export type RequestHead = {
   method: string
   path: string
-  /** The headers as the browser sent them: names with their case. */
   raw: Array<[string, string]>
-  /** Lower-case names; repeated headers joined. */
   headers: IncomingHttpHeaders
 }
 
-/** Parse an HTTP/1 request head (without the empty line at the end). */
 export function parseRequestHead(text: string): RequestHead | undefined {
   const lines = text.split("\r\n")
   const start = /^([A-Z][A-Z_-]*) (\S+) HTTP\/1\.[01]$/.exec(lines[0] ?? "")
@@ -83,11 +52,6 @@ export function parseRequestHead(text: string): RequestHead | undefined {
   return { method: start[1]!, path: start[2]!, raw, headers }
 }
 
-/**
- * What the forward does with a request: `frame` (an iframe document: the
- * page script), `raw` (a tunnel from now on), or the length of the body
- * that follows the head.
- */
 export function requestKind(
   head: RequestHead | undefined
 ): "frame" | "raw" | number {
@@ -109,7 +73,6 @@ export function requestKind(
   return length
 }
 
-/** The request headers for the dev server: as sent, but for the connection. */
 function frameRequestHeaders(head: RequestHead) {
   const result: OutgoingHttpHeaders = {}
   for (const [name, value] of head.raw) {
@@ -126,7 +89,6 @@ function frameRequestHeaders(head: RequestHead) {
   return result
 }
 
-/** A response head, with `Connection: close` and no transfer coding. */
 function responseHead(
   status: number,
   message: string | undefined,
@@ -147,12 +109,6 @@ function responseHead(
 
 function ignore() {}
 
-/**
- * Serve the browser's connection `client` on a forwarded localhost port.
- * `connect` opens a new connection to the dev server; the forward opens
- * one when a request needs it. `port` is the dev server's port, for
- * redirects. The client socket can come paused.
- */
 export function pipePreviewFrames(
   client: Duplex,
   options: { port: number; connect: () => Promise<Duplex> }
@@ -160,7 +116,6 @@ export function pipePreviewFrames(
   let target: Duplex | undefined
   let connecting = false
   let buffer: Buffer = Buffer.alloc(0)
-  /** Body bytes of the current request that still go on as they are. */
   let remaining = 0
   let mode: "parse" | "raw" | "frame" = "parse"
   let upstream: ClientRequest | undefined
@@ -183,13 +138,11 @@ export function pipePreviewFrames(
   const attach = (socket: Duplex) => {
     target = socket
     const onError = () => closeAll()
-    // A close without an end (a reset) closes the client too.
     const onClose = () => {
       if (!socket.readableEnded) client.destroy()
     }
     socket.on("error", onError)
     socket.once("close", onClose)
-    // The dev server's bytes, unchanged; its end ends the client.
     socket.pipe(client)
     release = () => {
       socket.unpipe(client)
@@ -199,14 +152,12 @@ export function pipePreviewFrames(
       socket.destroy()
     }
   }
-  /** Close the raw connection, without the client. */
   const detach = () => {
     if (!target) return
     target = undefined
     release()
   }
 
-  /** Open the connection for raw bytes; process the buffer after. */
   const open = () => {
     if (connecting) return
     connecting = true
@@ -239,7 +190,6 @@ export function pipePreviewFrames(
     }
   }
 
-  /** From now on, a raw tunnel both ways. */
   const startRaw = () => {
     mode = "raw"
     client.off("data", onData)
@@ -256,7 +206,6 @@ export function pipePreviewFrames(
   const process = () => {
     while (mode === "parse" && buffer.length > 0) {
       if (!target && (remaining > 0 || buffer.includes("\r\n\r\n"))) {
-        // Raw bytes need the dev server, but an iframe document does not.
         const end = buffer.indexOf("\r\n\r\n")
         if (
           remaining > 0 ||
@@ -302,13 +251,11 @@ export function pipePreviewFrames(
     process()
   }
 
-  /** An iframe document: the page script, then the connection closes. */
   const frame = (head: RequestHead) => {
     mode = "frame"
     client.off("data", onData)
     client.pause()
     buffer = Buffer.alloc(0)
-    // The responses before it are complete: the old connection can go.
     detach()
     let answered = false
     const fail = (message: string) => {
@@ -342,7 +289,6 @@ export function pipePreviewFrames(
                 done(new Error("The browser closed the connection"))
                 return
               }
-              // A socket from `openUpgrade` comes paused.
               socket.resume()
               done(null, socket as Socket)
             },

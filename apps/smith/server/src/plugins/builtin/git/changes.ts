@@ -1,7 +1,3 @@
-/**
- * What the Changes and History tabs show: the changed files, the history
- * and its search, and the diffs.
- */
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -43,14 +39,6 @@ export async function changedFiles(cwd: string) {
   return result
 }
 
-/**
- * One history row: `<short>\t<full>␟<parents>␟<author>␟<relative date>␟<ISO
- * date>␟<subject>␟<<email>>` (␟ is U+001F). The email is the last field and
- * sits in angle brackets, so it is never empty. Older web clients read the
- * last field after the subject as a stats field that they do not show, so
- * their subject stays correct. New clients know the email by its brackets,
- * and read rows of older servers (no email) as before.
- */
 const COMMIT_LOG_FORMAT =
   "--pretty=format:%h%x09%H%x1f%P%x1f%an%x1f%ar%x1f%aI%x1f%s%x1f<%ae>"
 
@@ -62,10 +50,6 @@ async function unpushedCommits(cwd: string) {
 
 type CommitRef = { kind: "head" | "branch" | "remote" | "tag"; name: string }
 
-/**
- * The branches and tags at the commits of these history rows, by full hash.
- * "head" is the current branch, or HEAD itself when it is on no branch.
- */
 async function commitRefs(cwd: string, lines: Array<string>) {
   const shown = new Set(
     lines.map((line) => line.split("\t")[1]?.split("\x1f")[0] ?? "")
@@ -78,8 +62,6 @@ async function commitRefs(cwd: string, lines: Array<string>) {
     cwd,
     [
       "for-each-ref",
-      // A tag with a message is an object of its own: `*objectname` is its
-      // commit. `symref` is set for `origin/HEAD`, which only repeats a branch.
       "--format=%(HEAD)%09%(objectname)%09%(*objectname)%09%(symref)%09%(refname)",
       "refs/heads",
       "refs/remotes",
@@ -141,7 +123,6 @@ async function commits(cwd: string, limit: number) {
   }
 }
 
-/** The number of commits in the history of HEAD. Null when git fails. */
 async function commitCount(cwd: string) {
   const output = await gitAllowFailure(
     cwd,
@@ -181,12 +162,6 @@ function commitSearchQuery(value: string | null | undefined) {
   return query
 }
 
-/**
- * The arguments that limit `git log` to the commits that match. The query is
- * always one argument that starts with an option name (or follows `--`), so
- * text such as `--all` stays text. Message and author search are literal and
- * ignore case; code search (`-S`) is literal.
- */
 function commitSearchArgs(mode: CommitSearchMode, query: string) {
   switch (mode) {
     case "message":
@@ -210,11 +185,6 @@ function commitSearchArgs(mode: CommitSearchMode, query: string) {
   }
 }
 
-/**
- * The commits of HEAD that match a search, newest first, in the same row
- * format as the history (`changes`). `hasMore` tells whether a larger limit
- * gives more rows.
- */
 export async function searchCommits(
   cwd: string,
   requestedMode: string | null | undefined,
@@ -253,7 +223,6 @@ export async function searchCommits(
           commitsLimit: limit,
           unpushedCommitHashes: [],
         }
-      // `--literal-pathspecs` keeps a file name such as `:(top)x` a name.
       const output = await git(
         cwd,
         [
@@ -273,8 +242,6 @@ export async function searchCommits(
       )
       const lines = output.stdout.split("\n").filter(Boolean)
       const hasMore = lines.length > limit
-      // All the matches, for the count. Only when the page does not have
-      // them all.
       const total = hasMore
         ? await gitAllowFailure(
             cwd,
@@ -289,7 +256,6 @@ export async function searchCommits(
             ],
             15_000
           ).then((all) => {
-            // A failed or cut-off count is less than this page: no count.
             const count = all.stdout.split("\n").filter(Boolean).length
             return count > limit ? count : null
           })
@@ -347,11 +313,8 @@ export async function changes(
   )
 }
 
-/** The base of the current branch: where it left the default branch. */
 type BranchBase = {
-  /** The commit that the branch is compared with. */
   commit: string
-  /** The name to show, for example "main". */
   name: string
 }
 
@@ -359,11 +322,6 @@ async function firstLine(cwd: string, args: string[]) {
   return (await gitAllowFailure(cwd, args, 5000)).stdout.trim()
 }
 
-/**
- * The default branch of the repository, also when HEAD is on it: then the
- * base is the remote branch, so what is not pushed shows. Without a remote,
- * the local `main` or `master`.
- */
 async function branchBase(cwd: string): Promise<BranchBase | null> {
   const remoteHead = await firstLine(cwd, [
     "symbolic-ref",
@@ -385,7 +343,6 @@ async function branchBase(cwd: string): Promise<BranchBase | null> {
     "HEAD",
   ])
   for (const ref of candidates) {
-    // Empty when the ref does not exist, or has no commit in common.
     const commit = await firstLine(cwd, ["merge-base", ref, "HEAD"])
     if (!commit) continue
     const short = ref.replace(/^refs\/(remotes|heads)\//, "")
@@ -395,7 +352,6 @@ async function branchBase(cwd: string): Promise<BranchBase | null> {
   return null
 }
 
-/** `M\0path\0` or `R100\0old\0new\0`, from `--name-status -z`. */
 function parseNameStatusRecords(output: string) {
   const fields = output.split("\0")
   const files: Array<{ status: string; path: string; previousPath?: string }> =
@@ -414,11 +370,6 @@ function parseNameStatusRecords(output: string) {
   return files.filter((file) => file.status && file.path)
 }
 
-/**
- * All that the branch changes, also what is not committed: the work tree
- * against the commit where the branch left its base. `base` is null when the
- * repository has no such commit; `files` is null without a repository.
- */
 export async function branchFiles(cwd: string) {
   if (!(await insideWorkTree(cwd))) return { base: null, files: null }
   return (
@@ -436,7 +387,6 @@ export async function branchFiles(cwd: string) {
         ...file,
         ...counts.get(file.path),
       }))
-      // `git diff` does not know new files that git does not track.
       const known = new Set(files.map((file) => file.path))
       for (const { status, path } of uncommitted)
         if (status === "??" && !known.has(path)) files.push({ status, path })
@@ -450,7 +400,6 @@ export async function branchFiles(cwd: string) {
   )
 }
 
-/** The diff of a new file that git does not track. */
 async function untrackedDiff(cwd: string, relative: string) {
   const fileStatus = await gitAllowFailure(
     cwd,
@@ -469,7 +418,6 @@ async function untrackedDiff(cwd: string, relative: string) {
   return output.stdout
 }
 
-/** The diff of a file: what is not committed, or all since `base`. */
 export async function fileDiff(
   cwd: string,
   path: string,
@@ -501,7 +449,6 @@ export async function fileDiff(
   return output.stdout || untrackedDiff(cwd, relative)
 }
 
-/** Both sides of a file: the work tree, and HEAD or `base`. */
 export async function fileReview(
   cwd: string,
   path: string,
@@ -522,10 +469,7 @@ export async function fileReview(
     if (bytes.includes(0)) binary = true
     else if (bytes.length <= 4 * 1024 * 1024)
       newContent = bytes.toString("utf8")
-  } catch {
-    // Deleted or unreadable: the new side is empty.
-  }
-  // Binary content does not give a line diff, and it can hang the renderer.
+  } catch {}
   return {
     path: relative,
     previousPath: previous,
@@ -550,8 +494,6 @@ function parseNameStatus(output: string) {
     })
 }
 
-// `git diff-tree --numstat -z` gives `added\tdeleted\tpath\0`, or for a
-// rename `added\tdeleted\t\0old\0new\0`. A binary file gives `-` for both.
 function parseNumstat(output: string) {
   const counts = new Map<string, { linesAdded: number; linesDeleted: number }>()
   const records = output.split("\0")
@@ -574,8 +516,6 @@ function parseNumstat(output: string) {
 
 export async function commitFiles(cwd: string, commit: string) {
   validateRevision(commit)
-  // A merge commit shows its changes against the first parent, as on GitHub.
-  // Without this, diff-tree prints nothing for a merge.
   const args = [
     "diff-tree",
     "--no-commit-id",
@@ -595,7 +535,6 @@ export async function commitFiles(cwd: string, commit: string) {
   }))
 }
 
-/** The full message of a commit: the subject and the body. */
 export async function commitMessage(cwd: string, commit: string) {
   validateRevision(commit)
   const output = await git(

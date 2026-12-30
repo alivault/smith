@@ -1,7 +1,3 @@
-/**
- * The form for a comment on lines of code, in diffs and in the file viewer.
- * The comment goes into the composer; the next prompt sends it.
- */
 import { XIcon } from "lucide-react"
 import * as React from "react"
 
@@ -13,7 +9,6 @@ export function LineCommentForm({
   onCancel,
   onSubmit,
 }: {
-  /** What the comment is about, for example "Comment on src/app.ts:L12". */
   title: string
   onCancel: () => void
   onSubmit: (text: string) => void

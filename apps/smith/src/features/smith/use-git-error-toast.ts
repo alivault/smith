@@ -3,10 +3,6 @@ import * as React from "react"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import { toast } from "@/lib/smith/toast"
 
-/**
- * A notice while a git view shows and its data does not load. The views of
- * one folder fail together, so they share one notice.
- */
 export function useGitErrorToast(
   active: boolean,
   error: Error | null,

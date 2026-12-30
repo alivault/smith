@@ -28,7 +28,6 @@ async function listen(server: Server) {
   return (server.address() as AddressInfo).port
 }
 
-/** A dev server that echoes its request, with headers that block frames. */
 async function devServer() {
   const server = createServer((request, response) => {
     if (request.url === "/redirect") {
@@ -104,13 +103,11 @@ void test("a preview listener shows a local dev server on its own origin", async
     const redirect = await fetch(`${origin}/redirect`, { redirect: "manual" })
     assert.equal(redirect.headers.get("location"), "/next?a=1")
 
-    // Another origin cannot use the preview.
     const crossOrigin = await fetch(`${origin}/`, {
       headers: { origin: "http://127.0.0.1:1" },
     })
     assert.equal(crossOrigin.status, 403)
 
-    // Hot reload sockets go through.
     const message = await new Promise<string>((resolve, reject) => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/hmr?token=a`)
       socket.once("message", (data) => {
@@ -241,7 +238,6 @@ void test("a preview of an unknown machine fails", async () => {
 void test("findLocalUrls finds dev server addresses in colored output", () => {
   const vite =
     "\u001b[32m  ➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:\u001b[1m5173\u001b[22m/\u001b[39m"
-  // Vite colors the port apart; the address is still one string without colors.
   assert.deepEqual(findLocalUrls(vite), [{ port: 5173, path: "/" }])
   assert.deepEqual(
     findLocalUrls(

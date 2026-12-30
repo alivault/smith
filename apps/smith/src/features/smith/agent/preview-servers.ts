@@ -1,36 +1,16 @@
-/**
- * The dev servers of a project that the Preview knows, and the rule for its
- * address when a new dev server comes. Plain functions, so that unit tests
- * can use them; `browser-preview.tsx` stores and shows them.
- */
-
 export type PreviewAddress = { port: number; path: string }
 
-/** A dev server that a job printed, an agent's browser opened, or the user opened. */
 export type PreviewServer = PreviewAddress & {
-  /** The name of the job that printed it, or "Agent browser". */
   label?: string
-  /** When Smith last heard of it. */
   seenAt: number
-  /** Since when its port does not listen; undefined while it listens. */
   downSince?: number
 }
 
-/** The label of a dev server that the agent's browser opened. */
 export const AGENT_BROWSER_LABEL = "Agent browser"
 
-/** How long the list keeps a dev server that does not listen. */
 export const PREVIEW_SERVER_DROP_MS = 5 * 60 * 1000
-/** The most dev servers that the list keeps. */
 const MAX_PREVIEW_SERVERS = 12
 
-/**
- * Whether a new dev server becomes the project's preview address. A
- * request to show it (`open`) always switches. An automatic one switches
- * only when the project has no address, or its port does not listen. An
- * address that the user typed or picked stays until the user changes it.
- * When the check fails, the address stays.
- */
 export async function shouldSwitchPreview({
   stored,
   incoming,
@@ -55,11 +35,6 @@ export async function shouldSwitchPreview({
   }
 }
 
-/**
- * The list with a dev server added: one entry for each port, in port
- * order. A new announcement of a port takes its path. A job's name is the
- * better label: it stays when the new one is none or the agent's browser.
- */
 export function addPreviewServer(
   list: readonly PreviewServer[],
   server: PreviewAddress & { label?: string },
@@ -82,11 +57,6 @@ export function addPreviewServer(
     .sort((a, b) => a.port - b.port)
 }
 
-/**
- * The list after a check of its ports. A port that does not listen shows
- * dimmed, and drops off after `PREVIEW_SERVER_DROP_MS`, unless Smith heard
- * of it again in that time.
- */
 export function updatePreviewServers(
   list: readonly PreviewServer[],
   listening: readonly number[],
@@ -108,7 +78,6 @@ export function updatePreviewServers(
   return next
 }
 
-/** The stored list, or an empty list for bad data. */
 export function parsePreviewServers(text: string): PreviewServer[] {
   if (!text) return []
   let value: unknown

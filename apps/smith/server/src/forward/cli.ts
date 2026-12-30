@@ -1,27 +1,3 @@
-/**
- * `smith forward`: open the dev servers of a Smith hub at
- * `http://localhost:<port>` on the computer where you sit.
- *
- *   smith forward --hub https://<hub>.ts.net [--ports 3000,5173] [--all]
- *                 [--machine <label>] [--any-port] [--status-port 3149]
- *                 [--no-status]
- *
- * It needs no Smith server on this computer: `npx @alivault/smith forward
- * --hub …` works. It asks the hub for the dev servers of all machines
- * (`GET /api/preview/forward`), listens on `127.0.0.1:<port>` and
- * `[::1]:<port>` for each, and sends each connection through a WebSocket
- * tunnel to the hub (`/api/preview/tunnel`, services/preview-tunnel.ts).
- * The bytes go on unchanged, but iframe documents get the Preview's page
- * script (services/preview-frames.ts), so Back and Forward work there.
- *
- * Authentication is the same as for the web: the hub trusts its network
- * (Tailscale or a firewall). Over Tailscale Serve, only devices of the
- * tailnet reach the hub. There is no token.
- *
- * A small status endpoint, `GET http://127.0.0.1:3149/smith-forward`, tells
- * the Smith web page which ports this helper forwards, so its links open
- * `http://localhost:<port>`. Only the hub's origin may read it.
- */
 import {
   createServer,
   type IncomingMessage,
@@ -38,26 +14,20 @@ import { createWebSocketStream, WebSocket } from "ws"
 
 import { pipePreviewFrames } from "../services/preview-frames.ts"
 
-/** The port of the status endpoint. Not 3141, 3142, or 3150: Smith uses them. */
 export const FORWARD_STATUS_PORT = 3149
 const POLL_MS = 3000
-/** A port that left the hub's list closes after this time. */
 const GRACE_MS = 30_000
 const RETRY_MS = [1000, 2000, 5000, 10_000]
-/** How many next ports `--any-port` tries. */
 const ANY_PORT_TRIES = 50
 
 export type ForwardOptions = {
-  /** The hub's origin, as `https://macbook-pro.tail9da215.ts.net`. */
   hub: string
   ports?: number[]
   all: boolean
   machine?: string
   anyPort: boolean
-  /** The status endpoint's port; undefined: none. */
   statusPort?: number
   pollMs?: number
-  /** Bind host for the forwarded ports (tests). */
   hosts?: string[]
 }
 
@@ -83,7 +53,6 @@ same tailnet. No Smith server is needed here:
   npx @alivault/smith forward --hub https://<hub>.ts.net
 Ctrl-C stops.`
 
-/** The hub URL without a path, or undefined when it is not a URL. */
 export function hubOrigin(value: string) {
   try {
     const url = new URL(
@@ -101,7 +70,6 @@ function parsePort(text: string) {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined
 }
 
-/** The options, `"help"`, or an error message. */
 export function parseForwardArgs(
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env
@@ -175,7 +143,6 @@ export function parseForwardArgs(
   }
 }
 
-/** A dev server in the hub's list (`ForwardableServer` in the server). */
 export type HubServer = {
   machineId: string
   machineLabel: string
@@ -189,22 +156,15 @@ export type HubServer = {
 
 export type HubMachine = { id: string; label: string; state: string }
 
-/** Where a local port goes. */
 export type ForwardTarget = {
   port: number
   machineId: string
   machineLabel: string
   project: string
   label?: string
-  /** The user listed it, and the hub does not know it as a dev server. */
   explicit: boolean
 }
 
-/**
- * The ports to forward, from the hub's list. One machine for each port:
- * a listening one first, then the one announced last; the others give a
- * warning.
- */
 export function chooseForwards(
   list: { machines: HubMachine[]; servers: HubServer[] },
   options: Pick<ForwardOptions, "ports" | "all" | "machine">
@@ -257,8 +217,6 @@ export function chooseForwards(
       explicit: false,
     })
   }
-  // A listed port that the hub does not know: the chosen machine, or the
-  // hub's own machine.
   for (const port of options.ports ?? []) {
     if (byPort.has(port)) continue
     const target = machine ??
@@ -285,7 +243,6 @@ type Entry = {
   message?: string
   open: number
   wantedAt: number
-  /** The last tunnel error, cleared by a good tunnel. */
   lastError?: string
   retryAt?: number
 }
@@ -324,7 +281,6 @@ function closeServer(server: NetServer | HttpServer) {
   return new Promise<void>((resolve) => server.close(() => resolve()))
 }
 
-/** The helper: listeners, tunnels, and the status endpoint. */
 export class Forwarder {
   readonly options: ForwardOptions
   readonly #entries = new Map<number, Entry>()
@@ -354,7 +310,6 @@ export class Forwarder {
     await this.poll()
   }
 
-  /** Ask the hub for its list now, and apply it. */
   poll() {
     this.#polling ??= this.#poll().finally(() => {
       this.#polling = undefined
@@ -434,7 +389,6 @@ export class Forwarder {
       }
   }
 
-  /** Listen for a port; a busy port is skipped (or moves, with --any-port). */
   async #open(entry: Entry) {
     const hosts = this.options.hosts ?? ["127.0.0.1", "::1"]
     const tries = this.options.anyPort ? ANY_PORT_TRIES : 1
@@ -459,7 +413,6 @@ export class Forwarder {
           servers.push(server)
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code
-          // No IPv6 here: 127.0.0.1 is enough.
           if (
             index > 0 &&
             (code === "EADDRNOTAVAIL" || code === "EAFNOSUPPORT")
@@ -506,14 +459,12 @@ export class Forwarder {
     socket.once("close", done)
     socket.on("error", () => socket.destroy())
     this.#onChange()
-    // Raw bytes, but iframe documents get the Preview's page script.
     pipePreviewFrames(socket, {
       port: entry.localPort ?? entry.target.port,
       connect: () => this.#tunnel(entry, socket),
     })
   }
 
-  /** A WebSocket tunnel to the hub for a connection of `socket`. */
   #tunnel(entry: Entry, socket: Socket) {
     return new Promise<Duplex>((resolve, reject) => {
       const { target } = entry
@@ -560,7 +511,6 @@ export class Forwarder {
     })
   }
 
-  /** The status endpoint for the web page. */
   async #startStatus() {
     const port = this.options.statusPort!
     const server = createServer((request, response) =>
@@ -589,7 +539,6 @@ export class Forwarder {
     response: import("node:http").ServerResponse
   ) {
     const host = (request.headers.host ?? "").replace(/:\d+$/, "")
-    // A DNS name that points to 127.0.0.1 must not read it (DNS rebinding).
     if (!["127.0.0.1", "localhost", "[::1]"].includes(host)) {
       response.writeHead(403).end()
       return
@@ -604,7 +553,6 @@ export class Forwarder {
       ? {
           "access-control-allow-origin": origin,
           vary: "Origin",
-          // Chrome asks before a public page reaches the local network.
           "access-control-allow-private-network": "true",
         }
       : {}
@@ -634,7 +582,6 @@ export class Forwarder {
     response.end(JSON.stringify(this.statusBody()))
   }
 
-  /** What `GET /smith-forward` answers. */
   statusBody() {
     return {
       ok: true,
@@ -694,10 +641,6 @@ export class Forwarder {
   }
 }
 
-/**
- * The live table, as lines. Without `counts` (output that is not a
- * terminal), it leaves out the open connections, so it changes less often.
- */
 export function formatStatus(status: ForwardStatus, counts = true) {
   const hub =
     status.hubState === "connected"
@@ -748,7 +691,6 @@ export function formatStatus(status: ForwardStatus, counts = true) {
   return lines.filter((line, index) => index === 0 || line !== "")
 }
 
-/** `smith forward …`: runs until Ctrl-C. Returns the exit code. */
 export async function forwardCommand(argv: readonly string[]) {
   const options = parseForwardArgs(argv)
   if (options === "help") {
@@ -782,7 +724,6 @@ export async function forwardCommand(argv: readonly string[]) {
   render()
   await new Promise<void>((resolve) => {
     const stop = () => resolve()
-    // The launcher (bin/smith.mjs) sends the signal again: keep the handler.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
       process.on(signal, stop)
   })

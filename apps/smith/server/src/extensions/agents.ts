@@ -1,33 +1,3 @@
-/**
- * The `agents` extension: agents that start and talk to other agents.
- *
- * `spawn_subagent` makes a subagent: a normal Smith agent with a `parent`
- * link, which the user can open in the web client. It is ownerless, so it
- * outlives the call that made it. A background
- * `smith.child-report` task waits for the subagent and puts its answer in the
- * parent's follow-up queue. The `agents` tool lists, reads, and
- * stops agents, and its `send` action sends a message to one. Its `queue`
- * and `unsend` actions show and remove the messages that wait in an agent's
- * follow-up queue: all of them for a subagent, only the caller's own for
- * another agent.
- *
- * Messages from a subagent never steer: they go into the parent's follow-up
- * queue, in arrival order with the user's prompts. Each turn end of a
- * subagent is a question, done, or waiting (it ended on a timer, a watch, or a job; see
- * `subagentMessageKind`). Waiting sends nothing: the agents list action
- * shows it. A subagent has limited tools (see `core/profiles.ts`): the
- * parent picks a profile and adds or removes tools. A subagent asks by
- * ending its turn with a message that starts with `Question:`.
- *
- * Restarts: the tools are replay-safe. A rerun finds the subagent by the call
- * ID stored in its metadata (written in the commit that creates it), and
- * prompts carry request IDs, so nothing is created or sent twice.
- *
- * Machines: on a hub, the tools take an optional `machine` (a label or an
- * ID), or an ID such as `workbox:s12`. They then call the remote server
- * through the hub's SSH connection. An offline machine fails at once. A
- * remote agent cannot call back to the hub.
- */
 import { createHash, randomUUID } from "node:crypto"
 
 import { withAbortSignal, type Context } from "@earendil-works/chord/context"
@@ -89,7 +59,6 @@ import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
 import { visiblePartText } from "../core/narration.ts"
 import { STOPPED_ANSWER } from "../control/agent-route.ts"
 
-/** An agent ID from `s123`, `123`, or `smith:s123`. */
 export function normalizeAgentId(value: string) {
   const trimmed = value.trim().replace(/^smith:/, "")
   return /^\d+$/.test(trimmed) ? `s${trimmed}` : trimmed
@@ -116,12 +85,6 @@ function entryText(entry: EntryRecord) {
 
 export { STOPPED_ANSWER }
 
-/**
- * The answer of the newest turn of a conversation: assistant text after its
- * last user input, with the ID of its entry. A turn that was stopped or failed
- * before it answered says so, instead of returning the answer of an earlier
- * turn. With `at`, the answer of the turn that ends at that entry.
- */
 export async function lastAnswerEntry(
   harness: Pick<Harness, "conversation">,
   conversationId: ConversationId,
@@ -162,7 +125,6 @@ export async function lastAnswerEntry(
   return { text: STOPPED_ANSWER, ...(last ? { id: last.id } : {}) }
 }
 
-/** The text of `lastAnswerEntry`. */
 export async function lastAnswer(
   harness: Pick<Harness, "conversation">,
   conversationId: ConversationId,
@@ -172,21 +134,12 @@ export async function lastAnswer(
   return (await lastAnswerEntry(harness, conversationId, context, at))?.text
 }
 
-/**
- * The key of one answer of an agent: its entry ID, or a hash of its text
- * when the entry ID is not known (older remote machines).
- */
 export function answerKey(answer: string, id?: EntryId | number | string) {
   return id !== undefined
     ? `e${String(id)}`
     : `h${createHash("sha1").update(answer).digest("hex").slice(0, 12)}`
 }
 
-/**
- * The answers that an agent has seen of other agents, by agent name:
- * reports and reads put the answer keys here. A report task does not
- * send an answer that is here, so an answer comes to an agent one time.
- */
 export const DeliveredDoc = defineDoc<{ items: Record<string, string[]> }>({
   kind: "smith.delivered",
   checkpointWhen: () => false,
@@ -197,7 +150,6 @@ export const DeliveredDoc = defineDoc<{ items: Record<string, string[]> }>({
   initial: () => ({ items: {} }),
 })
 
-// A single read can show 50 messages. Keep more than one full read.
 const MAX_DELIVERED = 100
 
 async function addDelivered(
@@ -213,19 +165,10 @@ async function addDelivered(
   }
 }
 
-/** The request ID of the report that sends answer `key` of `agent`. */
 function reportRequest(agent: string, key: string) {
   return `report:${agent}:${key}`
 }
 
-/**
- * Record that the calling agent saw `key`, an answer of `agent`, and take
- * back a report of that answer that is still in its queue.
- *
- * The mark comes before the withdrawal, and a report task looks at the marks
- * again after it sends (see `sendReport`). So when a tool and a report give
- * the same answer at the same time, one of them always removes the report.
- */
 async function markDelivered(
   agents: Pick<HostAgents, "withdrawReports">,
   api: Pick<ToolExecutionApi, "commit" | "conversationId">,
@@ -242,10 +185,6 @@ async function markDelivered(
   )
 }
 
-/**
- * Send a report to `parent`, unless it saw the answer. If a tool showed the
- * answer while the report went out, take the report back.
- */
 async function sendReport(
   services: Pick<HostServices, "agents" | "harness">,
   input: {
@@ -277,7 +216,6 @@ async function sendReport(
     await agents.withdrawReports(input.parent, (id) => id === request)
 }
 
-/** The agent that a conversation ID names now, after tree navigation. */
 function currentAgent(
   services: { agents: { current(id: string): string | undefined } },
   conversation: number
@@ -299,7 +237,6 @@ async function wasDelivered(
 
 const READ_LIMIT = 40_000
 
-/** The last messages and the reply keys that fit in an agents read result. */
 export async function transcriptText(
   harness: Pick<Harness, "conversation">,
   conversationId: ConversationId,
@@ -309,8 +246,6 @@ export async function transcriptText(
   const conversation = await harness.conversation(conversationId, context)
   if (!conversation) return undefined
   const view = await conversation.context(context)
-  // Use the very same transcript snapshot for the text and its delivery
-  // marks. A later snapshot might already include a new reply.
   const parts: string[] = []
   const keys = new Map<number, string>()
   for (const entry of view.entries) {
@@ -348,7 +283,6 @@ export async function transcriptText(
   return { text: shown.join("\n\n"), answerKeys }
 }
 
-/** True when an answer asks something: a subagent ends its turn with `Question:`. */
 export function isQuestion(answer: string, needsInput: boolean) {
   if (needsInput) return true
   const text = answer.trim()
@@ -357,14 +291,6 @@ export function isQuestion(answer: string, needsInput: boolean) {
   return /\?[*_)\s]*$/.test(lastLine)
 }
 
-/**
- * What the end of a subagent's turn means:
- * - `question`: it asks its parent (or waits in `ask_user`).
- * - `waiting`: its turn ended on a timer, a watch, or a job, and it goes on
- *   when that fires.
- *   The parent does not get a message for it.
- * - `done`: the work is finished, or it stopped.
- */
 export type SubagentMessageKind = "question" | "done" | "waiting"
 
 export function subagentMessageKind(
@@ -376,10 +302,6 @@ export function subagentMessageKind(
   return waiting ? "waiting" : "done"
 }
 
-/**
- * What an agent waits on when its turn ended: pending timers, watches,
- * jobs with `waitOnExit` and outstanding reports from other agents.
- */
 export async function waitingOn(
   harness: Pick<Harness, "snapshot" | "snapshotAsOf" | "commit">,
   conversationId: ConversationId,
@@ -388,7 +310,6 @@ export async function waitingOn(
   return waitingFor(harness, conversationId, context)
 }
 
-/** The open `ask_user` questions of an agent on this machine, oldest first. */
 export async function openQuestions(
   harness: Pick<Harness, "snapshot">,
   conversationId: ConversationId,
@@ -398,7 +319,6 @@ export async function openQuestions(
   return pendingQuestions(state as QuestionsState | undefined).map(questionView)
 }
 
-/** The question of a remote agent; an older Smith sends only labels. */
 function remoteQuestion(question: OpenQuestion | undefined) {
   if (!question) return []
   return [
@@ -412,37 +332,22 @@ function remoteQuestion(question: OpenQuestion | undefined) {
   ]
 }
 
-/**
- * What another agent does with an open question: answer with a message,
- * but only when the user's instructions give the answer.
- */
 export function questionGuidance(name: string) {
   return `Answer it with agents send (id ${name}): your message answers its question. Answer it yourself only when the user's instructions already give the answer. Otherwise ask the user with your own ask_user (the same question and options), then send the answer on. The user can also answer it in Smith.`
 }
 
-/** An open question and how to answer it, for agents read. */
 function openQuestionBlock(name: string, questions: readonly QuestionView[]) {
   if (questions.length === 0) return ""
   return `${questionText(questions)}\n${questionGuidance(name)}`
 }
 
-/**
- * The text of a message from another agent for the follow-up queue,
- * marked as a question or as done.
- */
 export function reportMessage(input: {
-  /** `s12`, or `workbox:s12` for a remote agent. */
   name: string
   title: string
   answer: string
   needsInput: boolean
-  /** Its open `ask_user` questions, when it waits for the user. */
   questions?: readonly QuestionView[]
   subagent: boolean
-  /**
-   * The end of an agent that the parent started: a done report reminds the
-   * parent to archive it.
-   */
   archiveHint?: boolean
 }) {
   const who = `${input.subagent ? "Subagent" : "Agent"} ${input.name}`
@@ -473,34 +378,14 @@ export function reportMessage(input: {
     .join("\n")
 }
 
-/**
- * The input of a report task. A task input is stored, so its field names are
- * stored names: do not change them (`child` is the subagent, or the agent
- * that got a message).
- */
 type ReportInput = {
-  /** The agent that gets the report, as a conversation ID. */
   parent: number
   child: string
   childTitle: string
-  /**
-   * Distinguishes reports of several messages to one agent. Reports of
-   * tasks of older versions use it in their request ID.
-   */
   key: string
-  /**
-   * The request ID of the message to the agent. The report gives the answer
-   * to this message. Without it (tasks of older versions), the report gives
-   * the agent's newest answer.
-   */
   request?: string
 }
 
-/**
- * The answer of the agent to the message with request ID `request`.
- * Undefined when the message has no answer yet, for example when it was
- * withdrawn from the queue.
- */
 export async function answerTo(
   harness: Pick<Harness, "commit" | "conversation">,
   agent: ConversationId,
@@ -521,21 +406,16 @@ export async function answerTo(
 type ReportCheckpoint =
   | {
       phase: "wait"
-      /** The `ask_user` questions that were reported; newest last. */
       asked?: string[]
     }
   | {
       phase: "report"
       answer: string
-      /** The `answerKey` of the answer; absent in tasks of older versions. */
       answerKey?: string
-      /** With a report of an open `ask_user` question: the question. */
       questions?: QuestionView[]
       asked?: string[]
     }
 
-/** Listen before reading state so that no transition can fall in the gap.
- * An observer never calls back into the harness while it publishes. */
 function childEvents(
   harness: Pick<Harness, "observeCommits">,
   target: ConversationId,
@@ -561,9 +441,6 @@ function childEvents(
             (!questionsOnly && kind === "pi.live")
           )
             return wake()
-          // Job exit is saved before its log is read and its notice submitted.
-          // Prefer the new run event; allow a stopped job or cancelled timer
-          // with no notice to settle too. This is a one-shot, not a poll.
           if (
             !questionsOnly &&
             (kind === "smith.jobs" || kind === "smith.timers")
@@ -596,12 +473,6 @@ function childEvents(
   }
 }
 
-/**
- * Wait until the agent is idle or asks the user a new question in
- * `ask_user` (one that is not in `asked`). An agent that waits in `ask_user`
- * is busy, so the parent would get its question only after the user
- * answered it.
- */
 async function idleOrAsking(
   handle: { waitForIdle(context: Context): Promise<unknown> },
   harness: Pick<Harness, "snapshot" | "observeCommits">,
@@ -638,7 +509,6 @@ async function idleOrAsking(
 
 function createReportTask(host: HostBridge) {
   return defineTask<ReportInput, ReportCheckpoint, null>({
-    // Stored name: do not change.
     name: "smith.child-report",
     version: 1,
     initial: () => ({ phase: "wait" }),
@@ -652,8 +522,6 @@ function createReportTask(host: HostBridge) {
         let key: string
         let questions: QuestionView[]
         let first = true
-        // A turn that ends on a timer, a watch, or a job is `waiting`: wait
-        // until the agent works again and ends with a question or done.
         for (;;) {
           if (handle)
             await idleOrAsking(handle, services.harness, target, asked, context)
@@ -664,10 +532,6 @@ function createReportTask(host: HostBridge) {
             false
           )
           try {
-            // An agent can answer several queued messages before it is idle.
-            // Each report gives the answer to its own message. Messages that
-            // join one turn share its answer: the answer key lets only one
-            // report of it through.
             const own =
               first && task.input.request
                 ? await answerTo(
@@ -681,8 +545,6 @@ function createReportTask(host: HostBridge) {
               own ?? (await lastAnswerEntry(services.harness, target, context))
             answer = found?.text ?? "(no answer)"
             key = answerKey(answer, found?.id)
-            // A new open question: the report has the question's key, as the
-            // text before it can be an answer that the caller saw.
             questions = (
               await openQuestions(services.harness, target, context)
             ).filter((question) => !asked.includes(question.id ?? ""))
@@ -702,7 +564,6 @@ function createReportTask(host: HostBridge) {
               break
             const waiting = await waitingOn(services.harness, target, context)
             runtime.signal.throwIfAborted()
-            // A new turn can start while we read the transcript.
             if (!waiting && !events.fired) break
             if (waiting) first = false
             await events.changed
@@ -731,8 +592,6 @@ function createReportTask(host: HostBridge) {
         const services = await host.ready(runtime.signal)
         const questions = checkpoint.questions ?? []
         const target = conversationOf(input.child)
-        // A report of a question: after it, wait for the agent's next answer
-        // or question. A question that was answered meanwhile is not sent.
         const reported = questions.flatMap((question) =>
           question.id ? [question.id] : []
         )
@@ -755,7 +614,6 @@ function createReportTask(host: HostBridge) {
             services.agents.list({}).find((agent) => agent.id === input.child)
               ?.needsInput
           )
-        // Tree navigation can replace the parent after the spawn.
         const parent = currentAgent(services, input.parent)
         await sendReport(
           services,
@@ -835,19 +693,12 @@ type RemoteAgent = {
   cwd: string
   busy: boolean
   needsInput: boolean
-  /** Its open `ask_user` question, when it waits for the user. */
   question?: OpenQuestion
-  /** What the agent waits on: a timer, a watch, or a job. */
   waiting?: string
   worktree?: { path: string; branch: string }
-  /** The tool calls that run now (see `runningToolLines`). */
   running?: string[]
 }
 
-/**
- * The tool calls that run now in an agent, one per line: the tool, how long
- * it has run, and for bash the command and how long it has had no output.
- */
 export function runningToolLines(
   agents: Pick<HostServices["agents"], "runningTools">,
   id: string,
@@ -855,7 +706,6 @@ export function runningToolLines(
 ) {
   const bash = bashCalls().filter((call) => call.agentId === id)
   return agents.runningTools(id).map((tool) => {
-    // A bash call made through codemode has the ID `<call>/<key>`.
     const call = bash.find(
       (item) =>
         item.callId === tool.callId || item.callId.startsWith(`${tool.callId}/`)
@@ -867,13 +717,10 @@ export function runningToolLines(
   })
 }
 
-/** The send result when the message answered an open question. */
 const ANSWERED_NOTE = " Your message answered its open ask_user question."
 
-/** Compatibility with machines that expose only the long-poll endpoint. */
 const WAITING_POLL_MS = 3000
 
-/** The state of an agent for the agents list action. */
 function status(item: {
   busy: boolean
   needsInput: boolean
@@ -894,11 +741,6 @@ const MACHINE_PARAMETER = Type.Optional(
   })
 )
 
-/**
- * The remote machine of a tool call: from `machine`, or from an ID such as
- * `workbox:s12`. Undefined means this machine. Throws for an unknown or
- * offline machine.
- */
 export function remoteTarget(
   services: HostServices,
   machine: string | undefined,
@@ -935,7 +777,6 @@ export function remoteTarget(
   return { connection, ...(agentId ? { id: agentId } : {}) }
 }
 
-/** How agents and users write a remote agent: `workbox:s12`. */
 function remoteName(connection: RemoteConnection, id: string) {
   return `${connection.profile.label}:${id}`
 }
@@ -958,11 +799,6 @@ function sleep(ms: number, signal?: AbortSignal) {
   })
 }
 
-/**
- * Wait until a remote agent is idle, or waits for the user in an
- * `ask_user` question that is not in `asked`, with long polls. Undefined
- * when the deadline passes first. Network errors end the wait with an error.
- */
 async function remoteWait(
   connection: RemoteConnection,
   id: string,
@@ -989,7 +825,6 @@ async function remoteWait(
   }
 }
 
-/** Stored as a task input, like `ReportInput`: do not change the names. */
 type RemoteReportInput = {
   parent: number
   machine: string
@@ -1001,27 +836,19 @@ type RemoteReportInput = {
 type RemoteReportCheckpoint =
   | {
       phase: "wait"
-      /** The `ask_user` questions that were reported; newest last. */
       asked?: string[]
     }
   | {
       phase: "report"
       answer: string
       needsInput: boolean
-      /** An open question, when the agent waits in `ask_user`. */
       question?: OpenQuestion
       asked?: string[]
-      /** The `answerKey` of the answer; absent in tasks of older versions. */
       answerKey?: string
     }
 
-/**
- * Post the answer of a remote agent to the caller when it is idle. It
- * waits through offline periods; the request ID lets only one message through.
- */
 function createRemoteReportTask(host: HostBridge) {
   return defineTask<RemoteReportInput, RemoteReportCheckpoint, null>({
-    // Stored name: do not change.
     name: "smith.remote-child-report",
     version: 1,
     initial: () => ({ phase: "wait" }),
@@ -1114,7 +941,6 @@ function createRemoteReportTask(host: HostBridge) {
           },
           context
         )
-        // After a question, wait for the agent's next answer or question.
         const asked = checkpoint.question
           ? [...(checkpoint.asked ?? []), checkpoint.question.id].slice(-20)
           : undefined
@@ -1146,7 +972,6 @@ export function createAgentsExtension(host: HostBridge) {
   const ReportTask = createReportTask(host)
   const RemoteReportTask = createRemoteReportTask(host)
 
-  /** Like `scheduleReport`, for an agent on another machine. */
   const scheduleRemoteReport = async (
     api: ToolExecutionApi,
     input: RemoteReportInput,
@@ -1163,11 +988,9 @@ export function createAgentsExtension(host: HostBridge) {
     await api.memo("report", true, context)
   }
 
-  /** A request ID that is the same when a tool call runs again. */
   const callRequestId = (api: ToolExecutionApi) =>
     `${String(api.conversationId)}:${api.callId}`
 
-  /** The tool's remote target, or an error result. */
   const resolveRemote = (
     services: HostServices,
     machine: string | undefined,
@@ -1191,11 +1014,6 @@ export function createAgentsExtension(host: HostBridge) {
     return id
   }
 
-  /**
-   * Post the answer of `input.child` back to the caller when it is idle. A
-   * second report task after a crash is harmless: the message's request ID
-   * lets only one message through.
-   */
   const scheduleReport = async (
     api: ToolExecutionApi,
     input: ReportInput,
@@ -1280,7 +1098,6 @@ export function createAgentsExtension(host: HostBridge) {
         const remoteProfile = args.profile
           ? findProfile(args.profile, services.settings().profiles)
           : undefined
-        // The sandbox of the other machine is checked there, when bash runs.
         const refusal =
           !args.force && remoteProfile
             ? spawnRefusal({
@@ -1399,8 +1216,6 @@ export function createAgentsExtension(host: HostBridge) {
           model = { provider: match.provider, modelId: match.id }
         }
         let cwd = args.cwd?.trim() || parentMeta.cwd
-        // A subagent stays in its parent's sidebar project, also with its
-        // own cwd, so it shows at once, nested under its parent.
         const group = parentMeta.group ?? parentMeta.cwd
         let worktree:
           | {
@@ -1517,7 +1332,6 @@ export function createAgentsExtension(host: HostBridge) {
     position?: number | undefined
   }
 
-  /** The send action: a message to another agent. */
   const sendMessage = async (
     args: AgentsArgs,
     api: ToolExecutionApi,
@@ -1527,7 +1341,6 @@ export function createAgentsExtension(host: HostBridge) {
     if (!args.id || args.message === undefined)
       return errorResult("send needs id and message.")
     const message = args.message
-    // A notice: the other agent's answer stays in its own conversation.
     const noticeNote = args.noReply ? ", a notice: no reply expected" : ""
     const remote = resolveRemote(services, args.machine, args.id)
     if ((args.add?.length || args.remove?.length) && remote.target)
@@ -1617,8 +1430,6 @@ export function createAgentsExtension(host: HostBridge) {
         .join(" ")
     }
     if (toParent) {
-      // A message to the parent is a note: the parent answers with
-      // agents send when it wants to, so no report comes back.
       await services.agents.followUp(
         target,
         reportMessage({
@@ -1768,7 +1579,6 @@ export function createAgentsExtension(host: HostBridge) {
     )
   }
 
-  /** The read action with entry: the messages around a search hit. */
   const readAround = async (
     services: HostServices,
     connection: RemoteConnection | undefined,
@@ -1798,7 +1608,6 @@ export function createAgentsExtension(host: HostBridge) {
     }
   }
 
-  /** The search action: messages of all agents that match a query. */
   const searchAgents = async (
     args: AgentsArgs,
     api: ToolExecutionApi,
@@ -1928,7 +1737,6 @@ export function createAgentsExtension(host: HostBridge) {
       )
       .slice(0, 50)
     if (items.length === 0) return textResult(`No agents (${scope}).`)
-    // Agents.list already includes the live waiting state for each agent.
     return textResult(
       items
         .map(
@@ -1969,10 +1777,6 @@ export function createAgentsExtension(host: HostBridge) {
       }
     )
 
-  /**
-   * Run `action` for each ID, on this machine or a remote one. Returns one
-   * line for each agent, so a bad ID does not stop the others.
-   */
   const forEachAgent = async (
     services: HostServices,
     ids: string[],
@@ -2068,7 +1872,6 @@ export function createAgentsExtension(host: HostBridge) {
     )
   }
 
-  /** True when `id` is a subagent of `ancestor`, or a subagent of one of them. */
   const isSubagentOf = (
     services: HostServices,
     id: string,
@@ -2085,7 +1888,6 @@ export function createAgentsExtension(host: HostBridge) {
     return false
   }
 
-  /** Who queued an item, for the queue and unsend actions. */
   const senderName = (
     services: HostServices,
     from: string | undefined,
@@ -2102,7 +1904,6 @@ export function createAgentsExtension(host: HostBridge) {
     return `agent ${from}${name ? ` (${name})` : ""}`
   }
 
-  /** The text of a queued item on one line, cut to `limit` characters. */
   const queuedText = (item: QueuedItem, limit: number) => {
     const text = item.text.replace(/\s+/g, " ").trim()
     const images = item.images
@@ -2114,10 +1915,6 @@ export function createAgentsExtension(host: HostBridge) {
       : `${text}${images}`
   }
 
-  /**
-   * The target of the queue and unsend actions, and whether the caller may
-   * see and remove all of its items: only for its own subagents.
-   */
   const queueTarget = (
     services: HostServices,
     args: AgentsArgs,
@@ -2146,7 +1943,6 @@ export function createAgentsExtension(host: HostBridge) {
     return { target, self, all: isSubagentOf(services, target, self) }
   }
 
-  /** The queue action: the items that wait in an agent's follow-up queue. */
   const showQueue = async (
     args: AgentsArgs,
     api: ToolExecutionApi,
@@ -2189,13 +1985,11 @@ export function createAgentsExtension(host: HostBridge) {
     })
   }
 
-  /** The unsend action: take one item out of an agent's follow-up queue. */
   const unsendItem = async (
     args: AgentsArgs,
     api: ToolExecutionApi,
     context: Context
   ) => {
-    // A rerun after a restart gives the result of the first run.
     const done = await api.memo<{ text: string; details: JsonObject }>(
       "unsend",
       context
@@ -2234,7 +2028,6 @@ export function createAgentsExtension(host: HostBridge) {
         .split("\n")
         .map((line) => line.trim())
         .find(Boolean) ?? "(no text)"
-    // The user did not remove their own prompt: tell them in that agent.
     if (item.from === "user")
       services.events.push(
         {
@@ -2259,12 +2052,6 @@ export function createAgentsExtension(host: HostBridge) {
     return textResult(result.text, { details: result.details })
   }
 
-  /**
-   * The edit and move actions: change the text (or lane) of one queued item,
-   * or move it to another place. Both requeue the whole queue in its new
-   * order (`agents.requeue`), so the items get new IDs; senders and times
-   * stay.
-   */
   const editQueue = async (
     args: AgentsArgs,
     api: ToolExecutionApi,

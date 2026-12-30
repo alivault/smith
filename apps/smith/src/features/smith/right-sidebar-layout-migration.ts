@@ -1,9 +1,3 @@
-/**
- * The names of the git tabs before they were a plugin, in storage: "review"
- * and "history" were tools, and a commit diff was a tab of its own kind with
- * its data in `diffs`. The readers of storage pass each stored value through
- * here, so no tab, order or shown tab gets lost.
- */
 import {
   GIT_CHANGES_TAB,
   GIT_COMMIT_DIFF_KIND,
@@ -13,7 +7,6 @@ import { documentTabRowItem, sidebarDocumentId } from "@/features/smith/tab-row"
 
 const OLD_COMMIT_DIFF = "commit-diff:"
 
-/** The present name of a stored tab. */
 export function currentTabItem(item: unknown): unknown {
   if (item === "review") return GIT_CHANGES_TAB
   if (item === "history") return GIT_HISTORY_TAB
@@ -27,7 +20,6 @@ export function currentTabItem(item: unknown): unknown {
   return item
 }
 
-/** The documents of a stored layout; an older version kept commit diffs. */
 export function currentDocuments(
   stored: Record<string, unknown>
 ): Array<unknown> {

@@ -1,15 +1,3 @@
-/**
- * The tabs and panes of the user's Smith window, for the `tabs` tool.
- *
- * Only the page knows its layout, so the server asks it, in two steps:
- *
- * 1. `tabs_request` without `changes` goes to all pages. Each page that shows
- *    the agent offers itself, with the time since the user last used it.
- * 2. The page that the user used last gets the changes. It answers with its
- *    layout after them, or with what is not possible.
- *
- * So one window changes, also when the user has the agent open in two.
- */
 import { randomUUID } from "node:crypto"
 
 import type { HostEvents } from "../extensions/host.ts"
@@ -18,9 +6,7 @@ export const TABS_REQUEST_EVENT = "tabs_request"
 
 export type TabsChange = {
   action: "open" | "close" | "expand" | "restore" | "resize"
-  /** The name of a tab. */
   tab?: string
-  /** The file that `tab` names, when it names one (`resolveOpenFile`). */
   file?: string
   side?: "left" | "right" | "above" | "below"
   of?: string
@@ -33,9 +19,7 @@ export type TabsChange = {
 export type TabsReply = {
   id?: unknown
   contextId?: unknown
-  /** Step 1: milliseconds since the user used the page; null: not yet. */
   idleMs?: unknown
-  /** Step 2. */
   text?: unknown
   error?: unknown
 }
@@ -49,9 +33,7 @@ type Request = {
 }
 
 const DEFAULT_WAITS = {
-  /** For the first page. */
   first: 2_500,
-  /** For the other pages, after the first one. */
   others: 400,
   answer: 10_000,
 }
@@ -74,7 +56,6 @@ export class WindowTabs {
 
   constructor(options: {
     events: HostEvents
-    /** The connected pages that show an agent. */
     pages: (agentId: string) => number
     waits?: Partial<typeof DEFAULT_WAITS>
   }) {
@@ -83,7 +64,6 @@ export class WindowTabs {
     this.#waits = { ...DEFAULT_WAITS, ...options.waits }
   }
 
-  /** The layout of the page after the changes, as text. */
   async run(
     agentId: string,
     changes: readonly TabsChange[],
@@ -99,7 +79,6 @@ export class WindowTabs {
     const offers = new Map<string, number>()
     const offered = deferred<void>()
     const answered = deferred<string>()
-    // An abort can come while nothing waits for the answer.
     answered.promise.catch(() => {})
     let chosen: string | undefined
     let timer = setTimeout(offered.resolve, this.#waits.first)
@@ -152,7 +131,6 @@ export class WindowTabs {
     }
   }
 
-  /** What a page sends. False when nothing waits for it (any more). */
   reply(reply: TabsReply) {
     const { contextId, error, id, idleMs, text } = reply
     const request = typeof id === "string" ? this.#requests.get(id) : undefined

@@ -96,7 +96,6 @@ const THEME_SELECTION_SECTION_CONFIGS = [
   colorMode: ThemeColorMode
 }>
 
-/** The themes for each mode: those of the user first, then those of Smith. */
 function themeSelectionSections(own: ReadonlyArray<CustomTheme>) {
   const themes: Array<ThemeFamily> = [
     ...own.map((theme) => customThemeFamily(theme.id)),
@@ -210,7 +209,6 @@ type SettingsDialogState = {
   stage: SettingsDialogStage
   selectedCommandId: string
   selectedTheme: ThemeSelection
-  /** The theme to go back to when the theme stage closes without a choice. */
   themePreviewInitial: ThemeSelection
 }
 
@@ -297,9 +295,7 @@ type SettingsCommand = {
   description: string
   valueLabel: string
   shortcut?: string
-  /** The current state of an on/off setting. Not set for other settings. */
   toggled?: boolean
-  /** The key of the settings page that the command opens. */
   page?: string
   keywords: Array<string>
   onSelect: () => void | Promise<void>
@@ -344,11 +340,8 @@ export type AppShellSettingsDialogHandle = {
   open: () => void
   close: () => void
   isOpen: () => boolean
-  /** Open the dialog on the theme picker. */
   openTheme: () => void
-  /** Open the dialog on a settings page, for example "agent-context". */
   openPage: (page: string) => void
-  /** The settings as command palette commands, with their current values. */
   getPaletteCommands: () => Array<AppCommand>
 }
 
@@ -358,8 +351,6 @@ type SettingsDialogCommandsHandle = {
   openPage: (page: string) => void
 }
 
-// The command palette has its own login and logout commands. The settings
-// versions return to the settings dialog when the auth dialog closes.
 const PALETTE_EXCLUDED_SETTING_IDS = new Set([
   "login-providers",
   "logout-providers",
@@ -443,15 +434,11 @@ type SettingsCommandGroupsOptions = Pick<
   | "onLogoutProviders"
 > & {
   onThemeCommand: () => void
-  /** Open a settings page, such as the agent notifications. */
   onOpenPage: (page: string) => void
-  /** Close the settings, for what shows behind them. */
   onClose: () => void
-  /** Whether the server of the machine has a feature. */
   hasFeature: (feature: string | undefined) => boolean
   showAgentPreviews: boolean
   openAgentFiles: boolean
-  /** What stays of the collapsed sidebar on the desktop. */
   collapsedSidebar: CollapsedSidebar
   piTransport: PiTransport
   piCacheRetention: PiCacheRetention
@@ -459,7 +446,6 @@ type SettingsCommandGroupsOptions = Pick<
   onPiCacheRetentionChange: (
     retention: PiCacheRetention
   ) => void | Promise<void>
-  /** The version of the machine's server, or a newer build to restart into. */
   serverStatus: string
 }
 
@@ -789,7 +775,6 @@ function getSettingsCommandGroups({
   ]
 }
 
-/** Whether a command opens a page or a dialog: it shows a chevron. */
 function opensPage(command: SettingsCommand) {
   return (
     Boolean(command.page) ||
@@ -1056,7 +1041,6 @@ function SettingsDialogBody({
   stage: SettingsDialogStage
   browseBodyProps: SettingsBrowseBodyProps
   themeBodyProps: SettingsThemeBodyProps
-  /** The open settings page, over the settings list. */
   pageBody?: React.ReactNode
 }) {
   if (stage === "theme") {
@@ -1109,7 +1093,6 @@ function AppShellSettingsDialog({
           contextId: viewerContextId,
         })
       ),
-    // The command palette shows these values too, so load them when closed.
     enabled: Boolean(viewerContextId),
     staleTime: 30_000,
   })
@@ -1159,10 +1142,8 @@ function AppShellSettingsDialog({
   const isMobile = useIsMobile()
   const hasFeature = useMachineFeatureCheck()
   const serverHealth = useServerHealth(machineId)
-  // The open settings pages. The last one shows; Escape goes back one.
   const [pages, setPages] = React.useState<Array<SettingsPageRef>>([])
   const topPage = pages.at(-1)
-  // Primitive values, so that the effect below does not run for a new object.
   const themePreviewInitialTheme = state.themePreviewInitial.theme
   const themePreviewInitialColorMode = state.themePreviewInitial.colorMode
 
@@ -1381,7 +1362,6 @@ export function AppShellSettingsDialogController({
       },
       isOpen: () => openRef.current,
       openTheme: () => {
-        // Open first. The dialog resets to the settings list while closed.
         setOpenState(true)
         commandsRef.current?.openTheme()
       },

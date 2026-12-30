@@ -31,9 +31,6 @@ function argText(block: ToolRendererProps["block"], ...keys: Array<string>) {
     .join(" ")
 }
 
-// -----------------------------------------------------------------------------
-// git
-
 type GitStatusDetails = {
   branch?: string
   ahead: number
@@ -106,9 +103,6 @@ registerToolRenderer("git_branch", {
   summary: (block) => argText(block, "create", "switch") || "list branches",
 })
 
-// -----------------------------------------------------------------------------
-// GitHub
-
 type CheckDetails = {
   total: number
   passed: number
@@ -180,9 +174,6 @@ registerToolRenderer("gh_issue", {
 registerToolRenderer("gh_run_log", {
   summary: (block) => argText(block, "run_id", "pr") || "newest run",
 })
-
-// -----------------------------------------------------------------------------
-// Tests
 
 type TestReport = {
   runner: string
@@ -276,9 +267,6 @@ registerToolRenderer("run_tests", {
   },
 })
 
-// -----------------------------------------------------------------------------
-// Language servers
-
 registerToolRenderer("lsp", {
   summary(block) {
     const args = toolArgs(block)
@@ -305,7 +293,6 @@ registerToolRenderer("lsp", {
   },
 })
 
-// The old lsp tools, in earlier transcripts.
 for (const name of [
   "lsp_definition",
   "lsp_references",

@@ -30,8 +30,6 @@ function checkHub() {
     )
 }
 
-// localStorage already isolates hub origins. Never put tokens or tab snapshots
-// in machine storage, query keys, mutation state, or conversation data.
 function key(id: string) {
   checkHub()
   return `smith:remote-tabs:${id}`

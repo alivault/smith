@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Every client request names its machine. Requests go through
- * `buildRequestUrl` (with a `machineId`), `buildHubRequestUrl`, `hubUrl`, or
- * `machineApiUrl` (see `src/lib/smith/machine.ts`), which add the
- * `/m/<machine>` prefix of the hub proxy. This check fails on:
- *
- * - a raw `fetch`, `EventSource`, or `WebSocket` with a server path;
- * - a read of a page-wide machine (`pageMachine`, removed): code gets its
- *   machine from `useMachineId()` or an argument;
- * - a direct use of `machineStorageKey`, which skips the sidebar sync.
- */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"

@@ -131,7 +131,7 @@ void test("a picker waits for the active refresh, then reads auth changes during
   assert.equal(reads, 1)
   assert.deepEqual((await picker).availableModels, [opus])
   assert.deepEqual(await picker, await forced)
-  available = false // The user logged out.
+  available = false
   assert.deepEqual((await refresh.refresh(false)).availableModels, [])
 })
 

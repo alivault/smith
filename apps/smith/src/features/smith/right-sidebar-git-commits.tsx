@@ -142,17 +142,13 @@ const GIT_GRAPH_LANE_COLORS = [
   "#14b8a6",
 ]
 const GIT_GRAPH_NULL_VERTEX_ID = -1
-// Two lines of text: the title, then the hash, the author and the age.
 const GIT_GRAPH_ROW_HEIGHT = 52
 const GIT_GRAPH_COMMIT_DETAILS_HEIGHT = 200
 const GIT_GRAPH_LANE_WIDTH = 18
 const GIT_GRAPH_OFFSET_X = 22
-// The author avatar at each commit, in place of a dot.
 const GIT_GRAPH_AVATAR_SIZE = 24
-// The space between the right lane's avatar and the commit title.
 const GIT_GRAPH_TITLE_GAP = 10
 
-/** The width of the graph column: the commit titles start after it. */
 function gitCommitGraphWidth(maxLaneCount: number) {
   return (
     GIT_GRAPH_OFFSET_X +
@@ -678,9 +674,6 @@ function GitCommitPageGraph({
     const unpushed = Boolean(
       row.parsed.fullHash && unpushedCommitHashes.has(row.parsed.fullHash)
     )
-    // A ring in the lane color joins the avatar to its lines. A commit that
-    // is not pushed yet has a thicker ring in the warning color, as its dot
-    // had before.
     const ring = gitGraphLaneColor(row.colour, unpushed)
     avatars.push(
       <GitAuthorAvatar
@@ -1292,7 +1285,6 @@ function GitCommitFilesList({
   )
 }
 
-/** The text with the parts that match `query` in bold. */
 function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   if (!query) return text
   return (
@@ -1313,9 +1305,7 @@ function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   )
 }
 
-/** How many branches and tags a row shows. */
 const GIT_COMMIT_ROW_REFS = 2
-/** A name of this length always fits in the label of a row. */
 const GIT_COMMIT_ROW_REF_LENGTH = 14
 
 function GitCommitRefLabel({
@@ -1346,7 +1336,6 @@ type GitCommitRowProps = {
   graphWidth: number
   line: string
   value: string
-  /** Text to show in bold in the commit title (a message search). */
   highlight?: string
   refs?: ReadonlyArray<GitCommitRef>
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
@@ -1386,7 +1375,6 @@ function useGitCommitRowView({
     topHeight: commitBodyTopGradientHeight,
   } = useScrollGradients<HTMLDivElement>()
   const shownRefs = gitCommitRefsToShow(refs)
-  // An open commit repeats the names only when the row cuts some of them.
   const rowCutsRefs =
     shownRefs.length > GIT_COMMIT_ROW_REFS ||
     shownRefs.some((ref) => ref.name.length > GIT_COMMIT_ROW_REF_LENGTH)
@@ -1806,7 +1794,6 @@ function useGitCommitRowView({
         >
           <div
             className="grid content-start gap-1.5 pt-1 text-xs leading-4"
-            // The border of the row above is 1px.
             style={{ paddingLeft: graphWidth + 1 }}
           >
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
@@ -2029,7 +2016,6 @@ function GitCommitMessage({
     enabled: Boolean(
       bodyAvailable && viewerContextId && cwd && parsed.fullHash
     ),
-    // A commit's message does not change.
     staleTime: Infinity,
     retry: false,
   })
@@ -2120,7 +2106,6 @@ function GitCommitRows({
   )
 }
 
-/** The search, with how many commits there are. */
 function GitCommitSearchBar({
   mode,
   input,
@@ -2132,9 +2117,7 @@ function GitCommitSearchBar({
 }: {
   mode: GitCommitSearchMode
   input: string
-  /** "2,100 commits". */
   commitsText: string
-  /** How many commits match, or nothing while that is not known. */
   matches: number | undefined
   loading: boolean
   onModeChange: (mode: GitCommitSearchMode) => void
@@ -2150,8 +2133,6 @@ function GitCommitSearchBar({
     <InputGroup className={cn("h-7 min-w-0 flex-1", isMobile && "h-9")}>
       <InputGroupAddon>
         <DropdownMenu>
-          {/* Only the icon, as the search scope menu in Mail: the
-                placeholder names the mode. */}
           <TitleTooltip title={`Search by: ${current.label}`}>
             <DropdownMenuTrigger
               render={
@@ -2271,7 +2252,6 @@ export function GitCommitsSection({
   header,
   onOpenCommitDiff,
 }: GitScopedProps & {
-  /** The row above the commits. */
   header: (search: React.ReactNode) => React.ReactNode
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }) {
@@ -2283,7 +2263,6 @@ export function GitCommitsSection({
     React.useState<GitCommitSearchMode>("message")
   const [searchInput, setSearchInput] = React.useState("")
   const [search, setSearch] = React.useState("")
-  // The limit belongs to one search; a new search starts at one page.
   const [searchPage, setSearchPage] = React.useState({
     key: "",
     limit: GIT_COMMITS_PAGE_SIZE,
@@ -2295,7 +2274,6 @@ export function GitCommitsSection({
   }, [normalizedCwd])
   React.useEffect(() => {
     const value = searchInput.trim()
-    // Clearing the field shows the history at once.
     if (!value) {
       setSearch("")
       return
@@ -2349,7 +2327,6 @@ export function GitCommitsSection({
       limit: searchLimit,
     }),
     enabled: Boolean(active && searching && viewerContextId && normalizedCwd),
-    // Keep the last results (dimmed) while the next search runs.
     placeholderData: (previousData) => previousData,
     notifyOnChangeProps: [
       "data",
@@ -2451,7 +2428,6 @@ export function GitCommitsSection({
         onInputChange={setSearchInput}
       />
     ) : commitsText ? (
-      // An older server has no search.
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
         {commitsText}
       </span>
@@ -2553,7 +2529,6 @@ export function GitCommitsSection({
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
-      {/* The search stays above the list, outside its scroll area. */}
       {header(searchBar)}
       <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="grid min-w-0 gap-2">{content}</div>

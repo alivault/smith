@@ -1,27 +1,14 @@
-/**
- * The webhook listener of the Linear integration. It is a separate HTTP
- * server on its own port (not Smith's port), so that Tailscale Funnel can
- * make only it public. It answers only `POST /linear/webhook` with a valid
- * Linear signature (HMAC-SHA256 of the raw body with the signing secret)
- * and a fresh `webhookTimestamp` (within a minute). Everything else gets a
- * 404 and no Smith data.
- *
- * It answers at once (Linear wants an answer within 5 s) and gives the
- * event to `onEvent` after the answer.
- */
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { createServer, type Server } from "node:http"
 
 export const WEBHOOK_PATH = "/linear/webhook"
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-/** How old (or how far in the future) a webhook may be. */
 export const MAX_WEBHOOK_AGE_MS = 60_000
 
 export type WebhookCheck =
   | { ok: true; payload: Record<string, unknown> }
   | { ok: false; status: number; reason: string }
 
-/** Check the signature and the timestamp of a webhook body. */
 export function verifyWebhook(
   rawBody: Buffer,
   signature: string | undefined,
@@ -41,7 +28,6 @@ export function verifyWebhook(
   } catch {
     return { ok: false, status: 400, reason: "Body is not JSON" }
   }
-  // Only the timestamp in the signed body counts.
   const timestamp = payload.webhookTimestamp
   if (typeof timestamp !== "number" || !Number.isFinite(timestamp))
     return { ok: false, status: 400, reason: "No webhook timestamp" }
@@ -50,7 +36,6 @@ export function verifyWebhook(
   return { ok: true, payload }
 }
 
-/** Sign a body as Linear does, for tests and the fake Linear. */
 export function signWebhook(body: string, secret: string) {
   return createHmac("sha256", secret).update(body).digest("hex")
 }
@@ -59,9 +44,7 @@ export type WebhookListenerStatus = {
   listening: boolean
   port: number
   error?: string
-  /** When the last valid event came. */
   lastEventAt?: number
-  /** Why the last request failed the check. */
   lastRejected?: { at: number; reason: string }
 }
 
@@ -75,7 +58,6 @@ export class WebhookListener {
   constructor(options: {
     secret: () => string | undefined
     onEvent: (payload: Record<string, unknown>) => void
-    /** Funnel proxies to loopback, so the listener needs no other address. */
     host?: string
   }) {
     this.#secret = options.secret
@@ -87,12 +69,10 @@ export class WebhookListener {
     return { ...this.#status }
   }
 
-  /** The port it listens on now (with port 0: the chosen one). */
   get port() {
     return this.#status.port
   }
 
-  /** Listen on `port`; listen again when the port changed. */
   async listen(port: number) {
     if (this.#server && this.#status.port === port && this.#status.listening)
       return
@@ -134,7 +114,6 @@ export class WebhookListener {
         }
         this.#status.lastEventAt = Date.now()
         done(200, "ok")
-        // The work runs after the answer.
         setImmediate(() => {
           try {
             this.#onEvent(check.payload)

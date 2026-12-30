@@ -9,11 +9,6 @@ import {
 } from "@/components/ui/item"
 import { cn } from "@/lib/utils"
 
-/**
- * Confirmation, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/confirmation): a yes or no
- * question as an outlined Item, with its answer buttons at the end.
- */
 function Confirmation({
   actions,
   className,

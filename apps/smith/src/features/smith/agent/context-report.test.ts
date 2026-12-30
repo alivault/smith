@@ -19,7 +19,6 @@ const compaction = (id: number): ContextCompaction => ({
 test("the chart breaks at each compaction between two replies", () => {
   const climbs = contextClimbs({
     points: [4, 5, 9, 10].map(point),
-    // Two before the chart starts, two in one gap, and one at the end.
     compactions: [1, 2, 6, 7, 11].map(compaction),
   })
   expect(climbs.map(({ start, points }) => [start, points.length])).toEqual([

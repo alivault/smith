@@ -8,11 +8,6 @@ import {
   useSecondClock,
 } from "@/lib/smith/duration"
 
-/**
- * How long something took, as the muted time at the end of a trace line. It
- * counts up with the shared clock while `endedAt` is absent. The tooltip is
- * `title`, or the start and end clock times.
- */
 function Elapsed({
   endedAt,
   startedAt,
@@ -41,7 +36,6 @@ function RunningElapsed({ startedAt }: { startedAt: number }) {
   return formatDuration(now - startedAt)
 }
 
-/** "Started 10:42:03 · Ended 10:43:07", without the end while it runs. */
 function spanTitle(startedAt: number, endedAt: number | undefined) {
   return endedAt === undefined
     ? `Started ${formatClockTime(startedAt)}`

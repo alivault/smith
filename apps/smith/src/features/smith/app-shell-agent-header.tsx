@@ -77,7 +77,6 @@ export type AppShellAgentHeaderActions = {
   onTreeAgent: () => void | Promise<unknown>
 }
 
-/** Also in the top row of the desktop panes, while no sidebar has it. */
 export function NewAgentButton({
   actionsRef,
   defaultNewAgentProject,
@@ -160,11 +159,8 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     ? loadingDisplayAgentTitle
     : getCurrentAgentTitleFromState(agentHeaderState)
   const agentInfo = useAgentInfo(viewerContextId, agentHeaderState.agentId)
-  // A worktree folder has the branch name, so the branch text covers it.
   const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
-  // As in the sidebar: only another machine than the hub has its name here.
   const elsewhere = activeMachine && activeMachine.id !== LOCAL_MACHINE_ID
-  // "machine:folder", like ssh and scp.
   const locationLabel = [
     elsewhere ? activeMachine.label : "",
     showFolderName && displayAgentCwd ? formatFolderName(displayAgentCwd) : "",
@@ -189,7 +185,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   const searchableAgentId = isAgentViewLoading
     ? undefined
     : agentHeaderState.agentId
-  /** The agent whose conversation search is open. */
   const [searchedAgentId, setSearchedAgentId] = React.useState<string>()
   const agentMenu = (
     <DropdownMenu>
@@ -331,11 +326,8 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
       </DropdownMenuContent>
     </DropdownMenu>
   )
-  // Only on the desktop: this row is the top row of the pane.
   const row = useConversationRow()
   const TitleBox = row ? ConversationDragHandle : "div"
-  // z-25: above the conversation (up to z-20), below the left sidebar (z-30),
-  // so the sidebar rail's hover line is not cut where it meets the header.
   return (
     <div
       className={cn(
@@ -436,14 +428,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   )
 })
 
-/**
- * On mobile, the sidebar is hidden, so its toggle shows the agent status in
- * its corner: a small spinner when another agent works, a dot when an agent
- * is done and not read, and the spinner around the dot for both. The open
- * agent does not count for the spinner: its conversation shows that it
- * works. Agents on the shown machine and on the other machines of the hub
- * count.
- */
 function useSidebarAgentStatus(
   sidebarStore: AppShellSidebarStore,
   openAgentId: string | undefined

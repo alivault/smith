@@ -37,7 +37,6 @@ describe("askShortcutAction", () => {
       type: "option",
       index: 8,
     })
-    // 0 is not an option: it focuses the question.
     expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
     expect(askShortcutAction(keys("Numpad1"))).toBeNull()
   })
@@ -49,7 +48,6 @@ describe("askShortcutAction", () => {
     expect(askShortcutAction(keys("NumpadEnter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
     expect(askShortcutAction(keys("KeyQ"))).toBeNull()
-    // Alt+Shift+Up stays "previous agent" on Windows and Linux.
     expect(askShortcutAction(keys("ArrowUp"))).toBeNull()
     expect(askShortcutAction(keys("ArrowDown"))).toBeNull()
   })
@@ -114,7 +112,6 @@ describe("askShortcutTarget", () => {
     expect(askShortcutTarget(element("div", { isContentEditable: true }))).toBe(
       "editable"
     )
-    // The file editor (CodeMirror) and the terminal.
     expect(
       askShortcutTarget(element("span", {}, ['[contenteditable="true"]']))
     ).toBe("editable")

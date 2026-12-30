@@ -1,12 +1,3 @@
-/**
- * Who queued each prompt of an agent, and when: for the `queue` and `unsend`
- * actions of the `agents` tool.
- *
- * Durable submissions keep no sender and no time, so Smith writes them here
- * when a prompt stays in the queue. A paused queue keeps them in its held
- * items, and a queue edit moves them to the new submissions. Without a
- * record, the sender comes from the request ID or the text of the message.
- */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { JsonValue } from "@earendil-works/chord/json"
 import {
@@ -21,13 +12,8 @@ import { messageImages, messageText } from "./items.ts"
 
 const ctx = BACKGROUND_CONTEXT
 
-/**
- * The sender of a queued prompt: `user` (the web client), `external` (the
- * smith CLI, MCP, or a hub), `smith` (a notice of Smith), or an agent ID.
- */
 export type QueueOrigin = { from: string; at: number; reportId?: string }
 
-/** Origins of queued submissions, by submission ID. */
 export const QueueOriginsDoc = defineDoc<{
   items: Record<string, QueueOrigin>
 }>({
@@ -40,10 +26,8 @@ export const QueueOriginsDoc = defineDoc<{
   initial: () => ({ items: {} }),
 })
 
-/** Keep at most this many origins: queued prompts are few. */
 const MAX_ORIGINS = 200
 
-/** Record who queued submission `submission`. */
 export async function recordQueueOrigin(
   harness: Pick<Harness, "commit">,
   conversationId: ConversationId,
@@ -71,10 +55,6 @@ export async function queueOrigins(
   )
 }
 
-/**
- * The sender of a queued prompt without a record: an agent from the header of
- * its message, `external` for a request of the CLI, MCP, or a hub.
- */
 export function inferQueueOrigin(
   requestId: string | undefined,
   text: string
@@ -87,21 +67,16 @@ export function inferQueueOrigin(
   return undefined
 }
 
-/** One prompt that waits in an agent's queue. */
 export type QueuedItem = {
-  /** `pending:<submission>` in the inbox, `held:<id>` in a paused queue. */
   itemId: string
   mode: "steer" | "followUp"
   text: string
   images: number
-  /** See `QueueOrigin`; undefined when it is not known. */
   from?: string
   at?: number
-  /** In a paused queue. */
   held: boolean
 }
 
-/** A held prompt of a paused queue, as `core/agents.ts` stores it. */
 export type HeldQueueItem = {
   id: number
   mode: "steer" | "followUp"
@@ -111,8 +86,6 @@ export type HeldQueueItem = {
   at?: number
 }
 
-/** A queue edit gives a prompt a new submission ID. The report ID stays
- * with its origin, not with the displayed text, which can be edited. */
 export async function withdrawInboxReports(
   harness: Harness,
   id: ConversationId,
@@ -139,11 +112,6 @@ function contentImages(content: unknown) {
   return messageImages({ content } as never).length
 }
 
-/**
- * The prompts that wait in a conversation's queue, in the order of the
- * composer: the held prompts of a paused queue, then the inbox. Entry
- * writes are not prompts and are left out.
- */
 export async function queuedItems(
   harness: Pick<Harness, "snapshot" | "commit">,
   conversationId: ConversationId,

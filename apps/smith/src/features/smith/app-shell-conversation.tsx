@@ -105,21 +105,8 @@ import {
 import { FLOATING_BUTTON_CLASS } from "@/features/smith/agent/shared"
 import { collectConversationImages } from "@/features/smith/conversation-images"
 
-/**
- * The column of the messages. The composer is 80ch wide, and its top edge is
- * straight (to about 0.1px) from 20px inside its sides. The messages keep
- * these 20px, so they scroll behind the straight part. In a small window, the
- * paddings do the same (`VIEWPORT_PADDING_CLASS` here, `px-4` at the composer).
- */
 const CONVERSATION_COLUMN_CLASS = "mx-auto w-full max-w-[calc(80ch-2.5rem)]"
 
-/**
- * The space beside the messages. On the desktop, the right side is never
- * smaller than the jump buttons need (their inset, their width, and a gap of
- * 1rem), so they never cover a message. On the phone, the text needs the
- * width more: the buttons can cover it. `--column-side` is the space of a centered column:
- * where it is larger, the messages stay in the middle, as the composer.
- */
 const VIEWPORT_PADDING_CLASS =
   "px-[max(2.25rem,var(--column-side))] md:pr-[max(66px,var(--column-side))]"
 
@@ -137,21 +124,9 @@ export type AppShellConversationFrameHandle = {
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   scrollConversationToBottom: () => void
-  /**
-   * Show `items`, the shown items up to the row of `from` (an element in
-   * it), at once. Many rows go out in steps, after they hide.
-   */
   cutConversation: (items: Array<ConversationItem>, from?: Element) => void
 }
 
-/**
- * A cut of more items than this hides the rows at once, and removes them
- * after the frame that shows the cut, while the rows are out of the page.
- * React takes about 0.1 ms to remove a row. WebKit also restyles the page
- * for each row that leaves it (about 5 ms a row in a long conversation,
- * because of the `:has()` rules), so a cut of 1,000 rows in place took
- * seconds. Rows that leave a detached element cost nothing there.
- */
 const CUT_HIDE_ITEMS = 60
 
 function ConversationLatestMessageButton({
@@ -168,8 +143,6 @@ function ConversationLatestMessageButton({
   const hasMessages = useConversationHasMessages(conversationItemsStore)
   const scrollable = useMessageScrollerScrollable()
   const isDisabled = draft || !hasMessages || !scrollable.end
-  // The turn can stream below the view. A ring on the button shows that
-  // there is live output out of view.
   const showStreaming = streaming && !isDisabled
   const label = showStreaming
     ? "Jump to latest message, response is streaming"
@@ -206,7 +179,6 @@ function ConversationLatestMessageButton({
   )
 }
 
-/** A ring around a jump button while its messages load. */
 function JumpButtonSpinner() {
   return (
     <Spinner
@@ -227,13 +199,11 @@ function ConversationFirstMessageButton({
   onClick,
   onIntent,
 }: {
-  /** The first message is not loaded, and a click loads it. */
   canLoadFirst: boolean
   conversationItemsStore: ConversationItemsStore
   draft: boolean
   loading: boolean
   onClick: () => void
-  /** The pointer or the focus came to the button: a click can come soon. */
   onIntent: () => void
 }) {
   const hasMessages = useConversationHasMessages(conversationItemsStore)
@@ -274,7 +244,6 @@ function ConversationMessageJumpButton({
   loading = false,
   onClick,
 }: {
-  /** Messages in this direction are not loaded, and a click loads them. */
   canLoad?: boolean
   direction: "next" | "previous"
   jumpStateStore: MessageJumpStateStore
@@ -320,11 +289,6 @@ function ConversationMessageJumpButton({
   )
 }
 
-// The buttons sit in a column at the bottom right: first, previous, next,
-// latest. A hidden button keeps its space, so the buttons do not move.
-// With centered messages, the column is 6rem wider than the text column
-// (two buttons of 2.25rem and two gaps of 0.75rem). When the pane is wide
-// enough, the buttons sit next to the text, not on it.
 function ConversationJumpButtons({
   canLoadFirst,
   centerMessages,
@@ -352,7 +316,6 @@ function ConversationJumpButtons({
   onLatest: () => void
   onNext: () => void
   onPrevious: () => void
-  /** Messages before the first row are not loaded. */
   olderAtStart: boolean
   previousLoading: boolean
   streaming: boolean
@@ -407,7 +370,6 @@ type AppShellConversationAgentState = Pick<
   | "scrollScope"
   | "streaming"
 > & {
-  /** The number of items in the head; see `conversation-history-window.ts`. */
   headCount: number
 }
 
@@ -431,9 +393,6 @@ function useAppShellConversationAgentState(store: SmithStore<AgentState>) {
 
 const HISTORY_AUTOLOAD_THRESHOLD_PX = 48
 
-// This row sits above the scroller content, not inside it. The first message
-// row then stays the first item, so the scroller keeps the reader in place
-// when older messages are prepended.
 function ConversationEarlierMessages({
   isLoading,
   onLoad,
@@ -451,9 +410,6 @@ function ConversationEarlierMessages({
 
   React.useEffect(() => {
     if (!viewport || isLoading || scrollable.start) return
-    // A hidden conversation (another tab on the phone, another machine) has
-    // no size and looks scrolled to the top. Each page would ask for the
-    // next one, until the whole history is on the page.
     if (viewport.clientHeight === 0) return
     if (viewport.scrollTop > HISTORY_AUTOLOAD_THRESHOLD_PX) return
     load()
@@ -475,20 +431,10 @@ function ConversationEarlierMessages({
   )
 }
 
-/** How long the reader is at the end before old messages go. */
 const UNLOAD_DELAY_MS = 2000
-/**
- * Old messages go in steps of this many user messages, with a pause between
- * the steps: Safari needs about 2 ms for each row that leaves the page.
- */
 const UNLOAD_STEP_MESSAGES = 5
 const UNLOAD_STEP_PAUSE_MS = 100
 
-/**
- * Unload old messages when the reader is back at the end of the
- * conversation, so that a long conversation stays as fast as a new one. It
- * tries again while the reader does something that needs them.
- */
 function ConversationHistoryUnloader({
   agentState,
   conversationItemsStore,
@@ -509,9 +455,7 @@ function ConversationHistoryUnloader({
     !scrollable.end &&
     hasItemsToUnload(agentState)
 
-  /** Unload one step. The result tells whether messages went. */
   const unload = React.useEffectEvent((view: HTMLElement) => {
-    // A hidden conversation has no positions to keep.
     if (view.clientHeight === 0) return false
     if (view.scrollHeight - view.clientHeight - view.scrollTop > 1) return false
     if (newTurnHoldsTop(view)) return false
@@ -523,11 +467,8 @@ function ConversationHistoryUnloader({
     ) {
       return false
     }
-    // An open image can go to the images of older messages.
     if (document.querySelector("[data-lightbox-slide]")) return false
 
-    // Enough stays above the view that its top is not near: near the top,
-    // older messages load by themselves.
     const limit = view.getBoundingClientRect().top - view.clientHeight * 2
     const { items } = conversationItemsStore.getSnapshot()
     const starts = unloadStarts(items, isLocalOnlyConversationItem)
@@ -546,7 +487,6 @@ function ConversationHistoryUnloader({
       return row !== null && row.getBoundingClientRect().top <= limit
     })
     const hasHead = agentState.headCount > 0
-    // Without a message to start with, only the head goes.
     const start =
       last >= 0
         ? starts[Math.max(last, starts.length - 1 - UNLOAD_STEP_MESSAGES)]
@@ -554,7 +494,6 @@ function ConversationHistoryUnloader({
           ? items[0]
           : undefined
     if (!start || (start === items[0] && !hasHead)) return false
-    // Keep the rows where the reader sees them.
     const bottom = content.getBoundingClientRect().bottom
     flushSync(() => onUnload(start))
     const moved = content.getBoundingClientRect().bottom - bottom
@@ -577,18 +516,8 @@ function ConversationHistoryUnloader({
   return null
 }
 
-/** How far outside the view the gap row starts to load. */
 const HISTORY_GAP_AUTOLOAD_MARGIN_PX = 300
 
-/**
- * The row between the head and the tail of a long conversation. When it
- * comes into view, it loads a page on the side that the reader comes from:
- * below the middle of the view (the reader scrolls down through the head)
- * the next page of the head, which goes in below the view; above the middle
- * (the reader scrolls up from the tail) an older page of the tail, which
- * the scroller keeps the reader in place for. After each page it looks
- * again, so it loads until it leaves the view.
- */
 function ConversationHistoryGap({
   centerMessages,
   count,
@@ -615,8 +544,6 @@ function ConversationHistoryGap({
     if (!row || !viewport || typeof IntersectionObserver === "undefined") {
       return
     }
-    // Measure, not the observer's last entry: after a page, the effect
-    // below runs before the observer reports the row's new place.
     const check = () => {
       if (latestRef.current.busy) return
       const rowRect = row.getBoundingClientRect()
@@ -649,8 +576,6 @@ function ConversationHistoryGap({
     }
   }, [viewport])
 
-  // Look again after a page, in a frame: the head rows of the page render
-  // after this effect.
   React.useEffect(() => {
     if (busy) return
     const frame = window.requestAnimationFrame(() => checkRef.current())
@@ -690,7 +615,6 @@ type AppShellConversationFrameProps = {
   children: React.ReactNode
   conversationItemsStore: ConversationItemsStore
   emptyState: React.ReactNode
-  /** The rows of the head, above the scroller content. */
   head: React.ReactNode
   hideThinking: boolean
   hideToolBlocks: boolean
@@ -704,16 +628,6 @@ type AppShellConversationFrameProps = {
   viewportElementRef?: React.RefObject<HTMLElement | null>
 }
 
-/**
- * Keep the scroll position of the conversation while the app shell of this
- * machine is hidden (see `routes/index.tsx`). A hidden shell gets
- * `display: none`, which loses the position. When the shell shows again,
- * the message scroller sees its viewport grow from zero and scrolls to the
- * end in an animation frame from its resize observer. Its observer starts
- * in a passive effect of a child. This observer starts in a passive effect
- * of the parent, so its callback and its animation frame come later: this
- * restore wins. The observer stops after a short time.
- */
 function usePreservedScrollWhileHidden(
   elementRef: React.RefObject<HTMLElement | null>
 ) {
@@ -721,9 +635,6 @@ function usePreservedScrollWhileHidden(
     null
   )
   React.useLayoutEffect(() => {
-    // React attaches the viewport ref again only after this effect, so use
-    // the element from the hide. It is the same element when it is still in
-    // the document.
     const saved = savedRef.current
     if (saved?.element.isConnected) saved.element.scrollTop = saved.top
     return () => {
@@ -754,12 +665,6 @@ function usePreservedScrollWhileHidden(
 function AppShellConversationFrame(props: AppShellConversationFrameProps) {
   const viewportElementRef = React.useRef<HTMLElement | null>(null)
   usePreservedScrollWhileHidden(viewportElementRef)
-  // Remount the scroller for each agent so the opening position applies
-  // again and no follow state leaks between agents.
-  // The key also changes when the agent view finishes loading, because
-  // the scroller treats rows that arrive later as new turns. The
-  // replacement of an edit keeps the key (`scrollScope`): it is the same
-  // conversation, and a remount renders all rows again.
   const agentScrollKey = `${
     props.agentState.scrollScope ||
     smithAgentScopeKey(props.agentState) ||
@@ -780,8 +685,6 @@ function AppShellConversationFrame(props: AppShellConversationFrameProps) {
   )
 }
 
-// Show only the neighborhood of a distant match in the unloaded interval.
-// Preserve the live tail and trim overlaps with the first history page.
 function SearchHistoryRows({
   result,
   centerMessages,
@@ -801,7 +704,6 @@ function SearchHistoryRows({
   const [loading, setLoading] = React.useState(false)
   const from = Math.max(start, page.offset)
   const to = Math.min(end, page.offset + page.items.length)
-  // Group subscriptions cache by store revision, so extend the same store.
   const items = React.useMemo(
     () => page.items.slice(from - page.offset, to - page.offset),
     [page, from, to]
@@ -893,7 +795,6 @@ function AppShellConversationScroller({
   const onLinkClick = (event: React.MouseEvent) => {
     openConversationGitHubLink(
       event,
-      // The agent header reads it. Until then, the browser opens the link.
       pullRequests
         ? queryClient.getQueryData<GhRepo>(
             smithQueryKeys.ghRepo(viewerContextId, normalizeCwd(agentState.cwd))
@@ -923,8 +824,6 @@ function AppShellConversationScroller({
   const showTarget = React.useEffectEvent(
     (result: SearchJump, view: HTMLElement, signal: AbortSignal) => {
       const key = CSS.escape(result.item.renderKey || result.hit.id)
-      // Intermediate replies and tool output may both be inside a folded
-      // work group. Mount their blocks before measuring the destination.
       const expand = (parent: Element | null) => {
         const trigger = parent?.querySelector<HTMLElement>(
           "[data-conversation-tool-collapsible-trigger]"
@@ -932,7 +831,6 @@ function AppShellConversationScroller({
         if (trigger?.getAttribute("aria-expanded") === "false")
           flushSync(() => trigger.click())
       }
-      // The work of a finished turn, then the groups of steps in it.
       for (let level = 0; level < 2; level += 1)
         for (const group of view.querySelectorAll(
           `[data-work-items~="${key}"]`
@@ -981,13 +879,8 @@ function AppShellConversationScroller({
         )
         return
       }
-      // A text match can be in the details of the call; what a known call
-      // shows is outside of them.
       if (result.hit.role === "tool" && !result.hit.callId) expand(target)
       jumpToElement(target)
-      // The scroller compensates for changes above the live tail, including
-      // the height animation of a work group. Keep the match anchored through
-      // that first layout, but hand control back on any user input.
       const settling = new AbortController()
       const stop = () => settling.abort()
       const options = { signal: settling.signal, passive: true }
@@ -1041,12 +934,6 @@ function AppShellConversationScroller({
     }
   }, [search, viewport])
 
-  // A jump to the first message of a long conversation loads the first
-  // page (the head) and scrolls to it when its rows show. Clicks while it
-  // loads do nothing. A head that loaded before (see
-  // `history-head-prefetch.ts`) shows in the click: `flushSync` commits its
-  // rows, and the head scrolls to the top when they mount
-  // (`HistoryHeadShownContext`), before the frame paints.
   const scrollToTopWhenHeadShowsRef = React.useRef(false)
   const scrollToTopRef = React.useRef(scrollConversationToTop)
   React.useLayoutEffect(() => {
@@ -1071,7 +958,6 @@ function AppShellConversationScroller({
     })
     void loading.then((applied) => {
       if (applied || !scrollToTopWhenHeadShowsRef.current) return
-      // The page did not load: scroll to the top of what is loaded.
       scrollToTopWhenHeadShowsRef.current = false
       scrollConversationToTop()
     })
@@ -1083,8 +969,6 @@ function AppShellConversationScroller({
     if (!scrollToTopWhenHeadShowsRef.current || agentState.headCount === 0) {
       return
     }
-    // The head rows render after this effect, from their store, and scroll
-    // when they mount. When they show no row, scroll in the next frame.
     window.requestAnimationFrame(() => scrollToTopAfterHeadShows())
   }, [agentState.headCount])
 
@@ -1092,10 +976,7 @@ function AppShellConversationScroller({
     if (viewportElementRef) viewportElementRef.current = viewport
   }, [viewport, viewportElementRef])
 
-  // The previous message can be far above the loaded rows, for example in a
-  // long turn: load older pages until it shows, then jump.
   const [seekingPrevious, setSeekingPrevious] = React.useState(false)
-  // The view can move while pages load, so the jump keeps where it started.
   const seekFromRef = React.useRef<HTMLElement | null>(null)
   const jumpToPreviousMessage = () => {
     if (seekingPrevious) return
@@ -1109,7 +990,6 @@ function AppShellConversationScroller({
       setSeekingPrevious(false)
       return
     }
-    // A page that loads now renders this again.
     if (historyLoad !== null) return
     void onLoadHistory("older").then((applied) => {
       if (!applied) setSeekingPrevious(false)
@@ -1117,11 +997,9 @@ function AppShellConversationScroller({
   })
   React.useEffect(() => {
     if (!seekingPrevious) return
-    // The rows of a page render before this frame.
     const frame = window.requestAnimationFrame(() => seekPrevious())
     return () => window.cancelAnimationFrame(frame)
   }, [seekingPrevious, historyLoad, agentState.historyOffset])
-  /** Another jump, or a sent message, ends the search. */
   const endingSeek = (jump: () => void) => () => {
     setSeekingPrevious(false)
     jump()
@@ -1145,10 +1023,6 @@ function AppShellConversationScroller({
       conversationItemsStore.setItems(items)
       return
     }
-    // The rows from `row` on hide at once (see `styles.css`); they go after
-    // the next frame. Each row gets the attribute: a rule
-    // with a sibling selector (`~`) costs a walk back over the rows for each
-    // row at each style update.
     const hidden: Array<Element> = []
     for (let next: Element | null = row; next; next = next.nextElementSibling) {
       next.setAttribute("data-smith-cut", "")
@@ -1165,7 +1039,6 @@ function AppShellConversationScroller({
     const cut = { stop }
     cutRef.current = cut
     const remove = () => {
-      // Something else showed other items (a failed edit, another agent).
       if (conversationItemsStore.getSnapshot().items !== shown) {
         stop()
         return
@@ -1173,14 +1046,12 @@ function AppShellConversationScroller({
       const parent = content.parentNode
       const after = content.nextSibling
       const top = viewport.scrollTop
-      // React keeps the content element; only its rows change.
       parent?.removeChild(content)
       flushSync(() => conversationItemsStore.setItems(items))
       parent?.insertBefore(content, after)
       if (viewport.scrollTop !== top) viewport.scrollTop = top
       stop()
     }
-    // After the frame that shows the cut and the composer text.
     frame = window.requestAnimationFrame(() => {
       timer = setTimeout(remove, 0)
     })
@@ -1259,7 +1130,6 @@ function AppShellConversationScroller({
         ) : null}
         <MessageScrollerContent
           aria-busy={agentState.streaming}
-          // `overflow-y-clip`: see `glideNewRow`.
           className="gap-4 overflow-y-clip pt-4 pb-(--conversation-bottom,16px)"
         >
           {isAgentViewLoading ? null : children}
@@ -1272,8 +1142,6 @@ function AppShellConversationScroller({
         <ConversationHistoryUnloader
           agentState={agentState}
           conversationItemsStore={conversationItemsStore}
-          // While older messages load for a jump, the reader is still at the
-          // end: they must not go again.
           loading={historyLoad !== null || seekingPrevious}
           onUnload={(start) => {
             setSearch(undefined)
@@ -1305,7 +1173,6 @@ function AppShellConversationScroller({
   )
 }
 
-/** Only the spinner, without a text. */
 function isWorkingSpinner({ label }: AppShellWorkingState) {
   return label.trim() === "" || label === WORKING_LABEL
 }
@@ -1347,7 +1214,6 @@ function AppShellMessagesWorkingIndicator({
                 <span className="leading-5">{state.label}</span>
                 {state.startedAt !== undefined ? (
                   <Elapsed
-                    // A screen reader must not read each second.
                     aria-live="off"
                     className="leading-5 tabular-nums"
                     startedAt={state.startedAt}
@@ -1377,17 +1243,10 @@ function AppShellMessagesWorkingIndicator({
   )
 }
 
-/**
- * The keys of the messages that waited in the queue. Such a message takes
- * the place of its waiting row, so it does not go to the top of the view.
- */
 const DeliveredKeysContext = React.createContext<ReadonlySet<string>>(new Set())
 
-// The head rows sit above the scroller content (see `ConversationHistoryHead`),
-// so they are plain elements: the scroller must not see them as its rows.
 const ConversationPlainRowsContext = React.createContext(false)
 
-/** Called when the head rows mount (see `jumpToFirstMessage`). */
 const HistoryHeadShownContext = React.createContext<() => void>(() => {})
 
 function ConversationRow({
@@ -1416,9 +1275,6 @@ function ConversationRow({
   )
 }
 
-// Paint containment from content-visibility clips list markers and other
-// content that overflows the row, so rows stay fully painted.
-// The working footer can share the last row, so rows stack with a gap.
 const conversationItemClassName =
   "flex flex-col gap-4 [content-visibility:visible]"
 
@@ -1440,13 +1296,10 @@ function ConversationGroupView({
   hideToolBlocks: boolean
   messageId: string
   store: ConversationItemsStore
-  /** The agent works, and this is the last group. */
   turnRunning?: boolean
   workingFooter?: React.ReactNode
 }) {
   if (group.kind === "compaction") {
-    // The pending row and the summary row share this element, so keep the
-    // same element type at the root for both.
     return (
       <ConversationRow
         messageId={messageId}
@@ -1499,12 +1352,7 @@ function ConversationGroupView({
       messageId={messageId}
       className={cn(
         conversationItemClassName,
-        // The spinner is where the next row of steps comes: as close to the
-        // text before it as that row (`AssistantStepsGroup`). After a message
-        // of the user, that row starts a new item, at the full gap.
         "[&>*+[data-working-spinner-row]]:-mt-2",
-        // A hidden row has no gap: it stays only so that the question row
-        // after it is a new row for the scroller.
         group.hidden && !workingFooter && "hidden"
       )}
     >
@@ -1524,11 +1372,6 @@ function ConversationGroupView({
   )
 }
 
-/**
- * An answered question. The answer is a turn of the user, so the row is a
- * scroll anchor and a target of the jumps between messages, like a user
- * message. When the tool blocks are hidden, the row shows nothing.
- */
 function ConversationQuestionGroupRow({
   className,
   groupKey,
@@ -1569,13 +1412,6 @@ function ConversationQuestionGroupRow({
   )
 }
 
-/**
- * A user message is a scroll anchor: when the user sends it, the view
- * scrolls it to the top, but not while there is room for the answer below it
- * (`useNewTurn`). A notice of an agent or a job is not, so it does
- * not move the view. A message from the queue is not either: the user sent it
- * before, and it is in view or not, as it was while it waited.
- */
 function ConversationUserGroupRow({
   className,
   itemKey,
@@ -1608,8 +1444,6 @@ function ConversationUserGroupRow({
       className={conversationItemClassName}
     >
       {userItem ? (
-        // A notice from another agent is a stop of the message jumps too,
-        // but not the anchor of a sent message (`scrollAnchor`).
         <div
           ref={markerRef}
           data-user-message-anchor="true"
@@ -1724,7 +1558,6 @@ function AppShellConversationItemGroups({
   })
   const { groups: renderedConversationGroups, rowKey } =
     usePendingCompactionRow(conversationGroups, compacting, streaming)
-  // The layout effects of the rows run before this one.
   const lastRowRef = React.useRef<string | null>(null)
   const lastGroup = renderedConversationGroups.at(-1)
   const lastRowId = lastGroup ? rowKey(lastGroup) : ""
@@ -1745,9 +1578,6 @@ function AppShellConversationItemGroups({
 
   const lastGroupIndex = renderedConversationGroups.length - 1
 
-  // The working footer renders inside the last row, not as a row of its own.
-  // The scroller looks for a new turn only after the rows it already knows,
-  // so a footer row at the end would hide the new user message from it.
   return (
     <ConversationLastRowContext value={lastRowRef}>
       {renderedConversationGroups.map((group, index) => (
@@ -1768,13 +1598,6 @@ function AppShellConversationItemGroups({
   )
 }
 
-/**
- * The first items of a long conversation, after a jump to the first
- * message. They sit above the scroller content, like the "Load earlier
- * messages" row: the scroller looks for new turns in the rows that come
- * after the rows it knows, and keeps the reader in place only when rows
- * come before its first row. Head rows that go in above the gap are neither.
- */
 function ConversationHistoryHead({
   centerMessages,
   hideThinking,
@@ -1905,18 +1728,13 @@ function AppShellConversationWorkingFooter({
   const conversationMessageColumnClassName = centerMessages
     ? CONVERSATION_COLUMN_CLASS
     : "w-full"
-  // The spinner stays for the whole turn, here or in the row of steps, so the
-  // long gaps between steps never look idle.
   const workingState = useSelector(workingStateStore)
 
   const liveSteps = useHasLiveSteps()
 
   if (!hasMessages || !workingState) return null
   const spinner = isWorkingSpinner(workingState)
-  // The spinner of the row of steps shows the work. No empty box stays here:
-  // it would have a gap above it.
   if (spinner && liveSteps) return null
-  // It waits for the user: the card of the question says so.
   if (
     !spinner &&
     !workingState.cancelable &&
@@ -2045,8 +1863,6 @@ export const AppShellAgentConversation = React.memo(
 
     const [deliveredKeys] = React.useState(() => new Set<string>())
 
-    // One image gallery for the conversation. It reads the items only when
-    // it opens (and while it is open), not on each update.
     const [imageGallery] = React.useState<ConversationImageGalleryStore>(() =>
       createConversationImageGalleryStore(() => {
         const { headItems: head, items } = agentStore.state

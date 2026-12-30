@@ -1,7 +1,3 @@
-/**
- * The Git plugin on and off, over HTTP: the same addresses while it is on,
- * a clear 404 while it is off, and the parts of git that Smith keeps.
- */
 import assert from "node:assert/strict"
 import { execFile, spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -18,7 +14,6 @@ const run = promisify(execFile)
 type Answer = { status: number; body: Record<string, unknown> }
 type Call = (path: string, body?: object) => Promise<Answer>
 
-/** A server on a repository with one commit and one changed file. */
 async function withServer(
   disabledPlugins: string[],
   body: (call: Call, repo: string) => Promise<void>
@@ -98,7 +93,6 @@ async function withServer(
   }
 }
 
-/** The features in the manifest and of the hub's own machine. */
 async function listedFeatures(call: Call) {
   const manifest = await call("/api/client/manifest")
   const { body } = await call("/api/machines")
@@ -160,7 +154,6 @@ void test("the files of a branch: committed, renamed, changed and new", async ()
       })
     type Files = Array<{ status: string; path: string; linesAdded?: number }>
     const read = async () => {
-      // Answers of a moment ago stay in the cache for less than a second.
       await new Promise((done) => setTimeout(done, 800))
       const answer = await call(`/api/git-branch-files?${cwd}`)
       assert.equal(answer.status, 200, JSON.stringify(answer.body))
@@ -196,7 +189,6 @@ void test("the files of a branch: committed, renamed, changed and new", async ()
       { status: "??", path: "ünique.txt" },
     ])
 
-    // The diff and both sides are against the base, not HEAD.
     const query = `${cwd}&base=${base}`
     const diff = await call(`/api/git-diff?${query}&path=a.txt`)
     assert.match(String(diff.body.patch), /\+three\n\+four/)
@@ -212,7 +204,6 @@ void test("the files of a branch: committed, renamed, changed and new", async ()
       400
     )
 
-    // On the default branch: what the remote does not have.
     await git("stash", "-qu")
     await git("switch", "-q", "main")
     await git("update-ref", "refs/remotes/origin/main", "HEAD~1")
@@ -223,7 +214,6 @@ void test("the files of a branch: committed, renamed, changed and new", async ()
       ["a.txt", "old name.txt"]
     )
 
-    // No commit in common with a default branch.
     await git("switch", "-q", "--orphan", "alone")
     assert.deepEqual(await read(), { base: null, files: [] })
   })
@@ -246,7 +236,6 @@ void test("with the plugin off, only the git of Smith answers", async () => {
       assert.match(JSON.stringify(answer.body), /The Git plugin is off\./)
     }
 
-    // The branch label, the branch picker of new agents, and worktrees.
     const status = await call(`/api/git-status?${cwd}`)
     assert.equal(status.status, 200)
     assert.match(JSON.stringify(status.body), /"main"/)
@@ -263,7 +252,6 @@ void test("with the plugin off, only the git of Smith answers", async () => {
       cwd: repo,
     })
     assert.equal(stdout.trim(), "next")
-    // The change of the file is still there: nothing ran.
     assert.equal(await readFile(join(repo, "a.txt"), "utf8"), "two\n")
   })
 })

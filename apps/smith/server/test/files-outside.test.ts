@@ -1,8 +1,3 @@
-/**
- * Files outside the agent's folder: the file API and `open_file` take an
- * absolute path or a path from `~` to any file of the machine. A relative
- * path stays inside the folder.
- */
 import assert from "node:assert/strict"
 import { execFile, spawn } from "node:child_process"
 import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises"
@@ -22,13 +17,11 @@ import { tempDir } from "./support.ts"
 
 const run = promisify(execFile)
 
-// A 1×1 PNG.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64"
 )
 
-/** A project and a home folder with files, in temp folders. */
 async function setup() {
   const root = await tempDir("smith-files-outside-")
   const cwd = join(root, "project")
@@ -45,7 +38,6 @@ async function setup() {
   return { root, cwd, home, other }
 }
 
-/** Run `body` with HOME set to `home`, so `~` never names the real home. */
 async function withHome<T>(home: string, body: () => Promise<T>) {
   const previous = process.env.HOME
   process.env.HOME = home
@@ -56,7 +48,6 @@ async function withHome<T>(home: string, body: () => Promise<T>) {
   }
 }
 
-/** Fail when `promise` takes longer than `ms`: a read of a FIFO must not hang. */
 function within<T>(promise: Promise<T>, ms = 5000) {
   let timer: NodeJS.Timeout | undefined
   return Promise.race([
@@ -87,11 +78,9 @@ void test("read, raw, and exists take absolute and ~ paths outside the folder", 
       await realpath(join(home, ".config", "notes.md"))
     )
 
-    // An absolute path inside the folder is not outside.
     const inside = await readProjectFile(cwd, join(cwd, "src", "app.ts"))
     assert.equal(inside.outside, undefined)
 
-    // An image outside: the same version and raw bytes as inside.
     const image = await readProjectFile(cwd, join(other, "dot.png"))
     assert.deepEqual(image.image, { mimeType: "image/png", size: PNG.length })
     assert.equal(image.outside, true)
@@ -134,7 +123,6 @@ void test("relative paths stay inside the folder", async () => {
     /inside/
   )
   assert.equal(await readFile(join(root, "secret"), "utf8"), "outside")
-  // An absolute path through the link reads the file outside.
   const linked = await readProjectFile(cwd, join(cwd, "escaped"))
   assert.equal(linked.content, "outside")
   assert.equal(linked.outside, true)
@@ -183,14 +171,12 @@ void test("a save outside the folder keeps the version check", async () => {
     assert.equal(saved.resolved, await realpath(file))
     assert.equal(await readFile(file, "utf8"), "edited\n")
 
-    // Another program changes the file: the old version is a conflict.
     await writeFile(file, "changed elsewhere\n")
     await assert.rejects(
       writeProjectFile(cwd, file, "mine\n", saved.version),
       /changed on disk/
     )
     assert.equal(await readFile(file, "utf8"), "changed elsewhere\n")
-    // Overwrite: no version.
     await writeProjectFile(cwd, file, "mine\n", undefined)
     assert.equal(await readFile(file, "utf8"), "mine\n")
   })
@@ -282,7 +268,6 @@ void test("the file routes read, write, and check files outside the folder", asy
     assert.equal(raw.headers.get("content-type"), "image/png")
     assert.deepEqual(Buffer.from(await raw.arrayBuffer()), PNG)
 
-    // A video plays: the read says so, and the raw route answers ranges.
     await writeFile(join(other, "clip.mp4"), "0123456789")
     const video = (await (
       await fetch(`${url}/api/files/read?${query(join(other, "clip.mp4"))}`)

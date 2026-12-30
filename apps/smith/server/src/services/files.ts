@@ -1,7 +1,3 @@
-/**
- * Project files for the workspace panel and the composer: directory lookup
- * and search, path and `@file` completions, the file tree, and file preview.
- */
 import { createHash, randomBytes } from "node:crypto"
 import { constants as fsConstants, type Dirent, type Stats } from "node:fs"
 import {
@@ -34,10 +30,6 @@ const TREE_LIMIT = 20_000
 const READ_LIMIT = 1_000_000
 const IMAGE_LIMIT = 50_000_000
 
-/**
- * Images that the file viewer shows. SVG is text: the viewer reads it as
- * text, and can also show it as an image.
- */
 const IMAGE_TYPES: Record<string, string> = {
   ".apng": "image/apng",
   ".avif": "image/avif",
@@ -55,11 +47,6 @@ function imageType(path: string) {
   return IMAGE_TYPES[extname(path).toLowerCase()]
 }
 
-/**
- * Video and audio files that the file viewer plays. /api/files/raw answers
- * range requests, so the browser loads only what it plays, and there is no
- * size limit.
- */
 const MEDIA_TYPES: Record<
   string,
   { mimeType: string; kind: "video" | "audio" }
@@ -117,13 +104,9 @@ function expandHome(path: string) {
 const display = (path: string) => path.split(sep).join("/")
 
 export type DirectoryCheck = {
-  /** The path is an existing folder. */
   exists: boolean
-  /** The real path of the existing folder. */
   path?: string
-  /** The path does not exist, and Smith can make it. */
   canCreate: boolean
-  /** Why the path is not usable or cannot be made. */
   reason?: string
 }
 
@@ -140,17 +123,11 @@ async function realHome() {
   return { home, real: await realpath(home).catch(() => home) }
 }
 
-/**
- * Finds the folder that `candidate` would be, when it does not exist: the
- * real path of its closest existing ancestor and the missing names under it.
- * Returns a reason when Smith must not make it.
- */
 async function plannedDirectory(
   candidate: string,
   trimmed: string
 ): Promise<{ target: string } | { reason: string }> {
   const { home, real } = await realHome()
-  // Normalized (`resolve` removes `..`), so a `..` that leaves home fails.
   if (
     (!isInside(home, candidate) && !isInside(real, candidate)) ||
     candidate === home ||
@@ -190,7 +167,6 @@ function directoryCandidate(input: string, baseCwd: string) {
   return { trimmed, candidate: resolve(baseCwd, expandHome(trimmed)) }
 }
 
-/** Tells whether a typed folder exists, or whether Smith can create it. */
 export async function checkDirectory(
   input: string,
   baseCwd: string
@@ -212,10 +188,6 @@ export async function checkDirectory(
     : { exists: false, canCreate: true }
 }
 
-/**
- * Resolves a typed folder to its real path. With `create`, a missing folder
- * inside the home folder is made first (`mkdir -p`).
- */
 export async function resolveDirectory(
   input: string,
   baseCwd: string,
@@ -405,34 +377,24 @@ export async function projectTree(cwd: string) {
     .sort()
 }
 
-/** The most entries that one `listDirectory` call returns. */
 export const LIST_LIMIT = 2000
 
 export type DirectoryEntry = {
   name: string
-  /** The kind of the entry, after symbolic links. */
   kind: "file" | "directory" | "other"
-  /** The size in bytes, for files. */
   size?: number
-  /** The time of the last change, in milliseconds. */
   mtime?: number
-  /** The entry is a symbolic link. */
   symlink?: true
-  /** A symbolic link whose target does not exist. */
   broken?: true
 }
 
 export type DirectoryListing = {
-  /** The absolute path of the folder, as asked (links not resolved). */
   dir: string
   entries: DirectoryEntry[]
-  /** The number of entries in the folder. */
   total: number
-  /** The number of entries that are not in `entries` (over the limit). */
   truncated: number
 }
 
-/** A short message for a file system error, for one folder of the tree. */
 function listError(error: unknown, shown: string) {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === "EACCES" || code === "EPERM")
@@ -446,13 +408,6 @@ function listError(error: unknown, shown: string) {
 
 const isHidden = (name: string) => name.startsWith(".")
 
-/**
- * The entries of one folder, for the file viewer's tree outside the agent's
- * folder. `dir` is an absolute path or a path from `~`; relative paths are
- * refused, as files are. It reads one level only: the tree asks for each
- * folder when the user opens it. Hidden entries come after the others, and
- * at most `limit` entries return.
- */
 export async function listDirectory(
   dir: string,
   limit = LIST_LIMIT
@@ -520,21 +475,15 @@ export async function listDirectory(
   }
 }
 
-/** A version of the file content, so a save can see changes from others. */
 const fileVersion = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex")
 
-/** Why `info` is not a file that the viewer can open, or undefined. */
 function notRegularFile(info: Stats, path: string) {
   if (info.isFile()) return undefined
   if (info.isDirectory()) return `${path} is a folder, not a file`
   return `${path} is not a regular file (a device, socket, or pipe)`
 }
 
-/**
- * Read a regular file. It opens without blocking and checks the open file,
- * so a pipe (FIFO) that takes the place of the file cannot stop the read.
- */
 async function readRegularFile(resolved: string) {
   const handle = await open(
     resolved,
@@ -550,21 +499,12 @@ async function readRegularFile(resolved: string) {
 }
 
 export type ProjectFile = {
-  /** The path as the client sent it, with `./` removed. */
   normalized: string
-  /** The real path of the file. */
   resolved: string
   info: Stats
-  /** The file is not inside `cwd`. */
   outside: boolean
 }
 
-/**
- * A file from its path. A relative path is from `cwd` and must stay inside
- * it (also after symbolic links). An absolute path (or a path from `~`) can
- * name any file of this machine, for example the global AGENTS.md that an
- * agent loads. Folders, devices, sockets, and pipes are refused.
- */
 async function resolveProjectFile(
   cwd: string,
   path: string
@@ -593,33 +533,19 @@ async function resolveProjectFile(
   return { normalized, resolved, info, outside: !inside }
 }
 
-/** The most paths that one `projectFilesExist` call checks. */
 export const EXISTS_LIMIT = 200
 
-/**
- * The file that `path` names, for links and `open_file`: its path from
- * `cwd` when it is inside `cwd`, else its absolute path. Undefined when it
- * is not a regular file. A relative path cannot leave `cwd`; an absolute
- * path (or one from `~`) can name any file of this machine. Symbolic links
- * resolve first, so a link out of the project counts as outside.
- */
 export async function projectFileTarget(cwd: string, path: string) {
   try {
     const file = await resolveProjectFile(cwd, path)
     if (!file.outside)
       return display(relative(await realpath(cwd), file.resolved))
-    // The path as written (without `~`), not the target of its links.
     return display(resolve(expandHome(file.normalized)))
   } catch {
     return undefined
   }
 }
 
-/**
- * Which of `paths` are files, for links in the conversation: each path maps
- * to its path from `cwd` (inside), its absolute path (outside), or null. At
- * most `EXISTS_LIMIT` paths.
- */
 export async function projectFilesExist(cwd: string, paths: string[]) {
   if (paths.length > EXISTS_LIMIT)
     throw badRequest(`At most ${EXISTS_LIMIT} paths in one request`)
@@ -633,7 +559,6 @@ export async function projectFilesExist(cwd: string, paths: string[]) {
   return files
 }
 
-/** The fields that tell where a file is, for the answers of the file API. */
 function placeOf(file: ProjectFile) {
   return {
     resolved: display(file.resolved),
@@ -643,14 +568,11 @@ function placeOf(file: ProjectFile) {
 
 export type ProjectFileRead = {
   path: string
-  /** The real absolute path of the file. */
   resolved: string
-  /** The file is outside `cwd`. */
   outside?: true
   content: string
   version: string
   image?: { mimeType: string; size: number }
-  /** A video or audio file: the viewer plays it from /api/files/raw. */
   media?: { mimeType: string; size: number; kind: "video" | "audio" }
 }
 
@@ -671,8 +593,6 @@ export async function readProjectFile(
     }
   const mimeType = imageType(normalized)
   if (mimeType && mimeType !== "image/svg+xml") {
-    // The viewer loads the bytes from /api/files/raw; the version (from
-    // the size and the time of change) makes its URL change with the file.
     if (info.size > IMAGE_LIMIT)
       throw badRequest("Image is too large to preview")
     return {
@@ -701,7 +621,6 @@ export async function readProjectFile(
   }
 }
 
-/** An image, video or audio file of the project, for /api/files/raw. */
 export async function projectImageFile(cwd: string, path: string) {
   const { resolved, info } = await resolveProjectFile(cwd, path)
   const media = mediaType(resolved)
@@ -712,8 +631,6 @@ export async function projectImageFile(cwd: string, path: string) {
   return { resolved, size: info.size, mimeType }
 }
 
-// Where a project keeps its favicon, in the order to look. Web apps keep it
-// in their public folder; Next.js apps keep it in their app folder.
 const FAVICON_DIRECTORIES = [
   "",
   "public",
@@ -735,22 +652,17 @@ const FAVICON_NAMES = [
   "apple-touch-icon.png",
   "apple-icon.png",
 ]
-// Only looked at when a project has no icon above, so that a new place or name
-// does not change the icon that a project has.
 const FAVICON_EXTRA_DIRECTORIES = ["public/assets"]
-// By the theme that the icon is for: "light" is a dark mark for a light page.
 const FAVICON_THEME_NAMES = {
   light: ["favicon-light.svg", "favicon-light.png"],
   dark: ["favicon-dark.svg", "favicon-dark.png"],
 }
-// The folders of the apps and packages in a monorepo.
 const FAVICON_WORKSPACE_DIRECTORIES = ["apps", "packages"]
 const FAVICON_WORKSPACE_LIMIT = 20
 const FAVICON_SIZE_LIMIT = 1_000_000
 const FAVICON_CACHE_MS = 60_000
 
 type FaviconFile = { path: string; version: string }
-/** `dark` is the icon for a dark theme, when the project has one for each. */
 type ProjectFavicon = (FaviconFile & { dark?: FaviconFile }) | null
 
 const faviconCache = new Map<
@@ -766,7 +678,6 @@ async function directoryNames(directory: string) {
   }
 }
 
-/** The first of `names` in the folder that is a file of a normal size. */
 async function faviconFile(
   root: string,
   directory: string,
@@ -798,7 +709,6 @@ async function themeFavicon(
   return light && dark ? { ...light, dark } : (light ?? dark)
 }
 
-/** The project folder, and the folders of its apps and packages. */
 async function faviconBases(root: string) {
   const bases = [""]
   for (const workspace of FAVICON_WORKSPACE_DIRECTORIES) {
@@ -836,12 +746,6 @@ async function findProjectFavicon(root: string): Promise<ProjectFavicon> {
   )
 }
 
-/**
- * The favicon of a project, for its row in the sidebar: the path from the
- * project folder and a version that changes with the file, and the same for a
- * dark theme when it has its own icon. Null when the project has none. The
- * result stays for a minute.
- */
 export async function projectFavicon(cwd: string) {
   const root = await realpath(cwd)
   const now = Date.now()
@@ -852,12 +756,6 @@ export async function projectFavicon(cwd: string) {
   return favicon
 }
 
-/**
- * Save a text file in the project. `version` is the version that the client
- * read. When the file changed after that read, the save stops with a conflict,
- * unless `version` is undefined (overwrite). The write goes to a temporary
- * file first and then replaces the file, so a failure cannot leave half a file.
- */
 export async function writeProjectFile(
   cwd: string,
   path: string,
@@ -892,7 +790,6 @@ export async function writeProjectFile(
   }
 }
 
-/** Lower case, and each run of other characters as one space. */
 function searchText(value: string) {
   return value
     .toLowerCase()
@@ -900,12 +797,6 @@ function searchText(value: string) {
     .trim()
 }
 
-/**
- * Folders under the home folder (and the base folder) for the query. The
- * words of the query match without their separators, so "pi trader" finds
- * `pi-trader`. All words must be in the path, and the folder's own name must
- * have the last word: the subfolders of a match do not all match too.
- */
 export async function searchDirectories(
   query: string,
   baseCwd: string

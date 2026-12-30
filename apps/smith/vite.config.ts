@@ -35,15 +35,10 @@ const allowedHosts = Array.from(
 const backendUrl = process.env.SMITH_DEV_BACKEND_URL ?? "http://127.0.0.1:3141"
 const backendProxy = {
   target: backendUrl,
-  // Preserve Host so the backend's same-origin check also works through Vite.
   changeOrigin: false,
   ws: true,
 }
 
-/**
- * The colors of Smith's themes, as CSS in index.html: they are there before
- * the styles and the app, so the first paint has the right theme.
- */
 function themePalettes(): Plugin {
   return {
     name: "smith-theme-palettes",
@@ -152,7 +147,6 @@ const config = {
     proxy: {
       "/api": backendProxy,
       "/events": backendProxy,
-      // The hub proxy to the other machines (see `src/lib/smith/machine.ts`).
       "/m/": backendProxy,
     },
   },
@@ -162,11 +156,9 @@ const config = {
     proxy: {
       "/api": backendProxy,
       "/events": backendProxy,
-      // The hub proxy to the other machines (see `src/lib/smith/machine.ts`).
       "/m/": backendProxy,
     },
   },
-  // The unit tests of the web client. The server has its own tests.
   test: {
     include: ["src/**/*.test.ts"],
   },

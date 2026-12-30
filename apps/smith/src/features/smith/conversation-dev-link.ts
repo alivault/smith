@@ -3,7 +3,6 @@ import { isRemoteMachine } from "@/lib/smith/machine"
 import { toast } from "@/lib/smith/toast"
 import { isLoopbackHost } from "./agent/preview-origin"
 
-// Preview forwards HTTP, not TLS. Don't treat Smith itself as a dev server.
 const smithPorts = new Set([3141, 3142, 3149, 3150])
 
 export function conversationDevAddress(href: string) {
@@ -16,7 +15,6 @@ export function conversationDevAddress(href: string) {
   return { port, path: `${url.pathname}${url.search}${url.hash}` }
 }
 
-/** The link of a real click in the transcript, never of rendering a message. */
 export function clickedConversationLink(event: MouseEvent) {
   if (
     !event.isTrusted ||
@@ -34,11 +32,9 @@ export function clickedConversationLink(event: MouseEvent) {
     : undefined
 }
 
-/** A click without a key that asks for a browser tab. */
 export const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey
 
-/** Only a click in the transcript can start a forward. */
 export async function openConversationDevLink(
   event: MouseEvent,
   machineId: string,
@@ -60,11 +56,9 @@ export async function openConversationDevLink(
     }
     return
   }
-  // For external opens on this computer, let the browser handle the link.
   if (!isRemoteMachine(machineId) && isLoopbackHost(window.location.hostname))
     return
   event.preventDefault()
-  // Safari needs the tab opened before the first await. Keep Preview lazy.
   const tab = window.open("", "_blank")
   if (!tab) {
     toast.error("Allow pop-ups for Smith to open the dev server.")

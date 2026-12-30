@@ -22,15 +22,12 @@ export type SearchHit = {
   index: number
   role: "user" | "assistant" | "tool"
   snippet: string
-  /** The tool call to show, when it is known; else the text finds it. */
   callId?: string
 }
 type Page = { items: SearchHit[]; total: number }
-/** With the text that they are for: the old ones stay while the next load. */
 type Results = Page & { query: string }
 
 const PAGE_SIZE = 50
-/** The item that loads more results. Not the ID of a hit. */
 const MORE = "more-results"
 
 const ROLE_LABELS = { user: "You", assistant: "Assistant", tool: "Tool" }
@@ -52,7 +49,6 @@ function Snippet({ text, query }: { text: string; query: string }) {
   )
 }
 
-/** The search opens from the agent menu of the header, and with a shortcut. */
 export function ConversationSearch({
   agentId,
   contextId,
@@ -71,13 +67,10 @@ export function ConversationSearch({
   const query = input.trim()
   const [offset, setOffset] = React.useState(0)
   const [results, setResults] = React.useState<Results>()
-  /** The highlighted item. */
   const [selected, setSelected] = React.useState("")
-  /** The hit that you opened: the search starts there when it opens again. */
   const openedRef = React.useRef("")
   const [error, setError] = React.useState("")
   const [busy, setBusy] = React.useState(false)
-  /** Where the search is in the page, for the shortcut. */
   const place = React.useRef<HTMLSpanElement>(null)
   const field = React.useRef<HTMLInputElement>(null)
   const openFromShortcut = React.useEffectEvent(() => onOpenChange(true))
@@ -97,8 +90,6 @@ export function ConversationSearch({
         field.current?.select()
         return
       }
-      // The transcript often leaves focus on body. Keep browser and editor
-      // Find intact when another pane or a dialog has focus.
       const target = event.target
       if (
         header.closest('[inert],[aria-hidden="true"]') ||
@@ -138,7 +129,6 @@ export function ConversationSearch({
               setResults({ ...page, query })
               return
             }
-            // Go on at the first new result.
             if (page.items[0]) setSelected(page.items[0].id)
             setResults((previous) => ({
               query,
@@ -197,7 +187,6 @@ export function ConversationSearch({
         ? "No matches"
         : `${results.total.toLocaleString()} ${results.total === 1 ? "match" : "matches"} · Newest first`
   async function choose(hit: SearchHit) {
-    // The results of the text before this one: wait for the new ones.
     if (busy || !current) return
     const controller = new AbortController()
     navigation.current = controller
@@ -227,7 +216,6 @@ export function ConversationSearch({
         }}
         title="Search conversation"
         description="Search the messages and the tool output of this conversation."
-        // On a phone, at the top: the keyboard covers the bottom.
         className="max-md:top-[calc(1rem+env(safe-area-inset-top))] max-md:translate-y-0 sm:max-w-2xl"
         initialFocus={field}
       >

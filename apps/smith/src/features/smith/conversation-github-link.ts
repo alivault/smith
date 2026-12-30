@@ -7,11 +7,6 @@ import {
 import type { GitHubItem } from "@/features/smith/right-sidebar-prs-data"
 import type { GhRepo } from "@/lib/smith/api"
 
-/**
- * The pull request or issue of a link, when it is of this repository. The
- * GitHub tab shows only the repository of the agent's folder. A link to one
- * commit of a pull request is not one: the tab has no page for it.
- */
 export function conversationGitHubItem(
   href: string,
   repo: GhRepo | undefined
@@ -32,10 +27,6 @@ export function conversationGitHubItem(
     : { kind: "issue", number: Number(match[2]) }
 }
 
-/**
- * A plain click on such a link opens it in the GitHub tab. Another click
- * (with Command, or the middle button) and other links go to the browser.
- */
 export function openConversationGitHubLink(
   event: MouseEvent,
   repo: GhRepo | undefined,

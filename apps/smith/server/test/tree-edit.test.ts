@@ -11,7 +11,6 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { AgentMetaDoc, publicId } from "../src/core/agents.ts"
 import { tempDir } from "./support.ts"
 
-// A 1×1 PNG.
 const IMAGE =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
@@ -23,10 +22,6 @@ type StateSync = {
   uiState?: { editorText?: string; editorImages?: unknown[] }
 }
 
-// The web puts an edited message in its composer itself (`clientEditor`):
-// the answer names the replacement and carries the images, and the
-// replacement's first state names the agent that it replaces and has no
-// editor content that could overwrite what the user typed.
 void test("an edit with the client's editor answers with the replacement", async () => {
   const data = await tempDir("smith-tree-edit-test-")
   const harness = await Harness.open(
@@ -112,9 +107,7 @@ void test("an edit with the client's editor answers with the replacement", async
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (server.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }

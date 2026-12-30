@@ -184,9 +184,7 @@ const BRANCH_FILE_STATUS: Record<string, { label: string; className: string }> =
     U: { label: "Conflict", className: "text-red-500" },
   }
 
-/** One letter: what the branch does to the file, staged or not. */
 function BranchFileStatus({ status }: { status: string }) {
-  // A new file that git does not track is a new file of the branch too.
   const letter = status === "??" ? "A" : status
   const { label, className } = BRANCH_FILE_STATUS[letter] ?? {
     label: "Changed",
@@ -427,7 +425,6 @@ function useFileReviewContentView({
   })
   const base = showsBranch ? branchQuery.data?.base : undefined
   const files = filesQuery.data
-  // The list on the screen: not committed, or all of the branch.
   const shownQuery = showsBranch ? branchQuery : filesQuery
   const listedFiles = showsBranch ? branchQuery.data?.files : files
   const shownFiles = listedFiles ?? []
@@ -494,7 +491,6 @@ function useFileReviewContentView({
     updateStickyReviewFileHeader(changesScrollRef.current)
   }, [openFiles])
 
-  // `openFiles` can still name files that have no changes now.
   const anyFileOpen = shownFiles.some((file) =>
     openFiles.includes(reviewFileValue(file))
   )
@@ -507,7 +503,6 @@ function useFileReviewContentView({
     })
   }
 
-  // A click on a comment in the composer: open the file of the comment.
   const reveal = useDiffCommentReveal()
   const openRevealedFile = React.useEffectEvent((tabKey: string) => {
     const value = tabKey.slice(tabKey.indexOf(":") + 1)
@@ -562,7 +557,6 @@ function useFileReviewContentView({
       <div
         className={cn(
           "flex shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2",
-          // As high as with its buttons, also before they load.
           isMobile ? "min-h-[49px]" : "min-h-[45px]"
         )}
       >
@@ -656,7 +650,6 @@ function useFileReviewContentView({
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setChangesScrollElement}
           data-near-view-root
@@ -695,7 +688,6 @@ function useFileReviewContentView({
               multiple
               value={openFiles}
               onValueChange={(nextOpenFiles, details) => {
-                // An Option-click opens or closes all files.
                 if (isAltChange(details)) {
                   setAllFilesOpen(nextOpenFiles.length > openFiles.length)
                 } else {
@@ -789,9 +781,7 @@ function ReviewFileAccordionItem({
   onOpenFile,
 }: GitScopedProps &
   ReviewCommentProps & {
-    /** Show all changes since this base, not only what is not committed. */
     base: GitBranchBase | undefined
-    /** Its depth in the tree of folders; undefined in the list. */
     depth: number | undefined
     diffStyle: DiffStyle
     file: GitChangeFile
@@ -808,7 +798,6 @@ function ReviewFileAccordionItem({
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
   const previewPatch = gitFileShouldPreviewPatch(file) && !fullContextRequested
   const reveal = useDiffCommentReveal()
-  // With all files open, only the diffs near the view load and draw.
   const nearView = useNearView({
     lines: gitFileChangedLineCount(file),
     hold: Boolean(commentTarget) || reveal?.tabKey === commentTabKey,
@@ -1043,7 +1032,6 @@ function ReviewFileAccordionItem({
               <ArrowUpRightIcon />
               Open file
             </ContextMenuItem>
-            {/* The branch is for review: a file can be committed. */}
             {base ? null : (
               <>
                 <ContextMenuSeparator />

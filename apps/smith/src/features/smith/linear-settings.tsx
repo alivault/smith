@@ -1,11 +1,3 @@
-/**
- * Settings → Linear: the OAuth app of the user, the install of Smith as an
- * app user of the workspace, the Linear user of "My issues", the Smith
- * project of each Linear team and project, and the webhook that Tailscale
- * Funnel makes public. The data is the hub's
- * (`server/src/services/linear-routes.ts`); secrets go to the hub and never
- * come back.
- */
 import * as React from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
@@ -71,7 +63,6 @@ function useSaveMappings(viewerContextId: string) {
   })
 }
 
-/** The machine label and folder of a mapping. */
 function useMappingLabel() {
   const { machines } = useMachines()
   return (mapping: LinearMapping | undefined) => {
@@ -360,7 +351,6 @@ function LinearPage({ viewerContextId }: SettingsPageProps) {
   )
 }
 
-/** The steps that the user follows in Linear. */
 function SetupSteps({ status }: { status: LinearStatus | undefined }) {
   return (
     <div className="flex flex-col gap-1.5">

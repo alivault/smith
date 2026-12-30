@@ -1,15 +1,8 @@
-/**
- * Lines that the file viewer must show: a link in the conversation or the
- * `open_file` tool asks for them, and the viewer of the file scrolls to them
- * and highlights them. A request waits here until the file's editor shows
- * it, as when the file must load first, and the editor then takes it.
- */
 import * as React from "react"
 
 export type FileReveal = {
   line: number
   endLine?: number
-  /** A new number for each request, so the same lines can show again. */
   nonce: number
 }
 
@@ -25,7 +18,6 @@ function notify() {
   for (const listener of listeners) listener()
 }
 
-/** Ask the viewer of a file to show lines. */
 export function requestFileReveal(
   machineId: string,
   cwd: string,
@@ -42,7 +34,6 @@ export function requestFileReveal(
   notify()
 }
 
-/** The editor showed the lines: forget the request. */
 export function takeFileReveal(
   machineId: string,
   cwd: string,
@@ -62,7 +53,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** The lines that the viewer of a file must show, if any. */
 export function useFileReveal(machineId: string, cwd: string, path: string) {
   const key = revealKey(machineId, cwd, path)
   return React.useSyncExternalStore(

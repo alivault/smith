@@ -1,12 +1,3 @@
-/**
- * One external plugin in its own Node process.
- *
- * The process runs with Node's permission model: it can read its plugin
- * directory and its own data directory, write only its data directory, and
- * has no network, child processes, workers, or FFI. It gets no environment
- * variables from Smith. The only channel to the host is the versioned JSON
- * IPC protocol in the bootstrap below.
- */
 import { spawn, type ChildProcess } from "node:child_process"
 import { mkdir, realpath } from "node:fs/promises"
 import { join, sep } from "node:path"
@@ -67,8 +58,6 @@ const BOOTSTRAP = [
   "let tools = []",
   "let commands = []",
   'const send = (message) => { if (typeof process.send === "function") process.send(message) }',
-  // The permission model does not cover these. `_debugProcess` opens the
-  // debugger of any process of the user, which can then run code there.
   "for (const [target, name] of [",
   "  [process, 'kill'], [process, '_kill'],",
   "  [process, '_debugProcess'], [process, '_debugEnd'],",
@@ -139,11 +128,8 @@ type Pending = {
 
 export type ExternalWorkerOptions = {
   id: string
-  /** The plugin directory, read-only to the worker. */
   directory: string
-  /** The entry module, relative to the plugin directory. */
   entry: string
-  /** This plugin's data directory, the only place it may write. */
   dataDir: string
 }
 
@@ -216,7 +202,6 @@ export class ExternalWorker {
     }
   }
 
-  /** The plugin's own read/write data directory, as granted to its process. */
   get dataDir() {
     return this.#dataDir
   }
@@ -262,9 +247,7 @@ export class ExternalWorker {
     if (!this.#exited) {
       try {
         this.#child.send({ type: "shutdown" }, () => undefined)
-      } catch {
-        // The worker already stopped.
-      }
+      } catch {}
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           this.#child.kill("SIGKILL")

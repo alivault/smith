@@ -346,17 +346,10 @@ import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
-/** Run `task` after the next frame paints. */
 function afterNextPaint(task: () => void) {
   window.requestAnimationFrame(() => window.setTimeout(task, 0))
 }
 
-/**
- * Show the pending prompts of the stores in the composer. This function is
- * outside the component, so that the React Compiler does not see the reads of
- * the store state. If it sees them, it makes a new callback each time that the
- * state changes, and the hooks that get the callback run their effects again.
- */
 function refreshComposerPendingMessagesFrom(
   composerStore: SmithStore<AppShellComposerSnapshot>,
   pendingDraftFollowUpsStore: SmithStore<
@@ -870,8 +863,6 @@ function useAppShellAgentWorkspaceView({
       agentId,
       searchParams,
     })
-  // The first page of the shown agent, loaded before a jump to the first
-  // message needs it (see `history-head-prefetch.ts`).
   const [headPrefetcher] = React.useState(() =>
     createHeadPrefetcher(async (agentId, limit) => {
       const history = await fetchJson<
@@ -883,10 +874,6 @@ function useAppShellAgentWorkspaceView({
   const [prefetchHistoryHead] = React.useState(() => () => {
     headPrefetcher.prefetch(agentStateRef.current)
   })
-  /**
-   * Show a page of the history when the agent and its history did not
-   * change since `before`. The result tells whether the page is now shown.
-   */
   const showHistoryPage = (
     kind: HistoryLoadKind,
     before: AgentState,
@@ -920,11 +907,6 @@ function useAppShellAgentWorkspaceView({
     })
     return true
   }
-  /**
-   * Show the next part of the head from the loaded first page (see
-   * `headChunk`). The rest follows in chunks, one after each paint. Undefined
-   * when the loaded page does not have these items.
-   */
   const showPrefetchedHead = (
     kind: HistoryLoadKind,
     before: AgentState
@@ -951,14 +933,6 @@ function useAppShellAgentWorkspaceView({
     }
     return shown
   }
-  /**
-   * Load a page of the conversation: "older" goes back from the tail,
-   * "first" loads the head (the first page), and "forward" adds the next
-   * page to the head. One load runs at a time. The result tells whether the
-   * page is now shown. When the head was loaded before, "first" shows it at
-   * once, before the first `await`, so the caller can scroll in the same
-   * task.
-   */
   const loadHistoryPage = async (kind: HistoryLoadKind) => {
     const currentState = agentStateRef.current
     const agentId = currentState.agentId?.trim()
@@ -1004,32 +978,23 @@ function useAppShellAgentWorkspaceView({
     setHistoryLoad(null)
     return applied
   }
-  /** Two that ask for the same page get the same load. */
   const loadHistory = (kind: HistoryLoadKind) => {
     if (historyLoadRef.current === kind && historyLoadResultRef.current) {
       return historyLoadResultRef.current
     }
     const result = loadHistoryPage(kind)
-    // A load that is busy with another page answers false at once.
     if (historyLoadRef.current === kind) historyLoadResultRef.current = result
     return result
   }
-  /**
-   * Remove the messages before `start` from the page. They load again when
-   * the reader scrolls up to them.
-   */
   const unloadHistory = (start: ConversationItem) => {
     const current = agentStateRef.current
     if (historyLoadRef.current) return
-    // The page shows other items while a message edit cuts the conversation.
     if (conversationItemsStore.getSnapshot().items !== current.items) return
     const next = unloadBefore(current, start, isLocalOnlyConversationItem)
     if (!next) return
     conversationItemsStore.setItems(next.items)
     setAgentState({ ...current, ...next })
   }
-  // Load the head of a long conversation when the page is idle, so that a
-  // jump to the first message does not wait for the server.
   const canLoadHistoryHead = useMachineFeature("conversation-history-after")
   const idleHeadPrefetch = useSelector(agentStore, (state) =>
     shouldPrefetchHeadWhenIdle(state) ? `${state.agentKey}` : undefined
@@ -1149,8 +1114,6 @@ function useAppShellAgentWorkspaceView({
       refreshComposerPendingMessages()
     })
   }
-  // A queue save shows its rows at once. Until the save ends, a state from
-  // the server can still have the old queue: do not show it.
   const pendingQueueSaveCountRef = React.useRef(0)
   const setServerPendingMessages: React.Dispatch<
     React.SetStateAction<Array<PendingComposerMessage>>
@@ -1239,10 +1202,6 @@ function useAppShellAgentWorkspaceView({
     }),
     { compare: shallowRecordEqual }
   )
-  /**
-   * Show the conversation: on the desktop its tab, also when another pane
-   * shows alone. What the user sends to the conversation calls this first.
-   */
   const showConversation = () => {
     if (isMobile) setCurrentTab("conversation")
     else showTab(desktopSidebarStore, "conversation")
@@ -1270,7 +1229,6 @@ function useAppShellAgentWorkspaceView({
   const fileEditCwd = normalizeCwd(agentState.cwd)
   const dirtyFileEditPaths = useDirtyProjectFilePaths(machineId, fileEditCwd)
 
-  // A file with unsaved changes keeps its tab: a preview tab becomes pinned.
   React.useEffect(() => {
     for (const path of dirtyFileEditPaths) {
       if (isMobile) pinRightSidebarFile(phoneSidebarStore, path)
@@ -1281,10 +1239,6 @@ function useAppShellAgentWorkspaceView({
     }
   }, [desktopSidebarStore, dirtyFileEditPaths, isMobile, phoneSidebarStore])
 
-  /**
-   * Before file tabs close, ask to discard their unsaved changes. Then end
-   * their edits. Returns false when the user keeps the tabs.
-   */
   const discardFileEdits = (paths: Array<string>) => {
     const dirty = getDirtyProjectFilePaths(machineId, fileEditCwd).filter(
       (path) => paths.includes(path)
@@ -1332,7 +1286,6 @@ function useAppShellAgentWorkspaceView({
     },
   }
 
-  // The stores that a tab of the mobile tab row changes (see tab-row.ts).
   const mobileTabRowActions: TabRowActions = {
     setView: setCurrentTab,
     setSidebarTab: (tab) => setRightSidebarActiveTab(phoneSidebarStore, tab),
@@ -1340,7 +1293,6 @@ function useAppShellAgentWorkspaceView({
       setStoreField(phoneSidebarStore, "fileActivePath", path),
   }
 
-  // The tab of a plugin that is off does not open.
   const hasFeature = useMachineFeatureCheck()
   const isSidebarTabAvailable = (tab: RightSidebarTabValue) => {
     if (!isPluginRightSidebarTab(tab)) return true
@@ -1367,8 +1319,6 @@ function useAppShellAgentWorkspaceView({
     openRightSidebarTab(detail.tab)
   })
 
-  // The agent called `tabs`. The page that the user used last gets the
-  // changes; the answer goes to the agent.
   const arrangeTabsOnPhone = (
     changes: ReadonlyArray<TabsChange>,
     openable: ReturnType<typeof openableTabs>
@@ -1430,9 +1380,7 @@ function useAppShellAgentWorkspaceView({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ id, contextId: viewerContextId, ...body }),
         }
-      ).catch(() => {
-        // The tool call ends by itself without an answer.
-      })
+      ).catch(() => {})
     if (!changes) {
       reply({ idleMs: msSincePageUse() })
       return
@@ -1444,12 +1392,9 @@ function useAppShellAgentWorkspaceView({
     }
   })
 
-  // Show a tab. When the tool that the user used last is this one, hide the
-  // panes beside the conversation.
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
     if (!isSidebarTabAvailable(pane)) return
     if (isMobile) {
-      // The pane is a tab of the mobile tab row.
       const shown =
         selectedTabRowItem({
           view: appUiStore.state.currentTab,
@@ -1470,7 +1415,6 @@ function useAppShellAgentWorkspaceView({
     else openRightSidebarTab(pane)
   }
 
-  // Each agent keeps its panes and their tabs.
   const continuedAgentRef = React.useRef<string | undefined>(undefined)
   const agentIsLoading = agentState.draft
     ? Boolean(agentId)
@@ -1479,7 +1423,6 @@ function useAppShellAgentWorkspaceView({
     machineId,
     agentId,
     continuedAgentRef,
-    // Not the folder of the agent before.
     cwd: agentIsLoading ? "" : fileEditCwd,
     isMobile,
     viewerContextId,
@@ -1535,9 +1478,6 @@ function useAppShellAgentWorkspaceView({
       })
     }
   )
-  // The server sends a new name (rename, auto name) in the agent state at
-  // once. The sidebar index refreshes later, and not while the agent streams,
-  // so put the name in the sidebar entry now.
   const activeAgentFile = agentState.agentFile
   const activeAgentName = useSelector(agentStore, (state) =>
     state.agentName?.trim()
@@ -1555,9 +1495,6 @@ function useAppShellAgentWorkspaceView({
   }, [activeAgentFile, activeAgentName, sidebarStore])
   const activeAgentId =
     agentState.agentId || (agentState.agentKey ? undefined : agentId)
-  // An agent started a dev server: show it in the Preview, one time for
-  // each agent and port. Not on phones, where the tab would hide the agent.
-  // A request of the user (`open`) shows it always.
   const shownPreviewsRef = React.useRef(new Set<string>())
   useSmithEvent("smith:preview-available", (detail) => {
     if (detail.machineId !== machineId) return
@@ -1571,8 +1508,6 @@ function useAppShellAgentWorkspaceView({
     openRightSidebarTab("browser")
   })
 
-  // Open a file of the shown agent in the file viewer and show its lines.
-  // A file outside the agent's folder has its absolute path as its tab.
   const showAgentFile = (target: {
     path: string
     line?: number
@@ -1596,22 +1531,16 @@ function useAppShellAgentWorkspaceView({
     openFileViewTab(file.path, file.pin ? { pin: true } : undefined)
   }
 
-  // A click on a path in the conversation.
   useSmithEvent("smith:open-file", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
       return
     showAgentFile(detail)
   })
 
-  // The agent called open_file. It opens in the Files tab when that tab
-  // shows, or when the "Open files that agents open" setting is on (not on
-  // a phone, where the file would cover the conversation). Else a toast
-  // offers to show it.
   const openedAgentFilesRef = React.useRef(new Set<string>())
   useSmithEvent("smith:agent-open-file", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
       return
-    // A reconnect replays the events that this page already got.
     if (openedAgentFilesRef.current.has(detail.callId)) return
     openedAgentFilesRef.current.add(detail.callId)
     const filesShown = isMobile
@@ -1628,7 +1557,6 @@ function useAppShellAgentWorkspaceView({
       action: {
         label: "Show",
         onClick: () => {
-          // The user went to another agent: its Open button opens the file.
           if (agentStateRef.current.agentId !== detail.agentId) {
             emitSmithEvent("smith:open-agent", { agentId: detail.agentId })
             return
@@ -1823,7 +1751,6 @@ function useAppShellAgentWorkspaceView({
     settingsDialogRef.current?.open()
   }
 
-  // Without the Git plugin, its shortcuts and commands do nothing.
   const gitAvailable = useGitAvailable()
 
   const openCommitDialog = () => {
@@ -1992,7 +1919,6 @@ function useAppShellAgentWorkspaceView({
 
   const showAdjacentTab = (offset: -1 | 1) => {
     const item = paneAreaRef.current?.showAdjacentTab(offset)
-    // The composer lost the focus while another tab was in front of it.
     if (item === "conversation") focusPrompt({ byUser: false })
     return item !== undefined
   }
@@ -2003,7 +1929,6 @@ function useAppShellAgentWorkspaceView({
   const closeShownTab = () => {
     const item = paneAreaRef.current?.tabToClose()
     if (!item || !closeSidebarTabs([item])) return
-    // The tab can have had the focus.
     const [pane] = panesByFocus(desktopSidebarStore.state.layout)
     if (pane.shown === "conversation") focusPrompt({ byUser: false })
   }
@@ -2018,8 +1943,6 @@ function useAppShellAgentWorkspaceView({
     showTerminalTab(desktopSidebarStore)
   }
 
-  // The panel shows the job (`openJobTerminal`). A job of an agent that the
-  // page goes to waits for that agent's sidebar.
   useSmithEvent("smith:open-job-terminal", () => {
     if (terminalsAvailable && hasPendingJobTerminal(agentId)) showTerminal()
   })
@@ -2058,17 +1981,12 @@ function useAppShellAgentWorkspaceView({
     renameDialogRef.current?.openForEntry(entry)
   }
 
-  /**
-   * Archive at once, with Undo in the toast. Ask first only when archive
-   * loses something that Undo cannot bring back (see `ArchiveAgentsResult`).
-   */
   const archiveAgents = (
     targets: Array<AgentListEntry>,
     options: { removeWorktree?: boolean } = {}
   ): ArchiveAgentsResult => {
     const { sidebarAgents, sidebarAgentEntriesByKey } =
       sidebarStore.getWorkspaceSnapshot()
-    // The sidebar has the newest status of each agent.
     const entries = targets.flatMap((target) => {
       if (!target.path) return []
       const known = sidebarAgentEntriesByKey.get(agentListEntryKey(target))
@@ -2120,7 +2038,6 @@ function useAppShellAgentWorkspaceView({
 
   const archiveCurrentAgent = (options?: { removeWorktree?: boolean }) => {
     const currentEntry = currentAgentListEntry()
-    // An archived agent has Restore instead (header, palette, composer).
     if (!currentEntry || agentStateRef.current.archived) return
 
     archiveAgents(
@@ -2129,7 +2046,6 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
-  /** Restore the shown agent when it is archived. */
   const restoreCurrentAgent = () => {
     const currentEntry = currentAgentListEntry()
     if (!currentEntry || !agentStateRef.current.archived) return
@@ -2158,10 +2074,6 @@ function useAppShellAgentWorkspaceView({
     openAgentsDialog()
   }
 
-  /**
-   * Focus the composer. When this is not a request of the user (a dialog
-   * closed, an agent loaded), a tool that covers the conversation stays.
-   */
   const focusPrompt = ({ byUser = true } = {}) => {
     if (byUser || isMobile) showConversation()
 
@@ -2216,8 +2128,6 @@ function useAppShellAgentWorkspaceView({
   }
 
   const focusPromptAfterDialog = React.useEffectEvent(() => {
-    // On a phone, the focus shows the conversation: a dialog of another tab,
-    // as the branches of Changes, must not leave its tab.
     if (isMobile && appUiStore.state.currentTab !== "conversation") return
     focusPromptRef.current()
   })
@@ -2392,11 +2302,8 @@ function useAppShellAgentWorkspaceView({
     options?: SelectAgentNavigationOptions
   ) => {
     setCurrentTab((tab) => (tab === "git" ? "conversation" : tab))
-    // Another agent shows its conversation with its own panes
-    // (use-agent-sidebar-layout.ts).
     if (!isMobile && nextAgentId === agentId && !options?.replace)
       showConversation()
-    // The shown draft or agent goes on as this agent: it keeps its sidebar.
     continuedAgentRef.current = options?.replace ? nextAgentId : undefined
     syncSidebarSelectionForAgent(nextAgentId, options)
     publishSidebarActiveAgent({
@@ -2428,8 +2335,6 @@ function useAppShellAgentWorkspaceView({
     onSelectAgent?.(nextAgentId, options)
   }
   const handleSelectAgentRef = useLatestRef(handleSelectAgent)
-  // Another device changed the shared sidebar layout. The first projects
-  // that the event stream loads stay the same, so the stream does not restart.
   useSmithEvent(
     "smith:sidebar-state",
     ({ machineId: changedMachine, changed }) => {
@@ -2500,8 +2405,6 @@ function useAppShellAgentWorkspaceView({
     pendingEdits: userMessageEdit.pendingEdits,
   })
 
-  // The sidebar project of the agent. A worktree agent works in its
-  // worktree, but belongs to the project of the agent that made it.
   const agentProject = (agentState.project ?? agentState.cwd)?.trim()
 
   React.useEffect(() => {
@@ -2655,9 +2558,6 @@ function useAppShellAgentWorkspaceView({
     sidebarStore.setProjectIndexDataByPath((current) =>
       upsertOptimisticSidebarAgentEntry(current, optimisticEntry)
     )
-    // Update the event index only when it has this project. Otherwise
-    // the event gets an index with only the new entry, and the merge of the
-    // event replaces the full project list with it.
     sidebarStore.setAgentsEvent((current) =>
       current?.projectIndexes?.[cwd]
         ? {
@@ -2860,11 +2760,7 @@ function useAppShellAgentWorkspaceView({
       text: composerTextRef.current,
       skillName: composerSkillRef.current,
     })
-    // Ask the server for the draft, as for a new agent. A draft that only
-    // this tab knows never gets ready, and a prompt sent to it waits
-    // forever.
     void createAgent(nextProject)
-    // Keep the text that the user typed in the composer of the new draft.
     rememberStoredPromptDraft(machineId, agentStateRef.current, promptText)
   }
 
@@ -2894,8 +2790,6 @@ function useAppShellAgentWorkspaceView({
     const shouldCloseMobileSidebar =
       Boolean(options?.closeMobileSidebar) && isMobile && openMobile
 
-    // Start the request before focusing the composer so an immediate Enter
-    // queues against the new draft instead of the previous route agent.
     const createAgentPromise = requestCreateAgent(nextCwd)
 
     handleSelectAgent(undefined)
@@ -2932,7 +2826,6 @@ function useAppShellAgentWorkspaceView({
     setAgentState(previousState)
   }
 
-  /** Put text and images after what the composer has. */
   const addToComposer = (text: string, images: Array<PromptImage>) => {
     const current = composerTextRef.current
     const separator = !current || !text || /\s$/.test(current) ? "" : "\n\n"
@@ -2949,10 +2842,6 @@ function useAppShellAgentWorkspaceView({
     }
   }
 
-  // Actions from outside this shell: for example the sidebar group of this
-  // machine, shown while another machine was open, or the project picker
-  // of another machine's new-agent composer. The effect runs again when
-  // the shell shows, so actions that came while it was hidden run then.
   const runMachineAction = React.useEffectEvent((action: MachineAction) => {
     switch (action.type) {
       case "add-project":
@@ -2976,7 +2865,6 @@ function useAppShellAgentWorkspaceView({
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
-        // The Terminal tab shows the job's terminal (`openJobTerminal`).
         openJobTerminal(action.jobId)
         showTerminal()
         return
@@ -2999,8 +2887,6 @@ function useAppShellAgentWorkspaceView({
     const { draft } = action
     void createAgent(action.project).then(() => {
       if (!draft) return
-      // The prompt that the user wrote in another machine's composer before
-      // choosing a project of this machine.
       replaceComposerDraftRef.current(draft.text, agentStateRef.current, {
         forceSync: true,
       })
@@ -3049,8 +2935,6 @@ function useAppShellAgentWorkspaceView({
     composerPanelRef.current?.focusPrompt({ preventScroll: true })
   }
 
-  // Files that the model cannot read inline go to the machine; the prompt
-  // gets their paths, so the agent reads them with its tools.
   const uploadComposerFiles = async (files: Array<File>) => {
     const results = await Promise.allSettled(
       files.map(async (file) => {
@@ -3275,7 +3159,6 @@ function useAppShellAgentWorkspaceView({
         setAgentState(previousState)
       }
     },
-    // Undo runs long after this render: use the newest navigation.
     reopenAgent: (agentId, agentPath) => {
       handleSelectAgentRef.current(agentId, { agentPath })
     },
@@ -3419,7 +3302,6 @@ function useAppShellAgentWorkspaceView({
 
     let nextProject = project
     if (options?.create) {
-      // Make the folder first; the move needs an existing folder.
       const created = await settle(resolveProjectDirectory(project, options))
       if (!created.ok) {
         toast.error(
@@ -3605,7 +3487,6 @@ function useAppShellAgentWorkspaceView({
     canStartPendingQueue:
       !composerDisabled &&
       pendingMessages.length > 0 &&
-      // A paused queue holds its prompts, also while a new turn streams.
       (pendingMessages.some((message) => isHeldPendingId(message.pendingId)) ||
         (!agentStore.state.streaming && !agentStore.state.compacting)) &&
       !awaitingFirstTurn &&
@@ -3706,7 +3587,6 @@ function useAppShellAgentWorkspaceView({
         skillName: composerSkillRef.current,
       })
       const images = composerImagesRef.current
-      // The draft moves: it does not stay in this machine's composer too.
       replaceComposerDraft("", agentStateRef.current, { forceSync: true })
       setComposerImages([])
       openMachine(targetMachine, {
@@ -3733,7 +3613,6 @@ function useAppShellAgentWorkspaceView({
       layoutPanes(layout.root).length > 1 && panesOnScreen(layout).length > 1
     )
   }
-  /** Each tab that can show now, as in the "+" menu, also when it is open. */
   const openableTabs = () => {
     const { agentId: shownAgentId, cwd = "", draft } = agentStateRef.current
     const repo = queryClient.getQueryData<GhRepo>(
@@ -3744,7 +3623,6 @@ function useAppShellAgentWorkspaceView({
         agentId: draft ? undefined : shownAgentId,
         cwd,
         hasFeature,
-        // While this is not known, the tab itself says what is missing.
         hasGitHubRepo: repo?.available !== false,
       }),
       () => false
@@ -3777,7 +3655,6 @@ function useAppShellAgentWorkspaceView({
           shortcut: shortcut && formatShortcutLabel(shortcut),
           keywords: ["show", "pane", ...keywords],
           onSelect: () =>
-            // A terminal that the user asks for gets the focus.
             item === "terminal" ? showTerminal() : openRightSidebarTab(item),
         }
       }),
@@ -4147,7 +4024,6 @@ function useAppShellAgentWorkspaceView({
         onSelect: openRenameDialog,
       })
       const currentEntry = currentAgentListEntry()
-      // An archived agent has no row to pin.
       if (currentEntry && !agentStateRef.current.archived) {
         const title = getCurrentAgentTitleFromState(agentStateRef.current)
         const pinned = sidebarStore.state.state.pinnedSidebarAgentKeys.includes(
@@ -4216,7 +4092,6 @@ function useAppShellAgentWorkspaceView({
       })
     }
 
-    // Settings come last, from the same list as the settings dialog.
     return [
       ...commands,
       ...(settingsDialogRef.current?.getPaletteCommands() ?? []),
@@ -4291,7 +4166,6 @@ function useAppShellAgentWorkspaceView({
     sidebarAgentEntriesByKey,
   })
 
-  /** Show a message of the conversation, and load the history around it. */
   const showSearchHit: AppShellAgentHeaderActions["onSearchHit"] = async (
     hit,
     query,
@@ -4327,7 +4201,6 @@ function useAppShellAgentWorkspaceView({
     frame.showSearchHit({ agentId, hit, query, item, page, load })
   }
 
-  // The last request wins: the page of an earlier one can come later.
   const shownMessageRef = React.useRef<AbortController | null>(null)
   useSmithEvent("smith:show-message", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
@@ -4608,7 +4481,6 @@ function useAppShellAgentWorkspaceView({
   )
 }
 
-/** The contexts that parts of the shell read. */
 function ShellContextProviders({
   conversationItemsStore,
   fileLineComments,
@@ -4651,10 +4523,6 @@ export function SmithAppShell({
     null
   )
 
-  // A layout effect, also when the hidden shell of the machine shows again:
-  // the sidebar rows of the machine then read the projects and pins that
-  // the window changed while another machine showed, before the browser
-  // paints (see `sidebar-view-state.ts`).
   React.useLayoutEffect(() => {
     const storedContext = window.localStorage.getItem(
       VIEWER_CONTEXT_STORAGE_KEY

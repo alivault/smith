@@ -1,17 +1,3 @@
-/**
- * The area to the right of the agent list on the desktop: panes with tabs
- * (right-sidebar-layout.ts), with the conversation in one of them.
- *
- * The conversation and the bodies of the tools are children of the area,
- * each placed by the rectangle of its pane. So a tab that moves keeps its
- * DOM nodes: the conversation keeps its scroll position, its draft and its
- * open rows. It comes as a prop, so no change of the panes renders it. A
- * pane or a tab that hides it leaves it in place with `visibility`: it keeps
- * its size, so it follows the end of an answer as if it showed, and it shows
- * again without a new layout of its rows.
- *
- * The code of the tools loads when one first shows (right-sidebar.tsx).
- */
 import * as React from "react"
 import { flushSync } from "react-dom"
 import {
@@ -104,46 +90,27 @@ import { cn } from "@/lib/utils"
 export type PlacedPane = {
   pane: LayoutPane
   rect: LayoutRect
-  /** Not while another pane shows alone. */
   onScreen: boolean
-  /** A lone conversation has its header as its row. */
   hasStrip: boolean
   row: PaneRow
 }
 
-/** Where a dragged tab lands. */
 export type PaneDrop =
   | Exclude<DropTarget, { type: "strip" }>
   | { type: "strip"; paneId: string; before?: TabRowItem }
 
 export type PaneAreaHandle = {
-  /** Hide the panes beside the conversation, or show them again. */
   toggleSidePanes: () => void
-  /** Show the pane with the focus alone, or show all panes again. */
   toggleFocusedPane: () => void
-  /**
-   * Show the next (1) or previous (-1) tab of the pane that the user used
-   * last. Gives the tab, or undefined when no pane has another one.
-   */
   showAdjacentTab: (offset: -1 | 1) => TabRowItem | undefined
-  /**
-   * Move that tab one place in its pane. False when no pane has more than
-   * one tab.
-   */
   moveShownTab: (offset: -1 | 1) => boolean
-  /** The shown tab of that pane, when it can close. */
   tabToClose: () => SidebarTabItem | undefined
-  /**
-   * Change the tabs for an agent, and give the new layout as text. Throws,
-   * and changes nothing, when one of the changes is not possible.
-   */
   arrangeTabs: (
     changes: ReadonlyArray<TabsChange>,
     options: Pick<TabsWindow, "hasUnsavedEdits" | "openable">
   ) => string
 }
 
-/** Whether a tab of the layout can show now. */
 function isTabVisible(
   support: SidebarTabSupport,
   item: SidebarTabItem,
@@ -154,15 +121,9 @@ function isTabVisible(
   const kind = documentIdOfTabRowItem(item).split(":")[0]
   if (kind) return support.documentKinds.has(kind)
   if (!(item in TOOL_TABS)) return true
-  // The view of a shown tool tells why it has nothing to show. The terminal
-  // has no such view.
   return support.tools[item as ToolTab] || (shown && item !== "terminal")
 }
 
-/**
- * The place of a part of a pane, inside its divider lines, from `top` pixels
- * below its top edge. Without a height, it reaches the bottom edge.
- */
 export function placeOf(
   { x, y, width, height }: LayoutRect,
   top: number,
@@ -175,7 +136,6 @@ export function placeOf(
     `calc(${part * 100}% + ${pixels}px)`
   const rest = (start: LayoutRect["x"], length: LayoutRect["x"]) =>
     css(1 - start.part - length.part, -start.px - length.px)
-  // The edges, and not the width: pane-motion.ts moves each of them.
   return {
     left: css(x.part, x.px + left),
     right: rest(x, width),
@@ -184,10 +144,8 @@ export function placeOf(
   }
 }
 
-/** Use of a pane, with the pointer or the keyboard, focuses it. */
 export function usePaneFocus(store: DesktopSidebarStore) {
   return (paneId: string) => {
-    // A dialog that a pane opened is not inside its element.
     const onUse = (event: React.SyntheticEvent<HTMLElement>) => {
       if (event.currentTarget.contains(event.target as Node))
         changeLayout(store, (current) => focusPane(current, paneId))
@@ -196,7 +154,6 @@ export function usePaneFocus(store: DesktopSidebarStore) {
   }
 }
 
-/** The height of an element, kept current. */
 function useHeight(ref: React.RefObject<HTMLElement | null>) {
   const [height, setHeight] = React.useState(() => window.innerHeight)
   React.useLayoutEffect(() => {
@@ -210,10 +167,6 @@ function useHeight(ref: React.RefObject<HTMLElement | null>) {
   return height
 }
 
-/**
- * An iframe takes the events of a drag that goes over it. So while a pointer
- * is down in the area, its iframes do not get the pointer.
- */
 function releaseIframes(area: HTMLElement) {
   const frames = [...area.querySelectorAll("iframe")]
   if (frames.length === 0) return
@@ -239,13 +192,11 @@ export function PaneArea({
 }: Omit<DesktopSidebarProps, "settled"> & {
   conversation: React.ReactNode
   ref: React.Ref<PaneAreaHandle>
-  /** `RightSidebar`, lazy. */
   Tools: React.ComponentType<
     React.ComponentProps<
       typeof import("@/features/smith/right-sidebar").RightSidebar
     >
   >
-  /** The agent that the user selected; the layout is this agent's. */
   routeAgentId: string | undefined
 }) {
   const { agentId, cwd, store, viewerContextId } = tools
@@ -254,7 +205,6 @@ export function PaneArea({
     changeLayout(store, next)
   const areaRef = React.useRef<HTMLDivElement>(null)
 
-  // The panes on the screen.
   const [toolsShown, setToolsShown] = React.useState(false)
   const support = useSidebarTabSupport({
     active: toolsShown,
@@ -265,7 +215,6 @@ export function PaneArea({
   const visible = visibleLayout(layout, (item, shown) =>
     isTabVisible(support, item, shown)
   )
-  // A line that the pointer drags changes the layout at the end only.
   const [resizing, setResizing] = React.useState<{
     divider: LayoutDivider
     delta: number
@@ -296,14 +245,11 @@ export function PaneArea({
       showPanes(store, shrinkPane)
       return
     }
-    // The window is too narrow. The left sidebar gives its space; without
-    // enough of it, the next pane shows.
     focusShellSide("right")
     const next = nextPane(visible, onScreen[0])
     if (!getShellLayout().rightShown && next)
       change((current) => focusPane(current, next.id))
   }
-  // One plugin tab, or the tool that is always there.
   const sideDefaults = (): Array<SidebarTabItem> => [
     leadingPluginTabIds().find((id) => isTabVisible(support, id, false)) ??
       "files",
@@ -370,8 +316,6 @@ export function PaneArea({
         area,
         defaults: sideDefaults(),
         hasUnsavedEdits,
-        // The tools have not asked yet what they can show while they are
-        // hidden (`support`).
         isVisible: (item, shown) =>
           openable.some((tab) => tab.item === item) ||
           isTabVisible(support, item, shown),
@@ -447,8 +391,6 @@ export function PaneArea({
     resizing: resizing !== null,
     scene,
   })
-  // The header of the conversation takes this from a context. The same object
-  // while a handle moves, so that the move does not render the conversation.
   const setViewRef = useLatestRef(setView)
   const mainId = main.pane.id
   const { corner, view: mainView } = main.row
@@ -469,13 +411,10 @@ export function PaneArea({
   const [mounted, setMounted] = React.useState(needsTools)
   if (needsTools && !mounted) setMounted(true)
 
-  // Drag of a tab. The browser and dnd-kit clear the selected text of the
-  // page then: it comes back after the drag.
   const selectionRef = React.useRef<Array<Range>>([])
   const restoreSelection = () => {
     const ranges = selectionRef.current
     if (ranges.length === 0) return
-    // dnd-kit clears each new selection until 50 ms after the drag.
     setTimeout(() => {
       const selection = window.getSelection()
       if (!selection || selection.rangeCount > 0) return
@@ -492,7 +431,6 @@ export function PaneArea({
     ) ?? undefined
   const dropAt = (clientX: number, clientY: number): PaneDrop | null => {
     const rect = areaRef.current?.getBoundingClientRect()
-    // A pane that shows alone has only its own strip.
     if (!rect || !dragItem || (alone && !isLone)) return null
     const target = dropTargetAt(
       visible,
@@ -501,7 +439,6 @@ export function PaneArea({
       area
     )
     if (target?.type !== "strip") return target
-    // Its own strip shows the drop itself (`ownStripCollision`).
     if (target.paneId === dragPane?.id) return null
     const tabs = findStrip(target.paneId)?.querySelectorAll<HTMLElement>(
       "[data-tab-item]"
@@ -524,7 +461,6 @@ export function PaneArea({
   React.useEffect(() => {
     if (!dragItem) return
     const onPointerMove = (event: PointerEvent) => trackDrag(event)
-    // Escape cancels the drag (dnd-kit), and does not also stop the agent.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") event.preventDefault()
     }
@@ -535,7 +471,6 @@ export function PaneArea({
       window.removeEventListener("keydown", onKeyDown, true)
     }
   }, [dragItem])
-  // In its own strip, the tabs make room for the dragged tab.
   const ownStripCollision: CollisionDetection = (args) => {
     const strip = findStrip(dragPane?.id)?.getBoundingClientRect()
     const point = args.pointerCoordinates
@@ -590,7 +525,6 @@ export function PaneArea({
   }
   const highlight = drop && "rect" in drop ? drop.rect : null
 
-  // A click into a page in an iframe gives this window no pointer event.
   const focusFramePane = React.useEffectEvent(() => {
     const frame = document.activeElement
     if (!(frame instanceof HTMLIFrameElement)) return
@@ -607,8 +541,6 @@ export function PaneArea({
 
   const beginResize = (divider: LayoutDivider) => {
     const { rightWidth } = getShellLayout()
-    // Tools that the user makes wider get their space before the left
-    // sidebar, which can then get narrower.
     if (divider.grows) focusShellSide("right")
     const growth = divider.grows
       ? getShellLayout().rightMaxWidth - rightWidth
@@ -661,9 +593,6 @@ export function PaneArea({
               </ConversationReadPosition>
             </div>
           </ConversationRowProvider>
-          {/* Always in the page, also while it is empty: in WebKit, adding a
-              sibling of the conversation made the browser lay out the whole
-              conversation again (about 500 ms for a long one). */}
           <div className="pointer-events-none absolute inset-0 isolate">
             {mounted ? (
               <React.Suspense>
@@ -689,7 +618,6 @@ export function PaneArea({
               )
               return (
                 <PaneDivider
-                  // A drag ends when another agent shows.
                   key={`${routeAgentId}:${divider.beforeId}:${divider.afterId}`}
                   begin={() => beginResize(divider)}
                   divider={divider}

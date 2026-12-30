@@ -4,10 +4,6 @@ import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 const OFFLINE_PROMPT_DB_VERSION = 1
 const OFFLINE_PROMPT_STORE_NAME = "prompts"
 
-/**
- * Prompts wait for the machine that they were written for, so each machine
- * has its own database (and fallback key) with this name.
- */
 function queueName(machine: string) {
   return `smith-offline-prompts${machine === LOCAL_MACHINE_ID ? "" : `@${machine}`}`
 }
@@ -74,9 +70,7 @@ function rememberFallbackItems(
 ) {
   try {
     window.localStorage.setItem(name, JSON.stringify(items))
-  } catch {
-    // Ignore fallback persistence failures.
-  }
+  } catch {}
 }
 
 function normalizeImage(value: unknown): OfflinePromptImage | null {

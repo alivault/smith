@@ -9,7 +9,6 @@ import { buildRequestUrl, fetchJson } from "./app-shell-utils"
 import { smithQueryKeys } from "./query-keys"
 import { invalidateGitQueries } from "./right-sidebar-git-data"
 
-/** The toolbar and command palette share the same pending state. */
 export function useGitFetch(viewerContextId: string, cwd: string) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -35,7 +34,6 @@ export function useGitFetch(viewerContextId: string, cwd: string) {
         viewerContextId,
         cwd: directory,
       })
-      // Keep the newly available Pull button clear of the notice.
       toast.success(result.message, { position: "bottom-right" })
     },
     onError: (error) => toast.error(error.message || "Failed to fetch changes"),

@@ -1,10 +1,3 @@
-/**
- * The GitHub Actions runs of the GitHub tab: a list of workflow runs (of
- * the current branch or of all branches), and one run with its jobs, steps
- * and failed logs, with run again and cancel. The layout is that of the
- * pull requests: a split view when the panel is wide. The data is in
- * `right-sidebar-actions-data.ts`.
- */
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -85,9 +78,6 @@ function readFilter(): RunFilter {
     : "branch"
 }
 
-// ---------------------------------------------------------------------------
-// Small parts
-
 const STATE_BUCKETS: Record<RunState, string> = {
   queued: "pending",
   running: "pending",
@@ -97,7 +87,6 @@ const STATE_BUCKETS: Record<RunState, string> = {
   skipped: "skipping",
 }
 
-/** The icon of a run, job or step: the check icons, and a spinner while it runs. */
 export function RunStateIcon({
   state,
   className,
@@ -140,9 +129,6 @@ function StatePill({ state }: { state: RunState }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// The list
-
 function RunRow({
   run,
   selected,
@@ -155,8 +141,6 @@ function RunRow({
   const state = runState(run)
   return (
     <div
-      // The whole row opens the run; the title button stays the keyboard
-      // target.
       onClick={(event) => {
         if ((event.target as HTMLElement).closest("button, a")) return
         onOpen()
@@ -374,9 +358,6 @@ function RunList({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The run
-
 function JobLog({
   viewerContextId,
   cwd,
@@ -574,7 +555,6 @@ function RunDetail({
   repo: AvailableRepo
   id: number
   active: boolean
-  /** The run from the list, while the full one loads. */
   summary?: GhRun
   onBack?: () => void
 }) {
@@ -706,9 +686,6 @@ function RunDetail({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The panel
-
 export function ActionsPanel({
   viewerContextId,
   cwd,
@@ -720,7 +697,6 @@ export function ActionsPanel({
   cwd: string
   repo: AvailableRepo
   active: boolean
-  /** A run to open, from a check of a pull request. */
   requested: { id: number; at: number } | null
 }) {
   const machineId = useMachineId()

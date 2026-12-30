@@ -1,30 +1,3 @@
-/**
- * Tool profiles: named selections of extensions and tools for an agent.
- *
- * A profile is a capability choice, not an approval system: tools that a
- * profile keeps still run without asking. Built-in profiles are below; the
- * `profiles` setting adds more or replaces one by name.
- *
- * Subagents (agents with a parent) get more limits: no `ask_user` or
- * `spawn_subagent` unless the parent grants them, and a bash guard (see
- * `bashGuard`). The parent can add and remove tools for each subagent.
- *
- * A name with a dot, such as `browser.eval`, is an action of a tool. The
- * tool checks it with `actionRemoved`, so a profile can keep a tool and take
- * away only the actions that change things.
- *
- * A profile with `bash: "sandbox"` runs each bash call in a sandbox with a
- * read-only filesystem and no network (see `sandbox.ts`); `bash:
- * "sandbox-net"` is the same sandbox with the network. The `read-only` and
- * `reviewer` profiles keep bash only in the first, `researcher` only in the
- * second, so a model cannot change files with a script instead of the edit
- * tool. A parent that adds `bash` to a subagent gives it bash without the
- * sandbox.
- *
- * `spawnRefusal` checks a subagent's goal against its tools before it starts,
- * so a parent does not give a goal that changes files to a profile that
- * cannot change them.
- */
 import type { Context } from "@earendil-works/chord/context"
 import type {
   Conversation,
@@ -38,32 +11,19 @@ import type { SandboxMode } from "./sandbox.ts"
 export type Profile = {
   name: string
   description: string
-  /** Exactly these extensions, in this order; absent keeps every extension. */
   extensions?: string[]
-  /** Tools to turn off. */
   removeTools?: string[]
-  /** Text added to the system prompt. */
   instructions?: string
-  /**
-   * `sandbox`: bash runs with a read-only filesystem and no network.
-   * `sandbox-net`: the same, with the network.
-   */
   bash?: SandboxMode
-  /** Deferred tools to load at once, for example `web_search`. */
   loadTools?: string[]
 }
 
-/** The tool limits of one agent, kept in its metadata. */
 export type ToolLimits = {
-  /** Tools to turn on, also when the profile or the subagent rules remove them. */
   add?: string[]
-  /** Tools to turn off. */
   remove?: string[]
-  /** Commands that bash refuses, in addition to the subagent rules. */
   denyCommands?: string[]
 }
 
-/** Tools that a subagent does not get unless its parent grants them. */
 export const SUBAGENT_DENIED_TOOLS = ["ask_user", "spawn_subagent"]
 
 const WRITE_TOOLS = [
@@ -72,22 +32,17 @@ const WRITE_TOOLS = [
   "bash",
   "job_start",
   "terminal",
-  // A command watch runs a shell command outside the bash sandbox.
   "watch.command",
   "browser.act",
   "browser.eval",
-  // Driving a tab in the user's own Chrome, with the user's logins.
   "browser.user_tab",
   "spawn_subagent",
   "agents.send",
   "agents.stop",
-  // Every sidebar action but list: they change the user's sidebar or view.
   "sidebar.change",
-  // Making, changing and removing the user's own themes.
   "theme.change",
 ]
 
-/** What a profile's bash sandbox lets a command do, for its instructions. */
 export function sandboxInstructions(
   mode: SandboxMode,
   platform: NodeJS.Platform = process.platform
@@ -165,13 +120,11 @@ export const BUILTIN_PROFILES: readonly Profile[] = [
   },
 ]
 
-/** Old names of built-in profiles. */
 const ALIASES: Record<string, string> = {
   research: "researcher",
   review: "reviewer",
 }
 
-/** Built-in profiles, with the user's profiles added or replacing them by name. */
 export function allProfiles(
   custom: Record<string, Omit<Profile, "name">> = {}
 ) {
@@ -201,7 +154,6 @@ export function findProfile(
   )
 }
 
-/** Clean a list of names from tool arguments or settings. */
 export function nameList(value: unknown) {
   if (!Array.isArray(value)) return undefined
   const names = value
@@ -213,11 +165,6 @@ export function nameList(value: unknown) {
 
 type SelectionOptions = { subagent?: { parent: string }; limits?: ToolLimits }
 
-/**
- * Tool and action names from before the agent rename. Limits stored in an
- * agent's `smith.session` document and custom profiles in `settings.json` can
- * still have them, so they are read as the new names.
- */
 const RENAMED_TOOLS: Record<string, string> = {
   spawn_session: "spawn_subagent",
   send_to_session: "agents.send",
@@ -230,7 +177,6 @@ function currentNames(names: readonly string[] | undefined) {
   return (names ?? []).map((name) => RENAMED_TOOLS[name] ?? name)
 }
 
-/** The tool and action names that a profile and the limits take away. */
 export function removedNames(
   profile: Profile | undefined,
   options: SelectionOptions = {}
@@ -245,10 +191,6 @@ export function removedNames(
   return removeNames
 }
 
-/**
- * True when an agent may not use `action` (`tool.action`, for example
- * `agents.stop`). Profiles and limits remove actions by this name.
- */
 export function actionRemoved(
   action: string,
   profile: Profile | undefined,
@@ -257,7 +199,6 @@ export function actionRemoved(
   return removedNames(profile, options).has(action)
 }
 
-/** What an agent gets: the extensions, the removed tools, and the prompt text. */
 export function resolveSelection(
   registry: RegistryReader,
   profile: Profile | undefined,
@@ -269,7 +210,6 @@ export function resolveSelection(
   let extensions: Extension[] | null = null
   if (profile?.extensions) {
     const names = currentNames(profile.extensions)
-    // A tool that the parent adds brings its extension.
     for (const { tool, extension } of snapshot.tools())
       if (add.has(tool.name) && !names.includes(extension.name))
         names.push(extension.name)
@@ -295,7 +235,6 @@ export function resolveSelection(
     removeTools.push(tool)
     removed.push(tool.name)
   }
-  // Actions of tools that the agent keeps, for example `browser.eval`.
   for (const name of removeNames) {
     const tool = name.split(".")[0]!
     if (name.includes(".") && seen.has(tool) && !removed.includes(tool))
@@ -344,13 +283,6 @@ function subagentInstructions(
     .join(" ")
 }
 
-// -----------------------------------------------------------------------------
-// What a subagent can do, and the check before it starts
-
-/**
- * One line for each built-in profile, for the descriptions of the tools that
- * start agents. Keep it short: it is in every agent's tool list.
- */
 export const PROFILE_GUIDE = [
   "Profiles: full: every tool (default).",
   "builder: files, shell, git, tests; no browser, cannot message agents.",
@@ -360,13 +292,8 @@ export const PROFILE_GUIDE = [
   "If the goal writes files, commits, or pushes, use builder or full.",
 ].join(" ")
 
-/** How an agent can use bash: without a sandbox, in one, or not at all. */
 export type BashMode = "full" | SandboxMode | "none"
 
-/**
- * The file tools and the bash of an agent with `profile` and `limits`. A
- * subagent that its parent gives `bash` runs bash without the sandbox.
- */
 export function toolAccess(
   profile: Profile | undefined,
   limits: ToolLimits | undefined
@@ -374,7 +301,6 @@ export function toolAccess(
   const removed = removedNames(profile, { limits: limits ?? {} })
   const add = new Set(currentNames(limits?.add))
   const extensions = profile?.extensions && currentNames(profile.extensions)
-  // A tool that the parent adds brings its extension.
   const coding =
     !extensions ||
     extensions.includes("coding-tools") ||
@@ -388,10 +314,6 @@ export function toolAccess(
   return { write: has("write"), edit: has("edit"), bash }
 }
 
-/**
- * What an agent cannot use of write, edit, and bash, for example "No: write,
- * edit; bash is sandboxed (read-only, no network)". Empty when it has all.
- */
 export function missingToolsText(access: ReturnType<typeof toolAccess>) {
   const missing = [
     ...(access.write ? [] : ["write"]),
@@ -409,51 +331,32 @@ export function missingToolsText(access: ReturnType<typeof toolAccess>) {
   return `No: ${missing.join(", ")}${sandbox ? `; ${sandbox}` : ""}`
 }
 
-/** Words before a verb that turn its clause into a negation. */
 const NEGATION =
   /\b(?:not|never|no|don'?t|doesn'?t|won'?t|shouldn'?t|mustn'?t|cannot|can'?t|without|avoid|instead of)\b/i
 
-/** A place where an order starts: the clause start, or a joining word. */
 const ORDER_START = String.raw`(?:^|\b(?:and|then|also|please|finally|you(?:\s+(?:must|should|will|need\s+to|can))?)\s+)`
 
 const EXTENSIONS =
   "ts|tsx|js|jsx|mjs|cjs|json|md|mdx|txt|py|rs|go|rb|java|kt|swift|c|cc|cpp|h|hpp|cs|sh|yaml|yml|toml|ini|cfg|conf|env|css|scss|html|sql|xml|csv|lock"
 
-/**
- * A file path: absolute or relative (`/a`, `./a`, `~/a`), with two or more
- * slashes (`apps/smith/src`), or a file name with a known extension.
- */
 const PATH = String.raw`["'\x60]?(?:(?:~|\.{1,2})?\/[\w.@-]+[\w.@/-]*|[\w.@-]+(?:\/[\w.@-]+){2,}\/?|(?:[\w.@-]+\/)*[\w-][\w.-]*\.(?:${EXTENSIONS})\b)`
 
 const GOAL_PATTERNS = [
-  // Git: commit, push, merge as orders.
   new RegExp(
     String.raw`${ORDER_START}(git\s+)?(?:commit|push|merge)\b(?!\s+(?:messages?|hash(?:es)?|sha|log|history|notifications?|conflicts?|requests?|base|commits?|access|rights|permissions?)\b)(?![-'])`,
     "i"
   ),
-  // Open a pull request.
   new RegExp(
     String.raw`${ORDER_START}(?:(?:open|create|file|submit|raise|make|send)\s+(?:an?\s+|the\s+)?(?:new\s+|draft\s+)?(?:PR|pull\s+request)s?\b|(?:run\s+)?gh\s+pr\s+(?:create|merge)\b)`,
     "i"
   ),
-  // A change verb, a short object, and a path.
   new RegExp(
     String.raw`${ORDER_START}(?:create|write|edit|modify|update|save|append|fix|delete|remove|rename|refactor|implement|add|change|apply|move|overwrite|patch|replace)\b(?:\s+(?!(?:for|of|about|on|like|with|than|whether|if|how|what|why)\b)[\w'-]+){0,4}?\s+(?:${PATH})`,
     "i"
   ),
 ]
 
-/**
- * The words of `goal` that ask to change files or the repository (commit,
- * push, merge, open a PR, or a change verb with a file path), or undefined.
- * It is careful: a verb must be an order (at the start of a clause or after
- * "and", "then", "you must"), and a clause with a negation before the verb
- * ("do not commit") does not count. It does not see a change without a path
- * ("fix the bug").
- */
 export function goalChangeIntent(goal: string) {
-  // Clauses: sentences, lines, list items, and parts after ";", ":", ",",
-  // or "but". A period inside a path does not end a sentence.
   const clauses = goal
     .split(/[.!?](?=\s|$)|[;\n]|[:,](?=\s)|\s[-*]\s|\bbut\b|\(|\)/i)
     .map((clause) => clause.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim())
@@ -469,16 +372,10 @@ export function goalChangeIntent(goal: string) {
   return undefined
 }
 
-/**
- * Why a subagent should not start with these tools, or undefined: its
- * profile needs a sandbox that this machine does not have, or its goal
- * changes files and its tools cannot.
- */
 export function spawnRefusal(options: {
   goal: string
   profile: Profile | undefined
   limits?: ToolLimits
-  /** Whether this machine has the bash sandbox. */
   sandbox: boolean
 }) {
   const access = toolAccess(options.profile, options.limits)
@@ -495,11 +392,6 @@ export function spawnRefusal(options: {
   return `The goal asks to change files or the repository ("${phrase}"), but profile ${name} cannot. ${missingToolsText(access)}. Use profile: "builder", or add: ["write", "edit", "bash"]. ${force}`
 }
 
-/**
- * Configure a conversation for a profile. `undefined` or `full` clears the
- * profile's choices, so the conversation follows the host defaults again.
- * A subagent always keeps the subagent limits.
- */
 export async function applyProfile(
   conversation: Pick<Conversation, "configure" | "agent">,
   registry: RegistryReader,
@@ -509,7 +401,6 @@ export async function applyProfile(
 ) {
   const selection = resolveSelection(registry, profile, options)
   const load = nameList(profile?.loadTools)
-  // The deferred tools that the profile loads, and the loaded ones stay.
   let modelTools: { add: ToolRegistration[] } | undefined
   if (load) {
     const loaded = (await conversation.agent(context)).tools
@@ -540,10 +431,6 @@ export async function applyProfile(
   )
 }
 
-// -----------------------------------------------------------------------------
-// The bash guard of subagents
-
-/** Shell words of a command, split into simple commands at `;`, `&`, `|`, newlines, and `(`. */
 function simpleCommands(command: string) {
   const segments: string[][] = []
   let words: string[] = []
@@ -595,7 +482,6 @@ function simpleCommands(command: string) {
   const result: string[][] = []
   for (const segment of segments) {
     result.push(segment)
-    // `bash -c "…"` and `sh -c '…'`: check the inner command too.
     const shell = segment.findIndex((item) =>
       /^(?:.*\/)?(?:ba|z|da|k)?sh$/.test(item)
     )
@@ -606,7 +492,6 @@ function simpleCommands(command: string) {
   return result
 }
 
-/** The words of a simple command without leading `VAR=value`, `env`, `command`, `exec`, or `time`. */
 function commandWords(words: string[]) {
   let index = 0
   while (index < words.length) {
@@ -621,16 +506,11 @@ function commandWords(words: string[]) {
 
 const PROTECTED_BRANCHES = new Set(["main", "master"])
 
-/** The branch that a refspec writes to, for example `HEAD:main` gives `main`. */
 function destination(refspec: string) {
   const target = refspec.replace(/^\+/, "").split(":").at(-1) ?? ""
   return target.replace(/^refs\/heads\//, "")
 }
 
-/**
- * Why a `git push` writes to main, or undefined. `currentBranch` reads the
- * branch of a directory, for a push without a refspec.
- */
 async function pushToMain(
   words: string[],
   cwd: string,
@@ -656,7 +536,6 @@ async function pushToMain(
   for (let item = 0; item < rest.length; item += 1) {
     const word = rest[item]!
     if (word.startsWith("-")) {
-      // Options that take a separate value.
       if (["-o", "--push-option", "--repo", "--receive-pack"].includes(word))
         item += 1
       continue
@@ -677,7 +556,6 @@ async function pushToMain(
   return undefined
 }
 
-/** True when the words start with the denied command, word by word. */
 function startsWith(words: string[], denied: string[]) {
   if (denied.length === 0 || words.length < denied.length) return false
   return denied.every((part, index) => {
@@ -688,12 +566,6 @@ function startsWith(words: string[], denied: string[]) {
   })
 }
 
-/**
- * The reason a subagent may not run a command, or undefined. It refuses
- * `git push` to main or master, `sudo`, and the commands in `denyCommands`
- * (each one a command with its first words, for example `npm publish`). It
- * is a guard against mistakes, not a sandbox.
- */
 export async function bashGuard(
   command: string,
   options: {

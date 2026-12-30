@@ -1,7 +1,3 @@
-/**
- * What the desktop sidebar and the phone sidebar share about their tabs:
- * which tabs can show now, and what their state is.
- */
 import { FolderTreeIcon, GlobeIcon, SquareTerminalIcon } from "lucide-react"
 
 import "@/features/smith/agent/register"
@@ -23,7 +19,6 @@ import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-typ
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { SidebarTabItem } from "@/features/smith/tab-row"
 
-/** The GitHub mark (Lucide has no brand icons). */
 export function GitHubMarkIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -32,7 +27,6 @@ export function GitHubMarkIcon() {
   )
 }
 
-/** The icon, the name and other search words of each built-in tool tab. */
 export const TOOL_TABS = {
   issues: {
     icon: <GitHubMarkIcon />,
@@ -59,7 +53,6 @@ export const TOOL_TABS = {
 
 export type ToolTab = keyof typeof TOOL_TABS
 
-/** The tools of the "+" menu, in order. */
 export const ADDABLE_TOOL_TABS: ReadonlyArray<ToolTab> = [
   "issues",
   "linear",
@@ -70,7 +63,6 @@ export const ADDABLE_TOOL_TABS: ReadonlyArray<ToolTab> = [
 
 type NewTab = AddableTab & { item: ToolTab | RightSidebarPluginTabId }
 
-/** What the "+" menu of a sidebar offers: the tabs that can show and are not open. */
 export function addableSidebarTabs(
   support: AvailableSidebarTabs,
   isOpen: (item: SidebarTabItem) => boolean
@@ -92,13 +84,10 @@ export function addableSidebarTabs(
 }
 
 type AvailableSidebarTabs = {
-  /** Whether a tool can open on this machine and in this folder. */
   tools: Record<ToolTab, boolean>
-  /** The plugin tabs of this agent and machine. */
   plugins: Array<RightSidebarPluginTab>
 }
 
-/** The tabs that can show now, for the sidebars and the command palette. */
 export function availableSidebarTabs({
   agentId,
   cwd,
@@ -108,7 +97,6 @@ export function availableSidebarTabs({
   agentId: string | undefined
   cwd: string
   hasFeature: ReturnType<typeof useMachineFeatureCheck>
-  /** The folder is a GitHub repository. */
   hasGitHubRepo: boolean
 }): AvailableSidebarTabs {
   return {
@@ -129,9 +117,7 @@ export function availableSidebarTabs({
 }
 
 export type SidebarTabSupport = AvailableSidebarTabs & {
-  /** The document tabs that can show on this machine, by kind. */
   documentKinds: ReadonlyMap<string, RightSidebarDocumentKind>
-  /** A dot on a plugin tab that has live work. */
   pluginIndicators: ReadonlyMap<string, TabIndicator>
   browser: ReturnType<typeof useAgentBrowserUse>
 }
@@ -142,7 +128,6 @@ export function useSidebarTabSupport({
   cwd,
   viewerContextId,
 }: {
-  /** The sidebar shows. */
   active: boolean
   agentId: string | undefined
   cwd: string

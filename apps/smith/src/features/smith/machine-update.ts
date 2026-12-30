@@ -1,11 +1,5 @@
-/**
- * Updates of Smith on the machines of a hub (`POST /api/machines/update`,
- * `server/src/machines/update.ts`). The hub updates a machine to its own
- * version, so a machine is behind when its version is older than the hub's.
- */
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 
-/** The fields of a machine that the update helpers read. */
 export type UpdatableMachineInfo = {
   id: string
   enabled: boolean
@@ -28,11 +22,6 @@ function parse(value: string): Parsed | undefined {
   }
 }
 
-/**
- * Semver order, like the server's `compareVersions`: negative when `left`
- * is older. A prerelease is older than its release. Versions that do not
- * parse sort first.
- */
 export function compareVersions(left: string, right: string) {
   const a = parse(left)
   const b = parse(right)
@@ -61,17 +50,11 @@ export function machineVersion(machine: UpdatableMachineInfo) {
   return machine.version || machine.summary?.version || undefined
 }
 
-/** The version of the hub: the version of its own machine. */
 export function hubVersion(machines: ReadonlyArray<UpdatableMachineInfo>) {
   const local = machines.find((machine) => machine.id === LOCAL_MACHINE_ID)
   return local ? machineVersion(local) : undefined
 }
 
-/**
- * Whether the hub can update the machine to its own version: a remote,
- * enabled machine that is older than the hub, or that is too old to
- * connect (its version can be unknown then).
- */
 export function canUpdateMachine(
   machine: UpdatableMachineInfo,
   hub: string | undefined
@@ -82,7 +65,6 @@ export function canUpdateMachine(
   return version !== undefined && compareVersions(version, hub) < 0
 }
 
-/** The machines that "Update all" updates: behind, and not updating now. */
 export function machinesToUpdate<T extends UpdatableMachineInfo>(
   machines: ReadonlyArray<T>
 ) {
@@ -93,11 +75,6 @@ export function machinesToUpdate<T extends UpdatableMachineInfo>(
   )
 }
 
-/**
- * The updates that ended, of the ones in `started` (machine ID → the
- * `startedAt` of its update). An update that a later one replaced does
- * not count.
- */
 export function endedUpdates<T extends UpdatableMachineInfo>(
   machines: ReadonlyArray<T>,
   started: ReadonlyMap<string, number>

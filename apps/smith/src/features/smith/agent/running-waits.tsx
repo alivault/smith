@@ -6,7 +6,6 @@ import {
   type RunningTerminalWait,
 } from "@/features/smith/agent/terminal-call"
 
-/** The items of the conversation that a shell shows, and their changes. */
 export type ConversationItemsSource = {
   getSnapshot: () => { items: Array<ConversationItem> }
   subscribe: (listener: () => void) => () => void
@@ -15,13 +14,11 @@ export type ConversationItemsSource = {
 const ConversationItemsContext =
   React.createContext<ConversationItemsSource | null>(null)
 
-/** Gives the parts of a shell the conversation of its shown agent. */
 export const ConversationItemsProvider = ConversationItemsContext.Provider
 
 const NO_WAITS: Array<RunningTerminalWait> = []
 const noSubscribe = () => () => {}
 
-// One scan for each items array: the store gives a new array on each change.
 const waitsByItems = new WeakMap<object, string>()
 
 function waitsKey(items: Array<ConversationItem>) {
@@ -34,10 +31,6 @@ function waitsKey(items: Array<ConversationItem>) {
   return key
 }
 
-/**
- * The running waits of the terminal tool in the shown conversation: the jobs
- * that the agent waits on now. They come from the streaming tool calls.
- */
 export function useRunningTerminalWaits() {
   const source = React.useContext(ConversationItemsContext)
   const getKey = () => (source ? waitsKey(source.getSnapshot().items) : "")

@@ -1,12 +1,9 @@
-/** The text of the system prompt, or of one section, as the agent gets it. */
 import { DialogDescription } from "@/components/ui/dialog"
 import { promptMarkdown } from "@/features/smith/agent/prompt-markdown"
 import { TextDialog } from "@/features/smith/agent/shared"
 
-/** The dialog of a section; without `section`, that of the full prompt. */
 export type PromptText = { title: string; section?: string }
 
-/** What a section is, for a title that does not say it. */
 const DESCRIPTIONS: Record<string, string> = {
   preamble: "From Smith, or your SYSTEM.md.",
   rules: "Guidelines of the tools that are on.",
@@ -27,7 +24,6 @@ export function PromptTextDialog({
   viewerContextId,
 }: {
   agentId: string | undefined
-  /** The query of a new agent: its folder, profile and model. */
   draft: Record<string, string> | undefined
   onClose: () => void
   prompt: PromptText

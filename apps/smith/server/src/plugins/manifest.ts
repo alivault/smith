@@ -1,17 +1,12 @@
-/**
- * Validation shared by built-in and external plugin manifests.
- */
 import type { SmithPluginConfigField, SmithPluginManifest } from "./contract.ts"
 
 export const PLUGIN_ID = /^[a-z][a-z0-9-]*$/
 const CONFIG_KEY = /^[a-z][a-zA-Z0-9]*$/
 
-/** Whether a text configuration value matches the field's whole pattern. */
 export function matchesConfigPattern(pattern: string, value: string) {
   return new RegExp(`^(?:${pattern})$`).test(value)
 }
 
-/** Check the configuration fields that the host renders and validates. */
 export function validateConfigFields(
   fields: readonly SmithPluginConfigField[] | undefined
 ) {

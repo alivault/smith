@@ -217,7 +217,6 @@ function toolReadLocation(
   return filePath
 }
 
-/** The first new line of an edit: from its details, or its first hunk. */
 function editFirstLine(
   block: Extract<ConversationItem, { kind: "assistant" }>["blocks"][number]
 ) {
@@ -236,7 +235,6 @@ function editFirstLine(
   return line > 0 ? line : undefined
 }
 
-/** The file of a read, write, or edit call, with the lines it read or changed. */
 function toolFileTarget(
   block: Extract<ConversationItem, { kind: "assistant" }>["blocks"][number]
 ): FileReference | null {
@@ -262,10 +260,6 @@ function toolFileTarget(
     : { path, line: offset }
 }
 
-/**
- * A tool summary that starts with the tool's file: the file part is a link
- * to the file viewer when the file exists.
- */
 function ToolSummaryText({
   summary,
   file,
@@ -362,9 +356,7 @@ function formatToolArgString(value: string) {
     if (parsed && typeof parsed === "object") {
       return JSON.stringify(parsed, null, 2)
     }
-  } catch {
-    // fall through to the raw string below
-  }
+  } catch {}
 
   return trimmed
 }
@@ -459,13 +451,11 @@ type AssistantMessagesShellSnapshot = {
   hasBlocks: boolean
   hasFooter: boolean
   hideThinking: boolean
-  /** The label of the collapsed work row; empty while the agent works. */
   workLabel: string
   streaming: boolean
   working: boolean
   copyText: string
   modelLabel: string
-  /** When the turn ended (epoch ms), or 0 while it works or when unknown. */
   endedAt: number
 }
 
@@ -631,9 +621,6 @@ function visibleAssistantBlocksFromSnapshot(
   snapshot: AssistantMessagesSnapshot
 ) {
   return snapshot.items.flatMap((item) => {
-    // Scope block keys to their message. The streaming message keeps its
-    // item render key when the server commits it, so its blocks keep their
-    // React identity and do not remount.
     const itemKey = item.renderKey || item.itemKey || ""
     return item.blocks.flatMap((block) => {
       if (
@@ -646,8 +633,6 @@ function visibleAssistantBlocksFromSnapshot(
         return []
       }
       const blockKey =
-        // The key of a call changes when its message is complete. Its ID does
-        // not, so the row stays the same element.
         (block.type === "tool" && block.callId && `tool:${block.callId}`) ||
         block.renderKey ||
         block.blockKey ||
@@ -660,7 +645,6 @@ function visibleAssistantBlocksFromSnapshot(
 function assistantCopyTextFromItems(
   items: Array<Extract<ConversationItem, { kind: "assistant" }>>
 ) {
-  // The summary of a compaction in the middle of a turn is not the answer.
   const onlyCompaction = items.every(isCompactionItem)
   return items
     .flatMap((item) =>
@@ -702,12 +686,10 @@ function assistantMessagesModelLabel(
   return ""
 }
 
-/** At least "1s": a turn's work does not show tenths of a second. */
 function formatWorkDuration(milliseconds: number) {
   return formatDuration(Math.max(1000, milliseconds))
 }
 
-/** "Worked for 4m 3s", from the first response start to the last end. */
 function assistantWorkLabel(
   items: Array<Extract<ConversationItem, { kind: "assistant" }>>
 ) {
@@ -752,10 +734,7 @@ function assistantMessagesShellSnapshotFromBlocks(
   const modelLabel = assistantMessagesModelLabel(snapshot.items)
   const streaming = snapshot.items.some(assistantItemIsStreaming)
   const working = snapshot.items.some(assistantItemIsWorking)
-  // The footer shows only when the message is not working. Do not join the
-  // text of a working message on each streamed update.
   const copyText = working ? "" : assistantCopyTextFromItems(snapshot.items)
-  // When the agent stopped: the end of the turn's last message.
   const endedAt = working
     ? 0
     : Math.max(0, ...snapshot.items.map((item) => item.endedAt ?? 0))
@@ -774,7 +753,6 @@ function assistantMessagesShellSnapshotFromBlocks(
   }
 }
 
-/** "3:42 PM" today, "Mon 3:42 PM" this week, else "Nov 28, 3:42 PM". */
 function formatMessageTime(at: number, now = Date.now()) {
   const date = new Date(at)
   const time = date.toLocaleTimeString([], {
@@ -894,15 +872,12 @@ const EMPTY_TOOL_IMAGES: ConversationImage[] = []
 
 type ToolBlockHeaderSnapshot = {
   name: string | undefined
-  /** The title of the header: the tool name, or a renderer's label. */
   label: string
   running: boolean
   isError: boolean
   summary: string
-  /** The file of a read, write, or edit, for a link in the summary. */
   file: FileReference | null
   editStats: EditDiffStatCounts | null
-  /** The counts of a finished test run in a shell call. */
   testCounts: { passed: number; failed: number } | null
   images: ConversationImage[]
   callId: string | undefined
@@ -912,8 +887,6 @@ type ToolBlockHeaderSnapshot = {
   endedAt: number | undefined
 }
 
-// One parse for each block: the header snapshot is built again on each
-// update, and an unchanged block keeps its object.
 const testCountsByBlock = new WeakMap<
   object,
   { passed: number; failed: number } | null
@@ -974,8 +947,6 @@ function buildToolBlockHeaderSnapshot(
       block.name === "bash" && !block.running
         ? testCountsFromBlock(block)
         : null,
-    // Custom renderers show their own result, images included, except
-    // when they ask for the header images.
     images:
       toolRenderer(block.name) && !toolRenderer(block.name)?.showImages
         ? EMPTY_TOOL_IMAGES
@@ -1141,7 +1112,6 @@ function PlainToolOutput({
   text,
 }: {
   isError?: boolean
-  /** Link the paths of the lines, relative to this folder ("" for cwd). */
   linkBase?: string
   text: string
 }) {
@@ -1161,13 +1131,8 @@ function PlainToolOutput({
   )
 }
 
-/** Tools whose output has paths: grep (`path:line:`) and file lists. */
 const PATH_OUTPUT_TOOLS = new Set(["grep", "rg", "find", "glob", "ls", "list"])
 
-/**
- * The folder that the paths in a tool's output are relative to, or
- * undefined when the output has no paths to link.
- */
 function toolOutputLinkBase(block: AssistantToolBlock) {
   if (block.running || block.isError) return undefined
   if (block.name === "bash") return ""
@@ -1176,7 +1141,6 @@ function toolOutputLinkBase(block: AssistantToolBlock) {
   return path === "." || path === "./" ? "" : path
 }
 
-// Colors in the output (ESC [ … m) keep their own renderer, without links.
 const ANSI_ESCAPE = "\u001b"
 
 function scrollDistanceFromBottom(element: HTMLElement) {
@@ -1393,7 +1357,6 @@ function EditToolOutput({
   )
 }
 
-/** The body of an open tool card, from the store. */
 function ToolBlockCardStoreBody({
   blockKey,
   store,
@@ -1413,7 +1376,6 @@ function ToolBlockCardBody({ block }: { block: AssistantToolBlock }) {
   return <DefaultToolBlockCardBody block={block} />
 }
 
-/** The box of tool output that has no Code Block of its own. */
 const TOOL_OUTPUT_BOX_CLASS =
   "max-h-96 overflow-auto rounded-lg border bg-background/80 p-3"
 
@@ -1478,7 +1440,6 @@ function DefaultToolBlockCardBody({ block }: { block: AssistantToolBlock }) {
   )
 }
 
-/** A shell call as a Terminal: the command, then its output in color. */
 function BashToolOutput({ block }: { block: AssistantToolBlock }) {
   const callText = toolCallText(block)
   const text =
@@ -1490,8 +1451,6 @@ function BashToolOutput({ block }: { block: AssistantToolBlock }) {
     enabled: block.running,
   })
   const linkBase = toolOutputLinkBase(block)
-  // Test runs and crashes get their own view above the output. Only a
-  // finished call is read, once for each output.
   const output = block.running ? "" : block.output
   const testSummary = React.useMemo(
     () => (output ? parseTestSummary(output) : null),
@@ -1523,7 +1482,6 @@ function BashToolOutput({ block }: { block: AssistantToolBlock }) {
   )
 }
 
-/** The file of a stack frame, as a link to the file viewer. */
 function renderStackFrameFile(frame: StackFrame) {
   if (!frame.file) return null
   const location = `${frame.file}${frame.line ? `:${frame.line}` : ""}${
@@ -1541,10 +1499,6 @@ function renderStackFrameFile(frame: StackFrame) {
   )
 }
 
-/**
- * The code of a successful read, for a highlighted Code Block. Undefined
- * when the file type has no highlighter or the read returned no text.
- */
 function readToolCode(block: AssistantToolBlock) {
   if (block.running || block.isError) return undefined
   const text = block.output.trimEnd()
@@ -1574,10 +1528,6 @@ function rememberToolCollapsibleOpenKey(key: string, open: boolean) {
   }
 }
 
-/**
- * A notice that the user opened in the queue stays open when it comes into
- * the conversation, where it has another key.
- */
 export function keepNoticeOpen(
   machineId: string,
   fromItemKey: string,
@@ -1590,7 +1540,6 @@ export function keepNoticeOpen(
 }
 
 function useRememberedToolCollapsibleOpen(toolStateKey: string) {
-  // Tool call IDs come from each machine, so the key holds the machine too.
   const openStateKey = `${useMachineId()}:${toolStateKey}`
   const [open, setOpenState] = React.useState(() =>
     rememberedToolCollapsibleOpenKeys.has(openStateKey)
@@ -1636,7 +1585,6 @@ const ToolBlockCard = React.memo(function ToolBlockCard({
   )
 })
 
-/** A tool card that a registered renderer draws, always open. */
 function CustomToolBlockCard({
   blockKey,
   Card,
@@ -1664,7 +1612,6 @@ function CustomToolBlockCard({
   )
 }
 
-/** The line of a tool call, in its card and among the steps. */
 function toolLineProps(
   header: ToolBlockHeaderSnapshot,
   blockKey: string,
@@ -1716,8 +1663,6 @@ function ToolBlockCardContent({
       data-tool-call-id={header.callId}
     >
       <ToolHeader {...toolLineProps(header, blockKey, store)} />
-      {/* The panel unmounts its content when closed, after the close
-          animation, so a closed row does not read its block. */}
       <ToolContent>
         <ToolBlockCardStoreBody blockKey={blockKey} store={store} />
       </ToolContent>
@@ -1730,7 +1675,6 @@ function ToolBlockCardContent({
   )
 }
 
-/** A renderer's summary of a tool card header, from the store. */
 function ToolBlockStoreSummary({
   blockKey,
   store,
@@ -1771,7 +1715,6 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
           ) : null}
         </TraceCollapsibleTrigger>
       </TraceHeader>
-      {/* A box with a divider, as before: no rail. */}
       <TraceCollapsibleContent rail={false} className="mt-3 border-t pt-3">
         {block.summary.trim() ? (
           <MarkdownBlock text={block.summary} />
@@ -1785,22 +1728,15 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
   )
 })
 
-/**
- * A user message, or a notice from another agent or a job (see
- * `lib/smith/agent-notice.ts`), which shows as a compact card.
- */
 export const UserMessageCard = React.memo(function UserMessageCard({
   actions,
   edit,
   item,
   waiting = false,
 }: {
-  /** In place of the buttons of a sent message. */
   actions?: React.ReactNode
-  /** The field of an edit, in place of the text and the images. */
   edit?: React.ReactNode
   item: Extract<ConversationItem, { kind: "user" }>
-  /** It waits in the queue: faded, and a notice asks nothing yet. */
   waiting?: boolean
 }) {
   const notice = React.useMemo(
@@ -1826,7 +1762,6 @@ export const UserMessageCard = React.memo(function UserMessageCard({
   )
 })
 
-/** A message that waits in the queue. */
 const QUEUED_FADE_CLASS = "opacity-65"
 
 const NOTICE_TONE_CLASS: Record<AgentNoticeTone, string> = {
@@ -1836,11 +1771,6 @@ const NOTICE_TONE_CLASS: Record<AgentNoticeTone, string> = {
   error: "text-destructive",
 }
 
-/**
- * The icon of a notice shows its state: a check when an agent is done, a
- * question mark when it asks, red when something failed. A job keeps the
- * terminal icon in the color of its result.
- */
 function noticeIcon(notice: AgentNotice): {
   Icon: LucideIcon
   className: string
@@ -1872,11 +1802,6 @@ function noticeIcon(notice: AgentNotice): {
   return { Icon: CircleCheckIcon, className: color }
 }
 
-/**
- * A notice as a collapsed row in the style of a tool card: the sender, its
- * state, and a summary. Open, it shows the body, the output of a job, and
- * the hint for the model.
- */
 function AgentNoticeCard({
   actions,
   item,
@@ -1893,12 +1818,7 @@ function AgentNoticeCard({
   )
   const { Icon, className: iconClassName } = noticeIcon(notice)
   const agentId = notice.agentId
-  // A message from an agent needs no state word; a job or a timer does.
   const state = notice.state.startsWith("message") ? null : notice.state
-  // The question of a subagent that still waits for it: its card, so the
-  // user can answer here. A report in the queue does not show it: the card
-  // comes with the report into the conversation, and an answer that the user
-  // began to write would be lost on the way.
   const asks =
     !waiting &&
     notice.kind === "agent" &&
@@ -1907,7 +1827,6 @@ function AgentNoticeCard({
     isLocalAgentId(agentId)
 
   const card = (
-    // A light box sets notices apart from the tool and thinking lines.
     <TraceCollapsible
       data-conversation-row="true"
       data-agent-notice={notice.kind}
@@ -1916,20 +1835,15 @@ function AgentNoticeCard({
       data-queue-handle={waiting || undefined}
       className={cn(
         "w-full rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5",
-        // Open, it is there to read.
         waiting && "min-w-0 transition-opacity",
         waiting && !isOpen && QUEUED_FADE_CLASS
       )}
     >
-      {/* The whole line is one hover and click target that opens the
-          card. Only the agent link has its own hover. */}
       <TraceHeader
         data-agent-notice-header="true"
         padding={6}
-        // The background of the box, but nothing shows through it.
         className="group/notice-row flex w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors before:-inset-x-2.5 before:-inset-y-1.5 before:rounded-t-lg before:from-muted/40 before:to-muted/40 hover:text-foreground [[data-open]>&]:before:bg-linear-to-b"
         onClick={(event) => {
-          // The trigger and the agent link handle their own clicks.
           if ((event.target as HTMLElement).closest("button")) return
           if (isOpen) keepTraceHeaderInPlace(event.currentTarget.parentElement)
           setIsOpen(!isOpen)
@@ -1938,7 +1852,6 @@ function AgentNoticeCard({
         <TraceCollapsibleTrigger
           data-conversation-tool-collapsible-trigger="true"
           chevron={false}
-          // No fade of its own: it would follow the fade of the row late.
           className="shrink-0 text-inherit transition-none hover:text-inherit"
         >
           <TraceIcon>
@@ -1947,7 +1860,6 @@ function AgentNoticeCard({
           <span
             className={cn(
               "font-medium whitespace-nowrap",
-              // On the phone, the room is for the title: the ID says it.
               agentId && "max-sm:sr-only"
             )}
           >
@@ -1969,13 +1881,11 @@ function AgentNoticeCard({
             {agentId}
           </span>
         ) : null}
-        {/* The trigger above is the keyboard control. */}
         <span
           aria-hidden="true"
           className="flex min-w-0 flex-1 items-center gap-1"
         >
           {state ? (
-            // On the phone, the green icon alone says that it went well.
             <span
               className={cn(
                 "flex shrink-0 items-center gap-1",
@@ -2003,7 +1913,6 @@ function AgentNoticeCard({
         <TraceChevron open={isOpen} />
       </TraceHeader>
 
-      {/* The notice is a box, and its body has a box: no rail. */}
       <TraceCollapsibleContent rail={false}>
         <AgentNoticeBody notice={notice} copyText={item.text} />
       </TraceCollapsibleContent>
@@ -2029,7 +1938,6 @@ function AgentNoticeCard({
   )
 }
 
-/** How long the work took that a notice reports on, as in the tool rows. */
 function NoticeDuration({
   item,
   notice,
@@ -2094,13 +2002,6 @@ function AgentNoticeBody({
   )
 }
 
-/**
- * The tail of a message bubble, as in Messages: a short point that leaves
- * the bottom edge and turns out below the bottom right corner. It fills the
- * corner, so the bubble and the tail are one shape. Its box is 24×18 px; the
- * bubble's bottom edge is at y=10. It is traced for a round 22px corner, so
- * the bubble keeps that radius (not a theme radius, which can scale).
- */
 function BubbleTail() {
   return (
     <svg
@@ -2201,7 +2102,6 @@ function PromptMessageBody({
               type="button"
               className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-primary focus-visible:outline-none"
               {...openerProps({
-                // Without a key, the gallery finds it by its URL.
                 id: imageKey
                   ? userImageId(imageKey, index)
                   : `url:${image.url}`,
@@ -2226,7 +2126,6 @@ function PromptMessageBody({
   )
 }
 
-/** Height in px above which a user message folds behind Read more. */
 const USER_MESSAGE_COLLAPSED_HEIGHT = 320
 
 function CollapsibleUserText({ children }: { children: React.ReactNode }) {
@@ -2238,7 +2137,6 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
     const content = contentRef.current
     if (!content) return
     const measure = () => {
-      // Fold only when it hides a useful part, not a line or two.
       setOverflows(content.offsetHeight > USER_MESSAGE_COLLAPSED_HEIGHT + 80)
     }
     measure()
@@ -2254,7 +2152,6 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
     <>
       <div
         className={cn(
-          // Room at the sides: the rows of comments are wider than the text.
           collapsed &&
             "-mx-2.5 overflow-hidden mask-b-from-60% mask-b-to-100% px-2.5"
         )}
@@ -2279,12 +2176,7 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
 }
 
 export type UserMessageActions = {
-  /**
-   * Fork at the message's parent and put its text back in the composer.
-   * `source` is the clicked element, in the message's row.
-   */
   editUserMessage?: (entryId: string, source?: Element) => void
-  /** True while the agent works; the server refuses tree moves then. */
   editDisabled?: boolean
 }
 
@@ -2307,10 +2199,6 @@ function UserMessageFooter({
   if (!copyText.trim() && !canEdit && !receivedAt) return null
 
   return (
-    // Left of the bubble's tail and close under the bubble, in the corner
-    // that the tail leaves free. With a mouse, the time and the buttons show
-    // only while the pointer is on the message or a button has focus; they
-    // keep their space, so nothing moves.
     <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0 transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/user-message:opacity-100 pointer-fine:focus-within:opacity-100">
       {receivedAt ? <MessageTime at={receivedAt} className="mr-1" /> : null}
       {canEdit && entryId && editUserMessage ? (
@@ -2326,7 +2214,6 @@ function UserMessageFooter({
             size="icon-xs"
             className="text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
             disabled={editDisabled}
-            // The tooltip tells why: a disabled button gets no pointer.
             focusableWhenDisabled
             aria-label="Edit user message"
             onClick={(event) => editUserMessage(entryId, event.currentTarget)}
@@ -2374,7 +2261,6 @@ const AssistantBlockGroupView = React.memo(function AssistantBlockGroupView({
 }: {
   descriptor: AssistantBlockDescriptor
   hideThinking: boolean
-  /** The last block of the message: it is the one that streams. */
   isLast: boolean
   store: AssistantBlockStore
   streaming: boolean
@@ -2466,10 +2352,6 @@ function useThinkingBlockLabel(store: AssistantBlockStore, key: string) {
   )
 }
 
-/**
- * When a thinking block started or ended to stream. A number, so the row
- * renders again only when the time changes, not for each token.
- */
 function useThinkingBlockTime(
   store: AssistantBlockStore,
   key: string,
@@ -2487,7 +2369,6 @@ function useThinkingBlockTime(
   )
 }
 
-/** The text of an open hidden thinking block. It subscribes to the text. */
 function OpenThinkingBlockBody({
   blockKey,
   store,
@@ -2500,16 +2381,9 @@ function OpenThinkingBlockBody({
   const block = useAssistantBlock(store, blockKey)
   if (block?.type !== "thinking") return null
 
-  // The rail of the Reasoning content takes the place of the amber rail.
   return <MarkdownBlock text={block.text} streaming={streaming} />
 }
 
-/**
- * Hidden thinking: one line of muted text that opens the thinking block.
- * Each block opens alone, and the open state stays when the view renders
- * again. A closed row reads only the label, so streamed thinking text does
- * not render it again.
- */
 function CollapsedThinkingBlock({
   blockKey,
   isLast,
@@ -2532,10 +2406,8 @@ function CollapsedThinkingBlock({
     <Reasoning open={isOpen} onOpenChange={setIsOpen}>
       <ReasoningTrigger
         label={label || "Thinking"}
-        // Only the thinking that streams now shimmers.
         streaming={streaming && isLast}
       >
-        {/* It counts up while it streams: a start without an end. */}
         {startedAt !== undefined ? (
           <Elapsed
             className="ml-auto"
@@ -2577,8 +2449,6 @@ function AssistantSubscribedBlockView({
           {block.text}
         </div>
       ) : (
-        // Narration (text that Claude sent as a summarized thinking block)
-        // shows as plain reply text.
         <MarkdownBlock text={block.text} streaming={streaming} />
       )
     case "thinking":
@@ -2590,14 +2460,9 @@ function AssistantSubscribedBlockView({
   }
 }
 
-// Rows of collapsed tools and thinking sit closer together.
 const COMPACT_ROWS_CLASS =
   "[&>*:has(>[data-conversation-row])+*:has(>[data-conversation-row])]:-mt-2"
 
-/**
- * The index of the first group of the final answer: the text blocks at the
- * end. -1 when there is no answer, or nothing before it.
- */
 function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
   let index = groups.length
   while (index > 0) {
@@ -2608,7 +2473,6 @@ function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
   return index > 0 && index < groups.length ? index : -1
 }
 
-/** The work before the final answer, in one collapsed row. */
 function AssistantWorkGroup({
   ids,
   children,
@@ -2640,14 +2504,12 @@ function AssistantWorkGroup({
   )
 }
 
-/** One step of the agent, as a line in the row of its group. */
 function StepLine({
   blockKey,
   live,
   store,
 }: {
   blockKey: string
-  /** The row works: its line shimmers as long as its spinner turns. */
   live: boolean
   store: AssistantBlockStore
 }) {
@@ -2660,9 +2522,6 @@ function StepLine({
       {...toolLineProps(
         {
           ...header,
-          // The whole row is one button, so no link in it. The row shows the
-          // time. A failed step is red only in the open
-          // list: agents correct most of them themselves.
           file: null,
           summary:
             header.name === "bash"
@@ -2680,7 +2539,6 @@ function StepLine({
   )
 }
 
-/** What the only step of a group opens to: the row of the group is its line. */
 function StepBody({
   blockKey,
   store,
@@ -2712,9 +2570,7 @@ function StepBody({
 }
 
 type StepsState = {
-  /** The newest step that runs, or the last one. */
   currentKey: string
-  /** What the steps were, or "" for only thinking. */
   summary: string
   startedAt: number
   endedAt: number
@@ -2746,7 +2602,6 @@ function useStepsState(
       state.endedAt = Math.max(state.endedAt, block.endedAt ?? 0)
     }
     if (store.getBlock(lastKey)?.type === "thinking") state.currentKey = lastKey
-    // A string, so that the row renders again only when it changes.
     return JSON.stringify(state)
   }
   const snapshot = React.useSyncExternalStore(
@@ -2763,12 +2618,6 @@ function useStepsState(
 
 const STEPS_SUMMARY = "summary"
 
-/**
- * The steps (tool calls and hidden thinking) between two messages of the
- * agent, in one row. While the agent works on them, the row shows the step of
- * now, and each new step pushes the previous one out. After that, it tells
- * what they were. It opens to a line for each step.
- */
 function AssistantStepsGroup({
   live,
   onOpenChange,
@@ -2777,7 +2626,6 @@ function AssistantStepsGroup({
   store,
   streaming,
 }: {
-  /** The agent works on these steps now. */
   live: boolean
   onOpenChange?: (open: boolean) => void
   renderStep: (step: AssistantBlockDescriptor) => React.ReactNode
@@ -2823,7 +2671,6 @@ function AssistantStepsGroup({
       >
         <TraceCollapsibleTrigger
           data-conversation-tool-collapsible-trigger="true"
-          // The time and the arrow stay in place while the lines change.
           row
         >
           <TraceIcon>
@@ -2869,10 +2716,6 @@ function AssistantStepsGroup({
   )
 }
 
-/**
- * What a closed group has, for what must open it: the search (messages) and
- * "Show in chat" of the image gallery (tool calls).
- */
 function workGroupIds(
   blocks: Array<AssistantBlockDescriptor>,
   store: AssistantBlockStore
@@ -2935,7 +2778,6 @@ function AssistantBlockGroupsView({
       <AssistantStepsGroup
         key={`steps:${run.blocks[0]!.key}`}
         live={working && run === runs.at(-1)}
-        // Steps that the user reads stay open when the turn ends.
         onOpenChange={
           hasAnswer
             ? undefined
@@ -2978,7 +2820,6 @@ function MessageFooterCopyButton({
 }: {
   className?: string
   idleLabel: string
-  /** The text is Markdown: copy it rendered too, for rich text apps. */
   markdown?: boolean
   text: string
 }) {
@@ -3025,7 +2866,6 @@ function MessageFooterCopyButton({
   )
 }
 
-/** The time of a message; its tooltip has the full date. */
 function MessageTime({ at, className }: { at: number; className?: string }) {
   const date = new Date(at)
   return (
@@ -3087,10 +2927,6 @@ export function AssistantMessagesStoreCard({
   className?: string
   hideFooter?: boolean
   store: AssistantMessagesStore
-  /**
-   * The agent works on this message. The message itself does not work in the
-   * moment between a step that ended and the first token of the next one.
-   */
   turnRunning?: boolean
 }) {
   const [{ assistantBlockStore, shellStore }] = React.useState<{
@@ -3137,7 +2973,6 @@ export function AssistantMessagesStoreCard({
 
   return (
     <Message
-      // Text sizes come from the blocks, as before the Message.
       className={cn("text-[length:inherit]", className)}
       data-conversation-assistant-group="true"
       data-conversation-streaming={shellSnapshot.streaming ? "true" : undefined}

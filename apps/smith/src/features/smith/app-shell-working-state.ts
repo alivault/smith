@@ -1,4 +1,3 @@
-/** The agent works, and there is nothing more to tell. */
 export const WORKING_LABEL = "Working…"
 export const AWAITING_FIRST_RESPONSE_WORKING_LABEL = ""
 export const COMPACT_WORKING_LABEL = "Compacting context..."
@@ -10,7 +9,6 @@ export type AppShellWorkingState = {
   done?: boolean
   error?: boolean
   cancelable?: boolean
-  /** When the work started, in epoch milliseconds: the line counts up. */
   startedAt?: number
 }
 

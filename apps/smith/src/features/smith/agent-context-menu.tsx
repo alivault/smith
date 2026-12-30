@@ -16,7 +16,6 @@ import { copyAgentId, copyBranchName } from "@/features/smith/copy-agent-id"
 import { agentListEntryKey } from "@/lib/smith"
 import type { AgentListEntry } from "@/lib/smith/api"
 
-/** What the menu can do; without an action, its item does not show. */
 export type AgentMenuActions = {
   onRenameAgent?: (entry: AgentListEntry) => void
   onDeleteAgent?: (
@@ -27,14 +26,9 @@ export type AgentMenuActions = {
   onMoveAgent?: (entry: AgentListEntry, project: string) => void
   onMoveAgentAnyProject?: (entry: AgentListEntry) => void
   onTogglePinnedAgent?: (entry: AgentListEntry) => void
-  /** Only while the agent works. */
   onStopAgent?: (entry: AgentListEntry) => void
 }
 
-/**
- * The context menu of an agent, on its row or on its icon in the strip
- * (`children`, one element), and on the row of a subagent (`subagents.tsx`).
- */
 export function AgentContextMenu({
   entry,
   label,
@@ -52,7 +46,6 @@ export function AgentContextMenu({
   children,
 }: {
   entry: AgentListEntry
-  /** The name of the agent, where the menu opens from an icon only. */
   label?: string
   pinnedAgentKeys: Array<string>
   moveTargetProjects?: Array<string>

@@ -88,7 +88,6 @@ describe("redirectedOutputFile", () => {
     expect(redirectedOutputFile("make > /tmp/*.log")).toBeUndefined()
     expect(redirectedOutputFile("make > 'unterminated")).toBeUndefined()
     expect(redirectedOutputFile("cat <<EOF > x\nhello\nEOF")).toBeUndefined()
-    // A relative path after a cd: the folder is not known.
     expect(redirectedOutputFile("cd api && make > x.log")).toBeUndefined()
     expect(redirectedOutputFile("cd api && make > /tmp/x.log")).toBe(
       "/tmp/x.log"

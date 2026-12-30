@@ -1,12 +1,3 @@
-/**
- * The `smith.timers` document: the timers (`schedule.ts`) and watches
- * (`watch.ts`) of a conversation, for the tools' list action, the Agent
- * panel, and the agent's waiting label (`waiting.ts`).
- *
- * Each item is a background task owned by the conversation. Its ID is the
- * task ID, so cancel aborts that task, and the task's abort handler marks the
- * item cancelled.
- */
 import type { Context } from "@earendil-works/chord/context"
 import {
   defineDoc,
@@ -25,25 +16,20 @@ export type TimerItem = {
   kind: "timer" | "watch"
   label: string
   message: string
-  /** `failed`: a watch that timed out. */
   status: "pending" | "done" | "cancelled" | "failed"
   createdAt: number
-  /** Next time the timer fires, or the watch checks. */
   nextAt?: number
   every?: string
   cron?: string
-  /** When a watch gives up. */
   timeoutAt?: number
   runs: number
   lastAt?: number
-  /** The newest check result of a watch. */
   lastOutput?: string
   endedAt?: number
 }
 
 export type TimersState = {
   items: Record<string, TimerItem>
-  /** Tool call ID to task ID, so a rerun does not create a second item. */
   byCall: Record<string, string>
 }
 
@@ -59,10 +45,8 @@ export const TimersDoc = defineDoc<TimersState>({
 
 const KEEP_FINISHED = 20
 
-/** The most pending timers and watches of one agent. */
 export const MAX_PENDING = 20
 
-/** Drop the oldest finished items. */
 export function pruneTimers(state: TimersState) {
   const finished = Object.values(state.items)
     .filter((item) => item.status !== "pending")
@@ -95,7 +79,6 @@ export async function updateTimer(
   if (change.status && change.status !== "pending") pruneTimers(draft)
 }
 
-/** The number of pending items of a kind in a draft or snapshot. */
 export function pendingCount(
   state: TimersState | undefined,
   kind?: TimerItem["kind"]
@@ -105,7 +88,6 @@ export function pendingCount(
   ).length
 }
 
-/** The waiting label of pending timers and watches. */
 export function timersWaiting(state: TimersState | undefined) {
   const pending = Object.values(state?.items ?? {}).filter(
     (item) => item.status === "pending"
@@ -152,7 +134,6 @@ export function describeTimer(item: TimerItem, now = Date.now()) {
   return `${item.id} [${item.kind}] ${item.label} — ${when}${repeat}${timeout}${runs}`
 }
 
-/** The list action of the schedule and watch tools. */
 export async function listTimers(
   api: Pick<ToolExecutionApi, "snapshot" | "conversationId" | "now">,
   kind: TimerItem["kind"],
@@ -186,7 +167,6 @@ function taskIdOf(id: string) {
   return Number(id) as unknown as TaskId
 }
 
-/** Cancel a timer or watch of the calling conversation. */
 export async function cancelTimer(
   cancelTask: (taskId: string, context: Context) => Promise<void>,
   api: Pick<ToolExecutionApi, "snapshot" | "conversationId">,
@@ -204,11 +184,6 @@ export async function cancelTimer(
   return textResult(`Cancelled ${item.kind} ${item.id}.`)
 }
 
-/**
- * Cancel one pending item (`id`) or all pending items of a conversation, for
- * the Cancel action in the web client and for an archived agent. Returns the
- * IDs it cancelled.
- */
 export async function cancelConversationTimers(
   harness: Pick<Harness, "abortTask" | "snapshot">,
   conversationId: ConversationId,
@@ -222,7 +197,6 @@ export async function cancelConversationTimers(
   return pending.map((item) => item.id)
 }
 
-/** Cancel the pending timers and watches that `id` selects, or all of them. */
 export async function cancelPendingTimers(
   state: TimersState | undefined,
   cancelTask: (taskId: string, context: Context) => Promise<void>,
@@ -240,7 +214,6 @@ function pendingTimers(state: TimersState | undefined, id?: string) {
   )
 }
 
-/** Read the pending items and the newest finished ones, for the web client. */
 export async function readTimers(
   reader: Pick<DocumentReader, "snapshot">,
   conversationId: ConversationId,
@@ -259,7 +232,6 @@ export async function readTimers(
   return json([...open, ...recent])
 }
 
-/** The provider is registered by the plugin host under the plugin's id. */
 export const timersState = {
   kinds: ["smith.timers"],
   read: readTimers,

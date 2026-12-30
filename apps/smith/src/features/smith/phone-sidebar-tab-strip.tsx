@@ -31,7 +31,6 @@ import { useMachineId } from "@/lib/smith/machine-context"
 
 export type PhoneToolTab = {
   item: SidebarTabItem
-  /** A live value after the label. */
   extra?: React.ReactNode
   icon: React.ReactNode
   indicator?: TabIndicator
@@ -46,7 +45,6 @@ type CloseGroup = {
   onCloseAll: () => void
 }
 
-/** A tab with the close actions of its group in a context menu. */
 function WithCloseMenu({
   children,
   onClose,
@@ -75,12 +73,6 @@ function WithCloseMenu({
   )
 }
 
-/**
- * The phone layout has one tab row for the page. The sidebar draws its tabs
- * into `rowSlot`, an element of that row (null: the row is not there yet).
- * The row is for a touch screen: no drag, and the close button shows on the
- * selected tab only.
- */
 export function PhoneSidebarTabStrip({
   addableTabs,
   documentIcon,
@@ -107,7 +99,6 @@ export function PhoneSidebarTabStrip({
   addableTabs: ReadonlyArray<AddableTab>
   documents: Array<SidebarDocument>
   documentIcon: (document: SidebarDocument) => React.ReactNode
-  /** The directory of the file tabs. It finds files with unsaved changes. */
   cwd: string
   filePreviewPath: string
   fileTabs: Array<string>
@@ -131,8 +122,6 @@ export function PhoneSidebarTabStrip({
   const dirtyFilePaths = useDirtyProjectFilePaths(machineId, cwd)
   if (!rowSlot) return null
 
-  // "Others" of a tool are the other tools that close, the files and the
-  // documents.
   const closeOtherTools = (keep?: SidebarTabItem) => {
     for (const tab of toolTabs) if (tab.item !== keep) tab.onClose?.()
     if (fileTabs.length > 0) onCloseAllFiles()

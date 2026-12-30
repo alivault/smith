@@ -13,9 +13,6 @@ if (import.meta.env.DEV && import.meta.env.VITE_REACT_SCAN === "true") {
   void import("./react-scan-dev")
 }
 
-// A new web build removes the old chunks. A page from before the build then
-// cannot load a lazy chunk; load the page again to get the new build. Only one
-// time in 30 s, so a chunk that is really missing does not loop.
 window.addEventListener("vite:preloadError", (event) => {
   const key = "smith:chunk-reload-at"
   const last = Number(sessionStorage.getItem(key) ?? 0)

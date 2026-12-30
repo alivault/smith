@@ -15,14 +15,12 @@ import {
   TEST_MODEL,
 } from "./support.ts"
 
-/** Run one bash command through the coding tools; return the tool's result text. */
 async function runBash(
   dir: string,
   prefix: string | undefined,
   command: string,
   options: { defaultTimeout?: number; timeout?: number; profile?: string } = {}
 ) {
-  // A host that knows one agent, with the profile of the test.
   const host = (
     options.profile
       ? {
@@ -94,9 +92,6 @@ void test("the shell prefix comes before every bash command", async () => {
 })
 
 void test("with set -u, a variable from an earlier call stops rm before it runs", async () => {
-  // Each bash call is a new shell: T set in one call is empty in the next.
-  // Without the prefix, `rm -rf "$T"/*` would be `rm -rf /*`; here the
-  // target is a scratch directory, so the test shows only which one runs.
   const dir = await tempDir()
   const scratch = join(dir, "scratch")
   await mkdir(scratch)
@@ -169,7 +164,6 @@ void test(
       /after/
     )
     assert.equal(await readFile(join(dir, "file.txt"), "utf8"), "before\n")
-    // The builder profile has no sandbox: its change stays.
     await runBash(dir, undefined, command, { profile: "builder" })
     assert.equal(await readFile(join(dir, "file.txt"), "utf8"), "after")
   }

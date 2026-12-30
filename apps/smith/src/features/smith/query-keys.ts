@@ -50,7 +50,6 @@ export const smithQueryKeys = {
       previousPath,
       base,
     ] as const,
-  // In the list of the file reviews: what makes those old makes this old.
   gitBranchFiles: (viewerContextId: string, cwd: string) =>
     [
       "smith",
@@ -150,8 +149,6 @@ export const smithQueryKeys = {
     ["smith", "gh-runs", viewerContextId, cwd, "list", branch] as const,
   ghRun: (viewerContextId: string, cwd: string, id: number) =>
     ["smith", "gh-runs", viewerContextId, cwd, "run", id] as const,
-  // Not under "gh-runs": a job log does not change, so a `github_changed`
-  // event does not load it again.
   ghRunLog: (viewerContextId: string, cwd: string, id: number, job: number) =>
     ["smith", "gh-run-logs", viewerContextId, cwd, id, job] as const,
   gitCommitFiles: (viewerContextId: string, cwd: string, commit: string) =>
@@ -173,7 +170,6 @@ export const smithQueryKeys = {
     ["smith", "agent-tree", viewerContextId, agentScopeKey] as const,
   forkableMessages: (viewerContextId: string, agentScopeKey: string) =>
     ["smith", "forkable-messages", viewerContextId, agentScopeKey] as const,
-  /** The start of the keys of all that tells about the context of an agent. */
   agentContext: (viewerContextId: string, agentId: string) =>
     ["smith", "agent-context", viewerContextId, agentId] as const,
   providerUsageAll: () => ["smith", "provider-usage"] as const,

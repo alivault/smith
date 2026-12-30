@@ -5,7 +5,6 @@ import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import { jobFocusSeen, rememberJobFocusSeen } from "@/lib/smith/storage"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** A background job, as the server's `jobs` state gives it. */
 export type AgentJob = {
   id: string
   name: string
@@ -14,20 +13,14 @@ export type AgentJob = {
   exitCode?: number
   startedAt: number
   endedAt?: number
-  /** The job waits for input. */
   waiting?: { since: number; prompt: string; secret: boolean }
-  /** The agent asked the user to type into the job. */
   focus?: { prompt: string; at: number; inline?: boolean }
-  /** The tool call that started the job. */
   callId?: string
   cwd?: string
-  /** The agent's turn ended on this job, and it goes on when the job ends. */
   waitOnExit?: boolean
-  /** The address of the job's dev server, when it prints one that listens. */
   devServer?: { port: number; path: string }
 }
 
-/** The background jobs of an agent (the 20 newest), when they are loaded. */
 export function useAgentJobs(
   viewerContextId: string,
   agentId: string | undefined
@@ -40,11 +33,6 @@ export function useAgentJobs(
   }
 }
 
-/**
- * The one line that tells the user what a job needs, if anything. A wait
- * that Smith only guesses from a prompt-like line is `quiet`: the client shows
- * it, but does not call the user.
- */
 export function jobPrompt(job: AgentJob | undefined) {
   if (!job || job.status !== "running") return undefined
   if (job.focus)
@@ -68,11 +56,6 @@ export function jobPrompt(job: AgentJob | undefined) {
   return undefined
 }
 
-/**
- * Open the terminal tab of a job when the agent asks for the user
- * (the terminal tool's focus action). Each device does this one time for each request, when it
- * shows the agent.
- */
 export function JobFocusWatcher({
   agentId,
   viewerContextId,
@@ -84,7 +67,6 @@ export function JobFocusWatcher({
   const { jobs } = useAgentJobs(viewerContextId, agentId)
   React.useEffect(() => {
     for (const job of jobs) {
-      // An inline job shows in its tool call in the chat.
       if (job.status !== "running" || !job.focus || job.focus.inline) continue
       if (jobFocusSeen(machineId, job.id, job.focus.at)) continue
       rememberJobFocusSeen(machineId, job.id, job.focus.at)

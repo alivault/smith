@@ -53,12 +53,9 @@ const SIDEBAR_WIDTH_MAX = "32rem"
 const SIDEBAR_WIDTH_STORAGE_KEY = "smith-sidebar-width"
 const SIDEBAR_WIDTH_LEGACY_STORAGE_KEY = "sidebar_width"
 const SIDEBAR_WIDTH_MOBILE = "20rem"
-// The icon strip that stays when the sidebar collapses.
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
-// On macOS, Command+B or Control+B toggles the sidebar. On Windows and Linux,
-// the browser uses Control, so Alt+B toggles the sidebar.
 function hasSidebarShortcutModifier(event: KeyboardEvent) {
   if (event.shiftKey) return false
   if (isMacPlatform) {
@@ -80,13 +77,10 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void
   setOpenMobileSettled: (open: boolean) => void
   isMobile: boolean
-  /** A collapsed sidebar leaves its icon strip (the desktop only). */
   hasStrip: boolean
   sidebarResizing: boolean
   setSidebarResizing: (resizing: boolean) => void
   sidebarWidth: string
-  // The width on screen. It is smaller than sidebarWidth when the window has
-  // too little room for all columns.
   sidebarDisplayWidth: string
   setSidebarWidth: (width: string) => void
   toggleSidebar: () => void
@@ -134,7 +128,6 @@ function readStoredSidebarWidth() {
   }
 }
 
-/** Whether the user left the sidebar open. A new browser starts with it open. */
 function readStoredSidebarOpen() {
   try {
     return window.localStorage.getItem(SIDEBAR_OPEN_STORAGE_KEY) !== "0"
@@ -146,22 +139,17 @@ function readStoredSidebarOpen() {
 function storeSidebarOpen(open: boolean) {
   try {
     window.localStorage.setItem(SIDEBAR_OPEN_STORAGE_KEY, open ? "1" : "0")
-  } catch {
-    // Ignore storage failures; the sidebar works for this session.
-  }
+  } catch {}
 }
 
 function storeSidebarWidth(width: string) {
   try {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, width)
-  } catch {
-    // Ignore storage failures; resizing should still work for this session.
-  }
+  } catch {}
 }
 
 function useLatestRef<T>(value: T) {
   const ref = React.useRef(value)
-  // Set after render: the React Compiler does not allow ref writes in render.
   React.useLayoutEffect(() => {
     ref.current = value
   })
@@ -279,8 +267,6 @@ function SidebarProvider({
     storeSidebarWidth(nextWidth)
   }
 
-  // This is the internal state of the sidebar.
-  // We use openProp and setOpenProp for control from outside the component.
   const open = openProp ?? uncontrolledOpen
   const leftShown = useShellLayout((layout) => layout.leftShown)
   const leftDisplayWidth = useShellLayout((layout) => layout.leftWidth)
@@ -296,7 +282,6 @@ function SidebarProvider({
   }, [open, sidebarWidth, hasStrip])
   const setOpen = (value: boolean | ((value: boolean) => boolean)) => {
     const openState = typeof value === "function" ? value(open) : value
-    // A sidebar that the user opens gets priority over the right sidebar.
     if (openState) focusShellSide("left")
     if (setOpenProp) {
       setOpenProp(openState)
@@ -325,17 +310,13 @@ function SidebarProvider({
     })
   }
 
-  // Helper to toggle the sidebar.
   const toggleSidebar = () => {
     if (isMobile) return setOpenMobile(!openMobile)
-    // The sidebar is open but hidden because the window is too narrow. Show
-    // it; the right sidebar hides instead.
     if (open && !getShellLayout().leftShown) return focusShellSide("left")
     return setOpen((current) => !current)
   }
   const toggleSidebarRef = useLatestRef(toggleSidebar)
 
-  // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -351,8 +332,6 @@ function SidebarProvider({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [toggleSidebarRef])
 
-  // We add a state so that we can do data-state="expanded" or "collapsed".
-  // This makes it easier to style the sidebar with Tailwind classes.
   const shown = isMobile ? open : open && leftShown
   const state = shown ? "expanded" : "collapsed"
   const sidebarDisplayWidth =
@@ -407,10 +386,6 @@ function Sidebar({
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
-  /**
-   * What stays at the window edge when the "offcanvas" sidebar collapses.
-   * The sidebar slides away under it, and its border stays.
-   */
   strip?: React.ReactNode
 }) {
   const {
@@ -424,10 +399,6 @@ function Sidebar({
     sidebarDisplayWidth,
   } = useSidebar()
   const mobilePopupRef = React.useRef<HTMLDivElement>(null)
-  // The width variables live on the sidebar, not on the wrapper of the
-  // page: a change of a custom property makes the browser compute the
-  // style of each element under it again, and the wrapper holds the whole
-  // conversation (about 600 ms in WebKit for a long one).
   const widthStyle = {
     "--sidebar-width": sidebarDisplayWidth,
     "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
@@ -459,20 +430,12 @@ function Sidebar({
       >
         <SheetContent
           ref={mobilePopupRef}
-          // Focus the sheet, not its first button. The default does this
-          // only after a tap on a trigger. After a swipe, it would focus
-          // the first button and show its focus ring and tooltip. The sheet
-          // is a container, so it shows no focus ring (outline-none).
           initialFocus={mobilePopupRef}
-          // The sidebar stays in the page while it is closed, so it opens
-          // at once and can follow the finger from the first frame.
           keepMounted
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          // The sheet slides in over its full width, and follows the finger
-          // during a swipe (sidebar-swipe.ts and styles.css).
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] outline-none data-ending-style:opacity-100 data-starting-style:opacity-100 data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full [&>button]:hidden"
           style={
             {
@@ -485,8 +448,6 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          {/* The lists scroll to the bottom edge, under the home indicator
-              (safe-bottom-pane in styles.css). */}
           <div className="flex h-full w-full flex-col pt-[env(safe-area-inset-top)] safe-bottom-pane">
             {children}
           </div>
@@ -506,7 +467,6 @@ function Sidebar({
       data-slot="sidebar"
       style={widthStyle}
     >
-      {/* This is what handles the sidebar gap on desktop */}
       <div
         data-slot="sidebar-gap"
         className={cn(
@@ -521,8 +481,6 @@ function Sidebar({
         )}
       />
       {hasStrip ? (
-        // It stays in the page, so it is there from the first frame of the
-        // slide. Over the open sidebar it is invisible: no Tab stop.
         <div
           data-slot="sidebar-strip"
           className="invisible fixed inset-y-0 left-0 z-31 flex w-[calc(var(--sidebar-width-icon)-1px)] flex-col bg-sidebar opacity-0 transition-[visibility,opacity] duration-200 ease-linear group-data-[state=collapsed]:visible group-data-[state=collapsed]:opacity-100"
@@ -538,7 +496,6 @@ function Sidebar({
           hasStrip
             ? "data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width-icon)-var(--sidebar-width))]"
             : "data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]",
-          // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
             : "border-sidebar-border/70 group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
@@ -565,12 +522,7 @@ function SidebarTrigger({
   busy = false,
   ...props
 }: React.ComponentProps<typeof Button> & {
-  /** Show a dot on the button, for example for unread agents. */
   dot?: boolean
-  /**
-   * Show a small spinner in the corner of the button, for example for
-   * working agents. With `dot`, the spinner goes around the dot.
-   */
   busy?: boolean
 }) {
   const { toggleSidebar } = useSidebar()
@@ -623,12 +575,6 @@ function SidebarTrigger({
   )
 }
 
-/**
- * The start of the pane row in the top-left corner of the window. When the
- * collapsed sidebar leaves nothing, the row holds the space under the
- * window's sidebar button (see `WindowSidebar`: one button that does not
- * move) and then `children`. Else it is empty.
- */
 export function SidebarPaneRowStart({
   children,
 }: {
@@ -667,8 +613,6 @@ function SidebarRail({
     sidebarDisplayWidth,
     state,
   } = useSidebar()
-  // Read here, not in the context: it changes with each move of a handle
-  // between the panes, and the context renders the whole app.
   const leftMaxWidth = useShellLayout((layout) => layout.leftMaxWidth)
   const sidebarMaxWidth = `${Math.min(
     parseCssLengthToPixels(SIDEBAR_WIDTH_MAX, 512),
@@ -682,7 +626,6 @@ function SidebarRail({
     width: sidebarDisplayWidth,
     onOpenChange: setOpen,
     onResize: (width) => {
-      // A sidebar that the user resizes gets priority over the right sidebar.
       focusShellSide("left")
       setSidebarWidth(width)
     },
@@ -738,8 +681,6 @@ function SidebarRail({
         "absolute inset-y-0 z-40 hidden w-(--sidebar-rail-width) touch-none bg-transparent transition-all ease-linear select-none group-data-[side=left]:right-[calc(var(--sidebar-rail-width)*-1)] group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-px after:bg-transparent sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         resizeRailPrimaryInteractiveClass,
         horizontalResizeCursorClass,
-        // The handle of a collapsed sidebar stays: at the edge of the strip,
-        // or at the window edge.
         "group-data-[collapsible=offcanvas]:visible",
         !hasStrip && [
           "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full",
@@ -1060,7 +1001,6 @@ export function SidebarMenuSkeleton({
 }: React.ComponentProps<"div"> & {
   showIcon?: boolean
 }) {
-  // Random width between 50 to 90%.
   const [width] = React.useState(() => {
     return `${Math.floor(Math.random() * 40) + 50}%`
   })

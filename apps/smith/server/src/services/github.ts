@@ -1,9 +1,3 @@
-/**
- * GitHub issues of a project, through the `gh` command on this machine. `gh`
- * finds the repository from the git remote of `cwd` and uses its own login,
- * so Smith keeps no token. The pull requests are in `github-prs.ts`; they
- * use the runner of this file.
- */
 import { execFile } from "node:child_process"
 
 import { badRequest } from "../http.ts"
@@ -46,13 +40,10 @@ export type GhRepo =
       available: true
       nameWithOwner: string
       url: string
-      /** The GitHub login of `gh`; empty when unknown. */
       viewerLogin: string
       viewerCanWrite: boolean
-      /** False when the repository has its issues off. */
       issuesEnabled: boolean
       defaultBranch: string
-      /** Open issues and open pull requests, from the repository view. */
       openIssues: number
       openPullRequests: number
     }
@@ -60,9 +51,7 @@ export type GhRepo =
 
 export class GhError extends Error {
   readonly missing: boolean
-  /** The output that gh wrote before it failed. */
   readonly stdout: string
-  /** True when the output was more than the limit; `stdout` has the start. */
   readonly overflow: boolean
   constructor(message: string, missing = false, stdout = "", overflow = false) {
     super(message)
@@ -133,12 +122,10 @@ export function run(
         )
       }
     )
-    // Close stdin, so that gh never waits for input.
     child.stdin?.end(input ?? "")
   })
 }
 
-/** A gh failure as a request error, with a clear text for common causes. */
 export function ghRequestError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
   if (/auth login|not logged/i.test(message)) {
@@ -180,9 +167,7 @@ export async function ghJson<T>(
   return parseJson<T>(await gh(cwd, args, options))
 }
 
-/** The repository from the git remote of `cwd`, or why there is none. */
 export async function repo(cwd: string): Promise<GhRepo> {
-  // Ask for the login at the same time; it does not need the repository.
   const login = run(cwd, ["api", "user", "--jq", ".login"]).catch(() => "")
   try {
     const output = await run(cwd, [
@@ -370,9 +355,6 @@ function cleanLabels(value: unknown) {
   )
 }
 
-// Writes go through the REST API (`gh api`): one request each, and the
-// answer has the new data, so the web needs no reload after a write. `gh`
-// fills in {owner} and {repo} from the git remote of `cwd`.
 const ISSUES_PATH = "repos/{owner}/{repo}/issues"
 
 type RestIssue = {
@@ -402,7 +384,6 @@ function restLabel(raw: RawLabel | string) {
   return label(typeof raw === "string" ? { name: raw } : raw)
 }
 
-/** An issue from the REST API, without its comments. */
 function restIssue(raw: RestIssue): Omit<GhIssue, "comments"> {
   return {
     number: raw.number,
@@ -450,7 +431,6 @@ async function api<T>(
   }
 }
 
-/** Make an issue. Returns the new issue. */
 export async function createIssue(
   cwd: string,
   input: { title?: unknown; body?: unknown; labels?: unknown }
@@ -466,7 +446,6 @@ export async function createIssue(
   return restIssue(raw)
 }
 
-/** Add a comment. Returns the new comment. */
 export async function commentIssue(cwd: string, number: number, body: unknown) {
   const text = typeof body === "string" ? body : ""
   if (!text.trim()) throw badRequest("A comment is required")
@@ -479,7 +458,6 @@ export async function commentIssue(cwd: string, number: number, body: unknown) {
   return restComment(raw)
 }
 
-/** Close or reopen an issue. Returns the changed issue. */
 export async function setIssueState(
   cwd: string,
   number: number,
@@ -502,7 +480,6 @@ export async function setIssueState(
   return restIssue(raw)
 }
 
-/** Add and remove labels. Returns the labels of the issue after the change. */
 export async function editIssueLabels(
   cwd: string,
   number: number,
@@ -528,7 +505,6 @@ export async function editIssueLabels(
         `${ISSUES_PATH}/${number}/labels/${encodeURIComponent(name)}`
       )
     } catch (error) {
-      // The label is not on the issue: nothing to remove.
       if (!/Label does not exist|HTTP 404/i.test(String(error))) throw error
     }
   }

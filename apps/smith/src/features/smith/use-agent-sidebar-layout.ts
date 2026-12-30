@@ -1,19 +1,3 @@
-/**
- * Show the panes of each agent as the user left them, and keep each
- * change (see right-sidebar-layout-storage.ts).
- *
- * The store of the shell stays the live state. When the agent changes, the
- * store gets the agent's layout before the first paint, and shows its
- * conversation. Each change to the store after that is a change of the user,
- * also a change that a shortcut or an agent's `open_file` made: it is also
- * the last used layout, which new agents take. `quietly` runs a change that
- * came by itself (the Browser tab, files that are gone): only the agent
- * keeps it.
- *
- * A window that is too narrow shows one pane; that does not change the
- * layout. The phone layout does not use this store: when the window is wide
- * again, the agent's panes show as they were.
- */
 import * as React from "react"
 
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
@@ -43,10 +27,8 @@ type Target = {
 const EXISTS_LIMIT = 200
 
 function createMemory(sidebarStore: DesktopSidebarStore) {
-  // Null while the phone layout shows: nothing is kept.
   let target: Target | null = null
   let quiet = 0
-  // The layout as last kept or shown: a change from it is new.
   let seen: SidebarLayout | null = null
 
   const keep = (byUser: boolean) => {
@@ -65,7 +47,6 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
   }
 
   return {
-    /** Show the layout of an agent; null for the phone layout. */
     setTarget: (next: Target | null, continues: boolean) => {
       const before = target
       target = next
@@ -79,7 +60,6 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
         {
           continued:
             before && continues ? sidebarStore.state.layout : undefined,
-          // Not after a reload: the panes then show as they were.
           showConversation:
             before !== null && !continues && before.agentId !== next.agentId,
         }
@@ -114,14 +94,8 @@ export function useAgentSidebarLayout({
   sidebarStore,
 }: {
   machineId: string
-  /** The agent of the route; undefined for a draft. */
   agentId: string | undefined
-  /**
-   * The agent that takes over from the shown one: the first prompt made it
-   * from the draft, or an edit of a message replaced the agent.
-   */
   continuedAgentRef: React.RefObject<string | undefined>
-  /** The folder of the shown agent; "" while another agent loads. */
   cwd: string
   isMobile: boolean
   viewerContextId: string
@@ -137,7 +111,6 @@ export function useAgentSidebarLayout({
     continuedAgentRef.current = undefined
   }, [agentId, continuedAgentRef, isMobile, machineId, memory])
 
-  // Record even a file that opens immediately after the first layout.
   React.useLayoutEffect(() => {
     const sidebar = sidebarStore.subscribe(memory.record)
     return () => {
@@ -145,7 +118,6 @@ export function useAgentSidebarLayout({
     }
   }, [memory, sidebarStore])
 
-  // Files of another folder, and files that are gone, close.
   React.useLayoutEffect(() => {
     if (isMobile || !cwd) return
     memory.quietly(() =>
@@ -178,9 +150,7 @@ export function useAgentSidebarLayout({
           )
         )
       })
-      .catch(() => {
-        // An offline machine keeps the tabs; the viewer shows the error.
-      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }

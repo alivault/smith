@@ -1,12 +1,3 @@
-/**
- * The phone layout keeps the file tabs of the sidebar for each folder,
- * including the unpinned preview, and the folders of the file tree. (On the
- * desktop, each agent keeps its tabs in its layout, see
- * right-sidebar-layout-storage.ts.)
- *
- * When a file opens that is not in the tree's folder, the tree moves to the
- * file's folder.
- */
 import * as React from "react"
 
 import {
@@ -82,7 +73,6 @@ function readFileTabs(machineId: string, cwd: string) {
   return cleanSnapshot(readStored(machineId)[cwd])
 }
 
-/** Save the file tabs of a folder. Keeps the newest folders. */
 function saveFileTabs(
   machineId: string,
   cwd: string,
@@ -114,7 +104,6 @@ function pickFileTabs(state: PhoneSidebarState): FileTabsSnapshot {
   }
 }
 
-/** The snapshot without the paths in `missing`. */
 function withoutFiles(
   snapshot: FileTabsSnapshot,
   missing: Set<string>
@@ -129,21 +118,12 @@ function withoutFiles(
   })
 }
 
-/**
- * The paths of the tabs, for the exists check: paths from the folder, and
- * absolute paths of files outside it.
- */
 function tabPaths(snapshot: FileTabsSnapshot) {
   return [...new Set([...snapshot.fileTabs, snapshot.filePreviewPath])].filter(
     Boolean
   )
 }
 
-/**
- * Keep the phone sidebar: save its tab and the file tabs of the folder as
- * they change, and show the saved tabs of a folder when `cwd` changes. Tabs
- * of files that are gone close, after one check on the server.
- */
 export function useRememberedPhoneSidebar({
   store,
   machineId,
@@ -155,7 +135,6 @@ export function useRememberedPhoneSidebar({
   machineId: string
   viewerContextId: string
   cwd: string
-  /** The phone layout shows. */
   enabled: boolean
 }) {
   React.useLayoutEffect(() => {
@@ -222,9 +201,7 @@ export function useRememberedPhoneSidebar({
           ...withoutFiles(pickFileTabs(state), missing),
         }))
       })
-      .catch(() => {
-        // An offline machine keeps the tabs; the viewer shows the error.
-      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }

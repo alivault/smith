@@ -11,10 +11,6 @@ import { createStoredChoice } from "@/features/smith/stored-choice"
 import type { GitBranchBase } from "@/lib/smith/api"
 import { CHANGES_SCOPE_STORAGE_KEY } from "@/lib/smith/storage"
 
-/**
- * What the Changes tab lists: what is not committed, or all that the branch
- * changes since it left its base (also what is not committed).
- */
 const changesScope = createStoredChoice(CHANGES_SCOPE_STORAGE_KEY, [
   "uncommitted",
   "branch",
@@ -27,11 +23,9 @@ const LABELS = { uncommitted: "Uncommitted", branch: "Branch" }
 export const changesHeadingClassName =
   "text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase"
 
-/** The heading of the list of changes, with the menu that chooses it. */
 export function ChangesScopeMenu({
   base,
 }: {
-  /** The base of the branch, when it is known. */
   base: GitBranchBase | null | undefined
 }) {
   const scope = useChangesScope()

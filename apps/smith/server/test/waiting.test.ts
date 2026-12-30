@@ -45,7 +45,6 @@ void test("waitingLabel names running jobs that the agent waits on", () => {
         waitOnExit: true,
         name: "lint",
       },
-      // It reports its exit, but the agent does not wait on it.
       j5: { status: "running", notifyOnExit: true, name: "server" },
     },
   } as unknown as JobsState

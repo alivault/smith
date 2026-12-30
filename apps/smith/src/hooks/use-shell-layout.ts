@@ -1,28 +1,8 @@
 import * as React from "react"
 
-// This module divides the window width between the left sidebar and the area
-// with the panes: the conversation, and the panes beside it in a row ("right"
-// here, also when they are at its left). See right-sidebar-layout.ts.
-//
-// - The left sidebar and the panes keep the width that the user chose. When
-//   they do not fit, they become narrower, but never narrower than their
-//   minimum. The chosen widths stay stored, so they grow again when there is
-//   room.
-// - When the minimums of both and of the conversation do not fit, the one
-//   with less priority hides. The one that the user opened or resized last
-//   has priority. Without room for all panes, one pane shows alone.
-// - A left sidebar that does not show can leave an icon strip. The strip
-//   takes its width from the panes, not from the conversation.
-// - When the left sidebar and the conversation do not fit side by side, the
-//   app uses the compact (mobile) layout.
-
 export const SHELL_LEFT_MIN_WIDTH = 240
 export const SHELL_CENTER_MIN_WIDTH = 440
 
-// Below this window width, the app uses the compact layout. Tailwind uses the
-// same value for the `md` breakpoint (`--breakpoint-md: 42.5rem` in
-// styles.css). The compact check uses the same media query, so the `md:`
-// classes and this module always agree. Keep the two values the same.
 export const SHELL_COMPACT_MAX_WIDTH =
   SHELL_LEFT_MIN_WIDTH + SHELL_CENTER_MIN_WIDTH
 const SHELL_COMPACT_MEDIA_QUERY = `(width < ${SHELL_COMPACT_MAX_WIDTH / 16}rem)`
@@ -34,9 +14,7 @@ export type ShellLayoutInput = {
   viewportWidth: number
   leftOpen: boolean
   leftWidth: number
-  /** What stays of a left sidebar that does not show: the icon strip, or 0. */
   leftCollapsedWidth: number
-  /** There are panes to show together. */
   rightOpen: boolean
   rightWidth: number
   rightMinWidth: number
@@ -51,7 +29,6 @@ export type ShellLayout = {
   rightShown: boolean
   rightWidth: number
   rightMaxWidth: number
-  /** The width of the area with all panes. */
   panesWidth: number
 }
 
@@ -70,9 +47,7 @@ function solveColumns(
   input: ShellLayoutInput
 ): Omit<ShellLayout, "panesWidth"> {
   const compact = input.compact
-  // The width that the sidebars can use together.
   const space = Math.max(0, input.viewportWidth - SHELL_CENTER_MIN_WIDTH)
-  // The width for the right sidebar next to the strip.
   const stripSpace = Math.max(0, space - input.leftCollapsedWidth)
   const leftMin = Math.min(SHELL_LEFT_MIN_WIDTH, space)
   const rightMin = Math.min(input.rightMinWidth, space)
@@ -90,7 +65,6 @@ function solveColumns(
   let leftShown = input.leftOpen
   let rightShown = input.rightOpen
   if (leftShown && rightShown && leftMin + rightMin > space) {
-    // The minimums do not fit. Hide the sidebar with less priority.
     if (input.priority === "left") rightShown = false
     else leftShown = false
   }
@@ -102,7 +76,6 @@ function solveColumns(
       input.priority === "left" ? input.rightWidth : input.leftWidth
     const otherMin = input.priority === "left" ? rightMin : leftMin
     const deficit = Math.max(0, priorityPreferred + otherPreferred - space)
-    // The sidebar with less priority becomes narrower first.
     const otherWidth = Math.max(otherMin, otherPreferred - deficit)
     const priorityWidth = Math.min(priorityPreferred, space - otherWidth)
     const leftWidth = input.priority === "left" ? priorityWidth : otherWidth
@@ -111,9 +84,6 @@ function solveColumns(
       ...layout,
       leftShown,
       leftWidth: Math.round(leftWidth),
-      // The sidebar with priority can grow until the other one is at its
-      // minimum: a drag makes the other sidebar narrower. The other one can
-      // grow only into the free space.
       leftMaxWidth:
         input.priority === "left"
           ? Math.max(leftMin, space - rightMin)
@@ -170,7 +140,6 @@ let shellLayoutInput: ShellLayoutInput = {
   leftCollapsedWidth: 0,
   rightOpen: false,
   rightWidth: 320,
-  // The panes set the width and its minimum when they show.
   rightMinWidth: 0,
   priority: "left",
 }
@@ -199,8 +168,6 @@ export function updateShellLayout(patch: Partial<ShellLayoutInput>) {
   for (const listener of shellLayoutListeners) listener()
 }
 
-// Give a sidebar priority, for example when the user opens or resizes it. If
-// both sidebars do not fit, the other sidebar hides.
 export function focusShellSide(side: ShellSide) {
   updateShellLayout({ priority: side })
 }

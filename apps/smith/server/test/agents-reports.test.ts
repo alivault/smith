@@ -47,7 +47,6 @@ void test("only outstanding local and remote reports keep nested agents waiting 
     })
     return { host, extension, harness, agents, hub, viewers, ops }
   }
-  // Leave the bridge unbound until restart so reports cannot be delivered yet.
   const first = await open()
   const create = async (parent?: ConversationId) => {
     const agent = await first.harness.createConversation(
@@ -131,7 +130,6 @@ void test("only outstanding local and remote reports keep nested agents waiting 
     assert.equal(result.state, "waiting")
     assert.equal(result.waiting, "subagents")
     assert.equal(result.answer, undefined)
-    // Hold the remote reply until the local task is terminal.
     let release!: () => void
     const ready = new Promise<void>((resolve) => {
       release = resolve

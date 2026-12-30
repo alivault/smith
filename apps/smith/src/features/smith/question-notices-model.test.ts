@@ -19,7 +19,6 @@ function source(
   }
 }
 
-/** What each step finds, one after the other. */
 function run(...steps: Array<Array<InboxSource>>) {
   let state = NO_ASKING_AGENTS
   return steps.map((sources) => {

@@ -35,7 +35,6 @@ function close(server: Server | NetServer) {
   return new Promise<void>((resolve) => server.close(() => resolve()))
 }
 
-/** A TCP server that sends back what it gets. */
 async function echoServer() {
   const sockets = new Set<import("node:net").Socket>()
   const server = createNetServer((socket) => {
@@ -57,7 +56,6 @@ async function echoServer() {
   }
 }
 
-/** A server with the same upgrade checks as server.ts. */
 async function hub(options: {
   servers: PreviewServers
   machines?: Pick<MachineManager, "get" | "list">
@@ -73,9 +71,6 @@ async function hub(options: {
     ...(options.limits ? { limits: options.limits } : {}),
   })
   const server = createServer((_request, response) => response.end())
-  // Upgraded sockets leave the server's connection list: close them here,
-  // or a socket that a test left open keeps `server.close` (and the test
-  // process) waiting.
   const upgraded = new Set<Duplex>()
   server.on(
     "upgrade",
@@ -110,7 +105,6 @@ type Opened =
   | { ok: true; websocket: WebSocket }
   | { ok: false; status?: number; body?: string; error?: string }
 
-/** Open a tunnel; the answer when the hub refuses. */
 function openTunnel(
   hubPort: number,
   query: string,
@@ -165,7 +159,6 @@ void test("a tunnel pipes bytes both ways to a known dev server", async () => {
     const reply = nextMessage(websocket)
     websocket.send(Buffer.from("hello"))
     assert.equal(await reply, "hello")
-    // A large message comes back whole, with backpressure on the way.
     const big = Buffer.alloc(4 * 1024 * 1024, "x")
     let received = 0
     const all = new Promise<void>((resolve) =>
@@ -199,7 +192,6 @@ void test("a tunnel refuses unknown ports, low ports, and other origins", async 
     assert.equal(!low.ok && low.status, 403)
     const bad = await openTunnel(smith.port, `port=0`)
     assert.equal(!bad.ok && bad.status, 400)
-    // A page of another site (the API's origin check).
     const origin = await openTunnel(
       smith.port,
       `port=${echo.port}&explicit=1`,
@@ -207,13 +199,11 @@ void test("a tunnel refuses unknown ports, low ports, and other origins", async 
     )
     assert.equal(origin.ok, false)
     assert.ok(!origin.ok && origin.status === undefined)
-    // A DNS name that is not the hub's.
     const host = await openTunnel(smith.port, `port=${echo.port}&explicit=1`, {
       host: `evil.example:${smith.port}`,
     })
     assert.equal(host.ok, false)
     assert.ok(!host.ok && host.status === undefined)
-    // A listed port opens.
     const listed = await openTunnel(smith.port, `port=${echo.port}&explicit=1`)
     assert.ok(listed.ok)
     if (listed.ok) listed.websocket.close()
@@ -233,7 +223,6 @@ void test("a tunnel closes when the dev server is gone or drops it", async () =>
     assert.ok(opened.ok)
     opened.websocket.send("drop")
     await closed(opened.websocket)
-    // Nothing listens: the hub answers 502 before the upgrade.
     await echo.close()
     const refused = await openTunnel(smith.port, `port=${echo.port}`)
     assert.equal(!refused.ok && refused.status, 502)
@@ -268,7 +257,6 @@ void test("the hub limits open tunnels", async () => {
 
 void test("a tunnel to a remote machine goes through its Smith server", async () => {
   const echo = await echoServer()
-  // The remote machine knows the dev server; the hub does not.
   const remoteServers = new PreviewServers()
   remoteServers.record({ port: echo.port, path: "/", cwd: "/srv/api" })
   const remote = await hub({ servers: remoteServers })
@@ -293,10 +281,8 @@ void test("a tunnel to a remote machine goes through its Smith server", async ()
     opened.websocket.send("over ssh")
     assert.equal(await reply, "over ssh")
     opened.websocket.close()
-    // The remote machine refuses a port that it does not know.
     const unknown = await openTunnel(smith.port, `machine=m_oasis&port=1234`)
     assert.equal(!unknown.ok && unknown.status, 403)
-    // An old Smith on the machine has no tunnel.
     features = []
     const old = await openTunnel(
       smith.port,
@@ -351,7 +337,6 @@ void test("PreviewServers keeps announced servers, in a file", async () => {
     },
     1000
   )
-  // The agent's browser does not replace a job's name.
   servers.record(
     {
       port: echo.port,
@@ -371,7 +356,6 @@ void test("PreviewServers keeps announced servers, in a file", async () => {
       [1, undefined, false],
     ]
   )
-  // A port that did not listen for a day drops off.
   const later = await servers.list(25 * 60 * 60 * 1000)
   assert.deepEqual(
     later.map((server) => server.port),

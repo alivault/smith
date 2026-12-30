@@ -8,10 +8,6 @@ import {
   formatComposerLineCommentReference,
 } from "@/features/smith/composer-utils"
 
-/**
- * The comments that the next message sends, one row each: what the user
- * wrote, then the file and the lines. A click shows the lines again.
- */
 export function ComposerLineComments({
   comments,
   disabled,

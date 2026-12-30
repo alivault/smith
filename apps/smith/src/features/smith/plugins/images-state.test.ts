@@ -83,7 +83,6 @@ test("new images wait while an older one is held", () => {
     "22:1",
     "8:0",
   ])
-  // The held image itself can go, as with an edit of a message.
   expect(withoutNewer(images, 25)).toHaveLength(3)
   expect(withoutNewer(images, 1)).toEqual([])
 })
@@ -140,7 +139,6 @@ test("a turn has your images, one image for each file, and each subagent", () =>
     image("6:0", { ...sub, path: "/a.png" }),
     image("5:0", { path: "/b.png" }),
     image("4:0", { path: "/a.png" }),
-    // Screenshots of a browser have no file: each one counts.
     image("3:0", { title: "localhost" }),
     image("2:0", { title: "localhost" }),
     image("1:0", { source: "user" }),
