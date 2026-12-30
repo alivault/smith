@@ -580,8 +580,7 @@ export function AgentStatusIcon({
 }
 
 // Visible on each background of the row, also that of the current agent.
-const ARCHIVE_BUTTON_CLASS =
-  "hover:bg-sidebar-foreground/10 dark:hover:bg-sidebar-foreground/10"
+const ARCHIVE_BUTTON_CLASS = "hover:bg-sidebar-foreground/10"
 
 /** Fades the end of a line of a row below its archive buttons. */
 const FADE_UNDER_ARCHIVE =

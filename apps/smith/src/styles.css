@@ -35,6 +35,16 @@
   }
 }
 
+/* What is under the pointer: a tint of the text color, so it shows on each
+   surface. In most dark themes --muted is the color of a popover. */
+:root {
+  --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+:root:is(.dark, [class*="-dark"], [data-smith-theme-mode="dark"]) {
+  --hover: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
 /* A tooltip is dark on a light page. On a dark page, it is as a popover, but
    brighter, so it also shows on top of one. */
 :root {
@@ -87,6 +97,7 @@
   --color-popover: var(--popover);
   --color-tooltip-foreground: var(--tooltip-foreground);
   --color-tooltip: var(--tooltip);
+  --color-hover: var(--hover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-foreground: var(--foreground);

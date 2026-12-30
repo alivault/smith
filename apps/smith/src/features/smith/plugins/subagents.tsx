@@ -274,7 +274,7 @@ function SubagentRow({
     <SubagentMenu subagent={subagent} viewerContextId={viewerContextId}>
       <Item
         size="sm"
-        className="group/row relative items-start p-0 select-none hover:bg-muted/50 data-popup-open:bg-muted/50"
+        className="group/row relative items-start p-0 select-none hover:bg-hover data-popup-open:bg-hover"
       >
         <button
           type="button"

@@ -221,7 +221,7 @@ function MoveProjectDialog({
                     <button
                       type="button"
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-muted",
+                        "flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-hover",
                         index === 0 && "bg-muted/50"
                       )}
                       onClick={() => setPath(item.value)}

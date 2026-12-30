@@ -487,7 +487,7 @@ function TailnetDevices({ onPick }: { onPick: (name: string) => void }) {
           <li key={device.id}>
             <button
               type="button"
-              className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-hover focus-visible:bg-muted focus-visible:outline-none"
               title={device.dnsName || device.name}
               onClick={() => onPick(device.name)}
             >

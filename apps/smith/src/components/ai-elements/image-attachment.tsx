@@ -72,7 +72,7 @@ function ImageAttachment({
                 // Solid, because it is on the image. Under the pointer it gets
                 // stronger, not more transparent as other ghost buttons.
                 "rounded-full border border-border bg-background shadow-sm disabled:cursor-not-allowed disabled:opacity-60",
-                "hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)] dark:hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)]",
+                "hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)]",
                 large ? "size-7" : "size-5"
               )}
               onMouseDown={onRemoveMouseDown}

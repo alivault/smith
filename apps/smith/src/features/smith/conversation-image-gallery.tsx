@@ -259,7 +259,7 @@ export function ConversationImageGalleryView({
           <Button
             variant="ghost"
             size="sm"
-            className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white dark:hover:bg-black/80"
+            className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white"
             onClick={showInChat}
           >
             <MessageSquareIcon />
