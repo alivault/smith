@@ -31,11 +31,9 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -245,7 +243,7 @@ export function ImagesTab({
   )
 }
 
-/** The search, which says how many images there are, and the filter. */
+/** The search, which says how many images there are, and the filters. */
 function ImagesHeader({
   catalog,
   filter,
@@ -260,10 +258,7 @@ function ImagesHeader({
   onSearchTextChange: (text: string) => void
 }) {
   const origin = ORIGINS.find(({ value }) => value === filter.from)!
-  const active = [
-    filter.from === "all" ? null : origin.label,
-    filter.starred ? "Starred" : null,
-  ].filter((label) => label !== null)
+  const filtered = filter.from !== "all"
   const count = (value: keyof Catalog["counts"]) => (
     <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">
       {catalog?.counts[value].toLocaleString()}
@@ -282,7 +277,7 @@ function ImagesHeader({
             catalog && !searchText
               ? `Search ${catalog.total.toLocaleString()} ${catalog.total === 1 ? "image" : "images"}`
               : "Search images",
-            ...active,
+            ...(filtered ? [origin.label] : []),
           ].join(" · ")}
           aria-label="Search images"
           onChange={(event) => onSearchTextChange(event.target.value)}
@@ -301,6 +296,17 @@ function ImagesHeader({
           </InputGroupAddon>
         ) : null}
       </InputGroup>
+      <IconAction
+        label="Starred only"
+        icon={
+          <StarIcon
+            className={cn(filter.starred && "fill-amber-400 text-amber-500")}
+          />
+        }
+        pressed={filter.starred}
+        className={cn(filter.starred && "bg-amber-500/15")}
+        onClick={() => onFilterChange({ ...filter, starred: !filter.starred })}
+      />
       <DropdownMenu>
         <TitleTooltip title="Filter">
           <DropdownMenuTrigger
@@ -310,8 +316,7 @@ function ImagesHeader({
                 variant="ghost"
                 aria-label="Filter images"
                 className={cn(
-                  active.length > 0 &&
-                    "bg-primary/10 text-primary hover:text-primary"
+                  filtered && "bg-primary/10 text-primary hover:text-primary"
                 )}
               >
                 <ListFilterIcon />
@@ -331,17 +336,6 @@ function ImagesHeader({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            checked={filter.starred}
-            closeOnClick
-            onCheckedChange={(starred) =>
-              onFilterChange({ ...filter, starred })
-            }
-          >
-            Starred only
-            {count("starred")}
-          </DropdownMenuCheckboxItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </header>
