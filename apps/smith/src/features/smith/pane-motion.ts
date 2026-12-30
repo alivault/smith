@@ -16,8 +16,16 @@ import type {
   Size,
 } from "@/features/smith/right-sidebar-layout"
 
-/** As the left sidebar (`components/ui/sidebar.tsx`). */
-const DURATION_MS = 200
+/**
+ * A quick start and a soft landing, as the sidebar of the phone
+ * (`components/ui/sidebar.tsx`). All parts of a change share it, so the edges
+ * of two panes stay together.
+ */
+const TIMING = {
+  duration: 300,
+  easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+  composite: "add",
+} satisfies KeyframeAnimationOptions
 
 /** A pane, or the line between two panes. */
 export interface ScenePart {
@@ -110,7 +118,7 @@ function play(area: HTMLElement, { key, type, by }: PartMotion) {
           { ...HOME, ...visible },
           { ...edges(by), ...visible },
         ],
-        { duration: DURATION_MS, composite: "add" }
+        TIMING
       )
       leaving.set(element, { animation, by })
       continue
@@ -122,10 +130,7 @@ function play(area: HTMLElement, { key, type, by }: PartMotion) {
       start = { ...by, x: out.by.x * progress, y: out.by.y * progress }
       out.animation.cancel()
     }
-    element.animate([edges(start), HOME], {
-      duration: DURATION_MS,
-      composite: "add",
-    })
+    element.animate([edges(start), HOME], TIMING)
   }
 }
 
