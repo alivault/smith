@@ -12,10 +12,7 @@ import {
   useGitAvailable,
   useMachineReadOnly,
 } from "@/features/smith/machine-store"
-import {
-  GIT_CHANGES_TAB,
-  GIT_HISTORY_TAB,
-} from "@/features/smith/plugins/git-tabs"
+import { GIT_HISTORY_TAB } from "@/features/smith/plugins/git-tabs"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
@@ -93,11 +90,14 @@ export function HeaderGitStatusText({
   viewerContextId,
   cwd,
   className,
+  worktreePath,
   onOpenTab,
 }: {
   viewerContextId: string
   cwd?: string
   className?: string
+  /** The folder of the agent's own worktree, for the tooltip. */
+  worktreePath?: string
   onOpenTab: (tab: RightSidebarPluginTabId) => void
 }) {
   const machineId = useMachineId()
@@ -119,7 +119,6 @@ export function HeaderGitStatusText({
   if (!gitStatus) return null
   const label = gitStatus.label || formatHeaderGitStatusText(gitStatus)
   if (!label) return null
-  const changed = gitAvailable ? gitStatus.changedFileCount : 0
   const { ahead, behind } = gitAvailable ? gitStatus : { ahead: 0, behind: 0 }
   const commitsTitle = [
     ahead > 0 ? `${plural(ahead, "commit")} ahead` : "",
@@ -133,7 +132,13 @@ export function HeaderGitStatusText({
       className={`inline-flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground ${className ?? ""}`}
     >
       {gitAvailable && !readOnly ? (
-        <TitleTooltip title="Switch branch">
+        <TitleTooltip
+          title={
+            worktreePath
+              ? `Switch branch. The agent has its own worktree: ${worktreePath}`
+              : "Switch branch"
+          }
+        >
           <button
             type="button"
             aria-haspopup="dialog"
@@ -167,22 +172,6 @@ export function HeaderGitStatusText({
             />
           </React.Suspense>
         </span>
-      ) : null}
-      {changed > 0 ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <TitleTooltip
-            title={`${plural(changed, "changed file")}. Open the review.`}
-          >
-            <button
-              type="button"
-              className={`shrink-0 ${headerGitLinkClassName}`}
-              onClick={() => onOpenTab(GIT_CHANGES_TAB)}
-            >
-              {plural(changed, "change")}
-            </button>
-          </TitleTooltip>
-        </>
       ) : null}
       {commitsTitle ? (
         <>

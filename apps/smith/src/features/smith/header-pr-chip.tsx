@@ -1,6 +1,6 @@
 /**
  * The pull request of the agent's branch in the agent header, for example
- * "#123 · ✗ CI · 2 threads". A click opens it in the GitHub tab.
+ * "✗ #123 · 2 threads". A click opens it in the GitHub tab.
  */
 import { MessageSquareIcon } from "lucide-react"
 
@@ -79,20 +79,21 @@ export function HeaderPrChip({
     enabled: Boolean(pr && pr.state === "OPEN"),
   })
   if (!pr) return null
-  const failed = pr.checks.state === "failure"
   const wakeOn =
     wake.data?.number === pr.number &&
     (wake.data.events.ci || wake.data.events.comments || wake.data.events.state)
   return (
     <span
       className={cn(
-        "group/pr-chip inline-flex shrink-0 items-center gap-1",
+        "group/pr-chip inline-flex shrink-0 items-center gap-1 text-muted-foreground",
         className
       )}
     >
       <TitleTooltip title={chipTitle(pr)}>
         <button
           type="button"
+          aria-label={chipTitle(pr)}
+          data-header-pr=""
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-sm text-xs whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           )}
@@ -100,17 +101,13 @@ export function HeaderPrChip({
             openGitHubItem(machineId, { kind: "pr", number: pr.number })
           }
         >
-          <PrStateIcon pr={pr} className="size-3" />
-          <span className="tabular-nums">#{pr.number}</span>
+          {/* The checks of an open pull request say more than its state. */}
           {pr.state === "OPEN" && pr.checks.state !== "none" ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <ChecksIcon checks={pr.checks} className="size-3" />
-              <span className={cn(failed && "text-red-600 dark:text-red-400")}>
-                CI
-              </span>
-            </>
-          ) : null}
+            <ChecksIcon checks={pr.checks} className="size-3" />
+          ) : (
+            <PrStateIcon pr={pr} className="size-3" />
+          )}
+          <span className="tabular-nums">#{pr.number}</span>
           {pr.state === "OPEN" && pr.unresolvedThreads > 0 ? (
             <>
               <span aria-hidden="true">·</span>
@@ -130,6 +127,8 @@ export function HeaderPrChip({
           number={pr.number}
           // Off: only on hover or focus, so the header stays calm.
           className={cn(
+            // Taller than the text: it must not move the title up.
+            "-my-1",
             !wakeOn &&
               "opacity-0 group-hover/pr-chip:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
           )}

@@ -5,8 +5,9 @@ import {
   type SearchHit,
 } from "./conversation-search"
 import { ProfileMenuSub } from "@/features/smith/agent/profiles"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import {
-  AgentLineage,
+  ParentAgentButton,
   useAgentInfo,
 } from "@/features/smith/agent/agent-lineage"
 import {
@@ -175,9 +176,11 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   const waiting = useAgentWaiting(agentHeaderState.agentId)
   // A worktree folder has the branch name, so the branch text covers it.
   const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
-  // "machine:folder", like ssh and scp, when the hub has more machines.
+  // As in the sidebar: only another machine than the hub has its name here.
+  const elsewhere = activeMachine && activeMachine.id !== LOCAL_MACHINE_ID
+  // "machine:folder", like ssh and scp.
   const locationLabel = [
-    hasMachineGroups ? (activeMachine?.label ?? "This machine") : "",
+    elsewhere ? activeMachine.label : "",
     showFolderName && displayAgentCwd ? formatFolderName(displayAgentCwd) : "",
   ]
     .filter(Boolean)
@@ -376,6 +379,9 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           )}
         >
           <div className="flex max-w-full min-w-0 items-center gap-1">
+            {agentInfo?.parent && !isAgentViewLoading ? (
+              <ParentAgentButton parent={agentInfo.parent} />
+            ) : null}
             <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
               <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
                 {displayAgentTitle}
@@ -419,6 +425,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               viewerContextId={viewerContextId}
               className={cn(locationLabel && "before:content-['·']")}
               cwd={displayAgentCwd}
+              worktreePath={agentInfo?.worktree?.path}
               onOpenTab={(tab) => {
                 actionsRef.current.onOpenRightSidebarTab(tab)
               }}
@@ -435,32 +442,29 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               agentId={agentHeaderState.agentId}
               className="before:content-['·']"
             />
-            <span className="ml-1 inline-flex shrink-0 items-center gap-x-2 empty:hidden">
-              <AgentLineage
-                agentId={agentHeaderState.agentId}
-                viewerContextId={viewerContextId}
-              />
-              {waiting && !isAgentViewLoading ? (
-                <TitleTooltip title={agentWaitingLabel(waiting)}>
-                  <button
-                    type="button"
-                    aria-label={agentWaitingLabel(waiting)}
-                    data-agent-waiting=""
-                    className="-m-1 rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                    onClick={() =>
-                      emitSmithEvent("smith:open-sidebar-tab", {
-                        tab: agentWaitingTab(waiting),
-                      })
-                    }
-                  >
-                    <ClockIcon className="size-3" />
-                  </button>
-                </TitleTooltip>
-              ) : null}
-            </span>
           </div>
         </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+          {waiting && !isAgentViewLoading ? (
+            <TitleTooltip title={agentWaitingLabel(waiting)}>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={agentWaitingLabel(waiting)}
+                data-agent-waiting=""
+                className="gap-1.5 px-2 font-normal text-muted-foreground"
+                onClick={() =>
+                  emitSmithEvent("smith:open-sidebar-tab", {
+                    tab: agentWaitingTab(waiting),
+                  })
+                }
+              >
+                <ClockIcon />
+                {/* In a narrow pane, the title needs the space. */}
+                <span className="@max-lg:hidden">Waiting</span>
+              </Button>
+            </TitleTooltip>
+          ) : null}
           {!isMobile && agentHeaderState.agentId && !isAgentViewLoading ? (
             <SubagentsButton
               key={`subagents:${agentHeaderState.agentId}`}

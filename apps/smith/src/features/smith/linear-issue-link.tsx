@@ -165,7 +165,12 @@ export function HeaderLinearChip({
   const issue = useAgentInfo(viewerContextId, agentId)?.linearIssue
   if (!issue) return null
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1", className)}>
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 text-muted-foreground",
+        className
+      )}
+    >
       <LinearIssueAnchor
         identifier={issue.identifier}
         href={issue.url}
