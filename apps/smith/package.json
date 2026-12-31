@@ -1,6 +1,6 @@
 {
   "name": "@alivault/smith",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Make the thing you never had time for: a team of coding agents in your browser, on your own machine.",
   "license": "AGPL-3.0-only",
   "type": "module",
