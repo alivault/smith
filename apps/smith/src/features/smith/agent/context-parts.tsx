@@ -1,3 +1,4 @@
+import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -84,21 +85,33 @@ export function useContextHistory(
   })
 }
 
-export type ContextMark = {
+type ContextMark = {
   id: string
   from?: number
   size?: number
 }
 
+export type MarkOnHover = (
+  mark: ContextMark | undefined
+) => (event: React.PointerEvent) => void
+
+export function useContextMark() {
+  const [mark, setMark] = React.useState<ContextMark>()
+  const markOnHover: MarkOnHover = (next) => (event) => {
+    if (event.pointerType !== "touch") setMark(next)
+  }
+  return [mark, markOnHover] as const
+}
+
 export function ContextPartsBar({
   className,
   mark,
-  onMark,
+  markOnHover,
   report,
 }: {
   className?: string
-  mark?: ContextMark
-  onMark?: (mark: ContextMark | undefined) => void
+  mark: ContextMark | undefined
+  markOnHover: MarkOnHover
   report: ContextReport | undefined
 }) {
   const used = report?.tokens ?? 0
@@ -120,7 +133,7 @@ export function ContextPartsBar({
       aria-hidden="true"
       data-context-bar
       className={cn("flex h-2 items-center gap-px", className)}
-      onPointerLeave={() => onMark?.(undefined)}
+      onPointerLeave={markOnHover(undefined)}
     >
       {segments.map(({ color, id, label, tokens }) => {
         const share = limit > 0 ? tokens / limit : 1
@@ -131,7 +144,7 @@ export function ContextPartsBar({
             key={id}
             className="group/segment min-w-[3px] py-1.5"
             style={{ width: `${share * 100}%` }}
-            onPointerEnter={() => onMark?.(id === "free" ? undefined : { id })}
+            onPointerEnter={markOnHover(id === "free" ? undefined : { id })}
           >
             <span className="relative block h-2 overflow-hidden group-first/segment:rounded-l-full group-last/segment:rounded-r-full">
               <span

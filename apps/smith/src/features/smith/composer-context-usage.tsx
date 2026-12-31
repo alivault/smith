@@ -30,7 +30,7 @@ import {
 import {
   ContextDot,
   ContextPartsBar,
-  type ContextMark,
+  useContextMark,
   useContextReport,
 } from "@/features/smith/agent/context-parts"
 import {
@@ -190,7 +190,7 @@ function ContextReportDetails({
   viewerContextId: string
 }) {
   const report = useContextReport({ agentId, viewerContextId }, true).data
-  const [mark, setMark] = React.useState<ContextMark>()
+  const [mark, markOnHover] = useContextMark()
   return (
     <div data-context-details className="px-1.5 pt-1 pb-0.5">
       <div className="flex items-baseline gap-2 text-sm">
@@ -210,7 +210,7 @@ function ContextReportDetails({
         className="mt-2 mb-1.5"
         report={report}
         mark={mark}
-        onMark={setMark}
+        markOnHover={markOnHover}
       />
       {report
         ? report.parts.map((part) => (
@@ -220,8 +220,8 @@ function ContextReportDetails({
                 "-mx-1.5 flex h-6 items-center gap-2 rounded-sm px-1.5 text-sm",
                 mark?.id === part.id && "bg-hover"
               )}
-              onPointerEnter={() => setMark({ id: part.id })}
-              onPointerLeave={() => setMark(undefined)}
+              onPointerEnter={markOnHover({ id: part.id })}
+              onPointerLeave={markOnHover(undefined)}
             >
               <ContextDot className={CONTEXT_PARTS[part.id].color} />
               <span className="min-w-0 flex-1 truncate">

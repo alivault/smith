@@ -6,8 +6,9 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   ContextDot,
   ContextPartsBar,
-  type ContextMark,
+  type MarkOnHover,
   useContextHistory,
+  useContextMark,
   useContextPreview,
   useContextReport,
 } from "@/features/smith/agent/context-parts"
@@ -307,23 +308,23 @@ function PartsList({
   report,
   ...actions
 }: OpenActions & { report: ContextReport }) {
-  const [mark, setMark] = React.useState<ContextMark>()
+  const [mark, markOnHover] = useContextMark()
   return (
     <>
       <ContextPartsBar
         className="mb-2"
         report={report}
         mark={mark}
-        onMark={setMark}
+        markOnHover={markOnHover}
       />
-      <div onPointerLeave={() => setMark(undefined)}>
+      <div onPointerLeave={markOnHover(undefined)}>
         {report.parts.map((part) => (
           <PartRow
             key={part.id}
             part={part}
             deferredTools={report.deferredTools}
             marked={mark?.id === part.id && mark.size === undefined}
-            onMark={setMark}
+            markOnHover={markOnHover}
             {...actions}
           />
         ))}
@@ -335,19 +336,19 @@ function PartsList({
 function PartRow({
   deferredTools = [],
   marked,
-  onMark,
+  markOnHover,
   part,
   ...actions
 }: OpenActions & {
   deferredTools: Array<string> | undefined
   marked: boolean
-  onMark: (mark: ContextMark) => void
+  markOnHover: MarkOnHover
   part: ContextPart
 }) {
   const [open, setOpen] = React.useState(false)
   const { color, label } = CONTEXT_PARTS[part.id]
   const only = part.details.length === 1 ? part.details[0].entryId : undefined
-  const markPart = () => onMark({ id: part.id })
+  const markPart = markOnHover({ id: part.id })
   const starts: Array<number> = []
   let start = 0
   for (const { tokens } of part.details) {
@@ -381,13 +382,11 @@ function PartRow({
           {part.details.map((detail, index) => (
             <li
               key={detail.label}
-              onPointerEnter={() =>
-                onMark({
-                  id: part.id,
-                  from: starts[index],
-                  size: detail.tokens / part.tokens,
-                })
-              }
+              onPointerEnter={markOnHover({
+                id: part.id,
+                from: starts[index],
+                size: detail.tokens / part.tokens,
+              })}
             >
               <DetailRow detail={detail} {...actions} />
             </li>

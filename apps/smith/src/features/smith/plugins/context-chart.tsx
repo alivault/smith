@@ -61,24 +61,13 @@ export function ContextChart({
           point ?? points[last]
         )}
         data-context-chart
-        className="relative h-44 cursor-pointer touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        onPointerMove={(event) => setFound(indexAt(event.clientX))}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "mouse") setFound(null)
+        className="relative h-44 cursor-pointer rounded-sm outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-ring/50"
+        onPointerMove={(event) => {
+          if (event.pointerType !== "touch") setFound(indexAt(event.clientX))
         }}
+        onPointerLeave={() => setFound(null)}
         onBlur={() => setFound(null)}
-        onPointerDown={(event) => {
-          if (event.pointerType === "mouse") return
-          const index = indexAt(event.clientX)
-          event.currentTarget.dataset.again = String(
-            index !== null &&
-              at !== null &&
-              Math.abs(x(index) - x(at)) < WIDTH / 25
-          )
-          if (event.currentTarget.dataset.again !== "true") setFound(index)
-        }}
-        onClick={(event) => {
-          if (event.currentTarget.dataset.again === "false") return
+        onClick={() => {
           if (point) onOpen(point[0])
         }}
         onKeyDown={(event) => {
