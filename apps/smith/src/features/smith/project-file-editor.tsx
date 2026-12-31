@@ -30,11 +30,17 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view"
+import { openSearchPanel } from "@codemirror/search"
 import { styleTags, tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
 import { createPortal } from "react-dom"
 
 import { useLatestRef } from "@/features/smith/app-shell-common"
+import { FileFindBar } from "@/features/smith/file-find-bar"
+import {
+  fileFindExtension,
+  type FileFind,
+} from "@/features/smith/file-find-panel"
 import type { FileReveal } from "@/features/smith/file-reveal"
 import {
   fileLineCommentSnippet,
@@ -383,7 +389,13 @@ const smithEditorTheme = EditorView.theme({
     color: "var(--foreground)",
   },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--border)" },
-  ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "color-mix(in oklab, var(--warning) 65%, transparent)",
+  },
+  ".cm-panels.cm-panels-top": {
+    borderBottom:
+      "1px solid color-mix(in oklab, var(--border) 70%, transparent)",
+  },
   ".cm-tooltip": {
     backgroundColor: "var(--popover)",
     color: "var(--popover-foreground)",
@@ -463,6 +475,8 @@ export type ProjectFileEditorProps = {
   onRemoveComment?: (id: string) => void
   reveal?: FileReveal
   onRevealShown?: (nonce: number) => void
+  findAsked: boolean
+  onFindShown: () => void
 }
 
 function createCommentContainers() {
@@ -502,7 +516,10 @@ export default function ProjectFileEditor({
   onRemoveComment,
   reveal,
   onRevealShown,
+  findAsked,
+  onFindShown,
 }: ProjectFileEditorProps) {
+  const [find, setFind] = React.useState<FileFind | null>(null)
   const [pendingComment, setPendingComment] =
     React.useState<FileCommentRange | null>(null)
   const commentHandlers = useLatestRef<FileCommentHandlers>({
@@ -531,6 +548,7 @@ export default function ProjectFileEditor({
         doc: docRef.current,
         extensions: [
           basicSetup,
+          fileFindExtension(setFind),
           keymap.of([
             indentWithTab,
             {
@@ -624,6 +642,16 @@ export default function ProjectFileEditor({
     })
   }, [docVersion])
 
+  const showFind = React.useEffectEvent(() => {
+    const view = viewRef.current
+    if (!view) return
+    openSearchPanel(view)
+    onFindShown()
+  })
+  React.useEffect(() => {
+    if (findAsked) showFind()
+  }, [findAsked])
+
   const onRevealShownRef = useLatestRef(onRevealShown)
   React.useEffect(() => {
     if (!reveal) return
@@ -702,6 +730,7 @@ export default function ProjectFileEditor({
   return (
     <>
       <div ref={containerRef} className="h-full min-h-0 overflow-hidden" />
+      {find ? createPortal(<FileFindBar find={find} />, find.dom) : null}
       {pendingComment
         ? createPortal(
             <LineCommentForm

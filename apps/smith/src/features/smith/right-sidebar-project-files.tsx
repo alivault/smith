@@ -18,6 +18,7 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   PencilIcon,
+  SearchIcon,
 } from "lucide-react"
 
 import {
@@ -55,6 +56,8 @@ import {
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import { MarkdownBlock } from "@/features/smith/markdown-renderer"
+import { FIND_SHORTCUT } from "@/features/smith/conversation-search"
+import { useFindShortcut } from "@/features/smith/use-find-shortcut"
 import { useFileLineComments } from "@/features/smith/file-line-comments"
 import { takeFileReveal, useFileReveal } from "@/features/smith/file-reveal"
 import { useProjectFileEditing } from "@/features/smith/project-file-editing"
@@ -147,6 +150,7 @@ const ProjectFileEditor = projectFileEditor.Component
 export function preloadProjectFileEditor() {
   return projectFileEditor.preload()
 }
+const FIND_SHORTCUT_LABEL = formatShortcutLabel(FIND_SHORTCUT)
 const SAVE_SHORTCUT_LABEL = formatShortcutLabel("Mod+S")
 
 const PROJECT_FILE_QUERY_STALE_TIME_MS = 1000 * 30
@@ -1138,6 +1142,7 @@ export function ProjectFileContent({
       (comment) => comment.cwd === normalizedCwd && comment.path === path
     ) ?? []
   const commentsBlocked = Boolean(edit && editing.dirty)
+  const [findAsked, setFindAsked] = React.useState(false)
   const content = fileQuery.data?.content ?? ""
   const image = fileQuery.data?.image
   const media = fileQuery.data?.media
@@ -1172,6 +1177,15 @@ export function ProjectFileContent({
           { machineId, contextId: viewerContextId }
         )
       : undefined
+  const canEdit =
+    Boolean(fileQuery.data) && !fileQuery.error && !image && !media
+  const canFind = Boolean(edit) || canEdit
+  const findInFile = () => {
+    if (hasPreview && !edit)
+      setMarkdownViewModes((current) => ({ ...current, [path]: "source" }))
+    setFindAsked(true)
+  }
+  const placeRef = useFindShortcut(active && canFind, findInFile)
   if (!path) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
@@ -1180,11 +1194,8 @@ export function ProjectFileContent({
     )
   }
 
-  const canEdit =
-    Boolean(fileQuery.data) && !fileQuery.error && !image && !media
-
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div ref={placeRef} className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3">
         <div className="flex min-w-0 items-center gap-2 truncate text-xs font-medium text-muted-foreground">
           {edit ? (
@@ -1223,6 +1234,20 @@ export function ProjectFileContent({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {image || media ? null : (
+            <TitleTooltip title="Find" kbd={FIND_SHORTCUT_LABEL}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Find in this file"
+                disabled={!canFind}
+                onClick={findInFile}
+              >
+                <SearchIcon />
+              </Button>
+            </TitleTooltip>
+          )}
           {edit ? (
             <>
               <Button
@@ -1360,6 +1385,8 @@ export function ProjectFileContent({
               onRevealShown={(nonce) =>
                 takeFileReveal(machineId, normalizedCwd, path, nonce)
               }
+              findAsked={findAsked}
+              onFindShown={() => setFindAsked(false)}
               onChange={editing.setDraft}
               onSave={() => {
                 void editing.save()

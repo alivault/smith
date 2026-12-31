@@ -236,6 +236,7 @@ function selectionTooltipField(handlers: { current: FileCommentHandlers }) {
       )
       if (!transaction.docChanged && !transaction.selection && !layoutChanged)
         return tooltips
+      if (transaction.isUserEvent("select.search")) return []
       return selectionTooltip(transaction.state, handlers)
     },
     provide: (field) =>
