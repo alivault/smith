@@ -13,7 +13,7 @@ import {
 import { createRequire } from "node:module"
 import { createServer } from "node:net"
 import { homedir, tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { createDemoProject } from "./demo-project.mjs"
@@ -25,6 +25,25 @@ const { chromium } = require("playwright-core")
 
 const PROMPT =
   "`tasks list --overdue` shows nothing, but I have overdue tasks. Start two subagents, each in its own worktree: one finds and fixes that bug with a test, the other adds a `tasks remove <id>` command with a test. When both are done, merge their branches and run all the tests."
+
+const EARLIER_AGENTS = [
+  [
+    "Ideas for the next version",
+    "Read the code. Suggest three small features for this task list, one line each. Do not change files.",
+  ],
+  [
+    "Explain the filters",
+    "In three sentences, explain what src/filters.js does. Do not look for bugs and do not change files.",
+  ],
+  [
+    "Release note for 0.3.0",
+    "Write a release note of two sentences for version 0.3.0 from the README. Do not change files.",
+  ],
+]
+
+const DEMO_INSTRUCTIONS = `Do not archive subagents and do not remove their worktrees.
+Keep the final report below 80 words.
+`
 
 const DESKTOP = { viewport: { width: 1449, height: 958 }, deviceScaleFactor: 2 }
 const VIDEO = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
@@ -56,11 +75,12 @@ pnpm media --install-only  copy the files of the last run; take nothing
 pnpm media --screenshots   only the screenshots (the agent still runs)
 pnpm media --video         only the video
 pnpm media --no-build      use the built web and server as they are
-pnpm media --dry           only open the new agent page; no model
+pnpm media --dry           only the page before the recording
 pnpm media --out DIR       the output folder (default: <tmp>/smith-demo/out)
 
 It has its own Smith, data folder and port. A real model does the work with
-your Pi credentials and default model: one agent task with two subagents.
+your Pi credentials and default model: three short questions, then one agent
+task with two subagents.
 It needs ffmpeg, and cwebp when ffmpeg has no libwebp.`
 
 function parseOptions(argv) {
@@ -128,6 +148,7 @@ function demoAgentDir(dir) {
   for (const name of ["auth.json", "models.json"])
     if (existsSync(join(source, name)))
       symlinkSync(join(source, name), join(dir, name))
+  writeFileSync(join(dir, "AGENTS.md"), DEMO_INSTRUCTIONS)
   const settings = existsSync(join(source, "settings.json"))
     ? JSON.parse(readFileSync(join(source, "settings.json"), "utf8"))
     : {}
@@ -185,59 +206,67 @@ async function startSmith(dataDir, agentDir) {
   }
 }
 
-function busy(page) {
-  return page.evaluate(
-    () =>
-      Boolean(document.querySelector('button[aria-label="Abort"]')) ||
-      [...document.querySelectorAll("[data-slot=sidebar] .animate-spin")].some(
-        (element) => element.getClientRects().length > 0
-      )
+async function startEarlierAgents(url, project) {
+  for (const [name, goal] of EARLIER_AGENTS)
+    run(
+      process.execPath,
+      [
+        join(appDir, "bin/smith.mjs"),
+        "agent",
+        "start",
+        project,
+        goal,
+        "--name",
+        name,
+        "--url",
+        url,
+        "--wait",
+      ],
+      { stdio: "ignore" }
+    )
+  const readAll = (await listAgents(url)).map(({ id }) =>
+    fetch(`${url}/api/agent/read-state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: `smith:${id}`, unread: false }),
+    })
   )
+  for (const response of await Promise.all(readAll))
+    if (!response.ok) throw new Error(await response.text())
 }
 
-async function firstAgent(url) {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const { agents } = await fetch(`${url}/api/machine/agents`).then((r) =>
-      r.json()
-    )
-    if (agents?.length) return agents.at(-1).id
-    await sleep(500)
-  }
-  throw new Error("The agent did not start.")
+async function listAgents(url) {
+  const response = await fetch(`${url}/api/machine/agents`)
+  return (await response.json()).agents ?? []
+}
+
+async function isWorking(url) {
+  return (await listAgents(url)).some((agent) => agent.busy)
 }
 
 async function waitForAgents(url, count) {
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    const { agents } = await fetch(`${url}/api/machine/agents`).then((r) =>
-      r.json()
-    )
-    if ((agents?.length ?? 0) >= count) return
+    if ((await listAgents(url)).length >= count) return
     await sleep(500)
   }
   throw new Error(`The demo Smith did not get ${count} agents.`)
 }
 
-async function openSubagent(page) {
-  const line = page.getByRole("button", { name: "Open", exact: true })
-  const row = page.locator('.group\\/row > button[aria-label^="Open "]')
-  const target = (await line.first().isVisible()) ? line : row
-  await target.first().click()
+function openTab(page, tab) {
+  return page.evaluate(
+    (tab) =>
+      window.dispatchEvent(
+        new CustomEvent("smith:open-sidebar-tab", { detail: { tab } })
+      ),
+    tab
+  )
 }
 
-async function openAgentTab(page) {
-  const tab = page.locator("button[aria-pressed]:visible", {
-    hasText: /^Agent/,
-  })
-  if (!(await tab.count())) {
-    await page
-      .locator(
-        'button:is([aria-label="Open side pane"], [aria-label="Minimize pane"]):visible'
-      )
-      .first()
-      .click()
-    await page.waitForTimeout(800)
-  }
-  await tab.first().click()
+function openSubagent(page) {
+  return page
+    .locator('[data-tab-body="plugin:subagents"] button[aria-label^="Open "]')
+    .first()
+    .click()
 }
 
 async function startRecording(view, framesDir, t0) {
@@ -286,10 +315,16 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
     await all(async (page) => {
       await page.goto(url)
       await page.waitForSelector("textarea")
-      const create = page.locator(
-        `button[aria-label="Create an agent in ${project}"]`
-      )
-      await create.first().click({ force: true })
+      await page
+        .getByRole("button", { name: "Select the project of the new agent" })
+        .click()
+      await page
+        .getByRole("menuitem", { name: basename(project) })
+        .first()
+        .click()
+      await page
+        .getByRole("heading", { name: `What’s next for ${basename(project)}?` })
+        .waitFor()
       await page.mouse.move(900, 300)
       await page.waitForTimeout(2000)
     })
@@ -318,16 +353,10 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
       await page.keyboard.type(PROMPT, { delay: 25 })
     })
     await driver.page.waitForTimeout(700)
-    const prompted = driver.page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/prompt" &&
-        response.request().method() === "POST"
-    )
     await driver.page.keyboard.press("Enter")
     mark("sent")
-    const agentId =
-      (await prompted.then((response) => response.json()).catch(() => ({})))
-        .agentId ?? (await firstAgent(url))
+    await driver.page.waitForURL(/[?&]agent=/)
+    const agentId = new URL(driver.page.url()).searchParams.get("agent")
     await Promise.all(
       followers.map(({ page }) =>
         page.evaluate(
@@ -340,37 +369,38 @@ async function recordRun(browser, url, project, framesDir, dryDir, errorShot) {
       )
     )
     const parentUrl = `${url}/?agent=${agentId}`
-    await waitForAgents(url, 3)
+    await waitForAgents(url, EARLIER_AGENTS.length + 3)
     mark("spawned")
     await driver.page.waitForTimeout(3000)
-    await all(openAgentTab)
-    mark("agent-tab")
+    await all((page) => openTab(page, "plugin:subagents"))
+    mark("subagents-tab")
     await driver.page.waitForTimeout(5000)
     await all(openSubagent)
+    await driver.page.waitForTimeout(1500)
+    await all((page) => openTab(page, "plugin:git:changes"))
     mark("child-open")
     await driver.page.waitForTimeout(8000)
-    await all(async (page) => {
-      await page.goBack()
-      await page.waitForTimeout(1500)
-      if (page.url() !== parentUrl) await page.goto(parentUrl)
-    })
+    await all((page) => page.locator("[data-parent-agent]:visible").click())
     mark("parent-back")
     let idleSince
     const start = Date.now()
     while (Date.now() - start < 20 * 60_000) {
       await driver.page.waitForTimeout(1000)
-      if (await busy(driver.page)) idleSince = undefined
+      if (await isWorking(url)) idleSince = undefined
       else if (idleSince === undefined) idleSince = Date.now()
       else if (Date.now() - idleSince > 6000) break
     }
     mark("done")
     await all(async (page) => {
       const jump = page.locator(
-        'button[aria-label="Jump to latest message"]:not([disabled])'
+        'button[aria-label^="Jump to latest message"]:not([disabled]):visible'
       )
       if (await jump.count()) await jump.first().click({ timeout: 2000 })
     })
-    await driver.page.waitForTimeout(5000)
+    await driver.page.waitForTimeout(4000)
+    await all((page) => openTab(page, "plugin:git:history"))
+    mark("history-tab")
+    await driver.page.waitForTimeout(4000)
     mark("end")
     return {
       agentUrl: parentUrl,
@@ -407,7 +437,7 @@ function encodeVideo(frames, marks, out, scheme) {
     const duration = next
       ? Math.max(next.t - frame.t, 0.001) / speed(frame.t)
       : 1.5
-    if (!poster && frame.t >= marks["agent-tab"] + 3) poster = time
+    if (!poster && frame.t >= marks["subagents-tab"] + 3) poster = time
     lines.push(`file '${frame.name}'`, `duration ${duration.toFixed(4)}`)
     time += duration
   }
@@ -522,12 +552,13 @@ function scrollToPrompt(page) {
   })
 }
 
-async function desktopShot(browser, agentUrl, scheme, path) {
+async function desktopShot(browser, agentUrl, scheme, path, tab) {
   const context = await browser.newContext({ ...DESKTOP, colorScheme: scheme })
   const page = await context.newPage()
   await page.goto(agentUrl)
   await page.waitForTimeout(4000)
-  await openAgentTab(page)
+  await openTab(page, tab)
+  await page.waitForTimeout(1000)
   await openWorkedFor(page)
   await scrollToPrompt(page)
   await page.mouse.move(0, 0)
@@ -542,26 +573,7 @@ async function mobileShot(browser, agentUrl, scheme, path) {
   await page.goto(agentUrl)
   await page.waitForTimeout(4000)
   await openWorkedFor(page)
-  await page.evaluate(() => {
-    const open = [...document.querySelectorAll("button")].find(
-      (button) =>
-        button.textContent.trim() === "Open" && button.getClientRects().length
-    )
-    let scroller = open?.parentElement
-    while (
-      scroller &&
-      !(
-        scroller.scrollHeight > scroller.clientHeight + 50 &&
-        getComputedStyle(scroller).overflowY !== "visible"
-      )
-    )
-      scroller = scroller.parentElement
-    if (open && scroller)
-      scroller.scrollTop +=
-        open.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        140
-  })
+  await scrollToPrompt(page)
   await page.waitForTimeout(1000)
   await page.screenshot({ path })
   await context.close()
@@ -620,6 +632,8 @@ async function main() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ projects: [project] }),
     })
+    console.log("Starting the earlier agents…")
+    await startEarlierAgents(smith.url, project)
     if (!options.dry)
       console.log("Running the demo (a real agent works; a few minutes)…")
     const result = await recordRun(
@@ -646,13 +660,13 @@ async function main() {
     if (options.screenshots) {
       console.log("Taking the screenshots…")
       const shots = [
-        ["smith-workspace.png", desktopShot, "dark"],
-        ["smith-workspace-alt.png", desktopShot, "light"],
+        ["smith-workspace.png", desktopShot, "dark", "plugin:subagents"],
+        ["smith-workspace-alt.png", desktopShot, "light", "plugin:git:history"],
         ["smith-mobile.png", mobileShot, "dark"],
         ["smith-mobile-alt.png", mobileShot, "light"],
       ]
-      for (const [name, shot, scheme] of shots) {
-        await shot(browser, result.agentUrl, scheme, join(raw, name))
+      for (const [name, shot, scheme, tab] of shots) {
+        await shot(browser, result.agentUrl, scheme, join(raw, name), tab)
         compressPng(join(raw, name), join(options.out, name))
       }
     }

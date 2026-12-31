@@ -136,12 +136,10 @@ export function createDemoProject(dir) {
     writeFileSync(join(dir, path), text)
   }
   const git = (...args) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=Ali", "-c", "user.email=ali@example.com", ...args],
-      { cwd: dir, stdio: "ignore" }
-    )
+    execFileSync("git", args, { cwd: dir, stdio: "ignore" })
   git("init", "-q", "-b", "main")
+  git("config", "user.name", "Sam")
+  git("config", "user.email", "sam@tiny-tasks.example")
   git("add", "-A")
   git("commit", "-qm", "Add overdue and upcoming filters")
 }
