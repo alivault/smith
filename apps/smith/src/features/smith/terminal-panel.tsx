@@ -538,7 +538,12 @@ function TerminalStatusDialog({
   const label = tab ? terminalTabLabel(tab, index) : "Terminal"
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} focusPromptOnClose={false}>
+    <Dialog
+      drawer={false}
+      open={open}
+      onOpenChange={onOpenChange}
+      focusPromptOnClose={false}
+    >
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{label} status</DialogTitle>

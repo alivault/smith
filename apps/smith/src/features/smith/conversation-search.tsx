@@ -216,7 +216,7 @@ export function ConversationSearch({
         }}
         title="Search conversation"
         description="Search the messages and the tool output of this conversation."
-        className="max-md:top-[calc(1rem+env(safe-area-inset-top))] max-md:translate-y-0 sm:max-w-2xl"
+        className="sm:max-w-2xl"
         initialFocus={field}
       >
         <Command
@@ -245,7 +245,7 @@ export function ConversationSearch({
           <span role="status" className="sr-only">
             {query ? error || status : ""}
           </span>
-          <CommandList className="max-h-[45dvh] md:max-h-[min(70vh,32rem)]">
+          <CommandList className="max-h-[min(70vh,32rem)]">
             {query && (error || !items.length) ? (
               <CommandEmpty className="px-3 text-muted-foreground">
                 {error || status}

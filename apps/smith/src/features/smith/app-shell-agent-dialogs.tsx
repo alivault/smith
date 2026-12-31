@@ -519,7 +519,7 @@ function DeleteAgentsDialog({
 
   if (isMobile) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog drawer={false} open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90svh] overflow-hidden p-0">
           <DialogHeader className="sr-only">
             <DialogTitle>{title}</DialogTitle>

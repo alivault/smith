@@ -63,7 +63,7 @@ function CommandDialog({
       </DialogHeader>
       <DialogContent
         className={cn(
-          "overflow-hidden rounded-xl! p-0 md:top-[calc(50vh-min(35vh,16rem)-2.5rem)] md:translate-y-0",
+          "overflow-hidden rounded-xl! p-0 in-data-drawer:h-[70svh] in-data-drawer:pt-2 md:top-[calc(50vh-min(35vh,16rem)-2.5rem)] md:translate-y-0",
           className
         )}
         showCloseButton={showCloseButton}
@@ -106,7 +106,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none in-data-drawer:max-h-none in-data-drawer:min-h-0 in-data-drawer:flex-1",
         className
       )}
       {...props}

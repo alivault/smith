@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   Command,
+  CommandDialog,
   CommandEmpty,
   CommandInput,
   CommandItem,
@@ -310,6 +311,35 @@ function TurnPager({
   const [open, setOpen] = React.useState(false)
   const older = turns.at(index + 1)
   const newer = index > 0 ? turns.at(index - 1) : undefined
+  const isMobile = useIsMobile()
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-images-turns
+      className="min-w-0 px-2 font-semibold text-foreground tabular-nums pointer-coarse:h-8"
+      onClick={isMobile ? () => setOpen(true) : undefined}
+    >
+      <span className="truncate">
+        {turns.length > 0 ? turnTitle(turns, index) : "Images"}
+      </span>
+      <ChevronDownIcon
+        data-icon="inline-end"
+        className="text-muted-foreground"
+      />
+    </Button>
+  )
+  const list = (
+    <TurnList
+      current={turns.at(index)?.id}
+      onChoose={(id) => {
+        setOpen(false)
+        onChoose(id)
+      }}
+      turns={turns}
+    />
+  )
   return (
     <div className="flex min-w-0 flex-1 items-center">
       <HeaderAction
@@ -318,37 +348,26 @@ function TurnPager({
         disabled={!older}
         onClick={() => older && onChoose(older.id)}
       />
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-images-turns
-              className="min-w-0 px-2 font-semibold text-foreground tabular-nums pointer-coarse:h-8"
-            />
-          }
-        >
-          <span className="truncate">
-            {turns.length > 0 ? turnTitle(turns, index) : "Images"}
-          </span>
-          <ChevronDownIcon
-            data-icon="inline-end"
-            className="text-muted-foreground"
-          />
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-88 max-w-[90vw] gap-0 p-0">
-          <TurnList
-            current={turns.at(index)?.id}
-            onChoose={(id) => {
-              setOpen(false)
-              onChoose(id)
-            }}
-            turns={turns}
-          />
-        </PopoverContent>
-      </Popover>
+      {isMobile ? (
+        <>
+          {button}
+          <CommandDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Turns"
+            description="Choose a turn of the conversation."
+          >
+            {list}
+          </CommandDialog>
+        </>
+      ) : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger render={button} />
+          <PopoverContent align="start" className="w-88 max-w-[90vw] gap-0 p-0">
+            {list}
+          </PopoverContent>
+        </Popover>
+      )}
       <HeaderAction
         label="Next turn"
         icon={<ChevronRightIcon />}

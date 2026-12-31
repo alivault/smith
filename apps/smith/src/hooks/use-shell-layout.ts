@@ -128,7 +128,7 @@ function readViewportWidth() {
 }
 
 const compactMediaQuery =
-  typeof window === "undefined"
+  typeof window === "undefined" || !window.matchMedia
     ? null
     : window.matchMedia(SHELL_COMPACT_MEDIA_QUERY)
 

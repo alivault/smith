@@ -26,6 +26,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - Under the pointer use `hover:bg-hover`, not `hover:bg-muted`, which does not show on popovers in dark themes.
 - The gap around a dot, count or spinner on an icon is a hole in the icon (`cutout`), not a ring.
 - A line that divides areas is half a pixel: `border-t` and the like are so by themselves; a box that is a line uses `h-(--line-width)`. A border around a box stays 1 px.
+- On the phone each `Dialog` is a drawer; only confirmations, the image lightbox and the terminal status keep `drawer={false}`. A swipe never discards typed text. Do not animate a drawer when the keyboard moves it: Base UI measures it to keep the field visible.
 - A dialog must not jump. Give a `Dialog` that loads its content `loading`. Lists of commands (`CommandDialog`) all hang from the same top.
 - Tooltips are ours, never the system `title`: dark on a light page, a brighter popover on a dark page.
 - `--primary` is a fill below white text; `text-primary` is the accent as text. Continue a fill with `fill-primary`. `--success` stays a clear green in each theme, and questions stay amber.

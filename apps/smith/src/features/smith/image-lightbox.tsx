@@ -808,7 +808,7 @@ export function ImageLightbox({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog drawer={false} open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={popupRef}
         showCloseButton={false}

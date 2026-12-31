@@ -232,6 +232,7 @@ function MachineSetupDialog({
   return (
     <Dialog
       open
+      drawerLocked={running}
       focusPromptOnClose={false}
       onOpenChange={(open) => {
         if (!open) close()

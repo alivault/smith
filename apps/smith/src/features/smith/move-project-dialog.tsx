@@ -151,6 +151,7 @@ function MoveProjectDialog({
   return (
     <Dialog
       open
+      drawerLocked={moving}
       focusPromptOnClose={false}
       onOpenChange={(open) => {
         if (!open && !moving) onClose()

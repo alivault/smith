@@ -591,6 +591,7 @@ function CloseDialog({
 }) {
   return (
     <Dialog
+      drawer={false}
       open
       focusPromptOnClose={false}
       onOpenChange={(open) => !open && onClose()}
