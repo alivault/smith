@@ -44,6 +44,18 @@ float band(float distance, float width) {
   return exp(-ratio * ratio);
 }
 
+float forkOpen(float x, float start, float narrow) {
+  float away = smoothstep(start - narrow, start + 0.3 - narrow, x);
+  float back = smoothstep(0.7 - start + narrow, 1.0 - start + narrow, x);
+  return away * (1.0 - back);
+}
+
+float forkBand(float y, float from, float depth, float open) {
+  float steep = 4.0 * open * (1.0 - open);
+  float shown = smoothstep(0.0, 0.16, open);
+  return band(y - from - open * depth, 46.0 + 60.0 * steep) * shown * mix(0.92, 0.74, open);
+}
+
 void main() {
   vec2 pixel = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   vec2 uv = pixel / size;
@@ -83,9 +95,17 @@ void main() {
   float base = middle + slope + sway * 0.5;
   float width = mix(64.0, 44.0, open);
   float upper = band(bent.y - (base - open * spread + sway * 0.4), width);
-  float lower = band(bent.y - (base + open * spread * 0.94 - sway * 0.4), width);
+  float lowerPath = base + open * spread * 0.94 - sway * 0.4;
+  float lower = band(bent.y - lowerPath, width);
   float trunk = band(bent.y - base, 64.0) * (1.0 - smoothstep(0.0, 0.42, open));
-  float branch = max(max(upper, lower), trunk);
+  float room = size.y - middle - spread;
+  vec3 forks = vec3(
+    forkBand(bent.y, lowerPath, room * 0.2 + sway, forkOpen(x, 0.03, narrow)),
+    forkBand(bent.y, lowerPath, room * 0.42 - sway, forkOpen(x, 0.0, narrow)),
+    forkBand(bent.y, lowerPath, room * 0.64 + sway, forkOpen(x, -0.04, narrow))
+  );
+  float fork = max(max(forks.x, forks.y), forks.z);
+  float branch = max(max(max(upper, lower), trunk), fork);
 
   float grain = hash(cell);
   float pulse = smoothstep(0.86, 1.0, fract(x * 1.4 - time * 0.07));
@@ -116,10 +136,18 @@ void main() {
   vec3 pink = vec3(1.0, 0.42, 0.68);
   vec3 green = vec3(0.3, 0.95, 0.66);
   vec3 ink = mix(white, upper > lower ? pink : green, smoothstep(0.12, 0.5, open) * 0.8);
+  vec3 amber = vec3(1.0, 0.8, 0.5);
+  vec3 violet = vec3(0.74, 0.58, 1.0);
+  vec3 cyan = vec3(0.32, 0.82, 1.0);
+  vec3 forkInk = (amber * forks.x + violet * forks.y + cyan * forks.z) /
+    max(forks.x + forks.y + forks.z, 0.001);
+  ink = mix(ink, forkInk, smoothstep(-0.15, 0.15, fork - max(max(upper, lower), trunk)));
   ink = mix(ink, vec3(1.0), smoothstep(0.82, 0.99, grain) * 0.6 + pulse * 0.3 * branch);
 
-  vec3 color = mix(ground, ink, bar * (0.2 + 0.62 * level)) + ink * branch * 0.07;
-  color = mix(color, end, smoothstep(0.56, 0.94, uv.y));
+  ground = mix(ground, end, smoothstep(0.56, 0.94, uv.y));
+  float ended = 1.0 - smoothstep(0.74, 0.97, uv.y);
+  vec3 color = mix(ground, ink, bar * ended * (0.2 + 0.62 * level));
+  color += ink * branch * ended * 0.07;
   float dither = (hash(pixel + time) - 0.5) / 200.0;
   gl_FragColor = vec4(color + dither, 1.0);
 }`
