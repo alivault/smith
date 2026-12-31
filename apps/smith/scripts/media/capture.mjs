@@ -48,7 +48,7 @@ Keep the final report below 80 words.
 const DESKTOP = { viewport: { width: 1449, height: 958 }, deviceScaleFactor: 2 }
 const VIDEO = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
 const MOBILE = {
-  viewport: { width: 390, height: 844 },
+  viewport: { width: 402, height: 784 },
   deviceScaleFactor: 3,
   isMobile: true,
   hasTouch: true,

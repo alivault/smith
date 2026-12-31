@@ -615,23 +615,73 @@ h3 {
 .phones {
   display: flex;
   justify-content: center;
-  gap: 20px;
-  height: 400px;
-  padding: 44px 34px 0 0;
+  gap: 24px;
+  padding: 44px 34px 44px 0;
 }
 
-.phones img {
-  align-self: flex-start;
-  width: 216px;
-  border-radius: 28px;
+.device {
+  --ink: #ffffff;
+  --screen: #0a0a0a;
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  width: 226px;
+  border: 5px solid #0a0a0a;
+  border-radius: 38px;
+  background: var(--screen);
+  color: var(--ink);
   box-shadow:
-    0 0 0 5px #0a0a0a,
-    0 0 0 6px rgb(255 255 255 / 0.17),
+    0 0 0 1px rgb(140 140 140 / 0.55),
     0 30px 60px -24px rgb(0 0 0 / 0.6);
 }
 
-.phones img + img {
-  margin-top: 44px;
+.device.light {
+  --ink: #0a0a0a;
+  --screen: #ffffff;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 15.4cqw;
+  padding: 2.4cqw 7.5cqw 0 12cqw;
+  font-size: 4.3cqw;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.status svg {
+  width: 19.4cqw;
+  height: 3.5cqw;
+}
+
+.island {
+  position: absolute;
+  top: 3.5cqw;
+  left: 50%;
+  width: 31cqw;
+  height: 9.2cqw;
+  border-radius: 5cqw;
+  background: #000000;
+  translate: -50% 0;
+}
+
+.dark .island {
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14);
+}
+
+.device img {
+  width: 100%;
+}
+
+.home {
+  display: block;
+  width: 35cqw;
+  height: 1.25cqw;
+  margin: 3.2cqw auto 2.5cqw;
+  border-radius: 1cqw;
+  background: var(--ink);
 }
 
 .film video {
@@ -716,12 +766,13 @@ footer {
   }
 
   .phones {
-    height: 330px;
-    padding: 6px 0 0;
+    gap: 14px;
+    padding: 0 0 28px;
   }
 
-  .phones img {
-    width: 46%;
+  .device {
+    border-width: 3px;
+    border-radius: 26px;
   }
 }
 

@@ -62,6 +62,31 @@
           d="M7.354.854A.5.5 0 0 1 7.707 0h11.086a.5.5 0 0 1 .353.854l-3 3a.5.5 0 0 0-.146.353v4.086a.5.5 0 0 1-.854.353zm5.292 9.292a.5.5 0 0 1-.353.854H1.207a.5.5 0 0 1-.353-.854l3-3A.5.5 0 0 0 4 6.793V2.707a.5.5 0 0 1 .854-.353z"
         />
       </symbol>
+      <symbol id="status" viewBox="0 0 78 14">
+        <g fill="currentColor">
+          <rect x="0" y="8" width="3.4" height="5" rx="1" />
+          <rect x="5" y="6" width="3.4" height="7" rx="1" />
+          <rect x="10" y="3.5" width="3.4" height="9.5" rx="1" />
+          <rect x="15" y="1" width="3.4" height="12" rx="1" />
+          <path d="M33.5 13 30.8 10.2a3.9 3.9 0 0 1 5.4 0z" />
+          <rect x="51" y="3" width="19" height="8" rx="2.2" />
+          <path d="M74.5 5v4a2.2 2.2 0 0 0 0-4" opacity="0.5" />
+        </g>
+        <g fill="none" stroke="currentColor">
+          <path
+            stroke-width="1.9"
+            d="M28.6 7.9a7 7 0 0 1 9.8 0M26 5a10.7 10.7 0 0 1 15 0"
+          />
+          <rect
+            x="49.5"
+            y="1.5"
+            width="22"
+            height="11"
+            rx="3.6"
+            opacity="0.45"
+          />
+        </g>
+      </symbol>
       <symbol id="copy" viewBox="0 0 24 24">
         <rect width="14" height="14" x="8" y="8" rx="2" />
         <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
@@ -424,20 +449,34 @@
               </p>
             </div>
             <div class="phones">
-              <img
-                src="/screenshots/smith-mobile.png"
-                alt="Smith on a phone in dark mode"
-                width="1170"
-                height="2532"
-                loading="lazy"
-              />
-              <img
-                src="/screenshots/smith-mobile-alt.png"
-                alt="Smith on a phone in light mode"
-                width="1170"
-                height="2532"
-                loading="lazy"
-              />
+              <div class="device dark">
+                <div class="status" aria-hidden="true">
+                  <span>4:21</span><i class="island"></i
+                  ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
+                </div>
+                <img
+                  src="/screenshots/smith-mobile.png"
+                  alt="Smith on a phone in dark mode"
+                  width="1206"
+                  height="2352"
+                  loading="lazy"
+                />
+                <i class="home" aria-hidden="true"></i>
+              </div>
+              <div class="device light">
+                <div class="status" aria-hidden="true">
+                  <span>4:21</span><i class="island"></i
+                  ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
+                </div>
+                <img
+                  src="/screenshots/smith-mobile-alt.png"
+                  alt="Smith on a phone in light mode"
+                  width="1206"
+                  height="2352"
+                  loading="lazy"
+                />
+                <i class="home" aria-hidden="true"></i>
+              </div>
             </div>
           </article>
         </div>
