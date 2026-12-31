@@ -1605,7 +1605,10 @@ function PrDetail({
                     <span className="truncate">{pr.author}</span>
                   </TitleTooltip>
                 </span>
-                <TitleTooltip title={`${pr.baseRefName} ← ${head}`}>
+                <TitleTooltip
+                  onlyWhenTruncated
+                  title={`${pr.baseRefName} ← ${head}`}
+                >
                   <span className="order-last max-w-full truncate font-mono text-[11px] leading-5 @md/pr:order-none">
                     {pr.baseRefName} ← {head}
                   </span>

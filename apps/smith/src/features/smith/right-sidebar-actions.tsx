@@ -180,12 +180,11 @@ function RunRow({
             <span className="max-w-[50%] shrink-0 truncate">
               {run.workflowName}
             </span>
-            <span
-              className="min-w-0 truncate font-mono text-[11px]"
-              title={run.headBranch}
-            >
-              {run.headBranch}
-            </span>
+            <TitleTooltip onlyWhenTruncated title={run.headBranch}>
+              <span className="min-w-0 truncate font-mono text-[11px]">
+                {run.headBranch}
+              </span>
+            </TitleTooltip>
             <span className="ml-auto shrink-0">{eventTitle(run.event)}</span>
           </span>
         </button>
@@ -623,12 +622,11 @@ function RunDetail({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {state ? <StatePill state={state} /> : null}
                 <span>{eventTitle(shown.event)}</span>
-                <span
-                  className="min-w-0 truncate font-mono text-[11px]"
-                  title={shown.headBranch}
-                >
-                  {shown.headBranch}
-                </span>
+                <TitleTooltip onlyWhenTruncated title={shown.headBranch}>
+                  <span className="min-w-0 truncate font-mono text-[11px]">
+                    {shown.headBranch}
+                  </span>
+                </TitleTooltip>
                 {shown.headSha ? (
                   <span className="font-mono text-[11px]">
                     {shown.headSha.slice(0, 7)}
