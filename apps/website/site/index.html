@@ -93,8 +93,11 @@
       <symbol id="play" viewBox="0 0 24 24">
         <path d="M8 4.8v14.4L19.5 12z" />
       </symbol>
-      <symbol id="expand" viewBox="0 0 24 24">
-        <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+      <symbol id="fullscreen" viewBox="0 0 24 24">
+        <path
+          d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"
+        />
+        <rect width="10" height="8" x="7" y="8" rx="1" />
       </symbol>
       <symbol id="copy" viewBox="0 0 24 24">
         <rect width="14" height="14" x="8" y="8" rx="2" />
@@ -255,7 +258,9 @@
             type="button"
             aria-label="Watch it full screen"
           >
-            <svg class="icon" aria-hidden="true"><use href="#expand" /></svg>
+            <svg class="icon" aria-hidden="true">
+              <use href="#fullscreen" />
+            </svg>
           </button>
         </div>
       </div>
