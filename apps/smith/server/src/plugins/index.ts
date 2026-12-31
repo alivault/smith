@@ -8,7 +8,6 @@ import { scratchpadPlugin } from "./builtin/scratchpad.ts"
 import { timersPlugin } from "./builtin/time/plugin.ts"
 import { todoPlugin } from "./builtin/todo.ts"
 import { webAccessPlugin } from "./builtin/web-access/plugin.ts"
-import { discoverExternalPlugins } from "./external/installed.ts"
 import type { InstalledPlugin } from "./installed.ts"
 
 export const smithPlugins: readonly SmithPlugin[] = [
@@ -28,27 +27,9 @@ export function enabledPlugins(disabled: readonly string[]) {
   return smithPlugins.filter((plugin) => !off.has(plugin.manifest.id))
 }
 
-export async function installedPlugins(
-  dataDir: string
-): Promise<InstalledPlugin[]> {
-  const installed: InstalledPlugin[] = smithPlugins.map((plugin) => ({
-    manifest: plugin.manifest,
-    source: "builtin",
-    plugin,
-  }))
-  const ids = new Set(installed.map((entry) => entry.manifest.id))
-  for (const entry of await discoverExternalPlugins(dataDir)) {
-    if (ids.has(entry.manifest.id)) {
-      console.warn(
-        `[smith] ignored external plugin ${entry.manifest.id}: a plugin with that id is already installed`
-      )
-      continue
-    }
-    ids.add(entry.manifest.id)
-    installed.push(entry)
-  }
-  return installed
-}
+export const builtinPlugins: readonly InstalledPlugin[] = smithPlugins.map(
+  (plugin) => ({ manifest: plugin.manifest, source: "builtin", plugin })
+)
 
 export function pluginEnabled(
   entry: { manifest: { id: string }; source: InstalledPlugin["source"] },

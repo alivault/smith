@@ -8,6 +8,8 @@ import type {
   RightSidebarDocumentKind,
   RightSidebarPluginTab,
 } from "@/features/smith/plugins/contract"
+import { externalPluginTabs } from "@/features/smith/plugins/external-tab"
+import { useTabPlugins } from "@/features/smith/plugins/plugins-query"
 import {
   rightSidebarDocumentKinds,
   rightSidebarPluginTabs,
@@ -91,11 +93,13 @@ type AvailableSidebarTabs = {
 export function availableSidebarTabs({
   agentId,
   cwd,
+  externalTabs,
   hasFeature,
   hasGitHubRepo,
 }: {
   agentId: string | undefined
   cwd: string
+  externalTabs: ReadonlyArray<RightSidebarPluginTab>
   hasFeature: ReturnType<typeof useMachineFeatureCheck>
   hasGitHubRepo: boolean
 }): AvailableSidebarTabs {
@@ -107,7 +111,7 @@ export function availableSidebarTabs({
       browser: hasFeature("browser"),
       terminal: hasFeature("native-pty"),
     },
-    plugins: rightSidebarPluginTabs().filter(
+    plugins: [...rightSidebarPluginTabs(), ...externalTabs].filter(
       (tab) =>
         (!tab.requiresAgent || Boolean(agentId)) &&
         (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
@@ -145,9 +149,11 @@ export function useSidebarTabSupport({
     agentId,
     active && Boolean(agentId)
   ).data
+  const externalTabs = externalPluginTabs(useTabPlugins(viewerContextId))
   const available = availableSidebarTabs({
     agentId,
     cwd,
+    externalTabs,
     hasFeature,
     hasGitHubRepo: githubRepo.data?.available === true,
   })

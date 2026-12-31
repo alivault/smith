@@ -1,7 +1,11 @@
 # Smith plugins
 
 Smith has first-party plugins inside the server and an isolated public API for
-external plugins.
+your own (external) plugins: a tab with your page, tools for agents, or both.
+
+The fast way: ask an agent, for example "make a plugin that tracks my habits".
+It writes the files, Smith shows you a button to turn the plugin on, and each
+change shows in the open tab when the agent saves it.
 
 ## Built-in plugins
 
@@ -23,7 +27,7 @@ GET  /api/plugins
 POST /api/plugins/<id>/enabled   { "enabled": false }
 ```
 
-Changes apply when Smith starts again.
+Built-in plugins change when Smith starts again, external plugins at once.
 
 Built-in plugins are on by default. External plugins are off until you turn
 them on.
@@ -83,8 +87,19 @@ model and talks to Smith over a versioned, JSON-only IPC protocol. This limits
 what a plugin can reach, but Node does not promise that its permission model
 stops malicious code. Turn on only plugins that you trust.
 
-When an external plugin cannot load, Smith starts without it. The log and
+When an external plugin cannot load, Smith runs without it. The log and
 **Settings → Agent → Plugins** show the reason.
+
+### Live changes
+
+Smith follows the plugin folders. After a saved change:
+
+- New code starts in a new process, and takes over when it is ready. Calls that
+  run end in the old process. If the new code does not load, the last version
+  that worked stays, and the tab shows the error.
+- A changed page loads again in the open tab. A file that only the page uses
+  does not start the code again.
+- Files and folders whose name starts with a dot do not count.
 
 ### Install
 
@@ -93,13 +108,14 @@ Put a folder in the Smith data directory:
 ```
 <data>/plugins/<id>/
   plugin.json
-  index.mjs
+  index.mjs         tools and commands (optional)
+  page/index.html   the tab (optional)
+  page/icon.svg     the icon of the tab (optional)
 ```
 
 The folder name must equal the plugin `id`. Each machine has its own data
 directory, so installation is per machine. Discovery reads only `plugin.json`;
-plugin code runs only when the plugin is enabled and Smith loads it. Disabled
-plugins are never spawned.
+plugin code runs only when the plugin is on.
 
 ### `plugin.json`
 
@@ -110,6 +126,7 @@ plugins are never spawned.
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.mjs",
+  "tab": { "page": "page/index.html", "icon": "page/icon.svg" },
   "configuration": [
     {
       "key": "prefix",
@@ -126,7 +143,9 @@ plugins are never spawned.
 A plugin that asks for another version is ignored with a warning; its code is
 not run.
 
-`entry` must be a relative path inside the plugin folder.
+A plugin needs an `entry`, a `tab`, or both. All paths are relative and inside
+the plugin folder. The icon is an SVG of 24 × 24; only its shape counts, because
+Smith gives it the color of the tab.
 
 Configuration fields are stored by the host, validated by the host, and passed
 to the plugin on every call. Supported field types are `boolean`, `number`,
@@ -233,6 +252,36 @@ Content-Type: application/json
 { ...body }
 ```
 
+### The page
+
+The page is plain HTML with its own files next to it. Smith serves the folder of
+the page and puts `window.smith` in it before the first script:
+
+```js
+const items = await smith.run("add", { name: "Read" }) // a command; throws its error
+const stop = smith.onChange(load) // data changed, also by an agent
+smith.context // { agentId, cwd, colorMode }
+smith.onContext((context) => {})
+```
+
+`onChange` fires after each command that is not `readOnly`, each tool that is not
+`replay: "safe"`, and each change of the configuration.
+
+The colors of the theme are CSS variables on `<html>`: `--background`,
+`--foreground`, `--card`, `--card-foreground`, `--muted`, `--muted-foreground`,
+`--border`, `--primary`, `--primary-foreground`, `--primary-text`, `--hover`,
+`--sidebar-accent`, `--success`, `--warning`, `--danger`. They change with the
+theme. `data-color-mode` is `light` or `dark`.
+
+The page runs in a sandbox with an origin of its own:
+
+- no network, also not to Smith; only files of its own folder load;
+- no cookies and no `localStorage`: keep data with a command;
+- links to websites open in the browser, and a page that leaves its address loads
+  again.
+
+Errors of the page go to Smith, so the agent that writes it can read them.
+
 ### Isolation and capabilities
 
 The worker process is granted:
@@ -276,8 +325,7 @@ call.
 
 ### Current public scope
 
-Version 1 exposes tools, commands, and host-owned configuration. Built-in
-plugins additionally contribute Agent-panel state, agent lifecycle features,
-and display UI through the internal first-party contract. External plugins do
-not get arbitrary React or main-page DOM access; those contributions will be
-added to the public protocol only as declarative or sandboxed capabilities.
+Version 1 has tabs, tools, commands, and configuration. Built-in plugins also
+contribute Agent-panel state, agent lifecycle features, and tool views through
+the internal first-party contract. External plugins get no React and no access to
+the page of Smith.

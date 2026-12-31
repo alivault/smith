@@ -271,6 +271,7 @@ export async function startServer(options: {
   const themes = new ThemeFiles(options.paths.dataDir)
   host.bind({
     sidebar,
+    plugins: runtime.livePlugins,
     themes,
     tabs: windowTabs,
     search,
@@ -375,6 +376,13 @@ export async function startServer(options: {
   addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
   addThemeRoutes(router, themes)
+  runtime.livePlugins.subscribe((event) =>
+    hub.push(
+      event.kind === "data"
+        ? { type: "plugin_data", pluginId: event.pluginId }
+        : { type: "plugins_changed" }
+    )
+  )
   const linear = new LinearIntegration({
     file: join(options.paths.dataDir, "linear.json"),
     backendFor: machineBackends(ops, machines),

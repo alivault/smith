@@ -73,6 +73,7 @@ import type { McpPluginService } from "./plugins/builtin/mcp.ts"
 import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
 import { pluginEnabled } from "./plugins/index.ts"
 import { serverFeatures } from "./core/server-features.ts"
+import { addPluginPageRoutes } from "./plugins/external/page.ts"
 import { matchesConfigPattern } from "./plugins/manifest.ts"
 import { validSize } from "./services/containment.ts"
 import type { Updater } from "./services/self-update.ts"
@@ -254,18 +255,24 @@ export function createApi(api: ApiContext) {
     },
   }))
 
+  const { livePlugins } = runtime
+  const allPlugins = () => [...runtime.builtinPlugins, ...livePlugins.entries()]
   const pluginCatalog = () => {
     const active = new Set(runtime.plugins.features())
-    return runtime.pluginCatalog.map((entry) => {
+    return allPlugins().map((entry) => {
       const { manifest, source } = entry
       const enabled = pluginEnabled(entry, runtime.settings.data)
-      const error = enabled ? runtime.pluginErrors.get(manifest.id) : undefined
+      const error = livePlugins.error(manifest.id)
+      const tab = livePlugins.tab(manifest.id)
+      const pageErrors = livePlugins.pageErrors(manifest.id)
       return {
         ...manifest,
         source,
         enabled,
         active: active.has(manifest.id),
         ...(error ? { error } : {}),
+        ...(tab ? { tab } : {}),
+        ...(pageErrors.length > 0 ? { pageErrors } : {}),
         config: runtime.settings.data.pluginConfig[manifest.id] ?? {},
       }
     })
@@ -275,17 +282,21 @@ export function createApi(api: ApiContext) {
     return {
       ok: true,
       plugins,
+      broken: livePlugins.broken(),
+      folder: livePlugins.dir,
       restartRequired: plugins.some(
-        (plugin) => plugin.enabled !== plugin.active && !plugin.error
+        (plugin) =>
+          plugin.source === "builtin" && plugin.enabled !== plugin.active
       ),
     }
   }
 
   router.get("/api/plugins", pluginsResponse)
+  addPluginPageRoutes(router, livePlugins)
 
   router.post("/api/plugins/:id/enabled", async (request) => {
     const id = request.params.id ?? ""
-    const entry = runtime.pluginCatalog.find((item) => item.manifest.id === id)
+    const entry = allPlugins().find((item) => item.manifest.id === id)
     if (!entry) throw notFound(`Unknown plugin: ${id}`)
     const body = await request.body<{ enabled?: unknown }>()
     if (typeof body.enabled !== "boolean")
@@ -300,12 +311,13 @@ export function createApi(api: ApiContext) {
     if (body.enabled === (entry.source === "external")) ids.add(id)
     else ids.delete(id)
     runtime.settings.update({ [key]: [...ids].sort() })
+    if (entry.source === "external") await livePlugins.refresh()
     return pluginsResponse()
   })
 
   router.post("/api/plugins/:id/config", async (request) => {
     const id = request.params.id ?? ""
-    const plugin = runtime.pluginCatalog.find(
+    const plugin = allPlugins().find(
       (entry) => entry.manifest.id === id
     )?.plugin
     if (!plugin) throw notFound(`Unknown plugin: ${id}`)
@@ -354,6 +366,7 @@ export function createApi(api: ApiContext) {
     runtime.settings.update({
       pluginConfig: { ...runtime.settings.data.pluginConfig, [id]: next },
     })
+    livePlugins.dataChanged(id)
     return pluginsResponse()
   })
 
@@ -1806,7 +1819,7 @@ export function createApi(api: ApiContext) {
     return cwd
   }
 
-  const pluginRoutes = runtime.pluginCatalog.flatMap(({ manifest, plugin }) =>
+  const pluginRoutes = runtime.builtinPlugins.flatMap(({ manifest, plugin }) =>
     (plugin.routes ?? []).map((route) => ({
       ...route,
       title: manifest.title,

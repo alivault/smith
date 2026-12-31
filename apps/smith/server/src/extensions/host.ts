@@ -12,6 +12,7 @@ import type { Notifier } from "../services/notify.ts"
 import type { OriginalImages } from "../services/original-images.ts"
 import type { QuestionImages } from "../services/question-images.ts"
 import type { SidebarService } from "../services/sidebar.ts"
+import type { LivePlugins } from "../plugins/external/live.ts"
 import type { ThemeFiles } from "../services/themes.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
@@ -144,6 +145,8 @@ export type HostTerminals = Pick<
   | "dropUnadoptedJobs"
 >
 
+export type HostPlugins = Pick<LivePlugins, "dir" | "list" | "caughtUp">
+
 export type HostServices = {
   agents: HostAgents
   events: HostEvents
@@ -159,6 +162,7 @@ export type HostServices = {
   machines?: Pick<MachineManager, "find" | "list">
   search?: Pick<AgentSearch, "search" | "around">
   sidebar?: Pick<SidebarService, "run">
+  plugins?: HostPlugins
   themes?: Pick<ThemeFiles, "dir" | "list" | "read" | "save" | "remove">
   tabs?: Pick<WindowTabs, "run">
 }

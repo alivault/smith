@@ -8,7 +8,7 @@ import { test } from "node:test"
 import { createRegistry, type Registry } from "@earendil-works/pi-durable"
 
 import { SmithPluginHost } from "../src/plugins/host.ts"
-import { installedPlugins } from "../src/plugins/index.ts"
+import { discoverExternalPlugins } from "../src/plugins/external/installed.ts"
 import {
   ctx,
   lastToolResult,
@@ -108,7 +108,11 @@ void test("an external plugin runs in a restricted worker with only its own capa
     })
   )
 
-  const installed = await installedPlugins(dataDir)
+  const { plugins: installed, broken } = await discoverExternalPlugins(dataDir)
+  assert.deepEqual(
+    broken.map(({ folder }) => folder),
+    ["future"]
+  )
   assert.deepEqual(
     installed
       .filter((entry) => entry.source === "external")

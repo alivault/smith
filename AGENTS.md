@@ -8,8 +8,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 
 - pnpm monorepo. `apps/smith`: web client in `src`, server in `server` (`@smith/server`). `apps/website`: static site for smith.aliabbas.net, no build step; deploy with `pnpm website:deploy`. `worker.js` answers range requests for videos, because Safari needs them. The headline and subtitle do not mention Pi (user).
 - Most of the web is in `apps/smith/src/features/smith`; paths below start there. A `*-model.ts` or `*-state.ts` file is the pure part or the store of the view with the same name.
-- `docs/`: plugins, themes, sidebar protocol.
-- Screenshots and the video: `pnpm media` (`--help` lists the options), look at them, `pnpm media --install-only`, then `pnpm og-image`. The README uses the website's screenshots by URL, so deploy the website first. The tour in `scripts/media/tour` runs in slow motion, and Chrome records in full resolution only with `--force-device-scale-factor`.
+- Screenshots and the video: `pnpm media`, look at them, `pnpm media --install-only`, then `pnpm og-image`. The README uses the website's screenshots by URL: deploy the website first. The tour in `scripts/media/tour` runs in slow motion, and Chrome records in full resolution only with `--force-device-scale-factor`.
 
 ## Rules for the whole web client
 
@@ -52,7 +51,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - The New agent page starts with the tools hidden, and its agent keeps them so until the user opens them.
 - The layout changes at once; the 300 ms motion only adds the distance to the edges. Place each part by its edges, because an additive `width` cannot go below 0.
 - Do not add cases for one plugin to the layout or the sidebar: extend `plugins/contract.ts`.
-- Shortcuts for tabs act on the pane used last. ⌃W never closes the conversation, and in a terminal it deletes a word.
+- Shortcuts for tabs act on the pane used last. ⌃W never closes the conversation; in a terminal it deletes a word.
 - Only a request of the user gives a terminal the focus.
 - The phone has no panes and its own state. The conversation icon stays at the left of its tab row.
 - An agent changes the user's tabs (tool `tabs`) only when the user asks.
@@ -92,6 +91,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - **Images in the transcript** are what the model got; the original is a separate file. Do not make the transcript larger.
 - **Context:** the only place for the instructions. Its bars count to where the agent compacts; only the chart shows the full window, with that level as a line. No price: most users have a subscription.
 - **Timers:** one line each, without the exit code or the number of checks.
+- **Plugins of the user:** only the user turns one on. The page has no network and its own origin: never add `allow-same-origin`, and keep the policy in the header, because a page can open outside its frame. An unchanged page must not load again: typed text is lost.
 
 ## Notices
 
@@ -122,7 +122,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - Ports: 3141 server, 3142 Vite, 3149 `smith forward`, 3150 reserved, 3151 Linear webhook. Tailscale Funnel makes only the webhook public.
 - `linear.json` on the hub has the tokens; the web never gets them.
 - `question-images.ts` copies the images of a question when the agent asks, because the user can answer after the files changed.
-- Lists of agents go to the web as changes since a cursor (`list-changes.ts` on both sides), because one parent can have thousands of subagents. A new field in `summary()` or `list()` that does not come from the meta must also be in `#summaryParts`, else its change never arrives.
+- Lists of agents go to the web as changes since a cursor (`list-changes.ts` on both sides). A new field in `summary()` or `list()` that is not in the meta must also be in `#summaryParts`, else its change never arrives.
 - Old addresses of the API must keep working.
 
 ## Tooling
@@ -133,7 +133,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
   - `pnpm exec vp test run <file>`: web tests, `src/**/*.test.ts`, import from `vite-plus/test`.
 - `pnpm check:web` (about 4 s) for a change only in `apps/smith/src`. `pnpm check` for the server, shared code, dependencies or the extension, and before a release.
 - After a change of the web, run `pnpm build:web` from `apps/smith` in the main checkout: it updates port 3141, and open pages find the new build.
-- After a change of the server, run `pnpm build`, then `pnpm start restart` from the root. Turns that it cuts off continue.
+- After a change of the server, run `pnpm build`, then `pnpm start restart` from the root.
 - With `pnpm dev`, each rebuild of the server restarts it and stops your turn: group these edits.
 - To measure half pixels in Chrome, start it with `--force-device-scale-factor=2`.
 

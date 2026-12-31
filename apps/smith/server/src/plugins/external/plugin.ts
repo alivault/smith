@@ -18,8 +18,10 @@ const MAX_CONTRIBUTIONS = 100
 export function createExternalPlugin(
   manifest: ExternalPluginManifest,
   directory: string,
-  hostDataDir: string
+  hostDataDir: string,
+  onChange: () => void = () => {}
 ): SmithPlugin {
+  const { entry } = manifest
   return {
     manifest: {
       id: manifest.id,
@@ -30,15 +32,33 @@ export function createExternalPlugin(
         : {}),
     },
     async contribute(contributions) {
-      const { worker, ready } = await ExternalWorker.start({
-        id: manifest.id,
-        directory,
-        entry: manifest.entry,
-        dataDir: join(hostDataDir, "plugin-data", manifest.id),
-      })
+      if (!entry) return
+      const start = () =>
+        ExternalWorker.start({
+          id: manifest.id,
+          directory,
+          entry,
+          dataDir: join(hostDataDir, "plugin-data", manifest.id),
+        })
+      const { worker: first, ready } = await start()
+      let current = first
+      let restart: Promise<ExternalWorker> | undefined
+      let disposed = false
+      const running = async () => {
+        if (!current.failed || disposed) return current
+        restart ??= start()
+          .then(({ worker }) => (current = worker))
+          .finally(() => (restart = undefined))
+        return restart
+      }
       try {
         const { tools, commands } = validateReady(manifest.id, ready)
-        contributions.dispose(() => worker.close())
+        contributions.dispose(() => {
+          disposed = true
+          return contributions.services.stopping
+            ? current.close()
+            : current.retire()
+        })
         contributions.extension(
           defineExtension({
             name: `plugin:${manifest.id}`,
@@ -49,12 +69,14 @@ export function createExternalPlugin(
                 parameters: tool.parameters,
                 ...(tool.replay ? { replay: tool.replay } : {}),
                 async execute(args, api, context) {
+                  const worker = await running()
                   const result = await worker.tool(tool.name, args, {
                     cwd: await cwdOf(api, context),
                     conversationId: String(api.conversationId),
                     config: contributions.services.config.get(),
                     dataDir: worker.dataDir,
                   })
+                  if (tool.replay !== "safe") onChange()
                   return textResult(result.text, {
                     ...(result.isError ? { isError: true } : {}),
                     ...(result.details !== undefined
@@ -69,8 +91,9 @@ export function createExternalPlugin(
         for (const command of commands)
           contributions.command(command.name, {
             readOnly: command.readOnly,
-            run(input, services) {
-              return worker.command(
+            async run(input, services) {
+              const worker = await running()
+              const result = await worker.command(
                 command.name,
                 {
                   agentId: input.agentId,
@@ -82,10 +105,12 @@ export function createExternalPlugin(
                   dataDir: worker.dataDir,
                 }
               )
+              if (!command.readOnly) onChange()
+              return result
             },
           })
       } catch (error) {
-        await worker.close().catch(() => undefined)
+        await first.close().catch(() => undefined)
         throw error
       }
     },

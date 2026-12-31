@@ -140,6 +140,7 @@ export class ExternalWorker {
   readonly #pending = new Map<string, Pending>()
   #tail = ""
   #exited = false
+  #retiring = false
   #failure: Error | undefined
 
   private constructor(id: string, child: ChildProcess, dataDir: string) {
@@ -243,6 +244,19 @@ export class ExternalWorker {
     )
   }
 
+  get failed() {
+    return this.#exited || this.#failure !== undefined
+  }
+
+  get busy() {
+    return this.#pending.size > 0
+  }
+
+  retire() {
+    if (this.busy) this.#retiring = true
+    else void this.close()
+  }
+
   async close() {
     if (!this.#exited) {
       try {
@@ -307,6 +321,7 @@ export class ExternalWorker {
     clearTimeout(pending.timer)
     if (error) pending.reject(error)
     else pending.resolve(value)
+    if (this.#retiring && !this.busy) void this.close()
   }
 
   #fail(error: Error) {

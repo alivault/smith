@@ -52,24 +52,28 @@ type HostOptions = {
   isClosed?: () => boolean
 }
 
-type CommandEntry = {
-  command: SmithPluginCommand
-  readOnly: boolean
+type Contributions = {
+  manifest: SmithPluginManifest
+  extensions: Extension[]
+  states: Array<Omit<StateProvider, "key">>
+  features: AgentFeature[]
+  commands: Map<string, SmithPluginCommand>
+  services: Map<string, unknown>
+  starts: SmithPluginStart[]
+  disposers: SmithPluginDisposer[]
+  disableRefusal?: () => string | undefined
+}
+
+type LoadedPlugin = Contributions & {
+  installed: Extension[]
+  disposeState: Array<() => void>
 }
 
 export class SmithPluginHost {
   readonly #registry: Registry
   readonly #options: HostOptions
-  readonly #extensions: Extension[] = []
-  readonly #commands = new Map<string, CommandEntry>()
-  readonly #stateDisposers: Array<() => void> = []
-  readonly #disposers: Array<SmithPluginDisposer> = []
-  readonly #starts: Array<{ pluginId: string; run: SmithPluginStart }> = []
+  readonly #loaded = new Map<string, LoadedPlugin>()
   readonly #startDisposers: Array<() => void> = []
-  readonly #features: string[] = []
-  readonly #extraFeatures: string[] = []
-  readonly #providedServices = new Map<string, unknown>()
-  readonly #disableRefusals = new Map<string, () => string | undefined>()
   #started = false
   #closed = false
 
@@ -79,39 +83,66 @@ export class SmithPluginHost {
   }
 
   features(): readonly string[] {
-    return [...new Set([...this.#features, ...this.#extraFeatures])]
+    const loaded = [...this.#loaded.values()]
+    return [
+      ...new Set([
+        ...this.#loaded.keys(),
+        ...loaded.flatMap(({ manifest }) => manifest.features ?? []),
+      ]),
+    ]
   }
 
   service<T>(name: string): T | undefined {
-    return this.#providedServices.get(name) as T | undefined
+    for (const { services } of this.#loaded.values())
+      if (services.has(name)) return services.get(name) as T
+    return undefined
   }
 
   disableRefusal(pluginId: string): string | undefined {
-    return this.#disableRefusals.get(pluginId)?.()
+    return this.#loaded.get(pluginId)?.disableRefusal?.()
   }
 
   hasCommand(pluginId: string, command: string) {
-    return this.#commands.has(this.#commandKey(pluginId, command))
+    return this.#loaded.get(pluginId)?.commands.has(command) === true
   }
 
   canRead(pluginId: string, command: string) {
-    return (
-      this.#commands.get(this.#commandKey(pluginId, command))?.readOnly === true
-    )
+    return this.#loaded.get(pluginId)?.commands.get(command)?.readOnly === true
   }
 
   async load(plugins: readonly SmithPlugin[]) {
-    for (const plugin of plugins) await this.#load(plugin)
+    for (const plugin of plugins) {
+      if (this.#loaded.has(plugin.manifest.id))
+        throw new Error(`Duplicate Smith plugin: ${plugin.manifest.id}`)
+      await this.#load(plugin)
+    }
+  }
+
+  async replace(plugin: SmithPlugin) {
+    const previous = this.#loaded.get(plugin.manifest.id)
+    await this.#load(plugin)
+    if (previous) await disposeAll(previous.disposers)
+  }
+
+  async unload(pluginId: string) {
+    const plugin = this.#loaded.get(pluginId)
+    if (!plugin) return
+    this.#uninstall(plugin)
+    await disposeAll(plugin.disposers)
   }
 
   async start() {
     if (this.#started) return
     this.#started = true
     try {
-      for (const { pluginId, run } of this.#starts.splice(0)) {
-        const stop = await run(this.#servicesFor(pluginId), BACKGROUND_CONTEXT)
-        if (typeof stop === "function") this.#startDisposers.push(stop)
-      }
+      for (const [pluginId, { starts }] of this.#loaded)
+        for (const run of starts) {
+          const stop = await run(
+            this.#servicesFor(pluginId),
+            BACKGROUND_CONTEXT
+          )
+          if (typeof stop === "function") this.#startDisposers.push(stop)
+        }
     } catch (error) {
       this.#stopStarted()
       throw error
@@ -119,120 +150,128 @@ export class SmithPluginHost {
   }
 
   async run(pluginId: string, command: string, input: SmithPluginCommandInput) {
-    const entry = this.#commands.get(this.#commandKey(pluginId, command))
+    const entry = this.#loaded.get(pluginId)?.commands.get(command)
     if (!entry)
       throw new Error(`Unknown plugin command: ${pluginId}/${command}`)
-    return entry.command.run(
-      input,
-      this.#servicesFor(pluginId),
-      BACKGROUND_CONTEXT
-    )
+    return entry.run(input, this.#servicesFor(pluginId), BACKGROUND_CONTEXT)
   }
 
   async close() {
     if (this.#closed) return
     this.#closed = true
     this.#stopStarted()
-    this.#starts.length = 0
-    for (const extension of this.#extensions)
+    const loaded = [...this.#loaded.values()]
+    for (const plugin of loaded) this.#uninstall(plugin)
+    for (const plugin of loaded) await disposeAll(plugin.disposers)
+  }
+
+  #uninstall(plugin: LoadedPlugin) {
+    for (const extension of plugin.installed)
       this.#registry.uninstall(extension)
-    this.#extensions.length = 0
-    for (const dispose of this.#stateDisposers.splice(0)) dispose()
-    for (const dispose of this.#disposers.splice(0)) {
-      try {
-        await dispose()
-      } catch (error) {
-        console.warn("[smith] plugin cleanup failed:", error)
-      }
-    }
-    this.#commands.clear()
-    this.#features.length = 0
-    this.#extraFeatures.length = 0
-    this.#providedServices.clear()
-    this.#disableRefusals.clear()
+    for (const dispose of plugin.disposeState) dispose()
+    this.#loaded.delete(plugin.manifest.id)
   }
 
   async #load(plugin: SmithPlugin) {
+    let loaded: LoadedPlugin | undefined
+    const contributions = await this.#collect(plugin, (extension) => {
+      if (!loaded)
+        throw new Error(
+          `Plugin ${plugin.manifest.id} cannot replace an extension before it loads`
+        )
+      this.#replaceExtension(loaded, extension)
+    })
+    try {
+      loaded = this.#install(contributions)
+    } catch (error) {
+      await disposeAll(contributions.disposers)
+      throw error
+    }
+  }
+
+  async #collect(
+    plugin: SmithPlugin,
+    replaceExtension: (extension: Extension) => void
+  ): Promise<Contributions> {
     const manifest = this.#manifest(plugin.manifest)
-    if (this.#features.includes(manifest.id))
-      throw new Error(`Duplicate Smith plugin: ${manifest.id}`)
-
-    const extensions: Extension[] = []
-    const states: Array<Omit<StateProvider, "key">> = []
-    const features: Array<AgentFeature> = []
-    const commands = new Map<string, SmithPluginCommand>()
-    const services = new Map<string, unknown>()
-    let disableRefusal: (() => string | undefined) | undefined
-    let replaceExtension: ((extension: Extension) => void) | undefined
-    const starts: SmithPluginStart[] = []
-    const disposers: SmithPluginDisposer[] = []
-
+    const found: Contributions = {
+      manifest,
+      extensions: [],
+      states: [],
+      features: [],
+      commands: new Map(),
+      services: new Map(),
+      starts: [],
+      disposers: [],
+    }
     await plugin.contribute({
       services: this.#servicesFor(manifest.id),
       extension: (extension) => {
-        extensions.push(extension)
+        found.extensions.push(extension)
       },
       state: (provider) => {
-        states.push(provider)
+        found.states.push(provider)
       },
       agentFeature: (feature) => {
-        features.push(feature)
+        found.features.push(feature)
       },
       command: (name, command) => {
         if (!PLUGIN_ID.test(name))
           throw new Error(
             `Plugin ${manifest.id} has an invalid command name: ${name}`
           )
-        if (commands.has(name))
+        if (found.commands.has(name))
           throw new Error(`Plugin ${manifest.id} adds ${name} twice`)
-        commands.set(name, command)
+        found.commands.set(name, command)
       },
       service: (name, value) => {
         if (!PLUGIN_ID.test(name))
           throw new Error(
             `Plugin ${manifest.id} has an invalid service name: ${name}`
           )
-        if (services.has(name) || this.#providedServices.has(name))
+        if (found.services.has(name) || this.service(name) !== undefined)
           throw new Error(
             `Plugin ${manifest.id} adds the service ${name} twice`
           )
-        services.set(name, value)
+        found.services.set(name, value)
       },
-      replaceExtension: (extension) => {
-        if (!replaceExtension)
-          throw new Error(
-            `Plugin ${manifest.id} cannot replace an extension before it loads`
-          )
-        replaceExtension(extension)
-      },
+      replaceExtension,
       disableRefusal: (check) => {
-        if (disableRefusal)
+        if (found.disableRefusal)
           throw new Error(`Plugin ${manifest.id} adds a disable refusal twice`)
-        disableRefusal = check
+        found.disableRefusal = check
       },
       start: (run) => {
-        starts.push(run)
+        found.starts.push(run)
       },
       dispose: (dispose) => {
-        disposers.push(dispose)
+        found.disposers.push(dispose)
       },
     })
+    return found
+  }
 
+  #install(contributions: Contributions): LoadedPlugin {
+    const { manifest, extensions, states, features } = contributions
+    const previous = this.#loaded.get(manifest.id)
+    const own = new Set(previous?.installed.map(({ name }) => name))
+    const existing = new Map(
+      this.#registry
+        .snapshot()
+        .tools()
+        .filter(({ extension }) => !own.has(extension.name))
+        .map(({ extension, tool }) => [tool.name, extension.name])
+    )
+    for (const extension of extensions)
+      for (const tool of extension.tools ?? [])
+        if (existing.has(tool.name))
+          throw new Error(
+            `Plugin ${manifest.id} tool ${tool.name} is already registered by ${existing.get(tool.name)}`
+          )
+    for (const dispose of previous?.disposeState ?? []) dispose()
     const installed: Extension[] = []
     const disposeState: Array<() => void> = []
     try {
-      const existing = new Map(
-        this.#registry
-          .snapshot()
-          .tools()
-          .map(({ extension, tool }) => [tool.name, extension.name])
-      )
-      for (const extension of extensions)
-        for (const tool of extension.tools ?? [])
-          if (existing.has(tool.name))
-            throw new Error(
-              `Plugin ${manifest.id} tool ${tool.name} is already registered by ${existing.get(tool.name)}`
-            )
       for (const provider of states)
         disposeState.push(registerState({ ...provider, key: manifest.id }))
       for (const feature of features)
@@ -250,43 +289,28 @@ export class SmithPluginHost {
     } catch (error) {
       for (const dispose of disposeState) dispose()
       for (const extension of installed) this.#registry.uninstall(extension)
-      for (const dispose of disposers)
-        await Promise.resolve(dispose()).catch((cleanup: unknown) =>
-          console.warn("[smith] plugin cleanup failed:", cleanup)
-        )
       throw error
     }
+    const kept = new Set(installed.map(({ name }) => name))
+    for (const extension of previous?.installed ?? [])
+      if (!kept.has(extension.name)) this.#registry.uninstall(extension)
+    const loaded = { ...contributions, installed, disposeState }
+    this.#loaded.set(manifest.id, loaded)
+    return loaded
+  }
 
-    this.#extensions.push(...installed)
-    replaceExtension = (extension) => {
-      if (this.#closed) return
-      const prepared = deferTools(extension)
-      const index = installed.findIndex(
-        (installedExtension) => installedExtension.name === prepared.name
+  #replaceExtension(plugin: LoadedPlugin, extension: Extension) {
+    if (this.#closed) return
+    const prepared = deferTools(extension)
+    const index = plugin.installed.findIndex(
+      ({ name }) => name === prepared.name
+    )
+    if (index < 0)
+      throw new Error(
+        `Plugin ${plugin.manifest.id} has no extension named ${prepared.name} to replace`
       )
-      if (index < 0)
-        throw new Error(
-          `Plugin ${manifest.id} has no extension named ${prepared.name} to replace`
-        )
-      this.#registry.install(prepared)
-      const previous = installed[index]!
-      installed[index] = prepared
-      const globalIndex = this.#extensions.indexOf(previous)
-      if (globalIndex >= 0) this.#extensions[globalIndex] = prepared
-    }
-    this.#stateDisposers.push(...disposeState)
-    this.#disposers.push(...disposers)
-    for (const [name, command] of commands)
-      this.#commands.set(this.#commandKey(manifest.id, name), {
-        command,
-        readOnly: command.readOnly === true,
-      })
-    this.#starts.push(...starts.map((run) => ({ pluginId: manifest.id, run })))
-    this.#features.push(manifest.id)
-    this.#extraFeatures.push(...(manifest.features ?? []))
-    for (const [name, value] of services)
-      this.#providedServices.set(name, value)
-    if (disableRefusal) this.#disableRefusals.set(manifest.id, disableRefusal)
+    this.#registry.install(prepared)
+    plugin.installed[index] = prepared
   }
 
   #stopStarted() {
@@ -301,9 +325,15 @@ export class SmithPluginHost {
     validatePluginManifest(manifest)
     return manifest
   }
+}
 
-  #commandKey(pluginId: string, command: string) {
-    return `${pluginId}:${command}`
+async function disposeAll(disposers: SmithPluginDisposer[]) {
+  for (const dispose of disposers.splice(0)) {
+    try {
+      await dispose()
+    } catch (error) {
+      console.warn("[smith] plugin cleanup failed:", error)
+    }
   }
 }
 

@@ -164,7 +164,9 @@ void test("external plugins are opt-in, and a broken one does not stop the serve
     assert.equal(syntax?.enabled, false)
     assert.equal(syntax?.error, undefined)
     assert.equal(off.restartRequired, false)
-    assert.equal((await enable("off", true)).restartRequired, true)
+    const on = await enable("off", true)
+    assert.equal(on.restartRequired, false)
+    assert.equal(on.plugins.find((entry) => entry.id === "off")?.active, true)
 
     const configured = await fetch(`${url}/api/plugins/external/config`, {
       method: "POST",

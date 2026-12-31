@@ -1,4 +1,5 @@
 import * as React from "react"
+import { handlePluginsChanged } from "@/features/smith/plugins/plugins-query"
 import { refreshAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import {
   COMPACT_WORKING_LABEL,
@@ -1140,6 +1141,22 @@ export function useAppShellAgentSync({
 
     if (payload.type === "sidebar_state") {
       handleSidebarStateEvent(machineId, payload)
+      return
+    }
+
+    if (payload.type === "plugins_changed") {
+      void handlePluginsChanged(queryClient, {
+        machineId,
+        viewerContextId,
+      }).catch(() => undefined)
+      return
+    }
+
+    if (payload.type === "plugin_data") {
+      emitSmithEvent("smith:plugin-data", {
+        machineId,
+        pluginId: payload.pluginId,
+      })
       return
     }
 

@@ -1350,6 +1350,10 @@ export type AgentExtensionsEvent = {
   kind?: string
 }
 
+export type PluginsChangedEvent = { type: "plugins_changed" }
+
+export type PluginDataEvent = { type: "plugin_data"; pluginId: string }
+
 export type PreviewAvailableEvent = {
   type: "preview_available"
   agentId: string
@@ -1408,6 +1412,8 @@ export type SmithServerEvent =
   | GitChangedEvent
   | AgentExtensionsEvent
   | SidebarStateEvent
+  | PluginsChangedEvent
+  | PluginDataEvent
   | PreviewAvailableEvent
   | OpenFileEvent
   | TabsRequestEvent

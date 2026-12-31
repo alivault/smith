@@ -20,6 +20,7 @@ export const DEFERRED_TOOLS: readonly string[] = [
   "browser",
   "codemode",
   "fetch_content",
+  "plugin",
   "schedule",
   "sidebar",
   "tabs",
@@ -34,6 +35,8 @@ const SUMMARIES: Record<string, string> = {
   browser: "your own browser: open, read, click, fill, screenshot",
   codemode: "run JavaScript that calls tools: many calls, loops",
   fetch_content: "fetch URLs, GitHub repositories, PDFs; read stored results",
+  plugin:
+    "make plugins for Smith: a tab with the user's own page, tools, small apps",
   schedule: "a timer that sends you a message later (in, at, every, cron)",
   sidebar:
     "the user's sidebar projects: list, add, remove, move, collapse, pin, show",

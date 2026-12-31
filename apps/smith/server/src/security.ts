@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http"
 
 import { ApiError } from "./http.ts"
+import { isPluginPagePath } from "./plugins/external/page.ts"
 
 export function isLoopback(host: string) {
   return ["127.0.0.1", "::1", "localhost"].includes(host)
@@ -8,6 +9,14 @@ export function isLoopback(host: string) {
 
 function isTailscaleHost(host: string) {
   return host.toLowerCase().endsWith(".ts.net")
+}
+
+function hostOf(origin: string) {
+  return URL.canParse(origin) ? new URL(origin).host : undefined
+}
+
+function isPluginPageRead({ method, url }: IncomingMessage) {
+  return method === "GET" && isPluginPagePath(url)
 }
 
 export class Security {
@@ -20,7 +29,8 @@ export class Security {
   check(request: IncomingMessage) {
     const authority = this.#checkHost(request)
     const origin = request.headers.origin
-    if (origin && new URL(origin).host !== authority)
+    if (origin === "null" && isPluginPageRead(request)) return
+    if (origin && hostOf(origin) !== authority)
       throw new ApiError(403, "Cross-origin requests are not allowed")
   }
 

@@ -41,6 +41,7 @@ import {
   type PaneDrop,
   type PlacedPane,
 } from "@/features/smith/pane-area"
+import { externalTabComponent } from "@/features/smith/plugins/external-tab"
 import {
   rightSidebarDocumentKinds,
   rightSidebarPluginTabs,
@@ -492,9 +493,9 @@ const TabBody = React.memo(function TabBody({
     ) : null
   }
   if (isPluginRightSidebarTab(item)) {
-    const View = rightSidebarPluginTabs().find(
-      (tab) => tab.id === item
-    )?.Component
+    const View =
+      externalTabComponent(item) ??
+      rightSidebarPluginTabs().find((tab) => tab.id === item)?.Component
     return View ? (
       <View
         {...viewProps}

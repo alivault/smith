@@ -11,54 +11,96 @@ import {
 import {
   EXTERNAL_PLUGIN_API_VERSION,
   type ExternalPluginManifest,
+  type ExternalPluginTab,
 } from "./contract.ts"
 import { createExternalPlugin } from "./plugin.ts"
 
+export type BrokenPlugin = { folder: string; error: string }
+
+export type ExternalPluginEntry = InstalledPlugin & {
+  source: "external"
+  directory: string
+  external: ExternalPluginManifest
+}
+
 export async function discoverExternalPlugins(
-  dataDir: string
-): Promise<InstalledPlugin[]> {
-  const root = join(dataDir, "plugins")
+  dataDir: string,
+  onChange: (id: string) => void = () => {}
+): Promise<{ plugins: ExternalPluginEntry[]; broken: BrokenPlugin[] }> {
+  const root = externalPluginsDir(dataDir)
+  const plugins: ExternalPluginEntry[] = []
+  const broken: BrokenPlugin[] = []
   let folders
   try {
     folders = await readdir(root, { withFileTypes: true })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT")
       console.warn("[smith] could not read the external plugins:", error)
-    return []
+    return { plugins, broken }
   }
-  const result: InstalledPlugin[] = []
   for (const folder of folders.sort((left, right) =>
     left.name.localeCompare(right.name)
   )) {
-    if (!folder.isDirectory()) continue
+    if (!folder.isDirectory() || folder.name.startsWith(".")) continue
     try {
       const directory = join(root, folder.name)
       const value = JSON.parse(
         await readFile(join(directory, "plugin.json"), "utf8")
       ) as unknown
-      const manifest = readManifest(value, folder.name)
-      const plugin = createExternalPlugin(manifest, directory, dataDir)
+      const external = readManifest(value, folder.name)
+      const plugin = createExternalPlugin(external, directory, dataDir, () =>
+        onChange(external.id)
+      )
       validatePluginManifest(plugin.manifest)
-      result.push({
+      plugins.push({
         manifest: plugin.manifest,
         source: "external",
         plugin,
+        directory,
+        external,
       })
     } catch (error) {
-      console.warn(
-        `[smith] ignored external plugin ${folder.name}:`,
-        error instanceof Error ? error.message : error
-      )
+      broken.push({
+        folder: folder.name,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
-  return result
+  return { plugins, broken }
+}
+
+export function externalPluginsDir(dataDir: string) {
+  return join(dataDir, "plugins")
+}
+
+function isInsidePath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    !isAbsolute(value) &&
+    !value.split(/[\\/]/).includes("..")
+  )
+}
+
+function readTab(value: unknown): ExternalPluginTab {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("plugin.json tab must be an object")
+  const { page, icon } = value as Record<string, unknown>
+  if (!isInsidePath(page) || !page.endsWith(".html"))
+    throw new Error("plugin.json tab needs a page, a relative .html path")
+  if (icon !== undefined && (!isInsidePath(icon) || !icon.endsWith(".svg")))
+    throw new Error("plugin.json tab icon must be a relative .svg path")
+  return {
+    page: page.replaceAll("\\", "/"),
+    ...(icon ? { icon } : {}),
+  }
 }
 
 function readManifest(value: unknown, folder: string): ExternalPluginManifest {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("plugin.json must be an object")
   const manifest = value as Record<string, unknown>
-  const { id, title, version, apiVersion, entry, configuration } = manifest
+  const { id, title, version, apiVersion, entry, configuration, tab } = manifest
   if (typeof id !== "string" || !PLUGIN_ID.test(id))
     throw new Error("plugin.json needs a valid id")
   if (id !== folder) throw new Error(`the folder name must equal the id ${id}`)
@@ -70,12 +112,9 @@ function readManifest(value: unknown, folder: string): ExternalPluginManifest {
     throw new Error(
       `it wants plugin API ${String(apiVersion)}, this Smith supports ${EXTERNAL_PLUGIN_API_VERSION}`
     )
-  if (
-    typeof entry !== "string" ||
-    !entry.trim() ||
-    isAbsolute(entry) ||
-    entry.split(/[\\/]/).includes("..")
-  )
+  if (entry === undefined && tab === undefined)
+    throw new Error("plugin.json needs an entry, a tab, or both")
+  if (entry !== undefined && !isInsidePath(entry))
     throw new Error("plugin.json needs a relative entry path")
   if (configuration !== undefined && !Array.isArray(configuration))
     throw new Error("plugin.json configuration must be a list")
@@ -87,7 +126,8 @@ function readManifest(value: unknown, folder: string): ExternalPluginManifest {
     title,
     version,
     apiVersion,
-    entry,
+    ...(entry ? { entry } : {}),
+    ...(tab !== undefined ? { tab: readTab(tab) } : {}),
     ...(configuration
       ? { configuration: configuration as SmithPluginConfigField[] }
       : {}),

@@ -8,75 +8,27 @@ import {
   type SettingsItemGroup,
   type SettingsPageProps,
 } from "@/features/smith/settings-pages"
-import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import type {
+  PluginConfigField,
+  PluginInfo,
+} from "@/features/smith/plugins/external-plugins"
+import {
+  changePlugin,
+  pluginsQueryOptions,
+  turnPlugin,
+} from "@/features/smith/plugins/plugins-query"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
-type PluginConfigField = {
-  key: string
-  title: string
-  description?: string
-  type: "boolean" | "number" | "string" | "text"
-  default: unknown
-  minimum?: number
-  maximum?: number
-  pattern?: string
-  patternMessage?: string
-}
-
-type PluginInfo = {
-  id: string
-  title: string
-  version: string
-  source?: string
-  enabled: boolean
-  active: boolean
-  error?: string
-  configuration?: Array<PluginConfigField>
-  config?: Record<string, unknown>
-}
-
-type PluginsResponse = {
-  ok: true
-  plugins: Array<PluginInfo>
-  restartRequired: boolean
-}
-
-function pluginsQueryKey(machineId: string) {
-  return ["smith", "plugins", machineId] as const
-}
-
 function usePlugins(viewerContextId: string) {
-  const machineId = useMachineId()
+  const target = { machineId: useMachineId(), viewerContextId }
   const queryClient = useQueryClient()
-  const query = useQuery({
-    queryKey: pluginsQueryKey(machineId),
-    queryFn: () =>
-      fetchJson<PluginsResponse>(
-        buildRequestUrl("/api/plugins", {
-          machineId,
-          contextId: viewerContextId,
-        })
-      ),
-  })
-  const post = async (path: string, body: Record<string, unknown>) => {
-    const data = await fetchJson<PluginsResponse>(
-      buildRequestUrl(path, { machineId, contextId: viewerContextId }),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }
-    )
-    queryClient.setQueryData(pluginsQueryKey(machineId), data)
-    return data
-  }
   return {
-    query,
+    query: useQuery(pluginsQueryOptions(target)),
     save: (id: string, values: Record<string, unknown>) =>
-      post(`/api/plugins/${id}/config`, { values }),
+      changePlugin(queryClient, target, `${id}/config`, { values }),
     enable: (plugin: PluginInfo) =>
-      post(`/api/plugins/${plugin.id}/enabled`, { enabled: !plugin.enabled }),
+      turnPlugin(queryClient, target, plugin, !plugin.enabled),
   }
 }
 
@@ -91,6 +43,12 @@ function displayValue(value: unknown) {
   return ""
 }
 
+function stateText({ active, enabled, source, version }: PluginInfo) {
+  if (enabled !== active && source !== "external")
+    return enabled ? "Turns on after a restart" : "Turns off after a restart"
+  return `Version ${version}`
+}
+
 function PluginsSettingsPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const { query, enable } = usePlugins(viewerContextId)
@@ -101,32 +59,31 @@ function PluginsSettingsPage({ viewerContextId }: SettingsPageProps) {
     },
   })
   const plugins = query.data?.plugins ?? []
+  const itemOf = (plugin: PluginInfo) => ({
+    id: plugin.id,
+    title: plugin.title,
+    description: plugin.error ?? stateText(plugin),
+    keywords: ["plugin", "extension", plugin.id],
+    checked: plugin.enabled,
+    busy: mutation.isPending && mutation.variables?.id === plugin.id,
+    onSelect: () => mutation.mutate(plugin),
+  })
+  const own = plugins.filter((plugin) => plugin.source === "external")
+  const broken = (query.data?.broken ?? []).map(({ folder, error }) => ({
+    id: `broken:${folder}`,
+    title: folder,
+    description: error,
+    keywords: ["plugin", folder],
+    disabled: true,
+    onSelect: () => {},
+  }))
   const groups: Array<SettingsItemGroup> = [
+    { heading: "Your plugins", items: [...own.map(itemOf), ...broken] },
     {
       heading: "Smith plugins",
-      items: plugins.map((plugin) => ({
-        id: plugin.id,
-        title: plugin.title,
-        description: [
-          plugin.source === "external" ? "External" : undefined,
-          `Version ${plugin.version}`,
-          plugin.error
-            ? `Could not start: ${plugin.error}`
-            : plugin.enabled === plugin.active
-              ? undefined
-              : plugin.enabled
-                ? "Enabled after restart"
-                : "Disabled after restart",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        keywords: ["plugin", "extension", plugin.id],
-        checked: plugin.enabled,
-        busy: mutation.isPending && mutation.variables?.id === plugin.id,
-        onSelect: () => mutation.mutate(plugin),
-      })),
+      items: plugins.filter((plugin) => !own.includes(plugin)).map(itemOf),
     },
-  ]
+  ].filter(({ items }) => items.length > 0)
   const configurable = plugins.filter(
     (plugin) => (plugin.configuration?.length ?? 0) > 0
   )
@@ -156,7 +113,7 @@ function PluginsSettingsPage({ viewerContextId }: SettingsPageProps) {
       note={
         query.data?.restartRequired
           ? "Restart Smith on this machine to apply the change."
-          : "Enable and disable changes apply when Smith on this machine starts again. Configuration applies at once."
+          : "Ask an agent for a plugin of your own. Turning a Smith plugin on or off needs a restart of Smith."
       }
     />
   )

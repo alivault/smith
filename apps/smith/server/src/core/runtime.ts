@@ -36,7 +36,8 @@ import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
 import { SmithPluginHost } from "../plugins/host.ts"
-import { installedPlugins, pluginEnabled } from "../plugins/index.ts"
+import { builtinPlugins, pluginEnabled } from "../plugins/index.ts"
+import { LivePlugins } from "../plugins/external/live.ts"
 import type { InstalledPlugin } from "../plugins/installed.ts"
 import {
   keepingOriginals,
@@ -60,8 +61,8 @@ export type Runtime = {
   readonly sidebar: SidebarState
   readonly agentDir: string
   readonly plugins: SmithPluginHost
-  readonly pluginCatalog: readonly InstalledPlugin[]
-  readonly pluginErrors: ReadonlyMap<string, string>
+  readonly builtinPlugins: readonly InstalledPlugin[]
+  readonly livePlugins: LivePlugins
   readonly originals?: OriginalImages
   readonly thumbnails?: Thumbnails
   piSettings(): SettingsManager
@@ -217,7 +218,6 @@ export async function openRuntime(
     harnessOptions,
     BACKGROUND_CONTEXT
   )
-  const pluginCatalog = await installedPlugins(paths.dataDir)
   const plugins = new SmithPluginHost({
     harness,
     registry,
@@ -227,23 +227,22 @@ export async function openRuntime(
     agentDir,
     host,
   })
-  const pluginErrors = new Map<string, string>()
+  const livePlugins = new LivePlugins({
+    dataDir: paths.dataDir,
+    host: plugins,
+    builtinIds: builtinPlugins.map(({ manifest }) => manifest.id),
+    isEnabled: (id) => settings.data.enabledExternalPlugins.includes(id),
+  })
   try {
-    for (const entry of pluginCatalog) {
-      if (!pluginEnabled(entry, settings.data)) continue
-      try {
-        await plugins.load([entry.plugin])
-      } catch (error) {
-        if (entry.source === "builtin") throw error
-        const message = error instanceof Error ? error.message : String(error)
-        pluginErrors.set(entry.manifest.id, message)
-        console.warn(
-          `[smith] could not load the external plugin ${entry.manifest.id}: ${message}`
-        )
-      }
-    }
+    await plugins.load(
+      builtinPlugins
+        .filter((entry) => pluginEnabled(entry, settings.data))
+        .map((entry) => entry.plugin)
+    )
+    await livePlugins.open()
     await plugins.start()
   } catch (error) {
+    livePlugins.close()
     await plugins.close().catch(() => {})
     await harness.close(BACKGROUND_CONTEXT).catch(() => {})
     throw error
@@ -258,8 +257,8 @@ export async function openRuntime(
     sidebar,
     agentDir,
     plugins,
-    pluginCatalog,
-    pluginErrors,
+    builtinPlugins,
+    livePlugins,
     originals,
     ...(images
       ? {
@@ -273,6 +272,8 @@ export async function openRuntime(
     openPreviewHarness: () =>
       Harness.open(new MemoryStorage(), harnessOptions, BACKGROUND_CONTEXT),
     async close() {
+      livePlugins.close()
+      await livePlugins.settled()
       await plugins.close()
       await harness.close(BACKGROUND_CONTEXT)
     },

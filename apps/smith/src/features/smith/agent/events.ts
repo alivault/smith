@@ -57,6 +57,7 @@ export type SmithEventMap = {
   "smith:open-github-item": { machineId: string }
   "smith:open-job-terminal": { jobId: string }
   "smith:reveal-job": { jobId: string }
+  "smith:plugin-data": { machineId: string; pluginId: string }
   "smith:git-changed": {
     machineId: string
     cwd: string

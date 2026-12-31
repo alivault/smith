@@ -17,6 +17,9 @@ import {
   GIT_HISTORY_TAB,
 } from "@/features/smith/plugins/git-tabs"
 import type { GhRepo } from "@/lib/smith/api"
+import { externalPluginIdOf } from "@/features/smith/plugins/external-plugins"
+import { externalPluginTabs } from "@/features/smith/plugins/external-tab"
+import { readTabPlugins } from "@/features/smith/plugins/plugins-query"
 import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import {
   addableSidebarTabs,
@@ -1294,8 +1297,14 @@ function useAppShellAgentWorkspaceView({
   }
 
   const hasFeature = useMachineFeatureCheck()
+  const readExternalTabs = () =>
+    externalPluginTabs(
+      readTabPlugins(queryClient, { machineId, viewerContextId })
+    )
   const isSidebarTabAvailable = (tab: RightSidebarTabValue) => {
     if (!isPluginRightSidebarTab(tab)) return true
+    if (externalPluginIdOf(tab))
+      return readExternalTabs().some(({ id }) => id === tab)
     const plugin = rightSidebarPluginTabs().find(({ id }) => id === tab)
     return (
       plugin !== undefined && hasFeature(plugin.feature, plugin.featureMarker)
@@ -3620,6 +3629,7 @@ function useAppShellAgentWorkspaceView({
       availableSidebarTabs({
         agentId: draft ? undefined : shownAgentId,
         cwd,
+        externalTabs: readExternalTabs(),
         hasFeature,
         hasGitHubRepo: repo?.available !== false,
       }),

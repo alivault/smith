@@ -221,6 +221,10 @@ const MIME_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
 }
 
+export function contentTypeOf(file: string) {
+  return MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"
+}
+
 export async function serveStatic(
   webDir: string,
   raw: IncomingMessage,
@@ -247,8 +251,7 @@ export async function serveStatic(
   }
   const immutable = file.includes(`${sep}assets${sep}`)
   response.writeHead(200, {
-    "content-type":
-      MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+    "content-type": contentTypeOf(file),
     "content-length": info.size,
     "cache-control": immutable
       ? "public, max-age=31536000, immutable"
