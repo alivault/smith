@@ -1,4 +1,5 @@
 :root {
+  --dusk: #080d33;
   --card: #ffffff;
   --bubble: #0874f5;
   --amber: #a15c00;
@@ -37,7 +38,7 @@ html {
 .hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(#0a3fae, #0a66e8 50%, var(--bg) 92%);
+  background: linear-gradient(#0a3fae, #0a66e8 50%, var(--dusk) 92%);
   color: #ffffff;
 }
 
@@ -169,7 +170,7 @@ h1 {
   border-radius: 14px;
   background: url("/videos/smith-tour-light.webp") center / cover;
   box-shadow:
-    0 0 0 1px light-dark(rgb(10 10 10 / 0.12), rgb(255 255 255 / 0.18)),
+    0 0 0 1px rgb(255 255 255 / 0.18),
     0 40px 80px -30px rgb(0 0 0 / 0.6);
   cursor: pointer;
 }
@@ -181,6 +182,8 @@ h1 {
 }
 
 .chapters {
+  --fg: #ffffff;
+  --muted: rgb(255 255 255 / 0.66);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -344,9 +347,9 @@ h2 {
   --passed: #4ade80;
   position: relative;
   overflow: clip;
-  margin-top: 40px;
+  margin-top: -1px;
   padding: 0;
-  background: linear-gradient(#141a4a, #3a1c3f 22%, #10142e 40%, #06131f);
+  background: linear-gradient(var(--dusk), #3a1c3f 22%, #10142e 40%, #06131f);
   color: #ffffff;
   color-scheme: dark;
 }
@@ -361,8 +364,18 @@ h2 {
   opacity: 0.86;
 }
 
+.evening::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 50vh;
+  background: linear-gradient(var(--dusk), transparent);
+  content: "";
+}
+
 .hours {
   position: relative;
+  z-index: 2;
   max-width: 1180px;
   margin: -100vh auto 0;
   margin-top: -100lvh;

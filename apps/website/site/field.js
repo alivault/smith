@@ -19,7 +19,7 @@ uniform float time;
 uniform float middle;
 uniform float spread;
 uniform float light;
-uniform vec3 page;
+uniform vec3 end;
 uniform vec3 trail[${TRAIL_LENGTH}];
 uniform vec3 rings[${RING_COUNT}];
 
@@ -119,7 +119,7 @@ void main() {
   ink = mix(ink, vec3(1.0), smoothstep(0.82, 0.99, grain) * 0.6 + pulse * 0.3 * branch);
 
   vec3 color = mix(ground, ink, bar * (0.2 + 0.62 * level)) + ink * branch * 0.07;
-  color = mix(color, page, smoothstep(0.56, 0.94, uv.y));
+  color = mix(color, end, smoothstep(0.56, 0.94, uv.y));
   float dither = (hash(pixel + time) - 0.5) / 200.0;
   gl_FragColor = vec4(color + dither, 1.0);
 }`
@@ -130,7 +130,7 @@ const UNIFORMS = [
   "middle",
   "spread",
   "light",
-  "page",
+  "end",
   "trail",
   "rings",
 ]
@@ -150,7 +150,7 @@ function createProgram(gl) {
   return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : null
 }
 
-export function startField({ canvas, hero, text }) {
+export function startField({ canvas, hero, text, end }) {
   const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
@@ -206,8 +206,7 @@ export function startField({ canvas, hero, text }) {
     gl.uniform1f(uniform.middle, words.top - area.top + words.height / 2)
     gl.uniform1f(uniform.spread, words.height / 2 + 44)
     gl.uniform1f(uniform.light, light.matches ? 1 : 0)
-    const page = light.matches ? 1 : 10 / 255
-    gl.uniform3f(uniform.page, page, page, page)
+    gl.uniform3fv(uniform.end, end)
     draw()
   }
 

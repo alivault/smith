@@ -123,6 +123,8 @@ function compile(gl, type, source) {
   return shader
 }
 
+export const DUSK = LOOKS.dusk.high
+
 const STOPS = [
   { at: 0, look: LOOKS.dusk },
   { at: 0.45, look: LOOKS.galaxy },

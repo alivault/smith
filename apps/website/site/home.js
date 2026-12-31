@@ -1,5 +1,5 @@
 import { startField } from "./field.js"
-import { startSky } from "./sky.js"
+import { DUSK, startSky } from "./sky.js"
 
 const FIRST_STEP_MS = 500
 const STEP_MS = 1300
@@ -12,6 +12,7 @@ startField({
   canvas: document.querySelector(".field"),
   hero: document.querySelector(".hero"),
   text: intro,
+  end: DUSK,
 })
 
 const bar = document.querySelector(".bar")
