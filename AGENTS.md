@@ -95,6 +95,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 
 - While the user is at the computer (10 minutes from the last input), the hub sends no push and the page tells the user itself. Both use the same `tag`, so they never show twice.
 - A question that was there when the page opened is not news.
+- A subagent never notifies: no toast, no desktop notice, no push, no sound, also not for a question or an error. Its parent gets the report and asks the user itself. The inbox still lists its open question.
 
 ## Traps of the browsers
 

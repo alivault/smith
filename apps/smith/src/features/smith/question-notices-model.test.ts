@@ -54,6 +54,15 @@ describe("nextAskingAgents", () => {
     expect(third!.started).toEqual([])
   })
 
+  test("leaves the questions of subagents to their parent", () => {
+    const subagent = { ...agent("b", true), parent: "a" }
+    const [, second] = run(
+      [source("local", [agent("a")])],
+      [source("local", [agent("a"), subagent])]
+    )
+    expect(second!.started).toEqual([])
+  })
+
   test("says nothing of the questions that are there at the start", () => {
     const [empty, loaded, other] = run(
       [source("local", [])],

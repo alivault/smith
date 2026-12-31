@@ -27,13 +27,7 @@ import {
 import { useMachineId } from "@/lib/smith/machine-context"
 
 function playSoundOf(event: AgentDoneEvent) {
-  void playSound(
-    event.outcome === "error"
-      ? "error"
-      : event.parent
-        ? "subagent-done"
-        : "done"
-  )
+  void playSound(event.outcome === "error" ? "error" : "done")
 }
 
 function showDoneNotice(
@@ -330,7 +324,7 @@ function AppShellWindowEffects({
       consumedIds.push(event.id)
       if (processedAgentDoneEventIdsRef.current.has(event.id)) continue
       processedAgentDoneEventIdsRef.current.add(event.id)
-      if (event.waiting) continue
+      if (event.waiting || event.parent) continue
 
       const key = agentNotificationKey({
         agentId: event.agentId,

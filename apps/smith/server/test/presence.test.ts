@@ -231,7 +231,10 @@ void test("agent events of the hub and of remote machines follow the same rule",
       },
     },
     settings: () => t.settings,
-    agentTitle: (id) => (id === "s1" ? "Fix the build" : undefined),
+    agent: (id) =>
+      id === "s1"
+        ? { title: "Fix the build" }
+        : { title: "Run the tests", parent: "s1" },
     localMachineId: "local",
   })
   const flush = async () => {
@@ -250,6 +253,19 @@ void test("agent events of the hub and of remote machines follow the same rule",
     assert.deepEqual(await flush(), EVERYTHING)
     notices.fromRemote(remote(ask))
     assert.deepEqual(await flush(), { ...EVERYTHING, ntfy: 0 })
+
+    notices.fromEvent({ ...done, agentId: "s2", parent: "s1" })
+    notices.fromEvent({ ...ask, agentId: "s2" })
+    notices.fromRemote(remote({ ...done, agentId: "s2", parent: "s1" }))
+    notices.fromRemote({
+      ...remote({ ...ask, agentId: "s2" }),
+      machine: {
+        id: "m_box1",
+        label: "box",
+        summary: { agents: [{ id: "s2", parent: "s1" }] },
+      } as unknown as RemoteEvent["machine"],
+    })
+    assert.deepEqual(await flush(), NOTHING)
 
     t.presence.report("desk", true)
     notices.fromEvent(done)

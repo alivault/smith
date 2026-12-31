@@ -61,12 +61,10 @@ async function play(...sounds: Array<SmithSound>) {
 
 test("each sound plays its own file", async () => {
   await play("done")
-  await play("subagent-done")
   await play("needs-input")
   await play("error")
   expect(played).toEqual([
     "/sounds/done.mp3",
-    "/sounds/subagent-done.mp3",
     "/sounds/needs-input.mp3",
     "/sounds/error.mp3",
   ])

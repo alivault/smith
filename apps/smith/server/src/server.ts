@@ -227,10 +227,7 @@ export async function startServer(options: {
   const eventNotices = eventNotifications({
     notifier,
     settings: () => runtime.settings.data,
-    agentTitle: (id) =>
-      agents.has(id)
-        ? agents.list({}).find((item) => item.id === id)?.title
-        : undefined,
+    agent: (id) => (agents.has(id) ? agents.summary(id, new Set()) : undefined),
     localMachineId: LOCAL_MACHINE_ID,
   })
   const agentLink = eventNotices.agentLink

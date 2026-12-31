@@ -10,7 +10,7 @@ export type EventNotifierDeps = {
     notifyNeedsInput: boolean
     publicUrl: string
   }
-  agentTitle: (agentId: string) => string | undefined
+  agent: (agentId: string) => { title: string; parent?: string } | undefined
   localMachineId: string
 }
 
@@ -39,9 +39,11 @@ export function eventNotifications(deps: EventNotifierDeps) {
   const fromRemote = ({ machine, payload }: RemoteEvent) => {
     const settings = deps.settings()
     const id = typeof payload.agentId === "string" ? payload.agentId : ""
+    const agent = machine.summary?.agents.find((entry) => entry.id === id)
+    if (payload.parent || agent?.parent) return
     const title =
       (typeof payload.title === "string" ? payload.title : undefined) ??
-      machine.summary?.agents.find((agent) => agent.id === id)?.title ??
+      agent?.title ??
       "Agent"
     if (payload.type === "agent_done" && payload.reason === "agent") {
       if (!settings.notifyTurnDone || payload.waiting) return
@@ -82,8 +84,9 @@ export function eventNotifications(deps: EventNotifierDeps) {
 
   const fromEvent = (payload: Payload) => {
     const settings = deps.settings()
+    const id = typeof payload.agentId === "string" ? payload.agentId : ""
     if (payload.type === "agent_done" && payload.reason === "agent") {
-      if (!settings.notifyTurnDone || payload.waiting) return
+      if (!settings.notifyTurnDone || payload.waiting || payload.parent) return
       void deps.notifier.send({
         title:
           payload.outcome === "error"
@@ -99,9 +102,9 @@ export function eventNotifications(deps: EventNotifierDeps) {
           : {}),
       })
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const id = typeof payload.agentId === "string" ? payload.agentId : ""
-      const title = (id && deps.agentTitle(id)) || "Agent"
+      const agent = deps.agent(id)
+      if (!settings.notifyNeedsInput || agent?.parent) return
+      const title = agent?.title || "Agent"
       const job = jobNotice(payload)
       void deps.notifier.send({
         title: job ? `Smith: ${job.title}` : "Smith: the agent asks a question",

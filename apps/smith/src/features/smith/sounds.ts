@@ -1,4 +1,4 @@
-const SOUNDS = ["error", "needs-input", "done", "subagent-done"] as const
+const SOUNDS = ["error", "needs-input", "done"] as const
 export type SmithSound = (typeof SOUNDS)[number]
 
 const soundUrl = (sound: SmithSound) => `/sounds/${sound}.mp3`

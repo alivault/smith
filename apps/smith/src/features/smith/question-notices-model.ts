@@ -44,6 +44,7 @@ export function nextAskingAgents(
     machineIds.add(machineId)
     const shownKey = shownAgentKey(source)
     for (const [agentKey, entry] of entriesByKey) {
+      if (entry.parent) continue
       const id = inboxItemId(machineId, agentKey)
       const shown = agentKey === shownKey
       if (!isAsking(entry)) {
