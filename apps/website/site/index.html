@@ -438,91 +438,26 @@
       </section>
 
       <section class="start" id="start">
-        <h2>Start with one command</h2>
-        <div class="cards">
-          <article class="card">
-            <h3>Install it</h3>
-            <p>
-              You need Node.js 26 or later and Git. Then run <code>smith</code>.
-            </p>
-            <button
-              class="command"
-              type="button"
-              data-copy="npm install -g @alivault/smith"
-              aria-label="Copy npm install -g @alivault/smith"
-            >
-              <code>npm install -g @alivault/smith</code
-              ><svg class="icon copy" aria-hidden="true">
-                <use href="#copy" /></svg
-              ><svg class="icon check" aria-hidden="true">
-                <use href="#check" />
-              </svg>
-            </button>
-          </article>
-
-          <article class="card">
-            <h3>Try it first</h3>
-            <p>Runs Smith without a global install.</p>
-            <button
-              class="command"
-              type="button"
-              data-copy="npx @alivault/smith"
-              aria-label="Copy npx @alivault/smith"
-            >
-              <code>npx @alivault/smith</code
-              ><svg class="icon copy" aria-hidden="true">
-                <use href="#copy" /></svg
-              ><svg class="icon check" aria-hidden="true">
-                <use href="#check" />
-              </svg>
-            </button>
-          </article>
-
-          <article class="card">
-            <h3>Use it in a script</h3>
-            <p>
-              The exit code tells if the agent is done, failed, or needs you.
-            </p>
-            <button
-              class="command"
-              type="button"
-              data-copy='smith agent start . "Fix the flaky test" --wait'
-              aria-label='Copy smith agent start . "Fix the flaky test" --wait'
-            >
-              <code
-                >smith agent start . &quot;Fix the flaky test&quot; --wait</code
-              ><svg class="icon copy" aria-hidden="true">
-                <use href="#copy" /></svg
-              ><svg class="icon check" aria-hidden="true">
-                <use href="#check" />
-              </svg>
-            </button>
-          </article>
-
-          <article class="card">
-            <h3>Use it from another agent</h3>
-            <p>
-              Claude Code, Codex and other MCP clients can start Smith agents.
-            </p>
-            <button
-              class="command"
-              type="button"
-              data-copy="smith mcp"
-              aria-label="Copy smith mcp"
-            >
-              <code>smith mcp</code
-              ><svg class="icon copy" aria-hidden="true">
-                <use href="#copy" /></svg
-              ><svg class="icon check" aria-hidden="true">
-                <use href="#check" />
-              </svg>
-            </button>
-          </article>
-        </div>
+        <h2>What will you make tonight?</h2>
+        <button
+          class="command"
+          type="button"
+          data-copy="npm install -g @alivault/smith"
+          aria-label="Copy npm install -g @alivault/smith"
+        >
+          <code>npm install -g @alivault/smith</code
+          ><svg class="icon copy" aria-hidden="true">
+            <use href="#copy" /></svg
+          ><svg class="icon check" aria-hidden="true">
+            <use href="#check" />
+          </svg>
+        </button>
+        <p>
+          Then run <code>smith</code>. You need Node.js 26 or later and Git.
+        </p>
         <p class="note">
-          Smith has no login, and its agents can run commands as your user. Keep
-          it on a private network and never expose it to the public internet.
-          All commands are in the
+          Smith has no login, and its agents run commands as your user. Keep it
+          on a private network. More in the
           <a href="https://github.com/alivault/smith#readme">README</a>.
         </p>
       </section>

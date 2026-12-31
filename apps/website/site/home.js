@@ -16,9 +16,15 @@ startField({
 })
 
 const bar = document.querySelector(".bar")
-new IntersectionObserver(([entry]) => {
-  bar.classList.toggle("shown", !entry.isIntersecting)
-}).observe(intro)
+const installs = new Set([intro])
+const installWatch = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries)
+    if (isIntersecting) installs.add(target)
+    else installs.delete(target)
+  bar.classList.toggle("shown", installs.size === 0)
+})
+installWatch.observe(intro)
+installWatch.observe(document.querySelector(".start .command"))
 
 for (const button of document.querySelectorAll("[data-copy]")) {
   let timer = 0
