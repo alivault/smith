@@ -111,6 +111,13 @@ export const THEME_DEFINITIONS = [
     },
   },
   {
+    id: "ocean",
+    label: "Ocean",
+    description: "Deep sea blue.",
+    keywords: ["blue", "sea", "navy"],
+    classes: { light: "theme-ocean-light", dark: "theme-ocean-dark" },
+  },
+  {
     id: "kanagawa",
     label: "Kanagawa",
     description: "Japanese ink and waves.",

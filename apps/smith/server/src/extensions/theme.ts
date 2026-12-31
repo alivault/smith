@@ -22,7 +22,7 @@ export const THEME_TOOL_DESCRIPTION = [
   "read (id: all colors of a theme, also of one of Smith's, as a start for a new one);",
   "save (id, theme: a new theme, or all of a changed one; an open Smith shows the change at once);",
   "remove (id: deletes the file).",
-  'theme: { "name": "Ocean", "description": "Deep blue and sand.", "dark": { "background": "#0b1a24", "foreground": "#d5e3ea", "accent": "#4fb3d9" } }, with light, dark or both. Colors are hex.',
+  'theme: { "name": "Lagoon", "description": "Deep teal and coral.", "dark": { "background": "#0b2225", "foreground": "#d8e6e4", "accent": "#f08a70" } }, with light, dark or both. Colors are hex.',
   "background, foreground and accent are enough: Smith works out the rest in a readable lightness. Give another color only when it matters for the look:",
   `${Object.entries(THEME_COLOR_NAMES)
     .filter(([name]) => name !== "background" && name !== "foreground")

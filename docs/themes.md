@@ -1,7 +1,7 @@
 # Your own themes
 
 A theme is a JSON file with colors. Put it in the `themes` folder of the data
-directory of your hub (`~/.smith/themes/ocean.json`), and it shows in
+directory of your hub (`~/.smith/themes/lagoon.json`), and it shows in
 **Settings → Theme** in all your browsers. Smith follows the folder: an open
 page shows each change at once. Delete the file to remove the theme.
 
@@ -10,17 +10,17 @@ from this screenshot", or "Everforest, but with a pink accent".
 
 ```json
 {
-  "name": "Ocean",
-  "description": "Deep blue and sand.",
+  "name": "Lagoon",
+  "description": "Deep teal and coral.",
   "light": {
-    "background": "#f4f8fa",
-    "foreground": "#1d3440",
-    "accent": "#0f7fae"
+    "background": "#f3f9f8",
+    "foreground": "#1c3a3a",
+    "accent": "#b8452c"
   },
   "dark": {
-    "background": "#0b1a24",
-    "foreground": "#d5e3ea",
-    "accent": "#4fb3d9"
+    "background": "#0b2225",
+    "foreground": "#d8e6e4",
+    "accent": "#f08a70"
   }
 }
 ```
