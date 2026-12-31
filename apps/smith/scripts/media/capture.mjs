@@ -42,7 +42,8 @@ const SLOW = 5
 const SCHEMES = ["dark", "light"]
 const LAST_CHAPTER = "Done"
 const APP_PICTURE = "smith-app.webp"
-const APP_FILTER = "crop=4176:2556:144:144,scale=2000:-2"
+const COVER_CURSOR = "drawbox=x=4050:y=0:w=126:h=30:color=0x0a0a0a:t=fill"
+const APP_FILTER = `crop=4176:2556:144:144,${COVER_CURSOR},scale=2000:-2`
 const NAMES = {
   dark: { workspace: "smith-workspace", phone: "smith-mobile" },
   light: { workspace: "smith-workspace-alt", phone: "smith-mobile-alt" },
