@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
+const SITE_ORIGIN = "http://smith.invalid"
+const CARD_STYLE = `
+  .nav nav, .actions, .bar { display: none; }
+  .nav { max-width: none; padding-inline: 56px; }
+  .intro { max-width: 1000px; margin-top: 22px; padding-block: 18px 34px; }
+  h1 { font-size: 76px; }
+  .intro p { font-size: 23px; margin-top: 22px; }
+  .workspace { max-width: 1140px; margin-top: 66px; }
+`
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const siteDir = resolve(appDir, "../website/site")
@@ -21,99 +30,31 @@ function findChromium() {
   return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 }
 
-const dataUrl = (file, type) =>
-  `data:${type};base64,${readFileSync(join(siteDir, file)).toString("base64")}`
-
-const html = `<!doctype html>
-<html>
-<head>
-<style>
-  * { box-sizing: border-box; margin: 0; }
-  html, body { width: 1200px; height: 630px; overflow: hidden; }
-  body {
-    position: relative;
-    background:
-      radial-gradient(900px 500px at 85% 110%, rgba(10, 132, 255, 0.22), transparent 70%),
-      radial-gradient(700px 400px at 0% 0%, rgba(255, 255, 255, 0.06), transparent 70%),
-      #0a0a0a;
-    color: #f5f5f5;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .text {
-    position: absolute;
-    left: 72px;
-    top: 72px;
-    width: 470px;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 30px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .brand svg {
-    width: 44px;
-    height: 44px;
-  }
-  .brand svg path { fill: #f5f5f5; }
-  h1 {
-    margin-top: 56px;
-    font-size: 52px;
-    line-height: 1.08;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-  }
-  p {
-    margin-top: 24px;
-    font-size: 22px;
-    line-height: 1.45;
-    color: #a3a3a3;
-  }
-  .url {
-    position: absolute;
-    left: 72px;
-    bottom: 60px;
-    font-size: 20px;
-    color: #a3a3a3;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  }
-  .shot {
-    position: absolute;
-    left: 600px;
-    top: 84px;
-    width: 1000px;
-    border-radius: 14px;
-    border: 1px solid #2e2e2e;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
-    overflow: hidden;
-  }
-  .shot img { display: block; width: 100%; }
-</style>
-</head>
-<body>
-  <div class="text">
-    <div class="brand">${readFileSync(join(siteDir, "favicon.svg"), "utf8")}Smith</div>
-    <h1>A web workspace for your coding agents.</h1>
-    <p>Durable agents, subagents in Git worktrees, and terminals, on your own machine.</p>
-  </div>
-  <div class="url">smith.aliabbas.net</div>
-  <div class="shot"><img src="${dataUrl("screenshots/smith-workspace.png", "image/png")}" alt=""></div>
-</body>
-</html>`
-
 const browser = await chromium.launch({ executablePath: findChromium() })
 try {
   const page = await browser.newPage({
     viewport: { width: 1200, height: 630 },
     deviceScaleFactor: 2,
+    colorScheme: "dark",
+    reducedMotion: "reduce",
   })
-  await page.setContent(html, { waitUntil: "load" })
-  const target = join(siteDir, "og.png")
-  await page.screenshot({ path: target })
-  console.log(`Wrote ${target}`)
+  await page.route(`${SITE_ORIGIN}/**`, (route) => {
+    const { pathname } = new URL(route.request().url())
+    const file = pathname === "/" ? "index.html" : pathname.slice(1)
+    return route.fulfill({ path: join(siteDir, file) })
+  })
+  await page.goto(SITE_ORIGIN)
+  await page.addStyleTag({ content: CARD_STYLE })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await document.querySelector(".workspace img").decode()
+    await new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done))
+    )
+  })
+  const file = join(siteDir, "og.png")
+  await page.screenshot({ path: file })
+  console.log(`Wrote ${file}`)
 } finally {
   await browser.close()
 }

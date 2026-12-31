@@ -6,7 +6,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 
 ## Layout
 
-- pnpm monorepo. `apps/smith`: web client in `src`, server in `server` (`@smith/server`). `apps/website`: static site for smith.aliabbas.net, no build step; deploy with `pnpm website:deploy`. `worker.js` answers range requests for videos, because Safari needs them.
+- pnpm monorepo. `apps/smith`: web client in `src`, server in `server` (`@smith/server`). `apps/website`: static site for smith.aliabbas.net, no build step; deploy with `pnpm website:deploy`. `worker.js` answers range requests for videos, because Safari needs them. The headline and subtitle do not mention Pi (user).
 - Most of the web is in `apps/smith/src/features/smith`; paths below start there. A `*-model.ts` or `*-state.ts` file is the pure part or the store of the view with the same name.
 - `docs/`: plugins, themes, sidebar protocol.
 - Screenshots and demo videos: `pnpm media` (`--help` lists the options), look at them, `pnpm media --install-only`, then `pnpm og-image`. The README uses the website's screenshots by URL, so deploy the website too.
