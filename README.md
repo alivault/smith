@@ -1,8 +1,11 @@
 # Smith
 
-Smith (formerly Pico) is a web workspace for durable [Pi](https://www.npmjs.com/package/@earendil-works/pi-durable)
-coding agents. One Node server hosts the agent runtime and serves the
-React web app.
+Make the thing you never had time for. Smith (formerly Pico) puts a team of
+coding agents on it: they split the work, test it and merge it, while you decide
+what comes next. It runs on your own machine, with the models you choose.
+
+One Node server hosts the agents and serves the web app. The agents run on
+[Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
 
 ![Smith workspace with a list of agents, a conversation, and the two subagents of the agent](https://smith.aliabbas.net/screenshots/smith-workspace.png)
 

@@ -1,7 +1,7 @@
 {
   "name": "@alivault/smith",
   "version": "3.2.16",
-  "description": "A local browser workspace for durable Pi coding-agent sessions.",
+  "description": "Make the thing you never had time for: a team of coding agents in your browser, on your own machine.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
