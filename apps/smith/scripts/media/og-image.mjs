@@ -5,13 +5,17 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const SITE_ORIGIN = "http://smith.invalid"
+const SUBTITLE = "Smith puts a team of coding agents on it."
 const CARD_STYLE = `
   .nav nav, .actions, .bar, .chapters { display: none; }
-  .nav { max-width: none; padding-inline: 56px; }
-  .intro { max-width: 1000px; margin-top: 22px; padding-block: 18px 34px; }
-  h1 { font-size: 76px; }
-  .intro p { font-size: 23px; margin-top: 22px; }
-  .workspace { max-width: 1140px; margin-top: 66px; }
+  .nav { position: absolute; z-index: 1; inset: 40px 0 auto; justify-content: center; max-width: none; height: 48px; padding: 0; }
+  .nav .brand { gap: 16px; font-size: 42px; letter-spacing: -0.02em; }
+  .nav .mark { width: 56px; height: auto; }
+  .hero > .field { left: -22%; width: 144%; }
+  .intro { max-width: 1120px; margin-top: 0; padding-block: 118px 66px; }
+  h1 { font-size: 88px; }
+  .intro p { max-width: none; margin-top: 20px; color: #ffffff; font-size: 40px; line-height: 1.3; }
+  .workspace { max-width: 1140px; margin-top: 30px; }
 `
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -45,7 +49,8 @@ try {
   })
   await page.goto(SITE_ORIGIN)
   await page.addStyleTag({ content: CARD_STYLE })
-  await page.evaluate(async () => {
+  await page.evaluate(async (subtitle) => {
+    document.querySelector(".intro p").textContent = subtitle
     await document.fonts.ready
     const picture = document.createElement("img")
     picture.className = "tour"
@@ -55,8 +60,8 @@ try {
     await new Promise((done) =>
       requestAnimationFrame(() => requestAnimationFrame(done))
     )
-  })
-  const file = join(siteDir, "og.png")
+  }, SUBTITLE)
+  const file = process.argv[2] ?? join(siteDir, "og.png")
   await page.screenshot({ path: file })
   console.log(`Wrote ${file}`)
 } finally {
