@@ -21,8 +21,10 @@ import {
   hideTerminal,
   inheritedLayout,
   isItemShown,
+  layoutFilePaths,
   layoutForFolder,
   layoutPanes,
+  moveFileTabs,
   moveTab,
   nextPane,
   openDocumentTab,
@@ -352,6 +354,16 @@ describe("open and close", () => {
       other
     )
     expectSound(layout)
+  })
+
+  test("file tabs follow a renamed file, with their place and preview", () => {
+    const pinned = openTab(tabs("files"), "file:src/a.ts", { pin: true })
+    const opened = openTab(pinned, "file:src/b.ts")
+    const moved = moveFileTabs(opened, (path) => path.replace("src/", "lib/"))
+    expect(layoutFilePaths(moved)).toEqual(["lib/a.ts", "lib/b.ts"])
+    expect(activeFileOf(moved)).toBe("lib/b.ts")
+    expect(paneOfItem(moved, "file:lib/b.ts")!.preview).toBe("file:lib/b.ts")
+    expect(moveFileTabs(opened, (path) => path)).toBe(opened)
   })
 
   test("a preview file replaces the preview before it, until it is pinned", () => {

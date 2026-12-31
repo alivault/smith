@@ -68,7 +68,10 @@ import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
-import { useGitAvailable } from "@/features/smith/machine-store"
+import {
+  useGitAvailable,
+  useMachineFeature,
+} from "@/features/smith/machine-store"
 import { gitChangesQueryOptions } from "@/features/smith/right-sidebar-git-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
@@ -111,6 +114,10 @@ import {
   trimFolder,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
+import {
+  useFileChangeDialogs,
+  type FileChangeRequest,
+} from "@/features/smith/file-change-dialogs"
 import {
   FILE_TREE_MENU_ROW_CSS,
   FileTreeMenu,
@@ -448,6 +455,7 @@ function ProjectFileTree({
   browse = false,
   cwd,
   gitStatus,
+  onAskFileChange,
   onCollapseAllChange,
   onOpenFolders,
   onShowFolder,
@@ -463,6 +471,7 @@ function ProjectFileTree({
   browse?: boolean
   cwd: string
   gitStatus: Array<GitStatusEntry>
+  onAskFileChange?: (request: FileChangeRequest) => void
   onCollapseAllChange: (collapseAll: (() => void) | null) => void
   onOpenFolders?: (folders: Array<string>) => void
   onShowFolder?: (folder: string) => void
@@ -475,7 +484,9 @@ function ProjectFileTree({
   unloadedFolders?: Array<string>
   onSelectFile: (path: string, options?: OpenProjectFileOptions) => void
 }) {
-  const validPathsRef = useLatestRef(selectablePaths ?? new Set(paths))
+  const isFile = (path: string) =>
+    !path.endsWith("/") && (selectablePaths?.has(path) ?? true)
+  const isFileRef = useLatestRef(isFile)
   const onSelectFileRef = useLatestRef(onSelectFile)
   const onOpenFoldersRef = useLatestRef(onOpenFolders)
   const unloadedFoldersRef = useLatestRef(unloadedFolders)
@@ -498,7 +509,7 @@ function ProjectFileTree({
     initialSelectedPaths: selectedPath ? [selectedPath] : [],
     onSelectionChange: (selectedPaths) => {
       const [path] = selectedPaths
-      if (!path || !validPathsRef.current.has(path)) return
+      if (!path || !isFileRef.current(path)) return
       if (path === shownPathRef.current) return
       onSelectFileRef.current(path)
     },
@@ -637,7 +648,7 @@ function ProjectFileTree({
   const openFocusedFile = (options?: OpenProjectFileOptions) => {
     window.requestAnimationFrame(() => {
       const path = model.getFocusedPath()
-      if (!path || !validPathsRef.current.has(path)) return
+      if (!path || !isFileRef.current(path)) return
       onSelectFileRef.current(path, options)
     })
   }
@@ -649,6 +660,12 @@ function ProjectFileTree({
       statusOf={(path) =>
         gitStatus.find((entry) => entry.path === path)?.status
       }
+      isEntry={(path) => path.endsWith("/") || isFile(path)}
+      onAskFileChange={onAskFileChange}
+      onExpandFolder={(path) => {
+        const directory = model.getItem(path)
+        if (isFileTreeDirectoryHandle(directory)) directory.expand()
+      }}
       onOpenInNewTab={(path) => onSelectFile(path, { pin: true })}
       onShowFolder={onShowFolder}
     >
@@ -682,6 +699,7 @@ function BrowseFolderTree({
   revealNonce,
   revealSelectedPathOnMount,
   onCollapseAllChange,
+  onAskFileChange,
   onOpenFile,
   onShowFolder,
 }: {
@@ -693,6 +711,7 @@ function BrowseFolderTree({
   revealNonce: number
   revealSelectedPathOnMount: boolean
   onCollapseAllChange: (collapseAll: (() => void) | null) => void
+  onAskFileChange?: (request: FileChangeRequest) => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
   onShowFolder?: (folder: string) => void
 }) {
@@ -728,6 +747,7 @@ function BrowseFolderTree({
       browse
       root={root}
       cwd={cwd}
+      onAskFileChange={onAskFileChange}
       onShowFolder={onShowFolder}
       gitStatus={EMPTY_GIT_STATUS}
       paths={tree.paths}
@@ -783,7 +803,7 @@ export function ProjectFilesWorkspace({
       cwd: normalizedCwd,
     }),
     enabled: Boolean(active && viewerContextId && normalizedCwd),
-    select: (data) => data.paths,
+    select: (data) => [...data.paths, ...(data.emptyFolders ?? [])],
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
   const gitAvailable = useGitAvailable()
@@ -812,7 +832,7 @@ export function ProjectFilesWorkspace({
     () =>
       prefix
         ? paths
-            .filter((path) => path.startsWith(prefix))
+            .filter((path) => path.startsWith(prefix) && path !== prefix)
             .map((path) => path.slice(prefix.length))
         : paths,
     [paths, prefix]
@@ -850,6 +870,12 @@ export function ProjectFilesWorkspace({
     onTreeHistoryChange?.(pushFileTreeRoot(treeHistory, cwdFolder, folder))
   }
   const showFolder = onTreeHistoryChange ? navigate : undefined
+  const canChangeFiles = useMachineFeature("project-file-changes")
+  const { askFileChange, dialogs } = useFileChangeDialogs({
+    viewerContextId,
+    cwd: cwdFolder,
+    onOpenFile: (path) => onOpenFile(path, { pin: true }),
+  })
   const back = () => {
     if (canGoBack(treeHistory)) onTreeHistoryChange?.(goBack(treeHistory))
   }
@@ -906,6 +932,7 @@ export function ProjectFilesWorkspace({
               revealNonce={revealNonce}
               revealSelectedPathOnMount={revealOnMount}
               onCollapseAllChange={changeCollapseAll}
+              onAskFileChange={canChangeFiles ? askFileChange : undefined}
               onOpenFile={onOpenFile}
               onShowFolder={showFolder}
             />
@@ -923,6 +950,7 @@ export function ProjectFilesWorkspace({
               key={treeKey}
               root={root}
               cwd={cwdFolder}
+              onAskFileChange={canChangeFiles ? askFileChange : undefined}
               onShowFolder={showFolder}
               gitStatus={gitStatus}
               onCollapseAllChange={changeCollapseAll}
@@ -939,6 +967,7 @@ export function ProjectFilesWorkspace({
           )}
         </div>
       </div>
+      {dialogs}
       {inlinePreview ? (
         <div
           aria-hidden={!showInlinePreview}

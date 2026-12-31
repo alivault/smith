@@ -20,6 +20,7 @@ const FEATURES = [
   "directory-discovery",
   "path-completions",
   "project-files",
+  "project-file-changes",
   "git-status",
   "git-watch",
   "git-plugin",

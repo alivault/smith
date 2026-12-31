@@ -156,6 +156,7 @@ export type ProjectFileTreeResponse =
       cwd: string
       totalCount: number
       paths: Array<string>
+      emptyFolders?: Array<string>
     }
   | ApiErrorResponse
 

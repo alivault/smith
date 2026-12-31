@@ -13,7 +13,9 @@ import { chooseChangesScope } from "@/features/smith/changes-scope"
 import {
   fileMention,
   fileTreeMenuTarget,
+  newEntryFolder,
 } from "@/features/smith/file-tree-menu-model"
+import type { FileChangeRequest } from "@/features/smith/file-change-dialogs"
 import { GIT_CHANGES_TAB } from "@/features/smith/plugins/git-tabs"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -42,6 +44,10 @@ function eventRow(event: React.SyntheticEvent) {
   return null
 }
 
+function isInput(event: React.SyntheticEvent) {
+  return event.nativeEvent.composedPath()[0] instanceof HTMLInputElement
+}
+
 async function copyPath(path: string) {
   try {
     await copyTextToClipboard(path)
@@ -55,6 +61,9 @@ export function FileTreeMenu({
   root,
   cwd,
   statusOf,
+  isEntry,
+  onAskFileChange,
+  onExpandFolder,
   onOpenInNewTab,
   onShowFolder,
   children,
@@ -62,6 +71,9 @@ export function FileTreeMenu({
   root: string
   cwd: string
   statusOf: (path: string) => string | undefined
+  isEntry: (path: string) => boolean
+  onAskFileChange?: (request: FileChangeRequest) => void
+  onExpandFolder: (path: string) => void
   onOpenInNewTab: (path: string) => void
   onShowFolder?: (folder: string) => void
   children: React.ReactElement
@@ -70,7 +82,7 @@ export function FileTreeMenu({
   const isMobile = useIsMobile()
   const pressedRef = React.useRef<Element | null>(null)
   const markedRef = React.useRef<Element | null>(null)
-  const mentionRef = React.useRef("")
+  const afterCloseRef = React.useRef<(() => void) | null>(null)
   const [row, setRow] = React.useState<OpenRow | null>(null)
 
   const markRow = (next: Element | null) => {
@@ -80,23 +92,49 @@ export function FileTreeMenu({
   }
 
   const keepRow = (event: React.SyntheticEvent) => {
-    pressedRef.current = eventRow(event)
-    if (pressedRef.current) return
+    const pressed = eventRow(event)
+    const path = pressed?.getAttribute("data-item-path")
+    pressedRef.current = pressed
+    if (path ? isEntry(path) : onAskFileChange && !isInput(event)) return
     event.stopPropagation()
-    if (event.type === "contextmenu") event.preventDefault()
+    if (event.type === "contextmenu" && !isInput(event)) event.preventDefault()
   }
 
   const target = row ? fileTreeMenuTarget(row.path, root, cwd) : undefined
   const relativePath = target?.relativePath
+  const keepsFocus = () => !afterCloseRef.current
+  const askAfterClose = (request: FileChangeRequest) => {
+    afterCloseRef.current = () => onAskFileChange?.(request)
+  }
+  const askNewEntry = (kind: "create-file" | "create-folder") => {
+    if (!row || !target) return
+    askAfterClose({
+      kind,
+      folder: row.path ? newEntryFolder(target) : root,
+      onCreated: () => {
+        if (target.isFolder) onExpandFolder(row.path)
+      },
+    })
+  }
+  const newItems = onAskFileChange ? (
+    <>
+      <ContextMenuItem onClick={() => askNewEntry("create-file")}>
+        New File…
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => askNewEntry("create-folder")}>
+        New Folder…
+      </ContextMenuItem>
+    </>
+  ) : null
 
   return (
     <ContextMenu
       onOpenChange={(open) => {
         const pressed = open ? pressedRef.current : null
         markRow(pressed)
-        if (open) mentionRef.current = ""
-        const path = pressed?.getAttribute("data-item-path")
-        if (!path) return
+        if (open) afterCloseRef.current = null
+        if (!open) return
+        const path = pressed?.getAttribute("data-item-path") ?? ""
         const status = statusOf(path)
         setRow({
           path,
@@ -105,9 +143,7 @@ export function FileTreeMenu({
         })
       }}
       onOpenChangeComplete={(open) => {
-        const mention = mentionRef.current
-        if (open || !mention) return
-        emitSmithEvent("smith:add-file-mention", { machineId, mention })
+        if (!open) afterCloseRef.current?.()
       }}
     >
       <ContextMenuTrigger
@@ -117,14 +153,19 @@ export function FileTreeMenu({
       >
         {children}
       </ContextMenuTrigger>
-      {target && row ? (
-        <ContextMenuContent
-          className="w-48"
-          finalFocus={() => !mentionRef.current}
-        >
+      {row?.path === "" ? (
+        <ContextMenuContent className="w-48" finalFocus={keepsFocus}>
+          {newItems}
+        </ContextMenuContent>
+      ) : target && row ? (
+        <ContextMenuContent className="w-48" finalFocus={keepsFocus}>
           <ContextMenuItem
             onClick={() => {
-              mentionRef.current = fileMention(target)
+              afterCloseRef.current = () =>
+                emitSmithEvent("smith:add-file-mention", {
+                  machineId,
+                  mention: fileMention(target),
+                })
             }}
           >
             Add to Prompt
@@ -152,6 +193,12 @@ export function FileTreeMenu({
               Show Only This Folder
             </ContextMenuItem>
           ) : null}
+          {newItems && !row.isDeleted ? (
+            <>
+              <ContextMenuSeparator />
+              {newItems}
+            </>
+          ) : null}
           <ContextMenuSeparator />
           <ContextMenuItem onClick={() => void copyPath(target.absolutePath)}>
             Copy Path
@@ -160,6 +207,34 @@ export function FileTreeMenu({
             <ContextMenuItem onClick={() => void copyPath(relativePath)}>
               Copy Relative Path
             </ContextMenuItem>
+          ) : null}
+          {onAskFileChange && !row.isDeleted ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                onClick={() =>
+                  askAfterClose({
+                    kind: "rename",
+                    path: target.absolutePath,
+                    isFolder: target.isFolder,
+                  })
+                }
+              >
+                Rename…
+              </ContextMenuItem>
+              <ContextMenuItem
+                variant="destructive"
+                onClick={() =>
+                  askAfterClose({
+                    kind: "delete",
+                    path: target.absolutePath,
+                    isFolder: target.isFolder,
+                  })
+                }
+              >
+                Delete…
+              </ContextMenuItem>
+            </>
           ) : null}
         </ContextMenuContent>
       ) : null}

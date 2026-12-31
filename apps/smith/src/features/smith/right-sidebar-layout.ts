@@ -11,6 +11,7 @@ import {
   documentIdOfTabRowItem,
   documentTabRowItem,
   filePathOfTabRowItem,
+  fileTabRowItem,
   isSidebarTabItem,
   sidebarDocumentId,
   type SidebarTabItem,
@@ -140,6 +141,34 @@ export function shownPanes(
 
 export function isItemShown(layout: SidebarLayout, item: string) {
   return paneOfItem(layout, item)?.shown === item
+}
+
+export function moveFileTabs(
+  layout: SidebarLayout,
+  moved: (path: string) => string
+): SidebarLayout {
+  const moveItem = (item: TabRowItem) => {
+    const path = filePathOfTabRowItem(item)
+    return path ? fileTabRowItem(moved(path)) : item
+  }
+  const moveItems = (items: Array<TabRowItem>) => [
+    ...new Set(items.map(moveItem)),
+  ]
+  if (layoutFilePaths(layout).every((path) => moved(path) === path))
+    return layout
+  return {
+    ...layout,
+    root: mapPanes(layout.root, (pane) => ({
+      ...pane,
+      tabs: moveItems(pane.tabs),
+      shown: moveItem(pane.shown),
+      recent: moveItems(pane.recent),
+      ...(pane.preview ? { preview: moveItem(pane.preview) } : {}),
+      ...(pane.widened
+        ? { widened: { ...pane.widened, had: moveItems(pane.widened.had) } }
+        : {}),
+    })),
+  }
 }
 
 export function layoutFilePaths(layout: SidebarLayout) {

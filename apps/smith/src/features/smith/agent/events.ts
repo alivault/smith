@@ -51,6 +51,12 @@ export type SmithEventMap = {
     agentId: string
     files: Array<File>
   }
+  "smith:project-file-moved": {
+    machineId: string
+    cwd: string
+    from: string
+    to?: string
+  }
   "smith:add-file-mention": { machineId: string; mention: string }
   "smith:open-sidebar-tab": {
     tab: Exclude<RightSidebarTabValue, "document">

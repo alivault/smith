@@ -34,7 +34,7 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
   await assert.rejects(readProjectFile(workspace, "../secret"), /inside/)
   await assert.rejects(readProjectFile(workspace, "escaped"), /inside/)
   await assert.rejects(readProjectFile(workspace, "binary"), /Binary/)
-  assert.ok((await projectTree(workspace)).includes("readme.md"))
+  assert.ok((await projectTree(workspace)).paths.includes("readme.md"))
   const outside = await readProjectFile(workspace, join(root, "secret"))
   assert.equal(outside.content, "outside")
   assert.equal(outside.path, join(root, "secret"))

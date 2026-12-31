@@ -50,6 +50,10 @@ import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-eff
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
 import { requestDiffCommentReveal } from "@/features/smith/line-comment-reveal"
+import {
+  isMovedFile,
+  movedTabPath,
+} from "@/features/smith/file-tree-menu-model"
 import { chooseChangesScope } from "@/features/smith/changes-scope"
 import { useRememberedPhoneSidebar } from "@/features/smith/phone-file-tabs-memory"
 import { formatFileReference } from "@/lib/smith/file-references"
@@ -127,6 +131,7 @@ import {
   closeAllRightSidebarFiles,
   closeOtherRightSidebarFiles,
   closeRightSidebarFile,
+  moveRightSidebarFiles,
   closeRightSidebarFilesToRight,
   createPhoneSidebarState,
   openRightSidebarFile,
@@ -139,6 +144,7 @@ import {
   closeTabs,
   createLayout,
   layoutFilePaths,
+  moveFileTabs,
   layoutPanes,
   openDocumentTab,
   openTabWithRoom,
@@ -4277,6 +4283,25 @@ function useAppShellAgentWorkspaceView({
     showConversation()
     addToComposer(`${detail.mention} `, [], " ")
     composerPanelRef.current?.focusPrompt({ preventScroll: true })
+  })
+
+  useSmithEvent("smith:project-file-moved", ({ cwd, ...move }) => {
+    if (move.machineId !== machineId || cwd !== fileEditCwd) return
+    const openPaths = [
+      ...layoutFilePaths(desktopSidebarStore.state.layout),
+      ...phoneFileTabs(),
+    ].filter((path) => isMovedFile(path, move, cwd))
+    endProjectFileEdits(machineId, cwd, openPaths)
+    if (move.to) {
+      const moved = (path: string) => movedTabPath(path, move, cwd)
+      changeLayout(desktopSidebarStore, (layout) => moveFileTabs(layout, moved))
+      moveRightSidebarFiles(phoneSidebarStore, moved)
+      return
+    }
+    changeLayout(desktopSidebarStore, (layout) =>
+      closeTabs(layout, openPaths.map(fileTabRowItem))
+    )
+    for (const path of openPaths) closeRightSidebarFile(phoneSidebarStore, path)
   })
 
   const agentHeaderActionsRef = useLatestRef<AppShellAgentHeaderActions>({

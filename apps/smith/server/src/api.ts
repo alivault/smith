@@ -42,6 +42,7 @@ import {
   unavailable,
   type Request,
 } from "./http.ts"
+import { changeFile, parseFileChange } from "./services/file-changes.ts"
 import * as files from "./services/files.ts"
 import * as git from "./services/git.ts"
 import * as github from "./services/github.ts"
@@ -971,8 +972,8 @@ export function createApi(api: ApiContext) {
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
     const cwd = await files.resolveDirectory(requested, baseCwd(request))
-    const paths = await files.projectTree(cwd)
-    return { ok: true, cwd, totalCount: paths.length, paths }
+    const { paths, emptyFolders } = await files.projectTree(cwd)
+    return { ok: true, cwd, totalCount: paths.length, paths, emptyFolders }
   })
 
   router.get("/api/files/list", async (request) => {
@@ -1086,6 +1087,14 @@ export function createApi(api: ApiContext) {
       cwd,
       ...(await files.writeProjectFile(cwd, path, body.content, version)),
     }
+  })
+
+  router.post("/api/files/change", async (request) => {
+    const body = await request.body<Record<string, unknown>>()
+    const requested = stringField(body.cwd)
+    if (!requested) throw badRequest("cwd is required")
+    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    return { ok: true, ...(await changeFile(parseFileChange(body), cwd)) }
   })
 
   router.get(

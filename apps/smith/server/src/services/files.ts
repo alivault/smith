@@ -279,23 +279,32 @@ export async function pathCompletions(
   return results
 }
 
-async function walk(root: string, limit: number, includeDirectories: boolean) {
+async function walk(
+  root: string,
+  limit: number,
+  includeDirectories: boolean,
+  onEmptyFolder?: (path: string) => void
+) {
   const queue = [root]
   const output: Array<{ path: string; isDirectory: boolean }> = []
   while (queue.length > 0) {
     const directory = queue.shift()!
+    let isEmpty = true
     for (const entry of await entriesOf(directory)) {
       if (output.length >= limit) return output
       if (entry.isSymbolicLink()) continue
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
         if (IGNORE_DIRECTORIES.has(entry.name)) continue
+        isEmpty = false
         queue.push(path)
         if (includeDirectories) output.push({ path, isDirectory: true })
       } else if (entry.isFile()) {
+        isEmpty = false
         output.push({ path, isDirectory: false })
       }
     }
+    if (isEmpty && directory !== root) onEmptyFolder?.(directory)
   }
   return output
 }
@@ -371,10 +380,14 @@ export async function fileCompletions(
 
 export async function projectTree(cwd: string) {
   const root = await realpath(cwd)
-  return (await walk(root, TREE_LIMIT, false))
-    .filter((entry) => !entry.isDirectory)
-    .map((entry) => display(relative(root, entry.path)))
-    .sort()
+  const emptyFolders: string[] = []
+  const entries = await walk(root, TREE_LIMIT, false, (folder) =>
+    emptyFolders.push(`${display(relative(root, folder))}/`)
+  )
+  return {
+    paths: entries.map((entry) => display(relative(root, entry.path))).sort(),
+    emptyFolders: emptyFolders.sort(),
+  }
 }
 
 export const LIST_LIMIT = 2000

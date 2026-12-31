@@ -130,6 +130,18 @@ export function pinRightSidebarFile(
   )
 }
 
+export function moveRightSidebarFiles(
+  store: SmithStore<PhoneSidebarState>,
+  moved: (path: string) => string
+) {
+  setStoreState(store, (state) => ({
+    ...state,
+    fileTabs: [...new Set(state.fileTabs.map(moved))],
+    fileActivePath: state.fileActivePath && moved(state.fileActivePath),
+    filePreviewPath: state.filePreviewPath && moved(state.filePreviewPath),
+  }))
+}
+
 export function closeRightSidebarFile(
   store: SmithStore<PhoneSidebarState>,
   path: string

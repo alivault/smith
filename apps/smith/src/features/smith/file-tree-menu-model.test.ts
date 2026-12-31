@@ -3,6 +3,10 @@ import { describe, expect, test } from "vite-plus/test"
 import {
   fileMention,
   fileTreeMenuTarget,
+  isMovedFile,
+  movedTabPath,
+  nameWithoutExtensionLength,
+  newEntryFolder,
 } from "@/features/smith/file-tree-menu-model"
 
 const CWD = "/Users/me/code/app"
@@ -46,5 +50,34 @@ describe("file tree menu", () => {
     expect(fileMention(fileTreeMenuTarget("my file.md", CWD, CWD))).toBe(
       '@"my file.md"'
     )
+  })
+
+  test("a new entry goes into the folder, or beside the file", () => {
+    const folderOf = (path: string, root = CWD) =>
+      newEntryFolder(fileTreeMenuTarget(path, root, CWD))
+    expect(folderOf("src/lib/")).toBe(`${CWD}/src/lib`)
+    expect(folderOf("src/main.ts")).toBe(`${CWD}/src`)
+    expect(folderOf("README.md")).toBe(CWD)
+    expect(folderOf("hosts", "/")).toBe("/")
+  })
+
+  test("open tabs follow a renamed file or folder", () => {
+    const folder = { from: `${CWD}/src`, to: `${CWD}/source` }
+    expect(movedTabPath("src/lib/a.ts", folder, CWD)).toBe("source/lib/a.ts")
+    expect(movedTabPath("src2/a.ts", folder, CWD)).toBe("src2/a.ts")
+    const outside = { from: "/tmp/a.txt", to: "/tmp/b.txt" }
+    expect(movedTabPath("/tmp/a.txt", outside, CWD)).toBe("/tmp/b.txt")
+  })
+
+  test("a deleted folder takes the files in it", () => {
+    const move = { from: `${CWD}/src` }
+    expect(isMovedFile("src/lib/a.ts", move, CWD)).toBe(true)
+    expect(isMovedFile("src.ts", move, CWD)).toBe(false)
+  })
+
+  test("a rename selects the name without its extension", () => {
+    expect(nameWithoutExtensionLength("main.test.ts")).toBe(9)
+    expect(nameWithoutExtensionLength(".env")).toBe(4)
+    expect(nameWithoutExtensionLength("Makefile")).toBe(8)
   })
 })
