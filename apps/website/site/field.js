@@ -3,7 +3,7 @@ const RING_COUNT = 4
 const RING_SECONDS = 1.6
 const TRAIL_STEP_PX = 22
 const QUIET_AFTER_MS = 3000
-const QUIET_FRAME_MS = 32
+const QUIET_FRAME_MS = 25
 
 const VERTEX_SHADER = `
 attribute vec2 corner;

@@ -131,7 +131,8 @@ const STOPS = [
   { at: 0.82, look: LOOKS.aurora },
 ]
 const MOST_PIXELS = 1_100_000
-const FRAME_MS = 1000 / 30
+const CALM_FRAME_MS = 25
+const SCROLL_FRAME_MS = 12
 const TURN = 0.55
 
 const between = (from, to, part) =>
@@ -198,9 +199,9 @@ export function startSky({ canvas, section, still }) {
   if (!paint) return
   let frame = 0
   let last = 0
+  let lastTop = 0
 
-  function draw(now) {
-    const { top, height } = section.getBoundingClientRect()
+  function draw(now, { top, height }) {
     const way = height - innerHeight
     const progress = Math.min(1, Math.max(0, -top / way))
     paint({
@@ -212,9 +213,12 @@ export function startSky({ canvas, section, still }) {
 
   function tick(now) {
     frame = requestAnimationFrame(tick)
-    if (now - last < FRAME_MS - 2) return
+    const area = section.getBoundingClientRect()
+    const wait = area.top === lastTop ? CALM_FRAME_MS : SCROLL_FRAME_MS
+    if (now - last < wait) return
     last = now
-    draw(now)
+    lastTop = area.top
+    draw(now, area)
   }
 
   new IntersectionObserver(([entry]) => {
