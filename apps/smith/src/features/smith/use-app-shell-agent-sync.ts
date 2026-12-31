@@ -1,4 +1,5 @@
 import * as React from "react"
+import { refreshAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import {
   COMPACT_WORKING_LABEL,
   WORKING_LABEL,
@@ -1186,6 +1187,7 @@ export function useAppShellAgentSync({
 
     if (payload.type === "agent_extensions") {
       if (typeof payload.agentId === "string") {
+        refreshAgentExtensions(queryClient, viewerContextId, payload.agentId)
         emitSmithEvent("smith:agent-extensions", {
           agentId: payload.agentId,
           ...(typeof payload.kind === "string" ? { kind: payload.kind } : {}),

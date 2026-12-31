@@ -1,10 +1,5 @@
-import {
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query"
+import { useQuery, type QueryClient } from "@tanstack/react-query"
 
-import { useSmithEvent } from "@/features/smith/agent/events"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -24,6 +19,8 @@ export function agentExtensionsQueryKey(
   return ["smith", "agent-extensions", viewerContextId, agentId] as const
 }
 
+const EVERY_AGENT = "*"
+
 const refreshing = new WeakMap<QueryClient, Set<string>>()
 
 export function refreshAgentExtensions(
@@ -31,7 +28,10 @@ export function refreshAgentExtensions(
   viewerContextId: string,
   agentId: string
 ) {
-  const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
+  const queryKey =
+    agentId === EVERY_AGENT
+      ? ["smith", "agent-extensions", viewerContextId]
+      : agentExtensionsQueryKey(viewerContextId, agentId)
   const id = JSON.stringify(queryKey)
   const waiting = refreshing.get(queryClient) ?? new Set<string>()
   refreshing.set(queryClient, waiting)
@@ -55,12 +55,6 @@ export function useAgentExtensions<T = AgentExtensionState>(
   select?: (state: AgentExtensionState) => T
 ) {
   const machineId = useMachineId()
-  const queryClient = useQueryClient()
-  useSmithEvent("smith:agent-extensions", (detail) => {
-    if (!agentId || (detail.agentId !== agentId && detail.agentId !== "*"))
-      return
-    refreshAgentExtensions(queryClient, viewerContextId, agentId)
-  })
   return useQuery({
     queryKey: agentExtensionsQueryKey(viewerContextId, agentId ?? ""),
     queryFn: async () => {
