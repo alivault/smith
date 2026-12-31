@@ -336,6 +336,7 @@ h2 {
 .evening {
   --panel: rgb(8 11 28 / 0.62);
   position: relative;
+  isolation: isolate;
   overflow: clip;
   margin-top: -1px;
   padding: 0;
