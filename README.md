@@ -7,13 +7,13 @@ what comes next. It runs on your own machine, with the models you choose.
 One Node server hosts the agents and serves the web app. The agents run on
 [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
 
-![Smith workspace with a list of agents, a conversation, and the two subagents of the agent](https://smith.aliabbas.net/screenshots/smith-workspace.png)
+![An agent, the commits of its three subagents, and the app that they built, side by side](https://smith.aliabbas.net/screenshots/smith-workspace.webp)
 
-![Smith workspace in light mode with the commit history next to the conversation](https://smith.aliabbas.net/screenshots/smith-workspace-alt.png)
+![The same workspace in light mode](https://smith.aliabbas.net/screenshots/smith-workspace-alt.webp)
 
-| Dark mobile browser                                                                           | Light mobile browser                                                                               |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| ![Smith mobile browser in dark mode](https://smith.aliabbas.net/screenshots/smith-mobile.png) | ![Smith mobile browser in light mode](https://smith.aliabbas.net/screenshots/smith-mobile-alt.png) |
+| Dark mobile browser                                                                            | Light mobile browser                                                                                |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| ![Smith mobile browser in dark mode](https://smith.aliabbas.net/screenshots/smith-mobile.webp) | ![Smith mobile browser in light mode](https://smith.aliabbas.net/screenshots/smith-mobile-alt.webp) |
 
 ## Requirements
 
