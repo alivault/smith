@@ -273,18 +273,15 @@ h1 {
   box-shadow:
     0 0 0 1px var(--line),
     0 12px 34px -18px rgb(0 0 0 / 0.45);
-  opacity: 0;
-  translate: 0 -18px;
+  translate: 0 calc(-100% - 40px);
   visibility: hidden;
-  will-change: translate, opacity;
+  will-change: translate;
   transition:
-    opacity 0.3s ease-out,
-    translate 0.45s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0.45s;
+    translate 0.7s cubic-bezier(0.4, 0, 0.1, 1),
+    visibility 0.7s;
 }
 
 .bar.shown {
-  opacity: 1;
   translate: 0 0;
   visibility: visible;
 }
