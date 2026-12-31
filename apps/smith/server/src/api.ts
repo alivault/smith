@@ -688,6 +688,18 @@ export function createApi(api: ApiContext) {
     return { ok: true, pendingId }
   })
 
+  router.post("/api/pending-message/answer", async (request) => {
+    const id = requireAgent(request)
+    const body = await request.body<{
+      pendingId?: unknown
+      questionId?: unknown
+    }>()
+    const pendingId = stringField(body.pendingId)
+    if (!pendingId) throw badRequest("pendingId is required")
+    await agents.answerWithPending(id, pendingId, stringField(body.questionId))
+    return { ok: true }
+  })
+
   router.post("/api/pending-messages/start", async (request) => {
     ensureAcceptingWork()
     const id = requireAgent(request)

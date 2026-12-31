@@ -509,7 +509,7 @@ export function useAppShellPromptMutations({
     })
   }
 
-  const removeOptimisticPendingMessage = (pendingId: string) => {
+  const removePendingMessage = (pendingId: string) => {
     updatePendingMessages((current) =>
       current.filter((entry) => entry.pendingId !== pendingId)
     )
@@ -1078,7 +1078,7 @@ export function useAppShellPromptMutations({
         "queued" in response &&
         (!response.queued || response.canceled)
       ) {
-        removeOptimisticPendingMessage(queuedPendingId)
+        removePendingMessage(queuedPendingId)
         if (
           !response.canceled &&
           smithAgentScopeKey(agentStateRef.current) ===
@@ -1143,7 +1143,7 @@ export function useAppShellPromptMutations({
         draftCwd: targetDraft?.cwd,
       })
       if (queuedPendingId) {
-        removeOptimisticPendingMessage(queuedPendingId)
+        removePendingMessage(queuedPendingId)
       }
       removeOptimisticUserMessage(optimisticId)
       removeOptimisticSidebarAgent(optimisticSidebarAgentId)
@@ -1157,7 +1157,7 @@ export function useAppShellPromptMutations({
     }
 
     if (queuedPendingId) {
-      removeOptimisticPendingMessage(queuedPendingId)
+      removePendingMessage(queuedPendingId)
     }
     removeOptimisticUserMessage(optimisticId)
     removeOptimisticSidebarAgent(optimisticSidebarAgentId)
@@ -1432,6 +1432,7 @@ export function useAppShellPromptMutations({
     return {
       saveUrl: url("/api/pending-messages/reorder"),
       holdUrl: url("/api/pending-messages/hold"),
+      answerUrl: url("/api/pending-message/answer"),
       startUrl,
       isShown: () => url("/api/pending-messages/start") === startUrl,
     }
@@ -1570,6 +1571,30 @@ export function useAppShellPromptMutations({
     }
   }
 
+  const answerWithPending = async (
+    target: PendingQueueTarget,
+    pendingId: string,
+    questionId: string
+  ) => {
+    const result = await settle(
+      fetchJson<SimpleOkResponse>(target.answerUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pendingId, questionId }),
+      })
+    )
+    if (!result.ok) {
+      toast.error(
+        result.error instanceof Error
+          ? result.error.message
+          : "Failed to answer the question"
+      )
+      return false
+    }
+    if (target.isShown()) removePendingMessage(pendingId)
+    return true
+  }
+
   const startPendingQueueMutation = useMutation({
     mutationFn: async () => {
       if (!viewerContextId) {
@@ -1620,6 +1645,7 @@ export function useAppShellPromptMutations({
 
   return {
     abortAgent,
+    answerWithPending,
     addProjectPath,
     resolveProjectDirectory,
     createAgent,

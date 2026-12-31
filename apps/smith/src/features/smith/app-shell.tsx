@@ -2705,6 +2705,7 @@ function useAppShellAgentWorkspaceView({
     addProjectPath,
     resolveProjectDirectory,
     createAgent: requestCreateAgent,
+    answerWithPending,
     holdPendingQueue,
     pendingQueueTarget,
     savePendingQueue,
@@ -3559,6 +3560,7 @@ function useAppShellAgentWorkspaceView({
       )
     },
     addToComposer,
+    answerWithPending,
     holdPendingQueue,
     setEditsQueue,
     noteDeliveredMessage: (text, imageCount) => {

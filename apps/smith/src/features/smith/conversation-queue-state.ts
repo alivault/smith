@@ -28,6 +28,11 @@ export type QueueSource<Target> = {
     resume: boolean
   ) => Promise<QueueSaveResult | null>
   hold: (target: Target) => Promise<(() => Promise<void>) | null>
+  answer: (
+    target: Target,
+    pendingId: string,
+    questionId: string
+  ) => Promise<boolean>
   start: () => Promise<unknown>
   onDelivered: (row: { key: string; itemKey: string }) => void
   onEditLost: (draft: { text: string; images: Array<PromptImage> }) => void
@@ -209,6 +214,33 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     })
   }
 
+  function answer(key: string, questionId: string) {
+    const next: QueueChange = { type: "remove", key }
+    changes = [...changes, next]
+    removed.add(key)
+    const target = source.target()
+    publish()
+    return enqueue(async () => {
+      let answered = false
+      try {
+        await serverIds()
+        const row = rows.find((entry) => entry.key === key)
+        if (row && !row.sent && !isOptimisticPendingId(row.pendingId)) {
+          answered = await source.answer(target, row.pendingId, questionId)
+          if (answered && !attached)
+            messages = messages.filter(
+              (message) => message.pendingId !== row.pendingId
+            )
+        }
+      } finally {
+        changes = changes.filter((entry) => entry !== next)
+        if (!answered) removed.delete(key)
+        update()
+      }
+      return answered
+    })
+  }
+
   function resumeWith(resume: unknown) {
     return typeof resume === "function"
       ? (resume as () => Promise<void>)()
@@ -269,6 +301,7 @@ export function createConversationQueue<Target>(source: QueueSource<Target>) {
     remove: (key: string) => change({ type: "remove", key }),
     place: (key: string, lane: QueueRow["lane"], index: number) =>
       change({ type: "place", key, lane, index }),
+    answer,
     start: () =>
       enqueue(async () => {
         await source.start()

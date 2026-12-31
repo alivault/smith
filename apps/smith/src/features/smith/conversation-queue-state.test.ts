@@ -72,6 +72,12 @@ function createPage(first: Array<PendingQueueMessage>) {
       page.log.push("hold")
       return page.wasPaused ? null : async () => void page.log.push("resume")
     },
+    answer: async (_target, pendingId, questionId) => {
+      page.log.push(`answer ${pendingId} ${questionId}`)
+      if (page.refuse) return false
+      page.setMessages(messages.filter((item) => item.pendingId !== pendingId))
+      return true
+    },
     start: async () => void page.log.push("start"),
     onDelivered: ({ itemKey }) => page.delivered.push(itemKey),
     onEditLost: ({ text }) => page.lost.push(text),
@@ -93,6 +99,25 @@ describe("conversation queue", () => {
     const done = queue.remove(key("a"))
     expect(texts()).toEqual(["b"])
     await done
+    expect(texts()).toEqual(["a", "b"])
+  })
+
+  it("sends a message as the answer to a question and keeps the rest", async () => {
+    const { page, queue, texts, key } = createPage(two())
+    queue.attach()
+    const done = queue.answer(key("a"), "q1")
+    expect(texts()).toEqual(["b"])
+    expect(await done).toBe(true)
+    expect(texts()).toEqual(["b"])
+    expect(page.log).toEqual(["answer pending:1 q1"])
+    expect(page.saves).toHaveLength(0)
+  })
+
+  it("keeps a message in the queue when the question is closed", async () => {
+    const { page, queue, texts, key } = createPage(two())
+    queue.attach()
+    page.refuse = true
+    expect(await queue.answer(key("a"), "q1")).toBe(false)
     expect(texts()).toEqual(["a", "b"])
   })
 

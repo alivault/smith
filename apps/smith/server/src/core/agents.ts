@@ -383,6 +383,41 @@ function heldMessage(item: HeldItem): PendingMessage {
   return pendingMessageOf(`held:${item.id}`, item.mode, item.content)
 }
 
+function heldFromInbox(
+  item: Extract<InboxItem, { mode: "steer" | "followUp" }>,
+  origin: QueueOrigin | undefined
+): HeldItem {
+  return {
+    id: Number(item.id),
+    mode: item.mode,
+    content: item.content,
+    ...(origin ? { from: origin.from, at: origin.at } : {}),
+    ...(origin?.reportId ? { requestId: origin.reportId } : {}),
+  }
+}
+
+function originOfHeld(item: HeldItem): QueueOrigin | undefined {
+  if (!item.from || !item.at) return undefined
+  return {
+    from: item.from,
+    at: item.at,
+    ...(item.requestId?.startsWith("report:")
+      ? { reportId: item.requestId }
+      : {}),
+  }
+}
+
+function pendingKey(pendingId: string) {
+  return pendingId.replace(/^(pending|held):/, "")
+}
+
+function indexInOrder(keys: string[], key: string, order: string[]) {
+  const later = keys.findIndex(
+    (other) => order.indexOf(other) > order.indexOf(key)
+  )
+  return later === -1 ? keys.length : later
+}
+
 function heldInDeliveryOrder(items: HeldItem[]) {
   return [
     ...items.filter((item) => item.mode === "steer"),
@@ -417,6 +452,13 @@ async function editedContent(
   }
   if (edit.text === undefined) return content
   return replaceContentText(content, edit.text) as JsonValue
+}
+
+function contentImages(content: unknown): AgentFeatureImage[] {
+  if (!Array.isArray(content)) return []
+  return (content as AgentFeatureImage[]).filter(
+    (part) => part?.type === "image"
+  )
 }
 
 function contentIsEmpty(content: unknown) {
@@ -2505,6 +2547,88 @@ export class Agents implements HostAgents {
     if (!answered) throw conflict("The question is already closed")
   }
 
+  async answerWithPending(
+    id: string,
+    pendingId: string,
+    questionId: string | undefined
+  ) {
+    this.meta(id)
+    if (!this.#needsInput.has(id))
+      throw conflict("The question is already closed")
+    const order = (await this.pendingMessages(id)).map((message) =>
+      pendingKey(message.pendingId)
+    )
+    const item = await this.#takePending(id, pendingId)
+    const message = { content: item.content } as never
+    const answered = await this.#answerFeatures(id, {
+      ...(questionId !== undefined ? { questionId } : {}),
+      value: messageText(message),
+      via: "chat",
+      images: contentImages(item.content),
+    })
+    if (!answered) {
+      await this.#putPendingBack(id, item, order)
+      throw conflict("The question is already closed")
+    }
+    this.#startTurnTime(id)
+  }
+
+  async #takePending(id: string, pendingId: string): Promise<HeldItem> {
+    const inbox = await this.#doc(id, "inbox")
+    const origins = await queueOrigins(this.#harness, conversationIdOf(id))
+    const taken =
+      (await this.#heldItems(id)).find(
+        (item) => `held:${item.id}` === pendingId
+      ) ??
+      (inbox?.items ?? []).flatMap((item) =>
+        item.mode !== "write" && `pending:${item.id}` === pendingId
+          ? heldFromInbox(item, origins[String(item.id)])
+          : []
+      )[0]
+    if (!taken) throw notFound("The message is not in the queue now")
+    await this.removePending(id, pendingId)
+    return taken
+  }
+
+  async #putPendingBack(id: string, item: HeldItem, order: string[]) {
+    const key = String(item.id)
+    const held = await this.#heldItems(id)
+    if (held.length > 0 || !this.isBusy(id)) {
+      const at = indexInOrder(
+        held.map((other) => String(other.id)),
+        key,
+        order
+      )
+      await this.#setHeld(id, held.toSpliced(at, 0, item))
+      return
+    }
+    const waiting = (await this.pendingMessages(id)).map(
+      (message) => message.pendingId
+    )
+    const conversation = await this.conversation(id)
+    const submission = await conversation.submit(
+      { type: "input", content: item.content as never, whenBusy: item.mode },
+      ctx
+    )
+    const origin = originOfHeld(item)
+    if ((await submission.status(ctx)).status !== "queued") return
+    if (origin)
+      await recordQueueOrigin(
+        this.#harness,
+        conversationIdOf(id),
+        submission.id,
+        origin
+      )
+    const at = indexInOrder(waiting.map(pendingKey), key, order)
+    if (at === waiting.length) return
+    await this.requeue(
+      id,
+      waiting
+        .toSpliced(at, 0, `pending:${submission.id}`)
+        .map((pendingId) => ({ pendingId }))
+    )
+  }
+
   profiles() {
     return allProfiles(this.#runtime.settings.data.profiles)
   }
@@ -2725,14 +2849,7 @@ export class Agents implements HostAgents {
         conversationIdOf(id)
       )
       const origin = origins[String(item.id)]
-      if (result === "aborted")
-        withdrawn.push({
-          id: Number(item.id),
-          mode: item.mode,
-          content: item.content,
-          ...(origin ? { from: origin.from, at: origin.at } : {}),
-          ...(origin?.reportId ? { requestId: origin.reportId } : {}),
-        })
+      if (result === "aborted") withdrawn.push(heldFromInbox(item, origin))
     }
     return withdrawn
   }
@@ -2755,22 +2872,21 @@ export class Agents implements HostAgents {
     edits: PendingEdit[],
     remove: string[]
   ) {
-    const key = (pendingId: string) => pendingId.replace(/^(pending|held):/, "")
     const byPending = new Map(held.map((item) => [String(item.id), item]))
-    const named = new Set(remove.map(key))
+    const named = new Set(remove.map(pendingKey))
     const next: HeldItem[] = []
     let nextId = Math.max(Date.now(), ...held.map((item) => item.id + 1))
     let missed = 0
     for (const edit of edits) {
       if (edit.pendingId) {
-        const pendingKey = key(edit.pendingId)
-        if (named.has(pendingKey)) continue
-        const item = byPending.get(pendingKey)
+        const key = pendingKey(edit.pendingId)
+        if (named.has(key)) continue
+        const item = byPending.get(key)
         if (!item) {
           missed += 1
           continue
         }
-        named.add(pendingKey)
+        named.add(key)
         const content = await editedContent(
           item.content,
           edit,
@@ -2802,7 +2918,10 @@ export class Agents implements HostAgents {
       if (!named.has(String(item.id))) next.push(item)
     }
     for (const pendingId of remove) {
-      if (!pendingId.startsWith("pending:") || byPending.has(key(pendingId)))
+      if (
+        !pendingId.startsWith("pending:") ||
+        byPending.has(pendingKey(pendingId))
+      )
         continue
       await this.#harness.abortSubmission(
         submissionIdFromPending(pendingId),
@@ -2922,16 +3041,7 @@ export class Agents implements HostAgents {
         ...heldInDeliveryOrder(held).map((item) => ({
           content: item.content,
           mode: item.mode,
-          origin:
-            item.from && item.at
-              ? {
-                  from: item.from,
-                  at: item.at,
-                  ...(item.requestId?.startsWith("report:")
-                    ? { reportId: item.requestId }
-                    : {}),
-                }
-              : undefined,
+          origin: originOfHeld(item),
         }))
       )
       await this.#setHeld(id, [])

@@ -139,7 +139,7 @@ const createAskTool = (host?: HostBridge) =>
             ? "an image"
             : `${pasted.length} images`
       const text =
-        answer.via === "chat"
+        answer.via === "chat" && answer.text.trim()
           ? `The user answered in chat: ${answer.text}`
           : answer.via === "agent"
             ? `Another agent answered your question with a message: ${answer.text}`

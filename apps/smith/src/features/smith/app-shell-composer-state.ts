@@ -20,6 +20,7 @@ export type PendingComposerMessage = {
 export type PendingQueueTarget = {
   saveUrl: string
   holdUrl: string
+  answerUrl: string
   startUrl: string
   isShown: () => boolean
 }
@@ -213,6 +214,11 @@ export type AppShellComposerActions = {
   holdPendingQueue: (
     target: PendingQueueTarget
   ) => Promise<(() => Promise<void>) | null>
+  answerWithPending: (
+    target: PendingQueueTarget,
+    pendingId: string,
+    questionId: string
+  ) => Promise<boolean>
   setEditsQueue: (edits: boolean) => void
   addToComposer: (text: string, images: Array<PromptImage>) => void
   startPendingQueue: () => void | Promise<unknown>

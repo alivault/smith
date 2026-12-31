@@ -34,6 +34,7 @@ const FEATURES = [
   "plugin-settings",
   "system-prompt-preview",
   "ask-user",
+  "queue-answer",
   "subagents",
   "worktrees",
   "push-notifications",

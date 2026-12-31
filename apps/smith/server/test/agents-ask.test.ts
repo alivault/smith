@@ -20,7 +20,6 @@ import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import { parseSummary } from "../src/machines/manager.ts"
 import {
   ctx,
-  lastToolResult,
   scriptedModels,
   tempDir,
   TEST_MODEL,
@@ -41,7 +40,7 @@ async function eventually(check: () => boolean, ms = 8000) {
 async function asker() {
   const dir = await tempDir("smith-ask-test-")
   const script: Script = (messages) =>
-    lastToolResult(messages) !== undefined
+    messages.some((message) => message.role === "toolResult")
       ? { text: "Thanks." }
       : {
           tools: [
@@ -247,3 +246,70 @@ void test("a follow-up from another agent answers an open question; one from the
     await harness.close(ctx)
   }
 })
+
+void test("a queued message answers an open question; the rest of the queue follows", async () => {
+  const { harness, agents, id } = await asker()
+  const later = (message: string, images: Array<Record<string, string>> = []) =>
+    agents.prompt(id, { message, images, streamingBehavior: "followUp" })
+  const texts = async () =>
+    (await agents.pendingMessages(id)).map((message) => message.text)
+  try {
+    await agents.prompt(id, { message: "Ask me", images: [] })
+    await eventually(() => agents.needsInput(id))
+    await later("Last thing")
+    const second = await later("This one", [
+      { mimeType: "image/png", data: PNG },
+    ])
+    await agents.answerWithPending(id, second.pendingId!, undefined)
+    assert.ok(!(await texts()).includes("This one"))
+    await assert.rejects(
+      agents.answerWithPending(id, second.pendingId!, undefined)
+    )
+    const { users, content } = await transcript(harness, id)
+    assert.equal(users.length, 2, "the answer is not sent again")
+    assert.equal(content[0]?.text, "The user answered in chat: This one")
+    assert.equal(content.filter((part) => part.type === "image").length, 1)
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+for (const held of [false, true]) {
+  void test(`a ${held ? "held" : "queued"} message keeps its place when its question is closed`, async () => {
+    const { harness, agents, id } = await asker()
+    const pending = () => agents.pendingMessages(id)
+    try {
+      await agents.prompt(id, { message: "Ask me", images: [] })
+      await eventually(() => agents.needsInput(id))
+      for (const message of ["one", "two", "three"])
+        await agents.prompt(id, {
+          message,
+          images: [],
+          streamingBehavior: "followUp",
+        })
+      if (held) await agents.holdQueue(id)
+      const second = (await pending())[1]!
+      await assert.rejects(
+        agents.answerWithPending(id, second.pendingId, "another question"),
+        /already closed/
+      )
+      assert.deepEqual(
+        (await pending()).map((message) => message.text),
+        ["one", "two", "three"]
+      )
+      assert.equal(agents.needsInput(id), true)
+      const again = (await pending())[1]!
+      await agents.answerWithPending(id, again.pendingId, undefined)
+      const live = (await harness.conversation(conversationIdOf(id), ctx))!
+      await live.waitForIdle(ctx)
+      assert.deepEqual(
+        (await pending()).map((message) => message.text),
+        held ? ["one", "three"] : []
+      )
+      await agents.flushMeta()
+    } finally {
+      await harness.close(ctx)
+    }
+  })
+}

@@ -76,6 +76,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 ## Composer and queue
 
 - The queue is inline at the end of the conversation, a 1 px line with a centered bold title for each lane.
+- A queued message answers a question only when the user says so (Answer, or Enter in the empty composer), never by itself: it can be older than the question.
 - Nothing starts a held queue but its save or cancel. Messages of agents, GitHub and the CLI never start a held or paused queue; the next message of the user starts a paused one.
 - `parseComposerPromptMessage` reads line comments back from the text: change it together with `buildComposerPromptMessage`, and keep it able to read old messages. Shorten file names, never line numbers.
 - Model and effort are one button and one panel. What is below the list keeps its height and the recent models keep their order while it is open, else the slider moves below the pointer.

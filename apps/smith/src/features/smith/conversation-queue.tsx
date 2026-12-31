@@ -6,6 +6,7 @@ import {
   ListStartIcon,
   PencilIcon,
   PlayIcon,
+  ReplyIcon,
   Trash2Icon,
 } from "lucide-react"
 
@@ -18,6 +19,11 @@ import type {
   AppShellComposerSnapshot,
 } from "@/features/smith/app-shell-composer-state"
 import type { ConversationItemsStore } from "@/features/smith/app-shell-conversation-store"
+import {
+  dropChatAnswer,
+  showChatAnswer,
+} from "@/features/smith/agent/chat-answer"
+import { useOpenQuestion } from "@/features/smith/agent/open-question"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
 import { QueuedMessageEdit } from "@/features/smith/conversation-queue-edit"
 import { glideNewRow } from "@/features/smith/message-glide"
@@ -165,6 +171,8 @@ function createAgentQueue({
       )
     },
     hold: (target) => actionsRef.current.holdPendingQueue(target),
+    answer: (target, pendingId, questionId) =>
+      actionsRef.current.answerWithPending(target, pendingId, questionId),
     start: async () => actionsRef.current.startPendingQueue(),
     onDelivered: ({ key, itemKey }) => {
       deliveredKeys.add(itemKey)
@@ -222,6 +230,11 @@ function AgentQueue({
   const [pausedBefore, setPausedBefore] = React.useState(held)
   if (!holding && pausedBefore !== held) setPausedBefore(held)
   const paused = holding ? pausedBefore : held
+  const question = useOpenQuestion()
+  const answerable =
+    canChange && !holding && question
+      ? rows.filter((row) => !isNotice(row) && !row.leftAt)
+      : []
   React.useLayoutEffect(() => {
     if (!holding) return
     const actions = actionsRef.current
@@ -325,6 +338,24 @@ function AgentQueue({
     else focusComposer()
   }
 
+  const answer = (key: string) => {
+    const row = rows.find((entry) => entry.key === key)
+    if (!question || !row) return
+    animateQueueRows(listRef.current, () => {
+      flushSync(() => {
+        showChatAnswer(question.cardKey, row.text)
+        void queue.answer(key, question.id).then((answered) => {
+          if (answered) return
+          dropChatAnswer(question.cardKey)
+          setSaid("The message is still in the queue")
+        })
+        setSaid("Sent as the answer")
+      })
+      scroll.settle()
+    })
+    focusComposer()
+  }
+
   const beginEdit = (key: string) => {
     if (!canChange) return false
     if (editKey) {
@@ -367,6 +398,11 @@ function AgentQueue({
     },
     runEmptyEnter: () => {
       if (!canChange || editKey || rows.length === 0) return false
+      const firstAnswer = answerable[0]
+      if (firstAnswer) {
+        answer(firstAnswer.key)
+        return true
+      }
       const { canStartPendingQueue, isStreaming } = composerStore.state
       if (paused || canStartPendingQueue) {
         void queue.start()
@@ -420,11 +456,19 @@ function AgentQueue({
                 className={
                   index === 0 ? "mt-2" : spaceBetween(messages[index - 1], row)
                 }
+                answers={
+                  row === answerable[0]
+                    ? "first"
+                    : answerable.includes(row)
+                      ? "hover"
+                      : undefined
+                }
                 canChange={canChange}
                 editing={row.key === editKey}
                 editable={editKey === undefined}
                 queue={queue}
                 row={row}
+                onAnswer={answer}
                 onBeginEdit={beginEdit}
                 onEditGrow={showEdit}
                 onEndEdit={endEdit}
@@ -497,10 +541,12 @@ function QueueLine({
 }
 
 const QueuedMessage = React.memo(function QueuedMessage({
+  answers,
   canChange,
   className,
   editable,
   editing,
+  onAnswer,
   onBeginEdit,
   onEditGrow,
   onEndEdit,
@@ -509,10 +555,12 @@ const QueuedMessage = React.memo(function QueuedMessage({
   queue,
   row,
 }: {
+  answers: "first" | "hover" | undefined
   canChange: boolean
   className: string
   editable: boolean
   editing: boolean
+  onAnswer: (key: string) => void
   onBeginEdit: (key: string) => boolean
   onEditGrow: () => void
   onEndEdit: (save: boolean) => void
@@ -533,8 +581,10 @@ const QueuedMessage = React.memo(function QueuedMessage({
   }
   const actions = canChange ? (
     <QueuedMessageActions
+      answers={answers}
       editable={editable}
       notice={notice}
+      onAnswer={() => onAnswer(row.key)}
       onEdit={notice ? undefined : () => void onBeginEdit(row.key)}
       onRemove={(byKeyboard) => onRemove(row.key, byKeyboard)}
       onStep={(direction) => onStep(row.key, direction)}
@@ -566,23 +616,29 @@ const QueuedMessage = React.memo(function QueuedMessage({
 })
 
 function QueuedMessageActions({
+  answers,
   editable,
   notice,
+  onAnswer,
   onEdit,
   onRemove,
   onStep,
 }: {
+  answers: "first" | "hover" | undefined
   editable: boolean
   notice: boolean
+  onAnswer: () => void
   onEdit?: () => void
   onRemove: (byKeyboard: boolean) => void
   onStep: (direction: -1 | 1) => void
 }) {
   const size = "pointer-coarse:size-9 pointer-coarse:[&_svg]:size-4"
+  const underPointer =
+    "transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-focus-within/queued:opacity-100 pointer-fine:group-hover/queued:opacity-100"
   return (
     <MessageFooter
       className={cn(
-        "gap-1 px-0 transition-opacity duration-150 group-data-sorting/queue:opacity-0! pointer-coarse:gap-0 pointer-fine:opacity-0 pointer-fine:group-hover/queued:opacity-100 pointer-fine:focus-within:opacity-100",
+        "gap-1 px-0 group-data-sorting/queue:opacity-0! pointer-coarse:gap-0",
         notice
           ? "h-[34px] max-w-none shrink-0 pointer-coarse:-mr-6 pointer-coarse:ml-auto"
           : "-mt-0.5 mr-7 h-6"
@@ -594,6 +650,7 @@ function QueuedMessageActions({
         size="icon-xs"
         className={cn(
           "cursor-grab touch-none text-muted-foreground pointer-fine:not-focus-visible:sr-only",
+          underPointer,
           size
         )}
         aria-label="Move: drag, or press the up or down arrow key"
@@ -612,7 +669,7 @@ function QueuedMessageActions({
           <Button
             variant="ghost"
             size="icon-xs"
-            className={cn("text-muted-foreground", size)}
+            className={cn("text-muted-foreground", underPointer, size)}
             aria-label="Edit queued message"
             disabled={!editable}
             onClick={onEdit}
@@ -626,13 +683,34 @@ function QueuedMessageActions({
           data-queue-remove=""
           variant="ghost"
           size="icon-xs"
-          className={cn("text-muted-foreground", size)}
+          className={cn("text-muted-foreground", underPointer, size)}
           aria-label="Remove from queue"
           onClick={(event) => onRemove(event.detail === 0)}
         >
           <Trash2Icon />
         </Button>
       </TitleTooltip>
+      {answers ? (
+        <TitleTooltip
+          title="Send as the answer to the question"
+          kbd={answers === "first" ? formatShortcutLabel("Enter") : undefined}
+        >
+          <Button
+            data-queue-answer={answers}
+            variant="ghost"
+            size="xs"
+            className={cn(
+              "text-primary hover:text-primary pointer-coarse:h-9 pointer-coarse:px-3 pointer-coarse:text-sm",
+              answers === "hover" && underPointer
+            )}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onAnswer}
+          >
+            <ReplyIcon />
+            Answer
+          </Button>
+        </TitleTooltip>
+      ) : null}
     </MessageFooter>
   )
 }
