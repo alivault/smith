@@ -89,10 +89,12 @@ if (!still) {
       for (const { isIntersecting, target } of entries)
         if (isIntersecting) target.classList.add("here")
     },
-    { rootMargin: "0px 0px -18% 0px" }
+    { rootMargin: "0px 0px -8% 0px" }
   )
-  for (const moment of evening.querySelectorAll(".moment"))
-    arrival.observe(moment)
+  for (const part of evening.querySelectorAll("h2, .moment > *")) {
+    part.classList.add("arrives")
+    arrival.observe(part)
+  }
 }
 
 const themes = document.querySelector(".themes")
