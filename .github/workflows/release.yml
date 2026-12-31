@@ -77,4 +77,6 @@ jobs:
           fi
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then flags+=(--notes-file "$notes"); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}"

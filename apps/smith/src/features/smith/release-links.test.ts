@@ -13,8 +13,14 @@ describe("whatsNewUrl", () => {
   })
 
   test("after an update, compares with the version from before", () => {
+    expect(whatsNewUrl("4.1.0", "4.0.2")).toBe(
+      `${REPOSITORY_URL}/compare/v4.0.2...v4.1.0`
+    )
+  })
+
+  test("after an update to a new major version, opens its release notes", () => {
     expect(whatsNewUrl("4.0.0", "3.2.14")).toBe(
-      `${REPOSITORY_URL}/compare/v3.2.14...v4.0.0`
+      `${REPOSITORY_URL}/releases/tag/v4.0.0`
     )
   })
 

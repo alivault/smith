@@ -7,7 +7,8 @@ function previousPatch(version: string) {
 }
 
 export function whatsNewUrl(version: string, from = previousPatch(version)) {
-  return from && from !== version
+  const isNewMajor = from?.split(".")[0] !== version.split(".")[0]
+  return from && from !== version && !isNewMajor
     ? `${REPOSITORY_URL}/compare/v${from}...v${version}`
     : `${REPOSITORY_URL}/releases/tag/v${version}`
 }

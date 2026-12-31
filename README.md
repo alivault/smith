@@ -4,9 +4,9 @@ Smith (formerly Pico) is a web workspace for durable [Pi](https://www.npmjs.com/
 coding agents. One Node server hosts the agent runtime and serves the
 React web app.
 
-![Smith workspace where an agent runs two subagents, each in its own worktree](https://smith.aliabbas.net/screenshots/smith-workspace.png)
+![Smith workspace with a list of agents, a conversation, and the two subagents of the agent](https://smith.aliabbas.net/screenshots/smith-workspace.png)
 
-![Smith workspace in light mode with subagents in the sidebar and the Agent tab](https://smith.aliabbas.net/screenshots/smith-workspace-alt.png)
+![Smith workspace in light mode with the commit history next to the conversation](https://smith.aliabbas.net/screenshots/smith-workspace-alt.png)
 
 | Dark mobile browser                                                                           | Light mobile browser                                                                               |
 | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -66,10 +66,16 @@ Settings, Server can install it. There you can also turn on preview releases
 Smith that runs from source, or that pnpm or npx installed, shows the command to
 run instead.
 
+### Upgrade to Smith 4
+
+Smith 4 needs Node.js 26 or later. On an older Node, `smith update` stops
+with a message and your Smith stays as it is. The
+[release notes](docs/releases/v4.0.0.md) tell what is new.
+
 ### Upgrade from Pico
 
 Smith was called Pico (the npm package `@alivault/pico`, the command
-`pico-app`). Smith 3 is a new package with a new command:
+`pico-app`). Since version 3, Smith is a new package with a new command:
 
 ```sh
 pico-app stop --wait
@@ -129,8 +135,14 @@ pnpm start import-pi         # import Pi sessions as agents (stop Smith first)
 - **Workspace.** Git changes, commit history, file browser, syntax highlighting,
   and terminals, as tabs next to the conversation. Drag a tab, also the
   conversation, to an edge to split the window into panes, and maximize a
-  pane to see it alone. Each agent keeps its own layout. The git tabs are a
-  plugin that you can turn off.
+  pane to see it alone. Each agent keeps its own layout.
+- **GitHub.** Issues, pull requests, and Actions of the repository in a tab.
+  Review and merge a pull request, or give it to an agent.
+- **Context.** See what fills the context of an agent, when it compacts, and
+  the instructions that it gets.
+- **Themes and plugins.** Choose a theme or [make your own](docs/themes.md).
+  Turn off the parts that you do not need, such as Git, or
+  [write a plugin](docs/plugins.md).
 - **Terminals that survive restarts.** Terminals and background jobs run in a
   small `smith-pty-host` process (one for each data directory). When the Smith
   server restarts, it finds them again with their output. The host stops by
