@@ -1,17 +1,14 @@
 :root {
+  color-scheme: dark;
   --dusk: #080d33;
-  --card: #ffffff;
+  --bg: #060d18;
+  --fg: #ffffff;
+  --muted: rgb(255 255 255 / 0.7);
+  --line: rgb(255 255 255 / 0.14);
+  --panel: rgb(255 255 255 / 0.06);
+  --card: rgb(255 255 255 / 0.04);
   --bubble: #0874f5;
-  --amber: #a15c00;
-  --passed: #15803d;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --card: #101010;
-    --amber: #f0a020;
-    --passed: #4ade80;
-  }
+  --passed: #4ade80;
 }
 
 html {
@@ -182,8 +179,6 @@ h1 {
 }
 
 .chapters {
-  --fg: #ffffff;
-  --muted: rgb(255 255 255 / 0.66);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -339,19 +334,12 @@ h2 {
 }
 
 .evening {
-  --bg: #0a0a0a;
-  --fg: #ffffff;
-  --muted: rgb(255 255 255 / 0.72);
-  --line: rgb(255 255 255 / 0.14);
   --panel: rgb(8 11 28 / 0.62);
-  --passed: #4ade80;
   position: relative;
   overflow: clip;
   margin-top: -1px;
   padding: 0;
-  background: linear-gradient(var(--dusk), #3a1c3f 22%, #10142e 40%, #06131f);
-  color: #ffffff;
-  color-scheme: dark;
+  background: linear-gradient(var(--dusk), #3a1c3f 22%, #10142e 40%, var(--bg));
 }
 
 .sky {
@@ -364,13 +352,23 @@ h2 {
   opacity: 0.86;
 }
 
-.evening::before {
+.evening::before,
+.evening::after {
   position: absolute;
   z-index: 1;
+  content: "";
+}
+
+.evening::before {
   inset: 0 0 auto;
   height: 50vh;
   background: linear-gradient(var(--dusk), transparent);
-  content: "";
+}
+
+.evening::after {
+  inset: auto 0 0;
+  height: 60vh;
+  background: linear-gradient(transparent, var(--bg));
 }
 
 .hours {
@@ -379,7 +377,7 @@ h2 {
   max-width: 1180px;
   margin: -100vh auto 0;
   margin-top: -100lvh;
-  padding: clamp(110px, 14vw, 190px) 24px 0;
+  padding: clamp(110px, 14vw, 190px) 24px 130px;
 }
 
 .evening h2 {
@@ -510,7 +508,7 @@ h2 {
   width: 100%;
   height: auto;
   margin-top: clamp(44px, 6vw, 80px);
-  border-radius: 1.006% 1.006% 0 0 / 1.643% 1.643% 0 0;
+  border-radius: 1.006% / 1.643%;
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.2),
     0 -20px 140px rgb(40 255 190 / 0.22);
@@ -518,7 +516,7 @@ h2 {
 
 @supports (corner-shape: superellipse(1.7)) {
   .last img {
-    border-radius: 1.3% 1.3% 0 0 / 2.12% 2.12% 0 0;
+    border-radius: 1.3% / 2.12%;
     corner-shape: superellipse(1.7);
   }
 }
@@ -537,6 +535,7 @@ h2 {
 }
 
 .facts {
+  padding-top: clamp(0px, 5vw, 60px);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 44px;
