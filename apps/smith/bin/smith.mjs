@@ -77,10 +77,7 @@ if (!ownArgs && args.includes("--version")) {
   console.log(pkg.version)
   process.exit(0)
 }
-if (Number.parseInt(process.versions.node, 10) < 26)
-  throw new Error(
-    `Smith requires Node.js 26 or later. This is ${process.version}.`
-  )
+await import("./check-node.mjs")
 const command = args[0] && !args[0].startsWith("-") ? args.shift() : "serve"
 const open =
   !args.includes("--no-open") &&

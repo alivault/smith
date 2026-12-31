@@ -34,6 +34,7 @@
     "access": "public"
   },
   "scripts": {
+    "preinstall": "node ./bin/check-node.mjs",
     "dev": "node ./scripts/dev.mjs",
     "build": "vp build && node ./scripts/check-static-spa.mjs && pnpm --filter @smith/server build",
     "build:web": "vp build && node ./scripts/check-static-spa.mjs",
