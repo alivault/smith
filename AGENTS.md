@@ -122,6 +122,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - Ports: 3141 server, 3142 Vite, 3149 `smith forward`, 3150 reserved, 3151 Linear webhook. Tailscale Funnel makes only the webhook public.
 - `linear.json` on the hub has the tokens; the web never gets them.
 - `question-images.ts` copies the images of a question when the agent asks, because the user can answer after the files changed.
+- Lists of agents go to the web as changes since a cursor (`list-changes.ts` on both sides), because one parent can have thousands of subagents. A new field in `summary()` or `list()` that does not come from the meta must also be in `#summaryParts`, else its change never arrives.
 - Old addresses of the API must keep working.
 
 ## Tooling

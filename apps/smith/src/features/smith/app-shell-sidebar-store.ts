@@ -16,6 +16,12 @@ import type {
   AgentStatusEvent,
   AgentsEvent,
 } from "@/lib/smith/api"
+import { createBatch } from "@/lib/smith/batch"
+import {
+  applyListUpdate,
+  sameEntries,
+  type TrackedAgents,
+} from "@/lib/smith/list-changes"
 import { isInShownMachineShell } from "@/lib/smith/machine-context"
 
 export type ProjectAgentsIndexData = ProjectAgentsIndexSnapshot
@@ -23,6 +29,20 @@ type ProjectAgentsIndexesData = Extract<
   ProjectAgentsIndexesResponse,
   { ok: true }
 >
+
+export type TrackedProjectAgents = Map<string, TrackedAgents<AgentListEntry>>
+
+export function trackProjectIndexes(
+  tracked: TrackedProjectAgents,
+  indexes: Record<string, ProjectAgentsIndexData>
+) {
+  for (const [project, { agents, cursor }] of Object.entries(indexes))
+    if (cursor)
+      tracked.set(
+        project,
+        applyListUpdate(tracked.get(project), { agents, cursor })
+      )
+}
 
 type AppShellSidebarSnapshot = {
   baseSidebarProjects: Array<string>
@@ -82,6 +102,7 @@ export type AppShellSidebarStore = SmithStore<AppShellSidebarStoreSnapshot> & {
   setSidebarAgentStatusByKey: React.Dispatch<
     React.SetStateAction<SidebarAgentStatusMap>
   >
+  hearAgentStatus: (event: AgentStatusEvent) => void
   setSidebarDeferredProjectLoadingReady: React.Dispatch<
     React.SetStateAction<boolean>
   >
@@ -112,28 +133,50 @@ function sameReferenceArray<T>(left: Array<T>, right: Array<T>) {
   return true
 }
 
-export async function fetchProjectAgentsIndexes(options: {
+export async function fetchProjectAgentsIndexes({
+  tracked,
+  ...options
+}: {
   machineId: string
   viewerContextId: string
   projects: Array<string>
-}) {
+  tracked: TrackedProjectAgents
+}): Promise<Record<string, ProjectAgentsIndexData>> {
   const projects = normalizeStoredProjectList(options.projects)
-  if (projects.length === 0) {
-    return {
-      ok: true,
-      projects: [],
-      projectIndexes: {},
-    } satisfies ProjectAgentsIndexesData
-  }
+  if (projects.length === 0) return {}
 
-  return await fetchJson<ProjectAgentsIndexesData>(
+  const response = await fetchJson<ProjectAgentsIndexesData>(
     buildRequestUrl("/api/project-agents-indexes", {
       machineId: options.machineId,
       contextId: options.viewerContextId,
       searchParams: {
         project: projects,
+        since: projects.map((project) => tracked.get(project)?.cursor ?? ""),
       },
     })
+  )
+  if (!response.lists) return response.projectIndexes
+  return Object.fromEntries(
+    Object.entries(response.lists).map(([project, update]) => {
+      const list = applyListUpdate(tracked.get(project), update)
+      tracked.set(project, list)
+      const { totalCount, revision } = update
+      return [project, { project, totalCount, revision, ...list }]
+    })
+  )
+}
+
+function sameIndexData(
+  left: ProjectAgentsIndexData | undefined,
+  right: ProjectAgentsIndexData | undefined
+) {
+  return (
+    left === right ||
+    (left !== undefined &&
+      right !== undefined &&
+      left.totalCount === right.totalCount &&
+      left.revision === right.revision &&
+      sameEntries(left.agents, right.agents))
   )
 }
 
@@ -145,9 +188,7 @@ export function mergeProjectIndexData(
   const merged = { ...current }
 
   for (const [project, payload] of Object.entries(next)) {
-    if (JSON.stringify(current[project]) === JSON.stringify(payload)) {
-      continue
-    }
+    if (sameIndexData(current[project], payload)) continue
 
     merged[project] = payload
     changed = true
@@ -165,7 +206,7 @@ export function sameProjectIndexDataRecord(
   if (!sameStringArray(leftKeys, rightKeys)) return false
 
   for (const key of leftKeys) {
-    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) return false
+    if (!sameIndexData(left[key], right[key])) return false
   }
 
   return true
@@ -754,14 +795,10 @@ function createInitialSidebarState(): AppShellSidebarState {
   }
 }
 
-function computeAppShellSidebarDerived(
-  state: AppShellSidebarState
-): AppShellSidebarDerived {
-  const projectStates = state.agentsEvent?.projectStates || []
-  const projectStateByPath = new Map(
-    projectStates.map((projectState) => [projectState.path, projectState])
-  )
-  const baseSidebarProjects = normalizeStoredProjectList(state.sidebarProjects)
+function listedAgents(
+  state: AppShellSidebarState,
+  baseSidebarProjects: Array<string>
+) {
   const projectIndexes: Record<string, Array<AgentListEntry>> = {}
 
   for (const project of baseSidebarProjects) {
@@ -774,14 +811,7 @@ function computeAppShellSidebarDerived(
     state.sidebarAgentStatusByKey
   )
   const sidebarAgentEntriesByKey = new Map<string, AgentListEntry>()
-  for (const project of baseSidebarProjects) {
-    const entries = Object.prototype.hasOwnProperty.call(
-      sidebarProjectIndexes,
-      project
-    )
-      ? sidebarProjectIndexes[project]
-      : []
-
+  for (const entries of Object.values(sidebarProjectIndexes)) {
     for (const entry of entries) {
       const key = agentListEntryKey(entry)
       if (!key || sidebarAgentEntriesByKey.has(key)) continue
@@ -789,7 +819,29 @@ function computeAppShellSidebarDerived(
     }
   }
 
-  const sidebarAgents = Array.from(sidebarAgentEntriesByKey.values())
+  return {
+    sidebarProjectIndexes,
+    sidebarAgentEntriesByKey,
+    sidebarAgents: Array.from(sidebarAgentEntriesByKey.values()),
+  }
+}
+
+function computeAppShellSidebarDerived(
+  state: AppShellSidebarState,
+  previous?: AppShellSidebarStoreSnapshot
+): AppShellSidebarDerived {
+  const projectStates = state.agentsEvent?.projectStates || []
+  const projectStateByPath = new Map(
+    projectStates.map((projectState) => [projectState.path, projectState])
+  )
+  const baseSidebarProjects = normalizeStoredProjectList(state.sidebarProjects)
+  const sameAgents =
+    previous?.state.sidebarProjects === state.sidebarProjects &&
+    previous.state.projectIndexDataByPath === state.projectIndexDataByPath &&
+    previous.state.sidebarAgentStatusByKey === state.sidebarAgentStatusByKey
+  const { sidebarProjectIndexes, sidebarAgentEntriesByKey, sidebarAgents } =
+    sameAgents ? previous.derived : listedAgents(state, baseSidebarProjects)
+
   const pinnedSidebarAgents = state.pinnedSidebarAgentKeys.flatMap((key) => {
     const entry = sidebarAgentEntriesByKey.get(key)
     return entry?.path || (entry?.id && !isOptimisticSidebarAgentEntry(entry))
@@ -853,10 +905,24 @@ export function createAppShellSidebarStore(): AppShellSidebarStore {
 
     store.setState((current) => ({
       state: nextState,
-      derived: computeAppShellSidebarDerived(nextState),
+      derived: computeAppShellSidebarDerived(nextState, current),
       revision: current.revision + 1,
     }))
   }
+
+  const applyStatuses = (
+    action: React.SetStateAction<SidebarAgentStatusMap>
+  ) => {
+    const current = store.state.state.sidebarAgentStatusByKey
+    const sidebarAgentStatusByKey = applyStoreAction(current, action)
+    if (sidebarAgentStatusByKey === current) return
+    setSidebarState({ sidebarAgentStatusByKey })
+  }
+  const heardStatuses = createBatch<AgentStatusEvent>((events) =>
+    applyStatuses((current) =>
+      events.reduce(mergeSidebarAgentStatusMap, current)
+    )
+  )
 
   Object.assign(store, {
     getWorkspaceSnapshot: () => store.state.derived,
@@ -897,17 +963,10 @@ export function createAppShellSidebarStore(): AppShellSidebarStore {
       setSidebarState({ projectIndexLoading })
     },
     setSidebarAgentStatusByKey: (action) => {
-      const sidebarAgentStatusByKey = applyStoreAction(
-        store.state.state.sidebarAgentStatusByKey,
-        action
-      )
-      if (
-        sidebarAgentStatusByKey === store.state.state.sidebarAgentStatusByKey
-      ) {
-        return
-      }
-      setSidebarState({ sidebarAgentStatusByKey })
+      heardStatuses.flush()
+      applyStatuses(action)
     },
+    hearAgentStatus: heardStatuses.add,
     setSidebarDeferredProjectLoadingReady: (action) => {
       const sidebarDeferredProjectLoadingReady = applyStoreAction(
         store.state.state.sidebarDeferredProjectLoadingReady,

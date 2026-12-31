@@ -43,6 +43,7 @@ import type {
 } from "../extensions/host.ts"
 import { loadUsedDeferredTools } from "./deferred.ts"
 import { parseAgentNotice } from "../../../src/lib/smith/agent-notice.ts"
+import { ListChanges } from "./list-changes.ts"
 import { activeReports, isReport, updateReports } from "./reports.ts"
 import {
   agentFeatures,
@@ -502,6 +503,7 @@ export class Agents implements HostAgents {
   readonly #reports = new Map<string, Set<number>>()
   readonly #jobs = new Map<string, AgentJob[]>()
   readonly #held = new Map<string, HeldItem[]>()
+  readonly #listChanges = new ListChanges()
   readonly #partTimes: PartTimesStore
   readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
@@ -1087,7 +1089,36 @@ export class Agents implements HostAgents {
     )
   }
 
-  async extensionState(id: string) {
+  #summaryParts(id: string) {
+    return [
+      this.#metas.get(id),
+      this.isBusy(id),
+      this.#viewers.isUnread(id),
+      this.#needsInput.has(id),
+      this.#questions.get(id),
+      this.#waiting.get(id),
+      this.#jobs.get(id),
+    ]
+  }
+
+  subagentChanges(id: string, since: string) {
+    const subagents = this.list({ parent: id })
+    const { cursor, changes } = this.#listChanges.read(
+      `subagents:${id}`,
+      subagents.map((subagent) => subagent.id),
+      (subagent) => this.#summaryParts(subagent),
+      since
+    )
+    if (!changes) return { cursor, agents: subagents }
+    const changed = new Set(changes.changed)
+    return {
+      cursor,
+      changed: subagents.filter((subagent) => changed.has(subagent.id)),
+      removed: changes.removed,
+    }
+  }
+
+  async extensionState(id: string, { subagents = true } = {}) {
     this.meta(id)
     const conversationId = conversationIdOf(id)
     const state: Record<string, unknown> = {}
@@ -1099,8 +1130,10 @@ export class Agents implements HostAgents {
         console.warn(`[smith] could not read ${provider.key} state:`, error)
       }
     }
-    const subagents = this.list({ parent: id })
-    if (subagents.length > 0) state.subagents = subagents
+    if (subagents) {
+      const list = this.list({ parent: id })
+      if (list.length > 0) state.subagents = list
+    }
     const meta = this.meta(id)
     const instructions = await this.instructionFiles(id).catch(
       (error: unknown) => {
@@ -1891,13 +1924,44 @@ export class Agents implements HostAgents {
     ])
   }
 
-  projectIndex(project: string, unread: Set<string>) {
+  #projectChanges(project: string, unread: Set<string>, since?: string) {
     const ids = this.projectAgents(project)
     return {
-      project,
-      totalCount: ids.length,
-      revision: this.#revision(project, ids, unread),
+      ids,
+      ...this.#listChanges.read(
+        `project:${project}`,
+        ids,
+        (id) => this.#summaryParts(id),
+        since
+      ),
+      head: {
+        project,
+        totalCount: ids.length,
+        revision: this.#revision(project, ids, unread),
+      },
+    }
+  }
+
+  projectIndex(project: string, unread: Set<string>) {
+    const { ids, cursor, head } = this.#projectChanges(project, unread)
+    return {
+      ...head,
+      cursor,
       agents: ids.map((id) => this.summary(id, unread)),
+    }
+  }
+
+  projectIndexSince(project: string, unread: Set<string>, since: string) {
+    const list = this.#projectChanges(project, unread, since)
+    const agentsOf = (ids: string[]) =>
+      ids.map((id) => this.summary(id, unread))
+    if (!list.changes)
+      return { ...list.head, cursor: list.cursor, agents: agentsOf(list.ids) }
+    return {
+      ...list.head,
+      cursor: list.cursor,
+      changed: agentsOf(list.changes.changed),
+      removed: list.changes.removed,
     }
   }
 

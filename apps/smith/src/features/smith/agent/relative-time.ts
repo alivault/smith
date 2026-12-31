@@ -11,3 +11,7 @@ export function relativeTime(time: number | undefined, now = Date.now()) {
   const unit = timeSpan(Math.abs(delta))
   return delta >= 0 ? `in ${unit}` : `${unit} ago`
 }
+
+export function timeAgo(time: number | undefined, now = Date.now()) {
+  return relativeTime(time && Math.min(time, now - 1), now)
+}

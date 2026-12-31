@@ -1,3 +1,4 @@
+import type { ListUpdate } from "@/lib/smith/list-changes"
 import type { TabsChange } from "@/features/smith/tabs-request"
 import type {
   ConversationItem,
@@ -834,14 +835,28 @@ export type ProjectAgentsIndexSnapshot = {
   project: string
   totalCount: number
   revision: string
+  cursor?: string
   agents: Array<AgentListEntry>
 }
+
+export type ProjectAgentsIndexUpdate = Pick<
+  ProjectAgentsIndexSnapshot,
+  "project" | "totalCount" | "revision"
+> &
+  ListUpdate<AgentListEntry>
 
 export type ProjectAgentsIndexesResponse =
   | {
       ok: true
       projects: Array<string>
       projectIndexes: Record<string, ProjectAgentsIndexSnapshot>
+      lists?: undefined
+    }
+  | {
+      ok: true
+      projects: Array<string>
+      projectIndexes?: undefined
+      lists: Record<string, ProjectAgentsIndexUpdate>
     }
   | ApiErrorResponse
 

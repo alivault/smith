@@ -1,3 +1,8 @@
+import {
+  applyListUpdate,
+  type ListUpdate,
+} from "../../../src/lib/smith/list-changes.ts"
+
 type Payload = Record<string, unknown> & { type?: unknown }
 
 const MAX_RESPONSES = 300
@@ -53,15 +58,57 @@ export function applyStatePatch(
   }
 }
 
+type ListsResponse = {
+  lists?: Record<string, ListUpdate<{ id?: string }>>
+}
+
+function responseKey(key: string) {
+  return key.replace(/([?&]since=)[^&]*/g, "$1")
+}
+
+function withFullLists(body: Buffer, previous: Buffer | undefined) {
+  try {
+    const response = JSON.parse(body.toString()) as ListsResponse
+    if (!response.lists) return body
+    const known = previous
+      ? ((JSON.parse(previous.toString()) as ListsResponse).lists ?? {})
+      : {}
+    const lists: NonNullable<ListsResponse["lists"]> = {}
+    for (const [name, update] of Object.entries(response.lists)) {
+      if ("agents" in update) {
+        lists[name] = update
+        continue
+      }
+      const list = known[name]
+      if (!list || !("agents" in list)) return undefined
+      const { changed: _changed, removed: _removed, ...head } = update
+      lists[name] = {
+        ...head,
+        ...applyListUpdate(
+          { cursor: list.cursor ?? "", agents: list.agents },
+          update
+        ),
+      }
+    }
+    return Buffer.from(JSON.stringify({ ...response, lists }))
+  } catch {
+    return undefined
+  }
+}
+
 export class OfflineCache {
   readonly #responses = new Map<string, { type: string; body: Buffer }>()
   #bytes = 0
   readonly #states = new Map<string, Map<string, Payload>>()
   readonly #agents = new Map<string, Payload>()
 
-  putResponse(key: string, type: string, body: Buffer) {
-    if (body.length > MAX_RESPONSE_BYTES) return
+  putResponse(address: string, type: string, received: Buffer) {
+    const key = responseKey(address)
+    const body = /[?&]since=/.test(address)
+      ? withFullLists(received, this.#responses.get(key)?.body)
+      : received
     this.#deleteResponse(key)
+    if (!body || body.length > MAX_RESPONSE_BYTES) return
     this.#responses.set(key, { type, body })
     this.#bytes += body.length
     for (const [oldest] of this.#responses) {
@@ -81,7 +128,8 @@ export class OfflineCache {
     this.#responses.delete(key)
   }
 
-  response(key: string) {
+  response(address: string) {
+    const key = responseKey(address)
     const entry = this.#responses.get(key)
     if (!entry) return undefined
     this.#responses.delete(key)

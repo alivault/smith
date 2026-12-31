@@ -1454,12 +1454,8 @@ function useAppShellAgentWorkspaceView({
     (snapshot) => snapshot.state.agentsEvent?.projects || [],
     sameStringArray
   )
-  const applySidebarAgentStatusRef = React.useRef(
-    (status: AgentStatusEvent) => {
-      sidebarStore.setSidebarAgentStatusByKey((current) =>
-        mergeSidebarAgentStatusMap(current, status)
-      )
-    }
+  const applySidebarAgentStatusRef = React.useRef((status: AgentStatusEvent) =>
+    sidebarStore.hearAgentStatus(status)
   )
   const bindOptimisticSidebarAgentRef = React.useRef(
     (agent: { cwd?: string; agentId?: string; agentPath?: string }) => {

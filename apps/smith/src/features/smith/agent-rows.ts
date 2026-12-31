@@ -16,15 +16,15 @@ export type AgentTree = {
 }
 
 export function buildAgentTree(entries: Iterable<AgentListEntry>): AgentTree {
-  const list = [...entries]
+  const list = [...entries].map((entry) => ({
+    entry,
+    key: agentListEntryKey(entry),
+  }))
   const keyById = new Map<string, string>()
-  for (const entry of list) {
-    const key = agentListEntryKey(entry)
+  for (const { entry, key } of list)
     if (key && entry.id && !keyById.has(entry.id)) keyById.set(entry.id, key)
-  }
   const parentByKey = new Map<string, string>()
-  for (const entry of list) {
-    const key = agentListEntryKey(entry)
+  for (const { entry, key } of list) {
     const parent = entry.parent && keyById.get(entry.parent)
     if (!key || !parent || parentByKey.has(key)) continue
     let above: string | undefined = parent
@@ -33,8 +33,7 @@ export function buildAgentTree(entries: Iterable<AgentListEntry>): AgentTree {
   }
   const subagentsByKey = new Map<string, SubagentCount>()
   const counted = new Set<string>()
-  for (const entry of list) {
-    const key = agentListEntryKey(entry)
+  for (const { entry, key } of list) {
     if (!key || counted.has(key)) continue
     counted.add(key)
     const works = agentStatusGroup(entry) === "working"

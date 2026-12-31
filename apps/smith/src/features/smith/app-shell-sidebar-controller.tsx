@@ -17,10 +17,12 @@ import {
   mergeSidebarAgentStatusMap,
   sameProjectIndexDataRecord,
   sameAgentEntryRecord,
+  trackProjectIndexes,
   updateProjectIndexLoadingState,
   useAppShellSidebarValue,
   type AppShellSidebarStore,
   type ProjectAgentsIndexData,
+  type TrackedProjectAgents,
 } from "@/features/smith/app-shell-sidebar-store"
 import type { AppShellAgentWorkspaceHandle } from "@/features/smith/app-shell-types"
 import {
@@ -244,6 +246,9 @@ function useAppShellSidebarControllerView({
   const projectIndexRequestIdsByPathRef = React.useRef<Record<string, number>>(
     {}
   )
+  const [trackedProjectAgents] = React.useState<TrackedProjectAgents>(
+    () => new Map()
+  )
   const failedProjectIndexesRef = React.useRef(new Set<string>())
   const [projectIndexRetryNonce, setProjectIndexRetryNonce] = React.useState(0)
   React.useEffect(
@@ -321,14 +326,13 @@ function useAppShellSidebarControllerView({
     const sidebarProjectSet = new Set(baseSidebarProjects)
 
     sidebarStore.setProjectIndexDataByPath((current) => {
-      const next: Record<string, ProjectAgentsIndexData> = {}
-
-      for (const [project, payload] of Object.entries(current)) {
-        if (!sidebarProjectSet.has(project)) continue
-        next[project] = payload
-      }
-
-      return JSON.stringify(next) === JSON.stringify(current) ? current : next
+      const projects = Object.entries(current)
+      const next: Array<[string, ProjectAgentsIndexData]> = projects.filter(
+        ([project]) => sidebarProjectSet.has(project)
+      )
+      return next.length === projects.length
+        ? current
+        : Object.fromEntries(next)
     })
 
     sidebarStore.setProjectIndexLoading((current) => {
@@ -358,6 +362,7 @@ function useAppShellSidebarControllerView({
     const payloadProjectIndexes = agentsEvent.projectIndexes || {}
     const payloadProjects = Object.keys(payloadProjectIndexes)
     const payloadProjectSet = new Set(payloadProjects)
+    trackProjectIndexes(trackedProjectAgents, payloadProjectIndexes)
 
     sidebarStore.setSidebarState((current) => {
       const merged = payloadProjects.length
@@ -463,8 +468,9 @@ function useAppShellSidebarControllerView({
       machineId,
       viewerContextId,
       projects: projectsToRefresh,
+      tracked: trackedProjectAgents,
     })
-      .then((response) => {
+      .then((projectIndexes) => {
         const activeProjects = getActiveProjectIndexRequestProjects(
           projectsToRefresh,
           requestId
@@ -474,7 +480,7 @@ function useAppShellSidebarControllerView({
 
         const activeProjectIndexes = Object.fromEntries(
           activeProjects.flatMap((project) => {
-            const indexData = response.projectIndexes[project]
+            const indexData = projectIndexes[project]
             return indexData ? [[project, indexData]] : []
           })
         )
@@ -623,8 +629,9 @@ function useAppShellSidebarControllerView({
       machineId,
       viewerContextId,
       projects: missingProjects,
+      tracked: trackedProjectAgents,
     })
-      .then((response) => {
+      .then((projectIndexes) => {
         const activeProjects = getActiveProjectIndexRequestProjects(
           missingProjects,
           requestId
@@ -634,7 +641,7 @@ function useAppShellSidebarControllerView({
 
         const activeProjectIndexes = Object.fromEntries(
           activeProjects.flatMap((project) => {
-            const indexData = response.projectIndexes[project]
+            const indexData = projectIndexes[project]
             return indexData ? [[project, indexData]] : []
           })
         )

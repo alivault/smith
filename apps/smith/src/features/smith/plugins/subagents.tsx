@@ -65,7 +65,7 @@ import { SubagentQuestion } from "@/features/smith/agent/subagent-question-card"
 import {
   errorText,
   IconAction,
-  relativeTime,
+  timeAgo,
   useNow,
 } from "@/features/smith/agent/shared"
 import {
@@ -80,6 +80,14 @@ import { agentListEntryKey } from "@/lib/smith"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { NearView, useNearView } from "@/features/smith/near-view"
+import {
+  chunksOf,
+  isFinished,
+  linesOfRows,
+  ROWS_IN_CHUNK,
+  shownSubagents,
+} from "./subagents-model"
 import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 
 export type Subagent = {
@@ -163,7 +171,7 @@ function subagentStatusText(
     return subagent.busy ? "Working" : "Its subagents work"
   if (state === "pending") return agentWaitingLabel(subagent.waiting ?? "")
   return subagent.lastMessageAt
-    ? `Done ${relativeTime(subagent.lastMessageAt, now)}`
+    ? `Done ${timeAgo(subagent.lastMessageAt, now)}`
     : "Idle"
 }
 
@@ -237,7 +245,7 @@ function SubagentRow({
   const machineId = useMachineId()
   const { run } = useSubagentActions(subagent)
   const state = subagentState(subagent, workingParents)
-  const finished = state === "done" || state === "idle"
+  const finished = isFinished(state)
   const actions = subagent.busy ? (
     <IconAction
       label="Stop the subagent"
@@ -359,11 +367,16 @@ export function activeSubagents(
   return count ? { label: `${count} active`, count } : undefined
 }
 
-function SubagentsSection({ state, viewerContextId }: SubagentsListProps) {
-  const now = useNow()
+type SubagentRowsProps = {
+  subagents: Array<Subagent>
+  now: number
+  viewerContextId: string
+}
+
+function SubagentRows({ subagents, now, viewerContextId }: SubagentRowsProps) {
   return (
     <ItemGroup className="gap-0.5">
-      {subagentsFrom(state).map((subagent) => (
+      {subagents.map((subagent) => (
         <SubagentRow
           key={subagent.id}
           subagent={subagent}
@@ -372,6 +385,60 @@ function SubagentsSection({ state, viewerContextId }: SubagentsListProps) {
         />
       ))}
     </ItemGroup>
+  )
+}
+
+function NearSubagentRows({
+  first,
+  ...props
+}: SubagentRowsProps & { first: boolean }) {
+  const view = useNearView({ lines: linesOfRows(props.subagents), hold: first })
+  return (
+    <NearView view={view}>
+      <SubagentRows {...props} />
+    </NearView>
+  )
+}
+
+function SubagentsSection({ state, viewerContextId }: SubagentsListProps) {
+  const now = useNow()
+  const workingParents = useWorkingParents()
+  const [showsOlder, setShowsOlder] = React.useState(false)
+  const { shown, olderCount } = shownSubagents(
+    subagentsFrom(state),
+    (subagent) => isFinished(subagentState(subagent, workingParents)),
+    showsOlder
+  )
+  return (
+    <div className="flex flex-col gap-2.5">
+      {shown.length > ROWS_IN_CHUNK ? (
+        chunksOf(shown, ROWS_IN_CHUNK).map((subagents, index) => (
+          <NearSubagentRows
+            key={index}
+            first={index === 0}
+            subagents={subagents}
+            now={now}
+            viewerContextId={viewerContextId}
+          />
+        ))
+      ) : (
+        <SubagentRows
+          subagents={shown}
+          now={now}
+          viewerContextId={viewerContextId}
+        />
+      )}
+      {olderCount > 0 ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-start pl-7.5 font-normal text-muted-foreground"
+          onClick={() => setShowsOlder(true)}
+        >
+          Show {olderCount} older
+        </Button>
+      ) : null}
+    </div>
   )
 }
 
@@ -486,7 +553,10 @@ export function SubagentsButton({
             />
           </span>
         </div>
-        <div className="max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain">
+        <div
+          data-near-view-root
+          className="max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain"
+        >
           <SubagentsSection state={state} viewerContextId={viewerContextId} />
         </div>
       </PopoverContent>
@@ -528,7 +598,10 @@ function SubagentsPanel({
           }
         />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div
+        data-near-view-root
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
+      >
         {subagents.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted-foreground">
             No subagents yet. Ask the agent to delegate work with{" "}

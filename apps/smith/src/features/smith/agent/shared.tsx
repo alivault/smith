@@ -97,7 +97,7 @@ export function HintText({
   return hint ? <TitleTooltip title={hint}>{text}</TitleTooltip> : text
 }
 
-export { relativeTime } from "@/features/smith/agent/relative-time"
+export { relativeTime, timeAgo } from "@/features/smith/agent/relative-time"
 
 export function useNow(ms = 15_000) {
   const [now, setNow] = React.useState(() => Date.now())

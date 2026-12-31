@@ -65,7 +65,7 @@ import {
   errorText,
   FinishedGroup,
   IconAction,
-  relativeTime,
+  timeAgo,
   TextDialog,
   useNow,
 } from "@/features/smith/agent/shared"
@@ -109,17 +109,17 @@ function statusText(job: Job, now: number) {
       const prompt = jobPrompt(job)
       if (prompt) return prompt.text
       return agentWaitsOn(job)
-        ? `Agent waits for it, started ${relativeTime(job.startedAt, now)}`
-        : `Running, started ${relativeTime(job.startedAt, now)}`
+        ? `Agent waits for it, started ${timeAgo(job.startedAt, now)}`
+        : `Running, started ${timeAgo(job.startedAt, now)}`
     }
     case "exited":
-      return `${job.exitCode === 0 ? "Finished" : `Failed with code ${job.exitCode}`} ${relativeTime(job.endedAt, now)}`
+      return `${job.exitCode === 0 ? "Finished" : `Failed with code ${job.exitCode}`} ${timeAgo(job.endedAt, now)}`
     case "stopped":
-      return `Stopped ${relativeTime(job.endedAt, now)}`
+      return `Stopped ${timeAgo(job.endedAt, now)}`
     case "lost":
-      return `Lost in a server restart ${relativeTime(job.endedAt, now)}`
+      return `Lost in a server restart ${timeAgo(job.endedAt, now)}`
     default:
-      return `Could not start ${relativeTime(job.endedAt, now)}`
+      return `Could not start ${timeAgo(job.endedAt, now)}`
   }
 }
 

@@ -284,6 +284,52 @@ void test("the offline cache follows state patches and agent lists", () => {
   )
 })
 
+void test("the copy for an offline machine has the full lists", () => {
+  const cache = new OfflineCache()
+  const address = "/api/project-agents-indexes?project=p&since="
+  const put = (cursor: string, body: unknown) =>
+    cache.putResponse(
+      `${address}${cursor}`,
+      "application/json",
+      Buffer.from(JSON.stringify(body))
+    )
+  const copy = (cursor = "") => {
+    const body = cache.response(`${address}${cursor}`)?.body.toString()
+    return body ? (JSON.parse(body) as unknown) : undefined
+  }
+
+  put("a.1", {
+    lists: { p: { cursor: "a.2", changed: [{ id: "s1" }], removed: [] } },
+  })
+  assert.equal(copy(), undefined)
+
+  put("", {
+    lists: {
+      p: { totalCount: 2, cursor: "a.1", agents: [{ id: "s1" }, { id: "s2" }] },
+    },
+  })
+  put("a.1", {
+    lists: {
+      p: {
+        totalCount: 1,
+        cursor: "a.2",
+        changed: [{ id: "s1", unread: true }],
+        removed: ["s2"],
+      },
+    },
+  })
+  const full = {
+    lists: {
+      p: { totalCount: 1, cursor: "a.2", agents: [{ id: "s1", unread: true }] },
+    },
+  }
+  assert.deepEqual(copy(), full)
+  assert.deepEqual(copy("a.9"), full)
+
+  put("", { projectIndexes: {} })
+  assert.deepEqual(copy(), { projectIndexes: {} })
+})
+
 function manualTimers() {
   let now = 1_000_000
   let next = 0

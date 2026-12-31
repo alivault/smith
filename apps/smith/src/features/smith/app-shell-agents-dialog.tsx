@@ -64,6 +64,23 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { settle } from "@/lib/settle"
 import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
 
+const NO_AGENTS: Record<string, Array<AgentListEntry>> = {}
+const NO_STATUSES: AgentStatusByKey = {}
+
+function useLastWhileOpen(
+  open: boolean,
+  agents: Record<string, Array<AgentListEntry>>,
+  statuses: AgentStatusByKey
+) {
+  const [last, setLast] = React.useState({
+    agents: NO_AGENTS,
+    statuses: NO_STATUSES,
+  })
+  if (open && (last.agents !== agents || last.statuses !== statuses))
+    setLast({ agents, statuses })
+  return last
+}
+
 type AgentsDialogScope = "current" | "all"
 type AgentsDialogStage = "browse" | "rename"
 
@@ -1214,9 +1231,12 @@ type AppShellAgentsDialogControllerProps = Omit<
 export function AppShellAgentsDialogController({
   ref,
   openStateRef,
+  projectAgentsByPath,
+  agentStatusByKey,
   ...props
 }: AppShellAgentsDialogControllerProps) {
   const [open, setOpen] = React.useState(false)
+  const shown = useLastWhileOpen(open, projectAgentsByPath, agentStatusByKey)
   const openRef = React.useRef(open)
 
   const setOpenState = (nextOpen: boolean) => {
@@ -1242,6 +1262,12 @@ export function AppShellAgentsDialogController({
   )
 
   return (
-    <AppShellAgentsDialog open={open} onOpenChange={setOpenState} {...props} />
+    <AppShellAgentsDialog
+      open={open}
+      onOpenChange={setOpenState}
+      projectAgentsByPath={shown.agents}
+      agentStatusByKey={shown.statuses}
+      {...props}
+    />
   )
 }

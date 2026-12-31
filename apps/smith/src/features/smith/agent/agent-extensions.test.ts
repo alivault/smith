@@ -4,6 +4,7 @@ import { expect, test } from "vite-plus/test"
 import {
   agentExtensionsQueryKey,
   refreshAgentExtensions,
+  withSubagents,
 } from "./agent-extensions"
 
 test("components that hear of the same change read the state one time", async () => {
@@ -44,4 +45,55 @@ test("a change that no component hears of is read when one shows again", async (
     await expect.poll(() => shown.getCurrentResult().data).toBe(next)
     stop()
   }
+})
+
+test("changes that keep coming do not stop the read that runs", async () => {
+  const queryClient = new QueryClient()
+  let changes = 0
+  let aborted = 0
+  const observer = new QueryObserver(queryClient, {
+    queryKey: agentExtensionsQueryKey("page", "s1"),
+    queryFn: async ({ signal }) => {
+      const seen = changes
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      if (signal.aborted) aborted++
+      return seen
+    },
+  })
+  const stop = observer.subscribe(() => {})
+  await expect.poll(() => observer.getCurrentResult().data).toBe(0)
+  for (let i = 0; i < 20; i++) {
+    changes++
+    refreshAgentExtensions(queryClient, "page", "s1")
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  expect(observer.getCurrentResult().data).toBeGreaterThan(0)
+  await expect.poll(() => observer.getCurrentResult().data).toBe(20)
+  expect(aborted).toBe(0)
+  stop()
+})
+
+test("the state gets the subagents that changed", () => {
+  const before = withSubagents(
+    {
+      state: { profile: "full" },
+      lists: {
+        subagents: { cursor: "a.1", agents: [{ id: "s2" }, { id: "s3" }] },
+      },
+    },
+    undefined
+  )
+  const after = withSubagents(
+    {
+      state: { profile: "full" },
+      lists: { subagents: { cursor: "a.2", changed: [], removed: ["s2"] } },
+    },
+    before
+  )
+  expect(after.subagents).toEqual([{ id: "s3" }])
+})
+
+test("an older server sends the subagents in the state", () => {
+  const state = { subagents: [{ id: "s2" }] }
+  expect(withSubagents({ state }, undefined)).toBe(state)
 })

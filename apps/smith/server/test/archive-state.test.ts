@@ -22,7 +22,16 @@ async function eventually<T>(read: () => T | undefined, ms = 5000) {
   throw new Error("Timed out")
 }
 
-void test("state_sync shows that an agent is archived", async () => {
+async function withParentAndSubagent(
+  run: (given: {
+    agents: Agents
+    viewers: Viewers
+    events: ServerEvent[]
+    dir: string
+    id: string
+    subagent: string
+  }) => Promise<void>
+) {
   const dir = await tempDir("smith-archive-state-test-")
   const registry = createRegistry()
   const { NodeExecutionEnv } =
@@ -77,9 +86,19 @@ void test("state_sync shows that an agent is archived", async () => {
     const hub = new EventHub()
     const events: ServerEvent[] = []
     hub.subscribe((event) => events.push(event))
-    const agents = new Agents(runtime, hub, new Viewers(join(dir, "viewers")))
+    const viewers = new Viewers(join(dir, "viewers"))
+    const agents = new Agents(runtime, hub, viewers)
     await agents.load()
 
+    await run({ agents, viewers, events, dir, id, subagent })
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+}
+
+void test("state_sync shows that an agent is archived", async () => {
+  await withParentAndSubagent(async ({ agents, events, id, subagent }) => {
     assert.equal("archived" in (await agents.stateSync(id)), false)
 
     const stopWatching = agents.watch(id)
@@ -129,8 +148,48 @@ void test("state_sync shows that an agent is archived", async () => {
     }
 
     stopWatching()
-    await agents.flushMeta()
-  } finally {
-    await harness.close(ctx)
-  }
+  })
+})
+
+type AgentUpdate = {
+  cursor: string
+  totalCount?: number
+  agents?: { id?: string; title?: string }[]
+  changed?: { id?: string; title?: string }[]
+  removed?: string[]
+}
+
+void test("a list with a cursor sends only the agents that changed", async () => {
+  await withParentAndSubagent(
+    async ({ agents, viewers, dir, id, subagent }) => {
+      const project = (since = ""): AgentUpdate =>
+        agents.projectIndexSince(dir, viewers.unread(), since)
+      const subagents = (since = ""): AgentUpdate =>
+        agents.subagentChanges(id, since)
+      const first = project()
+      const own = subagents()
+      assert.equal(first.agents?.length, 2)
+      assert.deepEqual(
+        own.agents?.map((agent) => agent.id),
+        [subagent]
+      )
+      assert.deepEqual(project(first.cursor).changed, [])
+
+      agents.rename(subagent, "Renamed")
+      for (const list of [project(first.cursor), subagents(own.cursor)]) {
+        assert.deepEqual(
+          list.changed?.map(({ id, title }) => [id, title]),
+          [[subagent, "Renamed"]]
+        )
+        assert.deepEqual(list.removed, [])
+      }
+
+      const renamed = project(first.cursor)
+      agents.archive(subagent)
+      const archived = project(renamed.cursor)
+      assert.deepEqual(archived.removed, [subagent])
+      assert.equal(archived.totalCount, 1)
+      assert.deepEqual(subagents(own.cursor).removed, [subagent])
+    }
+  )
 })

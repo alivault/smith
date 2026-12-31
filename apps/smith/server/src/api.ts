@@ -427,6 +427,18 @@ export function createApi(api: ApiContext) {
     if (projects.length === 0)
       throw badRequest("at least one project is required")
     const unread = viewers.unread()
+    const cursors = request.query.getAll("since")
+    if (cursors.length > 0)
+      return {
+        ok: true,
+        projects,
+        lists: Object.fromEntries(
+          projects.map((project, index) => [
+            project,
+            agents.projectIndexSince(project, unread, cursors[index] ?? ""),
+          ])
+        ),
+      }
     return {
       ok: true,
       projects,
@@ -2605,6 +2617,14 @@ export function createApi(api: ApiContext) {
 
   router.get("/api/agent/extensions", async (request) => {
     const id = requireAgent(request)
+    const since = request.query.get("since")
+    if (since !== null)
+      return {
+        ok: true,
+        agentId: id,
+        state: await agents.extensionState(id, { subagents: false }),
+        lists: { subagents: agents.subagentChanges(id, since) },
+      }
     return {
       ok: true,
       agentId: id,
