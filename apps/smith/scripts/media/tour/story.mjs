@@ -241,13 +241,13 @@ async function finish(tour, { button, page, sidebar }) {
   const maximize = page.getByRole("button", { name: "Maximize pane" }).last()
   await tour.click(maximize)
   await tour.wait(900)
+  tour.mark("app")
   const { width, height } = page.viewportSize()
   await tour.drag([width * 0.72, height * 0.6], [width * 0.4, height * 0.57], {
     ms: 1900,
     shape: "grab",
   })
   await tour.wait(1300)
-  tour.mark("app")
   tour.agent = new URL(page.url()).searchParams.get("agent")
   await tour.click(sidebar)
   await tour.wait(400)
