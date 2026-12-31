@@ -1244,16 +1244,10 @@ function AppSidebarHeader({
         </span>
       </div>
       <div className="flex shrink-0 flex-col gap-1 border-b border-border/70 p-(--sidebar-gutter)">
-        <TitleTooltip
-          title="New agent"
-          side="right"
-          kbd={formatShortcutLabel(appShortcut("N"))}
-        >
-          <SidebarRowButton onClick={onCreateAgent}>
-            <SquarePenIcon />
-            New agent
-          </SidebarRowButton>
-        </TitleTooltip>
+        <SidebarRowButton onClick={onCreateAgent}>
+          <SquarePenIcon />
+          New agent
+        </SidebarRowButton>
         <div
           key={`inbox:${machineId}`}
           ref={sidebarSlotRef("inbox", machineId)}

@@ -84,35 +84,35 @@ export function InboxButton({ iconOnly = false }: { iconOnly?: boolean }) {
         {count > 99 ? "99+" : count}
       </span>
     ) : null
+  if (!iconOnly)
+    return (
+      <SidebarRowButton {...props}>
+        <InboxIcon />
+        Inbox
+        {badge}
+      </SidebarRowButton>
+    )
   return (
     <TitleTooltip
       title="Inbox"
       side="right"
       kbd={formatShortcutLabel(appShortcut("I"))}
-      group={iconOnly ? stripTooltips : undefined}
+      group={stripTooltips}
     >
-      {iconOnly ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-          {...props}
-        >
-          <InboxIcon
-            className={cn(
-              count > 0 && "cutout [--cutout-r:9px]",
-              count > 9 ? "[--cutout-at:11px_0px]" : "[--cutout-at:16px_0px]"
-            )}
-          />
-          {badge}
-        </Button>
-      ) : (
-        <SidebarRowButton {...props}>
-          <InboxIcon />
-          Inbox
-          {badge}
-        </SidebarRowButton>
-      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+        {...props}
+      >
+        <InboxIcon
+          className={cn(
+            count > 0 && "cutout [--cutout-r:9px]",
+            count > 9 ? "[--cutout-at:11px_0px]" : "[--cutout-at:16px_0px]"
+          )}
+        />
+        {badge}
+      </Button>
     </TitleTooltip>
   )
 }
