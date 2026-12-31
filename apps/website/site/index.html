@@ -23,7 +23,7 @@
     <meta property="og:image:height" content="1260" />
     <meta
       property="og:image:alt"
-      content="Smith: make the thing you never had time for. Below it, a screenshot of an agent with two subagents"
+      content="Smith: make the thing you never had time for. Below it, an agent, its commits and the app that it built"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://smith.aliabbas.net/og.png" />
@@ -86,6 +86,15 @@
             opacity="0.45"
           />
         </g>
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24">
+        <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path d="M8 4.8v14.4L19.5 12z" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 24 24">
+        <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
       </symbol>
       <symbol id="copy" viewBox="0 0 24 24">
         <rect width="14" height="14" x="8" y="8" rx="2" />
@@ -184,324 +193,248 @@
         </div>
       </div>
       <div class="workspace">
-        <picture>
-          <source
-            srcset="/screenshots/smith-workspace-alt.png"
-            media="(prefers-color-scheme: light)"
-          />
-          <img
-            src="/screenshots/smith-workspace.png"
-            alt="Smith workspace with a list of agents, a conversation, and the two subagents of the agent"
-            width="2898"
-            height="1916"
-          />
-        </picture>
-      </div>
-    </div>
-
-    <main>
-      <section id="features">
-        <h2>
-          Many agents,<br />
-          one place to watch them.
-        </h2>
-        <div class="cards">
-          <article class="card">
-            <h3>Subagents work side by side</h3>
-            <p>
-              Each one has its own Git worktree. The first agent reviews their
-              branches and merges them.
-            </p>
-            <div class="demo" data-steps="4" aria-hidden="true">
-              <div class="agents">
-                <div class="agent" data-from="1">
-                  <span class="swap state"
-                    ><span data-from="0" data-to="2"
-                      ><svg class="icon spinner" aria-hidden="true">
-                        <use href="#spinner" /></svg></span
-                    ><span data-from="2"><span class="dot"></span></span
-                  ></span>
-                  <div>
-                    <b>Add remove command</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#branch" /></svg
-                      >add-remove-command</small
-                    >
-                  </div>
-                  <span class="swap when"
-                    ><span data-from="0" data-to="2"
-                      ><small>working</small></span
-                    ><span data-from="2"><small>done</small></span></span
-                  >
-                </div>
-                <div class="agent" data-from="1">
-                  <span class="swap state"
-                    ><span data-from="0" data-to="3"
-                      ><svg class="icon spinner" aria-hidden="true">
-                        <use href="#spinner" /></svg></span
-                    ><span data-from="3"><span class="dot"></span></span
-                  ></span>
-                  <div>
-                    <b>Fix overdue filter</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#branch" /></svg
-                      >fix-overdue-filter</small
-                    >
-                  </div>
-                  <span class="swap when"
-                    ><span data-from="0" data-to="3"
-                      ><small>working</small></span
-                    ><span data-from="3"><small>done</small></span></span
-                  >
-                </div>
-              </div>
-              <div class="history" data-from="4">
-                <svg viewBox="0 0 60 116">
-                  <g class="main"><path d="M12 14V102" /></g>
-                  <g class="fix">
-                    <path d="M12 14C12 34 46 24 46 44V60C46 84 12 78 12 102" />
-                    <circle cx="46" cy="43" r="6.5" />
-                  </g>
-                  <g class="add">
-                    <path d="M12 14C12 30 29 30 29 48V74C29 90 12 86 12 102" />
-                    <circle cx="29" cy="72" r="6.5" />
-                  </g>
-                  <g class="main">
-                    <circle cx="12" cy="14" r="6.5" />
-                    <circle cx="12" cy="101" r="6.5" />
-                  </g>
-                </svg>
-                <div>
-                  <div class="commit">
-                    <b>Merge both branches</b><small>9 passed</small>
-                  </div>
-                  <div class="commit">Fix reversed day count</div>
-                  <div class="commit">Add remove command</div>
-                  <div class="commit">Add overdue filter</div>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article class="card">
-            <h3>A restart does not lose the work</h3>
-            <p>
-              All agents live in one SQLite database. After a crash or a
-              restart, the turn continues.
-            </p>
-            <div class="demo" data-steps="5" aria-hidden="true">
-              <div class="bubble">Fix the overdue filter</div>
-              <div class="tool" data-from="1">
-                <svg class="icon check" aria-hidden="true">
-                  <use href="#check" /></svg
-                ><b>Read</b><code>src/filters.js</code
-                ><small class="result">0.1s</small>
-              </div>
-              <div class="tool" data-from="2">
-                <svg class="icon check" aria-hidden="true">
-                  <use href="#check" /></svg
-                ><b>Edit</b><code>src/filters.js</code
-                ><small class="result">0.2s</small>
-              </div>
-              <div class="restart" data-from="3">Smith restarts</div>
-              <div class="tool" data-from="4">
-                <span class="swap"
-                  ><span data-from="0" data-to="5"
-                    ><svg class="icon spinner" aria-hidden="true">
-                      <use href="#spinner" /></svg></span
-                  ><span data-from="5"
-                    ><svg class="icon check" aria-hidden="true">
-                      <use href="#check" /></svg></span></span
-                ><b>Bash</b><code>npm test</code
-                ><small class="result" data-from="5">9 passed</small>
-              </div>
-              <div class="answer" data-from="5">
-                The filter works again, and a new test covers it.
-              </div>
-            </div>
-          </article>
-
-          <article class="card">
-            <h3>Your tools sit beside the agent</h3>
-            <p>
-              Review changes and pull requests, edit files, use terminals, and
-              split the window as you like.
-            </p>
-            <div class="demo window" data-steps="3" aria-hidden="true">
-              <div class="tabs">
-                <div class="tab">
-                  <svg class="icon" aria-hidden="true"><use href="#diff" /></svg
-                  >Changes
-                </div>
-              </div>
-              <div class="diff">
-                <div data-line="47">
-                  <code>const due = new Date(task.due)</code>
-                </div>
-                <div data-line="48">
-                  <code>const start = new Date(today)</code>
-                </div>
-                <div class="removed" data-line="49" data-sign="-">
-                  <code>return Math.round((start - due) / DAY)</code>
-                </div>
-                <div class="added" data-line="49" data-sign="+">
-                  <code>return Math.round((due - start) / DAY)</code>
-                </div>
-              </div>
-              <div class="terminal">
-                <div class="tabs">
-                  <div class="tab">
-                    <svg class="icon" aria-hidden="true">
-                      <use href="#terminal" /></svg
-                    >Terminal
-                  </div>
-                </div>
-                <div class="output">
-                  <div data-from="2">$ npm test</div>
-                  <div data-from="3"><i>✔</i> overdue tasks are listed</div>
-                  <div data-from="3"><i>✔</i> remove deletes one task</div>
-                  <div data-from="3">pass 9 fail 0</div>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article class="card">
-            <h3>All your computers in one list</h3>
-            <p>
-              Add them over SSH or Tailscale. Their agents keep running on their
-              own machine.
-            </p>
-            <div class="demo" data-steps="4" aria-hidden="true">
-              <div class="agents">
-                <div class="agent" data-from="1">
-                  <span class="swap state"
-                    ><span data-from="0" data-to="4"
-                      ><svg class="icon spinner" aria-hidden="true">
-                        <use href="#spinner" /></svg></span
-                    ><span data-from="4"><span class="dot"></span></span
-                  ></span>
-                  <div>
-                    <b>Fix overdue filter</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#laptop" /></svg
-                      >MacBook</small
-                    >
-                  </div>
-                  <small class="when">1m</small>
-                </div>
-                <div class="agent" data-from="2">
-                  <span class="swap state"
-                    ><span
-                      ><svg class="icon spinner" aria-hidden="true">
-                        <use href="#spinner" /></svg></span
-                  ></span>
-                  <div>
-                    <b>Build the release</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#laptop" /></svg
-                      >workbox</small
-                    >
-                  </div>
-                  <small class="when">4m</small>
-                </div>
-                <div class="agent" data-from="3">
-                  <span class="swap state"
-                    ><span><span class="asks">?</span></span></span
-                  >
-                  <div>
-                    <b>Update the database</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#laptop" /></svg
-                      >server</small
-                    >
-                  </div>
-                  <small class="when">12m</small>
-                </div>
-                <div class="agent" data-from="4">
-                  <span></span>
-                  <div>
-                    <b>Ideas for the next version</b
-                    ><small class="place"
-                      ><svg class="icon" aria-hidden="true">
-                        <use href="#laptop" /></svg
-                      >MacBook</small
-                    >
-                  </div>
-                  <small class="when">2h</small>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article class="card phone">
-            <div>
-              <h3>Check on them from your phone</h3>
-              <p>
-                Connect over <a href="https://tailscale.com">Tailscale</a> and
-                open Smith in the browser of your phone. Answer a question, or
-                start the next task.
-              </p>
-            </div>
-            <div class="phones">
-              <div class="device dark">
-                <div class="status" aria-hidden="true">
-                  <span>4:21</span><i class="island"></i
-                  ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
-                </div>
-                <img
-                  src="/screenshots/smith-mobile.png"
-                  alt="Smith on a phone in dark mode"
-                  width="1206"
-                  height="2352"
-                  loading="lazy"
-                />
-                <i class="home" aria-hidden="true"></i>
-              </div>
-              <div class="device light">
-                <div class="status" aria-hidden="true">
-                  <span>4:21</span><i class="island"></i
-                  ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
-                </div>
-                <img
-                  src="/screenshots/smith-mobile-alt.png"
-                  alt="Smith on a phone in light mode"
-                  width="1206"
-                  height="2352"
-                  loading="lazy"
-                />
-                <i class="home" aria-hidden="true"></i>
-              </div>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="film">
-        <h2>One agent starts two subagents, then merges their work.</h2>
         <video
-          width="1920"
-          height="1200"
-          controls
+          class="tour"
+          width="2304"
+          height="1440"
+          autoplay
           muted
+          loop
           playsinline
-          preload="metadata"
+          preload="auto"
+          aria-label="A tour of Smith: one prompt becomes a finished screen. Three subagents build it, you answer their questions, and the app runs next to the conversation."
         >
           <source
-            src="/videos/smith-child-sessions-demo-dark.mp4"
+            src="/videos/smith-tour-dark.small.mp4"
+            type="video/mp4"
+            media="(max-width: 640px) and (prefers-color-scheme: dark)"
+          />
+          <source
+            src="/videos/smith-tour-dark.hevc.mp4"
+            type="video/mp4; codecs=hvc1.1.6.L150.90"
+            media="(prefers-color-scheme: dark)"
+          />
+          <source
+            src="/videos/smith-tour-dark.mp4"
             type="video/mp4"
             media="(prefers-color-scheme: dark)"
           />
           <source
-            src="/videos/smith-child-sessions-demo-light.mp4"
+            src="/videos/smith-tour-light.small.mp4"
             type="video/mp4"
+            media="(max-width: 640px)"
           />
+          <source
+            src="/videos/smith-tour-light.hevc.mp4"
+            type="video/mp4; codecs=hvc1.1.6.L150.90"
+          />
+          <source src="/videos/smith-tour-light.mp4" type="video/mp4" />
         </video>
+        <div class="chapters" hidden>
+          <button class="play" type="button" aria-label="Pause the tour">
+            <svg class="icon filled" aria-hidden="true">
+              <use class="when-playing" href="#pause" />
+              <use class="when-paused" href="#play" />
+            </svg>
+          </button>
+          <ol>
+            <li><button type="button">Ask</button></li>
+            <li><button type="button">Subagents</button></li>
+            <li><button type="button">Inbox</button></li>
+            <li><button type="button">Questions</button></li>
+            <li><button type="button">Merge</button></li>
+            <li><button type="button">Browser</button></li>
+            <li><button type="button">Splits</button></li>
+            <li><button type="button">Comments</button></li>
+            <li><button type="button">History</button></li>
+            <li><button type="button">Images</button></li>
+            <li><button type="button">Context</button></li>
+          </ol>
+          <button
+            class="expand"
+            type="button"
+            aria-label="Watch it full screen"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#expand" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <section class="evening" id="features">
+      <canvas class="sky" aria-hidden="true"></canvas>
+      <div class="hours">
+        <h2>Ask once.<br />Then enjoy your evening.</h2>
+        <article class="moment">
+          <time>6:02 PM</time>
+          <div>
+            <h3>You have an idea.</h3>
+            <p>
+              One prompt is enough. Smith reads the project and splits the work.
+            </p>
+          </div>
+          <p class="prompt">
+            Add a Tonight screen: the real sky above me, right now. Split the
+            work, show me a few looks for the sky, and start the app when it’s
+            ready.
+          </p>
+        </article>
+        <article class="moment">
+          <time>6:04 PM</time>
+          <div>
+            <h3>Three agents start to build.</h3>
+            <p>
+              Each has its own branch, so nobody waits and nothing collides.
+            </p>
+          </div>
+          <div class="demo panel" data-steps="3" aria-hidden="true">
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="1"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="1"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Star map</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >star-map</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="1"><small>working</small></span
+                ><span data-from="1"><small>done</small></span></span
+              >
+            </div>
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="3"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="3"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Night sky</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >night-sky</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="3"><small>working</small></span
+                ><span data-from="3"><small>done</small></span></span
+              >
+            </div>
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="2"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="2"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Moon and planets</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >moon-planets</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="2"><small>working</small></span
+                ><span data-from="2"><small>done</small></span></span
+              >
+            </div>
+          </div>
+        </article>
+        <article class="moment">
+          <time>7:15 PM</time>
+          <div>
+            <h3>At dinner, your phone asks one question.</h3>
+            <p>You tap a picture. That was your part of the work.</p>
+          </div>
+          <div class="device">
+            <div class="status" aria-hidden="true">
+              <span>7:15</span><i class="island"></i
+              ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
+            </div>
+            <img
+              src="/screenshots/smith-mobile.webp"
+              alt="Smith on a phone. The agent asks which sky you want, with pictures to choose from."
+              width="1206"
+              height="2352"
+              loading="lazy"
+            />
+          </div>
+        </article>
+        <article class="moment">
+          <time>8:30 PM</time>
+          <div>
+            <h3>Something crashes. The work goes on.</h3>
+            <p>Every step is saved. The agents continue where they were.</p>
+          </div>
+          <div class="demo panel" data-steps="4" aria-hidden="true">
+            <div class="step" data-from="0">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge star-map</b><small>0.2s</small>
+            </div>
+            <div class="restart" data-from="1">Smith restarts</div>
+            <div class="step" data-from="2">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge night-sky</b><small>0.2s</small>
+            </div>
+            <div class="step" data-from="3">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge moon-planets</b><small>0.2s</small>
+            </div>
+            <div class="step" data-from="4">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>npm test</b><small>5 passed</small>
+            </div>
+          </div>
+        </article>
+        <article class="moment last">
+          <time>10:40 PM</time>
+          <h3>You look up.</h3>
+          <p>It’s merged, it’s tested, and it’s running.</p>
+          <img
+            src="/screenshots/smith-app.webp"
+            alt="The finished app in Smith: northern lights, Orion and Cassiopeia, and the words Look up at 22:40."
+            width="2000"
+            height="1224"
+            loading="lazy"
+          />
+        </article>
+      </div>
+    </section>
+
+    <main>
+      <section class="facts">
+        <div>
+          <h3>Any model</h3>
+          <p>
+            Claude, GPT, Gemini, DeepSeek and many more. Change it in the middle
+            of the work.
+          </p>
+        </div>
+        <div>
+          <h3>All your computers</h3>
+          <p>
+            Connect them over SSH or
+            <a href="https://tailscale.com">Tailscale</a>, and open Smith on
+            your phone. One list, one inbox.
+          </p>
+        </div>
+        <div>
+          <h3>Yours</h3>
+          <p>
+            Open source and free. It runs on your own machine, with your own
+            accounts.
+          </p>
+        </div>
       </section>
 
       <section class="start" id="start">

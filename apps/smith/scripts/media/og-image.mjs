@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 
 const SITE_ORIGIN = "http://smith.invalid"
 const CARD_STYLE = `
-  .nav nav, .actions, .bar { display: none; }
+  .nav nav, .actions, .bar, .chapters { display: none; }
   .nav { max-width: none; padding-inline: 56px; }
   .intro { max-width: 1000px; margin-top: 22px; padding-block: 18px 34px; }
   h1 { font-size: 76px; }
@@ -47,7 +47,11 @@ try {
   await page.addStyleTag({ content: CARD_STYLE })
   await page.evaluate(async () => {
     await document.fonts.ready
-    await document.querySelector(".workspace img").decode()
+    const picture = document.createElement("img")
+    picture.className = "tour"
+    picture.src = "/screenshots/smith-workspace.webp"
+    document.querySelector(".tour").replaceWith(picture)
+    await picture.decode()
     await new Promise((done) =>
       requestAnimationFrame(() => requestAnimationFrame(done))
     )

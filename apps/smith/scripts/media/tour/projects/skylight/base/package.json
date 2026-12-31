@@ -1,0 +1,11 @@
+{
+  "name": "skylight",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "looks": "node tools/looks.mjs",
+    "test": "node --test"
+  }
+}
