@@ -111,6 +111,10 @@ import {
   trimFolder,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
+import {
+  FILE_TREE_MENU_ROW_CSS,
+  FileTreeMenu,
+} from "@/features/smith/file-tree-menu"
 import { compareBrowseTreeRows } from "@/features/smith/file-tree-browse"
 import {
   FILE_TREE_BACK_SHORTCUT,
@@ -298,6 +302,7 @@ const GIT_FILE_TREE_UNSAFE_CSS = `
   [data-file-tree-search-container] {
     padding: 3px;
   }
+  ${FILE_TREE_MENU_ROW_CSS}
 `
 
 function isFileTreeDirectoryHandle(
@@ -441,24 +446,30 @@ function revealProjectFileTreePath(
 
 function ProjectFileTree({
   browse = false,
+  cwd,
   gitStatus,
   onCollapseAllChange,
   onOpenFolders,
+  onShowFolder,
   paths,
   revealNonce = 0,
   revealSelectedPathOnMount = false,
+  root,
   selectablePaths,
   selectedPath,
   unloadedFolders,
   onSelectFile,
 }: {
   browse?: boolean
+  cwd: string
   gitStatus: Array<GitStatusEntry>
   onCollapseAllChange: (collapseAll: (() => void) | null) => void
   onOpenFolders?: (folders: Array<string>) => void
+  onShowFolder?: (folder: string) => void
   paths: Array<string>
   revealNonce?: number
   revealSelectedPathOnMount?: boolean
+  root: string
   selectablePaths?: Set<string>
   selectedPath: string
   unloadedFolders?: Array<string>
@@ -632,21 +643,31 @@ function ProjectFileTree({
   }
 
   return (
-    <PierreFileTree
-      model={model}
-      className="block h-full min-h-0 w-full overflow-hidden"
-      onClick={(event) => {
-        if (!isProjectFileTreeItemEvent(event)) return
-        const path = event.altKey ? projectFileTreeItemPath(event) : null
-        if (path) toggleAllFolders(path)
-        openFocusedFile(event.detail >= 2 ? { pin: true } : undefined)
-      }}
-      onKeyUp={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return
-        if (!isProjectFileTreeItemEvent(event)) return
-        openFocusedFile()
-      }}
-    />
+    <FileTreeMenu
+      root={root}
+      cwd={cwd}
+      statusOf={(path) =>
+        gitStatus.find((entry) => entry.path === path)?.status
+      }
+      onOpenInNewTab={(path) => onSelectFile(path, { pin: true })}
+      onShowFolder={onShowFolder}
+    >
+      <PierreFileTree
+        model={model}
+        className="block h-full min-h-0 w-full overflow-hidden"
+        onClick={(event) => {
+          if (!isProjectFileTreeItemEvent(event)) return
+          const path = event.altKey ? projectFileTreeItemPath(event) : null
+          if (path) toggleAllFolders(path)
+          openFocusedFile(event.detail >= 2 ? { pin: true } : undefined)
+        }}
+        onKeyUp={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return
+          if (!isProjectFileTreeItemEvent(event)) return
+          openFocusedFile()
+        }}
+      />
+    </FileTreeMenu>
   )
 }
 
@@ -662,6 +683,7 @@ function BrowseFolderTree({
   revealSelectedPathOnMount,
   onCollapseAllChange,
   onOpenFile,
+  onShowFolder,
 }: {
   viewerContextId: string
   cwd: string
@@ -672,6 +694,7 @@ function BrowseFolderTree({
   revealSelectedPathOnMount: boolean
   onCollapseAllChange: (collapseAll: (() => void) | null) => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  onShowFolder?: (folder: string) => void
 }) {
   const machineId = useMachineId()
   const absolute = absoluteFilePath(activeFilePath, cwd)
@@ -703,6 +726,9 @@ function BrowseFolderTree({
   return (
     <ProjectFileTree
       browse
+      root={root}
+      cwd={cwd}
+      onShowFolder={onShowFolder}
       gitStatus={EMPTY_GIT_STATUS}
       paths={tree.paths}
       selectablePaths={tree.files}
@@ -823,6 +849,7 @@ export function ProjectFilesWorkspace({
   const navigate = (folder: string) => {
     onTreeHistoryChange?.(pushFileTreeRoot(treeHistory, cwdFolder, folder))
   }
+  const showFolder = onTreeHistoryChange ? navigate : undefined
   const back = () => {
     if (canGoBack(treeHistory)) onTreeHistoryChange?.(goBack(treeHistory))
   }
@@ -880,6 +907,7 @@ export function ProjectFilesWorkspace({
               revealSelectedPathOnMount={revealOnMount}
               onCollapseAllChange={changeCollapseAll}
               onOpenFile={onOpenFile}
+              onShowFolder={showFolder}
             />
           ) : fileTreeQuery.isPending &&
             typeof fileTreeQuery.data === "undefined" ? (
@@ -893,6 +921,9 @@ export function ProjectFilesWorkspace({
           ) : treePaths.length > 0 ? (
             <ProjectFileTree
               key={treeKey}
+              root={root}
+              cwd={cwdFolder}
+              onShowFolder={showFolder}
               gitStatus={gitStatus}
               onCollapseAllChange={changeCollapseAll}
               paths={treePaths}

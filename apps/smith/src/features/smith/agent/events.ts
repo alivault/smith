@@ -51,6 +51,7 @@ export type SmithEventMap = {
     agentId: string
     files: Array<File>
   }
+  "smith:add-file-mention": { machineId: string; mention: string }
   "smith:open-sidebar-tab": {
     tab: Exclude<RightSidebarTabValue, "document">
   }

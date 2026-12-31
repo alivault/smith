@@ -27,6 +27,10 @@ import {
   useClosedDiffFolders,
 } from "@/features/smith/diff-tree"
 import { DiffWorkers } from "@/features/smith/diff-workers"
+import {
+  takeChangedFileReveal,
+  useChangedFileReveal,
+} from "@/features/smith/changed-file-reveal"
 import { useDiffCommentReveal } from "@/features/smith/line-comment-reveal"
 import { NearView, useNearView } from "@/features/smith/near-view"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
@@ -514,6 +518,42 @@ function useFileReviewContentView({
     if (reveal && !reveal.commitTab && reveal.cwd === normalizedCwd)
       openRevealedFile(reveal.tabKey)
   }, [normalizedCwd, reveal])
+
+  const fileReveal = useChangedFileReveal(machineId, normalizedCwd)
+  const revealedFile =
+    fileReveal && active && !base
+      ? shownFiles.find((file) => file.path === fileReveal.path)
+      : undefined
+  const revealedValue = revealedFile ? reviewFileValue(revealedFile) : undefined
+  const openFileOfValue = React.useEffectEvent((value: string) => {
+    closedFolders.setClosed([])
+    if (!openFiles.includes(value))
+      dispatch({ type: "openFilesChanged", openFiles: [...openFiles, value] })
+  })
+  React.useEffect(() => {
+    if (!fileReveal || !revealedValue) return
+    openFileOfValue(revealedValue)
+    let canceled = false
+    const frame = window.requestAnimationFrame(() => {
+      const item = changesScrollRef.current
+        ?.querySelector(
+          `[data-review-file-value="${CSS.escape(revealedValue)}"]`
+        )
+        ?.closest("[data-slot=accordion-item]")
+      const opening = item
+        ?.getAnimations({ subtree: true })
+        .map(({ finished }) => finished)
+      void Promise.allSettled(opening ?? []).then(() => {
+        if (canceled) return
+        item?.scrollIntoView({ block: "start" })
+        takeChangedFileReveal(fileReveal)
+      })
+    })
+    return () => {
+      canceled = true
+      window.cancelAnimationFrame(frame)
+    }
+  }, [fileReveal, revealedValue])
 
   const bulkActionPending = bulkGitActionMutation.isPending
   const bulkActionDisabled =

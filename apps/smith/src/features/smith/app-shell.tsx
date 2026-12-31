@@ -2832,9 +2832,13 @@ function useAppShellAgentWorkspaceView({
     setAgentState(previousState)
   }
 
-  const addToComposer = (text: string, images: Array<PromptImage>) => {
+  const addToComposer = (
+    text: string,
+    images: Array<PromptImage>,
+    gap = "\n\n"
+  ) => {
     const current = composerTextRef.current
-    const separator = !current || !text || /\s$/.test(current) ? "" : "\n\n"
+    const separator = !current || !text || /\s$/.test(current) ? "" : gap
     replaceComposerDraftRef.current(
       serializeComposerDraft({
         text: `${current}${separator}${text}`,
@@ -4262,6 +4266,17 @@ function useAppShellAgentWorkspaceView({
     void onPickImages(detail.files).then(() =>
       composerPanelRef.current?.focusPrompt({ preventScroll: true })
     )
+  })
+
+  useSmithEvent("smith:add-file-mention", (detail) => {
+    if (detail.machineId !== machineId) return
+    if (agentStateRef.current.archived) {
+      toast.info("Restore the agent to send it a message.")
+      return
+    }
+    showConversation()
+    addToComposer(`${detail.mention} `, [], " ")
+    composerPanelRef.current?.focusPrompt({ preventScroll: true })
   })
 
   const agentHeaderActionsRef = useLatestRef<AppShellAgentHeaderActions>({
