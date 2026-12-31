@@ -87,6 +87,7 @@
   }
   const SIZE = 33
   const layer = document.createElement("div")
+  layer.dataset.tourCursor = ""
   layer.style.cssText =
     "position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden"
   const ring = document.createElement("div")

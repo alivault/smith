@@ -21,12 +21,14 @@ import {
 } from "./tour/film.mjs"
 import { renderLooks } from "./tour/looks.mjs"
 import { BROWSER_ARGS, recordTour } from "./tour/record.mjs"
+import { STILLS } from "./tour/stills.mjs"
 
 const HELP = `Record the video and the screenshots of the website and the README.
 
   pnpm media                   Record all of it into the output folder
   pnpm media --install         Record, then copy into the website
   pnpm media --install-only    Copy the last recording into the website
+  pnpm media --stills          Only the pictures of the features (add --install)
   pnpm media --dry             Play the tour once at full speed, one picture per scene
 
 Options:
@@ -68,6 +70,7 @@ function readOptions(argv) {
     install: has("--install"),
     installOnly: has("--install-only"),
     dry: has("--dry"),
+    stills: has("--stills"),
     build: !has("--no-build"),
   }
 }
@@ -127,9 +130,29 @@ async function makeMedia(browser, scheme, { out, dry }) {
   rmSync(work, { recursive: true, force: true })
 }
 
-function install(out) {
+async function makeStills(browser, { out }) {
+  const looksDir = join(out, "looks")
+  const work = join(out, "work-stills")
+  await renderLooks(browser, looksDir)
+  await recordTour({
+    browser,
+    dir: work,
+    scheme: "dark",
+    slow: 1,
+    looksDir,
+    still: true,
+    stills: out,
+  })
+  rmSync(work, { recursive: true, force: true })
+}
+
+function install({ out, stills }) {
   const copy = (name, dir) =>
     copyFileSync(join(out, name), join(siteDir, dir, name))
+  if (stills) {
+    for (const name of STILLS) copy(name, "screenshots")
+    return console.log("Copied into the website.")
+  }
   copy("smith-tour.json", "videos")
   copy(APP_PICTURE, "screenshots")
   for (const scheme of SCHEMES) {
@@ -161,11 +184,13 @@ if (!options.installOnly) {
     args: BROWSER_ARGS,
   })
   try {
-    for (const scheme of options.schemes)
-      await makeMedia(browser, scheme, options)
+    if (options.stills) await makeStills(browser, options)
+    else
+      for (const scheme of options.schemes)
+        await makeMedia(browser, scheme, options)
   } finally {
     await browser.close()
   }
   console.log(`Ready in ${options.out}`)
 }
-if (options.install || options.installOnly) install(options.out)
+if (options.install || options.installOnly) install(options)

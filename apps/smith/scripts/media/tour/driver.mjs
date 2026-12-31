@@ -121,6 +121,7 @@ export function createDriver(page, { slow, now }) {
     look: (zoom, x = 0.5, y = 0.5, ms = 900) =>
       camera.push({ at: now(), zoom, x, y, ms }),
     mark: (name) => (marks[name] = now()),
+    still: async () => {},
     marks,
     camera,
     chapters,

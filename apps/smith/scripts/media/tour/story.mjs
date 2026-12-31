@@ -17,6 +17,8 @@ function screen({ page }) {
     prompt: page.locator("textarea[name=prompt]:visible"),
     send: page.getByRole("button", { name: "Send", exact: true }),
     model: page.locator('button[aria-label^="Model:"]:visible'),
+    panel: page.locator("[data-slot=popover-content]:visible").last(),
+    dialog: page.getByRole("dialog").last(),
     effort: page.locator("[data-effort]:visible input[type=range]"),
     efforts: page.locator("[data-effort]:visible"),
     subagents: page.locator("[data-subagents-button]:visible").first(),
@@ -48,7 +50,7 @@ async function lineOf(page, words) {
     .boundingBox()
 }
 
-async function ask(tour, { prompt, send, model, effort, efforts }) {
+async function ask(tour, { prompt, send, model, panel, effort, efforts }) {
   tour.chapter("Ask")
   await tour.wait(500)
   tour.look(1.36, 0.6, 1, 1300)
@@ -58,6 +60,7 @@ async function ask(tour, { prompt, send, model, effort, efforts }) {
   await tour.wait(250)
   await tour.click(model)
   await tour.wait(650)
+  await tour.still("models", panel)
   const thumb = await effort.boundingBox()
   const track = await efforts.boundingBox()
   const middle = thumb.y + thumb.height / 2
@@ -85,13 +88,14 @@ async function split(tour, { subagents }) {
   await tour.page.keyboard.press("Escape")
 }
 
-async function inbox(tour, { inbox: button, results, text, agent }) {
+async function inbox(tour, { inbox: button, dialog, results, text, agent }) {
   tour.chapter("Inbox")
   tour.look(1.16, 0.4, 0.1, 1100)
   await tour.move(button)
   await tour.wait(900)
   await tour.click(button)
   await tour.wait(900)
+  await tour.still("inbox", dialog)
   await tour.click(results.filter({ hasText: SYNC_NAME }).first(), { dx: 0.4 })
   await tour.wait(800)
   await tour.click(text("Wait for the sync event (recommended)"))
@@ -167,7 +171,7 @@ async function splits(tour, { tab, body, sidebar }) {
   await tour.wait(200)
 }
 
-async function comment(tour, { page, button, send, prompt }) {
+async function comment(tour, { page, body, button, send, prompt }) {
   tour.chapter("Comments")
   tour.look(1.3, 0.62, 0.45, 1100)
   await tour.click(button(/src\/app\.js/))
@@ -181,6 +185,7 @@ async function comment(tour, { page, button, send, prompt }) {
   await tour.wait(300)
   await tour.click(button("Add to prompt"))
   await tour.wait(500)
+  await tour.still("comment", body("plugin:git:changes"), body("browser"))
   tour.look(1, 0.5, 0.5, 1000)
   await prompt.waitFor()
   await tour.click(send)
@@ -197,6 +202,7 @@ async function history(tour, { tab, body, reveal }) {
   await tour.move(rows.getByText(/^Merge night-sky/).first())
   await tour.wait(700)
   tour.mark("workspace")
+  await tour.still("history", rows)
   await tour.click(rows.getByText(/^Night sky in one/).first())
   await tour.wait(1700)
 }
@@ -206,6 +212,7 @@ async function images(tour, { page, tab, body, reveal }) {
   await reveal(tab("plugin:images"))
   await tour.click(tab("plugin:images"))
   await tour.wait(1000)
+  await tour.still("images", body("plugin:images"))
   tour.look(1, 0.5, 0.5, 900)
   await tour.click(
     body("plugin:images")
@@ -229,6 +236,7 @@ async function context(tour, { page, addTab, chart, body }) {
   await tour.wait(900)
   await tour.move(chart, { dx: 0.25, dy: 0.7 })
   await tour.move(chart, { dx: 0.93, dy: 0.6, ms: 1300 })
+  await tour.still("context", body("plugin:context"))
   const bar = body("plugin:context").locator("[data-context-bar]")
   await tour.move(bar, { dx: 0.06 })
   await tour.move(bar, { dx: 0.34, ms: 900 })

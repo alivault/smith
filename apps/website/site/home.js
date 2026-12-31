@@ -4,6 +4,7 @@ import { DUSK, startSky } from "./sky.js"
 const FIRST_STEP_MS = 500
 const STEP_MS = 1300
 const COPIED_MS = 1500
+const LOOK_MS = 2800
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches
 const intro = document.querySelector(".intro")
@@ -93,6 +94,39 @@ if (!still) {
   for (const moment of evening.querySelectorAll(".moment"))
     arrival.observe(moment)
 }
+
+const themes = document.querySelector(".themes")
+const swatches = [...themes.querySelectorAll(".swatches button")]
+const looks = [...themes.querySelectorAll(".shot img")]
+let look = 0
+let lookTimer = 0
+
+function showLook(index) {
+  look = index
+  for (const [at, swatch] of swatches.entries())
+    swatch.setAttribute("aria-pressed", at === index)
+  for (const [at, image] of looks.entries())
+    image.classList.toggle("shown", at === index)
+}
+
+const lookWatch = new IntersectionObserver(
+  ([entry]) => {
+    clearInterval(lookTimer)
+    if (entry.isIntersecting)
+      lookTimer = setInterval(
+        () => showLook((look + 1) % looks.length),
+        LOOK_MS
+      )
+  },
+  { threshold: 0.4 }
+)
+if (!still) lookWatch.observe(themes)
+for (const [index, swatch] of swatches.entries())
+  swatch.addEventListener("click", () => {
+    lookWatch.disconnect()
+    clearInterval(lookTimer)
+    showLook(index)
+  })
 
 const video = document.querySelector(".tour")
 const chapters = document.querySelector(".chapters")

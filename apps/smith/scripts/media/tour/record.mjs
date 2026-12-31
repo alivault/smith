@@ -3,6 +3,7 @@ import { join } from "node:path"
 
 import { startDemo } from "./demo.mjs"
 import { createDriver, pageScript } from "./driver.mjs"
+import { stillsOf, themeStills } from "./stills.mjs"
 import { prepare, tell } from "./story.mjs"
 
 const VIEW = { width: 1440, height: 900 }
@@ -69,6 +70,7 @@ export async function recordTour({
   slow,
   looksDir,
   still,
+  stills,
 }) {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
@@ -97,11 +99,13 @@ export async function recordTour({
     const timeOf = (stamp) => (stamp - beganAt) / slow
     const tour = createDriver(page, { slow, now })
     tour.demo = demo.model
+    if (stills) tour.still = stillsOf(page, stills)
     await tour.put(START.x, START.y)
     if (!still) capture = await startCapture(context, page, dir, timeOf)
     await tell(tour, async (scene) => {
       console.log(`${scheme} ${(now() / 1000).toFixed(1)} s: ${scene}`)
       if (still) await page.screenshot({ path: join(dir, `${scene}.png`) })
+      if (stills && scene === "context") await themeStills(tour)
     })
     await capture?.stop()
     const phone = join(dir, "phone.png")
