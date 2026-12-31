@@ -96,7 +96,7 @@ const html = `<!doctype html>
 <body>
   <div class="text">
     <div class="brand">${readFileSync(join(siteDir, "favicon.svg"), "utf8")}Smith</div>
-    <h1>A web workspace for your Pi coding agents.</h1>
+    <h1>A web workspace for your coding agents.</h1>
     <p>Durable agents, subagents in Git worktrees, and terminals, on your own machine.</p>
   </div>
   <div class="url">smith.aliabbas.net</div>
