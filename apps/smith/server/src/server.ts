@@ -289,6 +289,10 @@ export async function startServer(options: {
     machines,
   })
   await agents.load()
+  const followReplacedAgents = () =>
+    sidebar.followReplacedAgents((id) => agents.current(id))
+  agents.onReplaced(followReplacedAgents)
+  followReplacedAgents()
   await host.started()
   if (!runtime.plugins.service("jobs")) {
     const dropped = terminals.dropUnadoptedJobs()

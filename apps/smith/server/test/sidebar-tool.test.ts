@@ -44,6 +44,34 @@ async function setup(agents: SidebarAgentInfo[] = []) {
   return { root, folders, state, events, service }
 }
 
+void test("pins follow replaced agents, and the old ones of an agent become one", async () => {
+  const { state, events, service } = await setup()
+  const pin = (id: string) => `path:smith:${id}`
+  const newest = new Map([
+    ["s1", "s3"],
+    ["s2", "s3"],
+    ["s3", "s3"],
+  ])
+  const follow = () => service.followReplacedAgents((id) => newest.get(id))
+  state.update({
+    pinnedAgentKeys: [pin("s2"), pin("s9"), pin("s1")],
+    pinOrder: [
+      `local\n${pin("s2")}`,
+      `other\n${pin("s1")}`,
+      `local\n${pin("s1")}`,
+    ],
+  })
+  follow()
+  assert.deepEqual(state.snapshot().pinnedAgentKeys, [pin("s3"), pin("s9")])
+  assert.deepEqual(state.snapshot().pinOrder, [
+    `local\n${pin("s3")}`,
+    `other\n${pin("s1")}`,
+  ])
+  assert.equal(events.length, 1)
+  follow()
+  assert.equal(events.length, 1)
+})
+
 void test("add checks the folder, keeps a listed project, and takes a place", async () => {
   const { root, folders, state, events, service } = await setup()
   const added = await service.add(folders.alpha!)

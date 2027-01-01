@@ -4,8 +4,10 @@ import type { AppShellConversationFrameHandle } from "@/features/smith/app-shell
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
 import type { ConversationItemsStore } from "@/features/smith/app-shell-conversation-store"
 import type { AgentState, PromptImage } from "@/lib/smith"
+import { pinId, replaceAgentKey } from "@/features/smith/agent-rows"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { serializeComposerDraft } from "@/features/smith/composer-utils"
+import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 import { batch } from "@/features/smith/tanstack-store-utils"
 import {
   conversationView,
@@ -14,7 +16,8 @@ import {
   type ConversationView,
 } from "@/features/smith/user-message-edit"
 import { settle } from "@/lib/settle"
-import { normalizePromptImage } from "@/lib/smith"
+import { agentListEntryKey, normalizePromptImage } from "@/lib/smith"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
@@ -64,8 +67,21 @@ export function useUserMessageEdit({
   const [pendingEdits] = React.useState(() => new PendingUserMessageEdits())
   const queueRef = React.useRef<Promise<void>>(Promise.resolve())
 
-  const requestMove = (agentId: string, entryId: string, client: boolean) =>
-    settle(
+  const keepPinPlace = (agentId: string, nextAgentId: string | undefined) => {
+    if (machineId === LOCAL_MACHINE_ID || !nextAgentId) return
+    const place = (id: string) =>
+      pinId({ machineId, key: agentListEntryKey({ path: `smith:${id}` }) })
+    pinOrderStore().change((order) =>
+      replaceAgentKey(order, place(agentId), place(nextAgentId))
+    )
+  }
+
+  const requestMove = async (
+    agentId: string,
+    entryId: string,
+    client: boolean
+  ) => {
+    const result = await settle(
       fetchJson<TreeMoveAnswer>(
         buildRequestUrl("/api/agent/tree", {
           machineId,
@@ -82,6 +98,9 @@ export function useUserMessageEdit({
         }
       )
     )
+    if (result.ok) keepPinPlace(agentId, result.value.agentId)
+    return result
+  }
 
   const showView = (view: ConversationView) => {
     const next = { ...agentStateRef.current, ...view }

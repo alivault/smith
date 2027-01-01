@@ -504,6 +504,7 @@ export class Agents implements HostAgents {
   readonly #jobs = new Map<string, AgentJob[]>()
   readonly #held = new Map<string, HeldItem[]>()
   readonly #listChanges = new ListChanges()
+  readonly #replacedListeners = new Set<() => void>()
   readonly #partTimes: PartTimesStore
   readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
@@ -622,6 +623,10 @@ export class Agents implements HostAgents {
     const meta = this.#metas.get(id)
     if (!meta) throw notFound(`Unknown agent: ${id}`)
     return meta
+  }
+
+  onReplaced(listener: () => void) {
+    this.#replacedListeners.add(listener)
   }
 
   current(id: string | undefined): string | undefined {
@@ -1767,10 +1772,13 @@ export class Agents implements HostAgents {
 
   #scheduleAgentsBroadcast() {
     if (this.#agentsTimer) return
-    this.#agentsTimer = setTimeout(() => {
-      this.#agentsTimer = undefined
-      this.#hub.push(this.agentsPayload({ unread: this.#viewers.unread() }))
-    }, 200)
+    this.#agentsTimer = setTimeout(() => this.#broadcastAgents(), 200)
+  }
+
+  #broadcastAgents() {
+    clearTimeout(this.#agentsTimer)
+    this.#agentsTimer = undefined
+    this.#hub.push(this.agentsPayload({ unread: this.#viewers.unread() }))
   }
 
   #updateMeta(
@@ -3702,7 +3710,8 @@ export class Agents implements HostAgents {
       if (context.selectedAgent === id)
         this.#viewers.selectAgent(contextId, replacement)
     }
-    this.#scheduleAgentsBroadcast()
+    for (const listener of this.#replacedListeners) listener()
+    this.#broadcastAgents()
     this.#watchOnce(replacement, options.clientEditor ? {} : editor, id)
     return {
       cancelled: false,

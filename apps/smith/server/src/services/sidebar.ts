@@ -161,6 +161,8 @@ function expandHome(path: string) {
     : path
 }
 
+const LOCAL_PIN_PREFIX = `${LOCAL_MACHINE_ID}\n`
+
 export function pinKey(agentId: string) {
   return `path:smith:${agentId}`
 }
@@ -416,6 +418,28 @@ export class SidebarService {
       400,
       `${text} is not a listed project. Give an absolute path.`
     )
+  }
+
+  followReplacedAgents(currentId: (id: string) => string | undefined) {
+    const currentKey = (key: string) => {
+      const id = agentOfPinKey(key)
+      const current = id && currentId(id)
+      return current && current !== id ? pinKey(current) : key
+    }
+    const currentKeys = (keys: string[]) => [...new Set(keys.map(currentKey))]
+    const { state, changed } = this.#state.apply((current) => {
+      const pinnedAgentKeys = currentKeys(current.pinnedAgentKeys)
+      if (pinnedAgentKeys.join() === current.pinnedAgentKeys.join())
+        return undefined
+      const pinOrder = current.pinOrder.map((place) =>
+        place.startsWith(LOCAL_PIN_PREFIX)
+          ? `${LOCAL_PIN_PREFIX}${currentKey(place.slice(LOCAL_PIN_PREFIX.length))}`
+          : place
+      )
+      return { ...current, pinnedAgentKeys, pinOrder: [...new Set(pinOrder)] }
+    })
+    if (changed)
+      this.#events.push({ type: "sidebar_state", ...state, clientId: "" })
   }
 
   #listedPath(input: string, cwd?: string) {

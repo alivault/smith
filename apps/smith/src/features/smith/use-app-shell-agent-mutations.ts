@@ -34,7 +34,7 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
-import { pinId } from "@/features/smith/agent-rows"
+import { pinId, replaceAgentKey } from "@/features/smith/agent-rows"
 import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 import {
   archivedAgentsMessage,
@@ -322,27 +322,6 @@ function optimisticSelectionAfterDelete(
     selectedSidebarAgentKeys,
     sidebarAgentSelectionAnchor,
   }
-}
-
-function replaceAgentKey(
-  keys: Array<string>,
-  previousKey: string,
-  nextKey: string
-) {
-  if (!previousKey || !nextKey || previousKey === nextKey) return keys
-
-  let changed = false
-  const seen = new Set<string>()
-  const nextKeys: Array<string> = []
-  for (const key of keys) {
-    const nextValue = key === previousKey ? nextKey : key
-    if (nextValue !== key) changed = true
-    if (!nextValue || seen.has(nextValue)) continue
-    seen.add(nextValue)
-    nextKeys.push(nextValue)
-  }
-
-  return changed ? nextKeys : keys
 }
 
 type UseAppShellAgentMutationsOptions = {

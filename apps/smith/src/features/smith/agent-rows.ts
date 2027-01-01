@@ -211,3 +211,24 @@ export function projectsByLastUse(
     (left, right) => (lastUse[right] ?? 0) - (lastUse[left] ?? 0)
   )
 }
+
+export function replaceAgentKey(
+  keys: Array<string>,
+  previousKey: string,
+  nextKey: string
+) {
+  if (!previousKey || !nextKey || previousKey === nextKey) return keys
+
+  let changed = false
+  const seen = new Set<string>()
+  const nextKeys: Array<string> = []
+  for (const key of keys) {
+    const nextValue = key === previousKey ? nextKey : key
+    if (nextValue !== key) changed = true
+    if (!nextValue || seen.has(nextValue)) continue
+    seen.add(nextValue)
+    nextKeys.push(nextValue)
+  }
+
+  return changed ? nextKeys : keys
+}

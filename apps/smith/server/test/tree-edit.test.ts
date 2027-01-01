@@ -149,6 +149,16 @@ void test("an edit with the client's editor answers with the replacement", async
     ).json()) as { nodes: Array<{ entry: { id: string } }> }
     const targetId = tree.nodes.at(-1)?.entry.id
     assert.ok(targetId, JSON.stringify(tree))
+    const pin = (id: string) => `path:smith:${id}`
+    const pinned = await fetch(`${url}/api/sidebar-state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        pinnedAgentKeys: [pin("s900"), pin(agentId), pin("s901")],
+        pinOrder: [`m_x\n${pin(agentId)}`, `local\n${pin(agentId)}`],
+      }),
+    })
+    assert.equal(pinned.status, 200)
     const navigated = await fetch(
       `${url}/api/agent/tree?context=browser&agent=${agentId}`,
       {
@@ -164,6 +174,18 @@ void test("an edit with the client's editor answers with the replacement", async
       editorImages?: Array<{ mimeType: string; data: string }>
     }
     assert.ok(answer.agentId && answer.agentId !== agentId)
+    const sidebar = (await (
+      await fetch(`${url}/api/sidebar-state`)
+    ).json()) as { pinnedAgentKeys: string[]; pinOrder: string[] }
+    assert.deepEqual(sidebar.pinnedAgentKeys, [
+      pin("s900"),
+      pin(answer.agentId),
+      pin("s901"),
+    ])
+    assert.deepEqual(sidebar.pinOrder, [
+      `m_x\n${pin(agentId)}`,
+      `local\n${pin(answer.agentId)}`,
+    ])
     assert.equal(answer.editorText, "Second")
     assert.deepEqual(answer.editorImages, [
       { mimeType: "image/png", data: IMAGE },
