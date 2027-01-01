@@ -1031,7 +1031,7 @@ export function createApi(api: ApiContext) {
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
     const cwd = await files.resolveDirectory(requested, baseCwd(request))
-    const image = await files.projectImageFile(cwd, path)
+    const image = await files.projectRawFile(cwd, path)
     const headers = {
       "content-type": image.mimeType,
       "accept-ranges": "bytes",

@@ -69,6 +69,46 @@ const MEDIA_TYPES: Record<
 function mediaType(path: string) {
   return MEDIA_TYPES[extname(path).toLowerCase()]
 }
+
+const MODEL_FORMATS = {
+  ".3mf": "3mf",
+  ".fbx": "fbx",
+  ".glb": "gltf",
+  ".gltf": "gltf",
+  ".obj": "obj",
+  ".ply": "ply",
+  ".stl": "stl",
+} as const
+
+export type ModelFormat = (typeof MODEL_FORMATS)[keyof typeof MODEL_FORMATS]
+
+const MODEL_PART_EXTENSIONS = new Set([".bin", ".mtl"])
+const BINARY_CHECK_BYTES = 4096
+
+async function modelFormat(
+  name: string,
+  resolved: string
+): Promise<ModelFormat | undefined> {
+  const extension = extname(name).toLowerCase()
+  const format = MODEL_FORMATS[extension as keyof typeof MODEL_FORMATS]
+  if (format === "obj" && (await startsBinary(resolved))) return undefined
+  return format
+}
+
+async function startsBinary(path: string) {
+  const handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK)
+  try {
+    const { buffer, bytesRead } = await handle.read(
+      Buffer.alloc(BINARY_CHECK_BYTES),
+      0,
+      BINARY_CHECK_BYTES,
+      0
+    )
+    return buffer.subarray(0, bytesRead).includes(0)
+  } finally {
+    await handle.close()
+  }
+}
 const SEARCH_DEPTH = 4
 const SEARCH_LIMIT = 50
 const FILE_COMPLETION_LIMIT = 20
@@ -579,6 +619,10 @@ function placeOf(file: ProjectFile) {
   }
 }
 
+function statVersion({ size, mtimeMs }: Stats) {
+  return `${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}`
+}
+
 export type ProjectFileRead = {
   path: string
   resolved: string
@@ -587,6 +631,7 @@ export type ProjectFileRead = {
   version: string
   image?: { mimeType: string; size: number }
   media?: { mimeType: string; size: number; kind: "video" | "audio" }
+  model?: { size: number; format: ModelFormat }
 }
 
 export async function readProjectFile(
@@ -601,8 +646,17 @@ export async function readProjectFile(
       path: display(normalized),
       ...placeOf(file),
       content: "",
-      version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
+      version: statVersion(info),
       media: { ...media, size: info.size },
+    }
+  const format = await modelFormat(normalized, resolved)
+  if (format)
+    return {
+      path: display(normalized),
+      ...placeOf(file),
+      content: "",
+      version: statVersion(info),
+      model: { format, size: info.size },
     }
   const mimeType = imageType(normalized)
   if (mimeType && mimeType !== "image/svg+xml") {
@@ -612,7 +666,7 @@ export async function readProjectFile(
       path: display(normalized),
       ...placeOf(file),
       content: "",
-      version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
+      version: statVersion(info),
       image: { mimeType, size: info.size },
     }
   }
@@ -634,12 +688,19 @@ export async function readProjectFile(
   }
 }
 
-export async function projectImageFile(cwd: string, path: string) {
+export async function projectRawFile(cwd: string, path: string) {
   const { resolved, info } = await resolveProjectFile(cwd, path)
   const media = mediaType(resolved)
   if (media) return { resolved, size: info.size, mimeType: media.mimeType }
   const mimeType = imageType(resolved)
-  if (!mimeType) throw badRequest("Only images, video and audio can be shown")
+  if (
+    !mimeType &&
+    (MODEL_PART_EXTENSIONS.has(extname(resolved).toLowerCase()) ||
+      (await modelFormat(resolved, resolved)))
+  )
+    return { resolved, size: info.size, mimeType: "application/octet-stream" }
+  if (!mimeType)
+    throw badRequest("Only images, video, audio and 3D models can be shown")
   if (info.size > IMAGE_LIMIT) throw badRequest("Image is too large to preview")
   return { resolved, size: info.size, mimeType }
 }

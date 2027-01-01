@@ -18,6 +18,7 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   PencilIcon,
+  RotateCcwIcon,
   SearchIcon,
 } from "lucide-react"
 
@@ -65,6 +66,7 @@ import {
   ProjectFileImage,
   isSvgFilePath,
 } from "@/features/smith/project-file-image"
+import type { ProjectFileModelHandle } from "@/features/smith/project-file-model"
 import { formatBytes } from "@/features/smith/resources-dialog"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
@@ -151,6 +153,11 @@ export function preloadProjectFileEditor() {
   return projectFileEditor.preload()
 }
 const FIND_SHORTCUT_LABEL = formatShortcutLabel(FIND_SHORTCUT)
+const ProjectFileModel = preloadableLazy(async () => {
+  const module = await import("@/features/smith/project-file-model")
+  return module.default
+}).Component
+
 const SAVE_SHORTCUT_LABEL = formatShortcutLabel("Mod+S")
 
 const PROJECT_FILE_QUERY_STALE_TIME_MS = 1000 * 30
@@ -1146,6 +1153,9 @@ export function ProjectFileContent({
   const content = fileQuery.data?.content ?? ""
   const image = fileQuery.data?.image
   const media = fileQuery.data?.media
+  const model = fileQuery.data?.model
+  const isPlayedOrDrawn = Boolean(image || media || model)
+  const modelRef = React.useRef<ProjectFileModelHandle>(null)
   const isMarkdownFile = isMarkdownFilePath(path)
   const isSvgFile = isSvgFilePath(path)
   const hasPreview = isMarkdownFile || isSvgFile
@@ -1170,15 +1180,18 @@ export function ProjectFileContent({
     !edit &&
     Boolean(fileQuery.data) &&
     (Boolean(image) || (isSvgFile && markdownViewMode === "preview"))
+  const rawFileUrl = (rawPath: string, version?: string) =>
+    buildRequestUrl("/api/files/raw", {
+      machineId,
+      contextId: viewerContextId,
+      searchParams: { cwd: normalizedCwd, path: rawPath, v: version },
+    })
   const imageSrc =
-    fileQuery.data && (image || isSvgFile || media)
-      ? buildRequestUrl(
-          `/api/files/raw?cwd=${encodeURIComponent(normalizedCwd)}&path=${encodeURIComponent(path)}&v=${encodeURIComponent(fileQuery.data.version)}`,
-          { machineId, contextId: viewerContextId }
-        )
+    fileQuery.data && (isPlayedOrDrawn || isSvgFile)
+      ? rawFileUrl(path, fileQuery.data.version)
       : undefined
   const canEdit =
-    Boolean(fileQuery.data) && !fileQuery.error && !image && !media
+    Boolean(fileQuery.data) && !fileQuery.error && !isPlayedOrDrawn
   const canFind = Boolean(edit) || canEdit
   const findInFile = () => {
     if (hasPreview && !edit)
@@ -1200,8 +1213,10 @@ export function ProjectFileContent({
         <div className="flex min-w-0 items-center gap-2 truncate text-xs font-medium text-muted-foreground">
           {edit ? (
             <span>{editing.dirty ? "Unsaved changes" : "Editing"}</span>
-          ) : media ? (
-            <span className="truncate">{formatBytes(media.size)}</span>
+          ) : media || model ? (
+            <span className="truncate">
+              {formatBytes((media ?? model)?.size ?? 0)}
+            </span>
           ) : image ? (
             <span className="truncate">
               {[
@@ -1234,7 +1249,20 @@ export function ProjectFileContent({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {image || media ? null : (
+          {model ? (
+            <TitleTooltip title="Reset view">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Reset view"
+                onClick={() => modelRef.current?.resetView()}
+              >
+                <RotateCcwIcon />
+              </Button>
+            </TitleTooltip>
+          ) : null}
+          {isPlayedOrDrawn ? null : (
             <TitleTooltip title="Find" kbd={FIND_SHORTCUT_LABEL}>
               <Button
                 type="button"
@@ -1272,7 +1300,7 @@ export function ProjectFileContent({
                 </Button>
               </TitleTooltip>
             </>
-          ) : image || media ? null : (
+          ) : isPlayedOrDrawn ? null : (
             <>
               <CopyFileButton text={content} disabled={!canEdit} />
               <Button
@@ -1339,6 +1367,32 @@ export function ProjectFileContent({
               {getErrorMessage(fileQuery.error, "Failed to load file")}
             </GitSectionNote>
           </div>
+        ) : !edit && model && imageSrc ? (
+          <React.Suspense
+            fallback={
+              <div className="p-4">
+                <GitSectionNote>
+                  <Spinner /> Loading model…
+                </GitSectionNote>
+              </div>
+            }
+          >
+            <ProjectFileModel
+              ref={modelRef}
+              key={path}
+              active={active}
+              name={fileNameFromPath(path)}
+              source={{
+                format: model.format,
+                url: imageSrc,
+                folder: absoluteFilePath(path, normalizedCwd).replace(
+                  /[^/]+$/,
+                  ""
+                ),
+                rawUrl: rawFileUrl,
+              }}
+            />
+          </React.Suspense>
         ) : !edit && media && imageSrc ? (
           <ProjectFileMedia src={imageSrc} kind={media.kind} path={path} />
         ) : showImage && imageSrc ? (

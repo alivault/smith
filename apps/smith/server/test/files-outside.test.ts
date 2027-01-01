@@ -9,7 +9,7 @@ import { byteRange } from "../src/api.ts"
 import { resolveOpenFile } from "../src/extensions/open-file.ts"
 import {
   projectFilesExist,
-  projectImageFile,
+  projectRawFile,
   readProjectFile,
   writeProjectFile,
 } from "../src/services/files.ts"
@@ -84,7 +84,7 @@ void test("read, raw, and exists take absolute and ~ paths outside the folder", 
     const image = await readProjectFile(cwd, join(other, "dot.png"))
     assert.deepEqual(image.image, { mimeType: "image/png", size: PNG.length })
     assert.equal(image.outside, true)
-    const raw = await projectImageFile(cwd, join(other, "dot.png"))
+    const raw = await projectRawFile(cwd, join(other, "dot.png"))
     assert.equal(raw.mimeType, "image/png")
     assert.equal(raw.resolved, await realpath(join(other, "dot.png")))
 
@@ -117,7 +117,7 @@ void test("relative paths stay inside the folder", async () => {
   await assert.rejects(readProjectFile(cwd, "../secret"), /inside/)
   await assert.rejects(readProjectFile(cwd, "src/../../secret"), /inside/)
   await assert.rejects(readProjectFile(cwd, "escaped"), /inside/)
-  await assert.rejects(projectImageFile(cwd, "../secret"), /inside/)
+  await assert.rejects(projectRawFile(cwd, "../secret"), /inside/)
   await assert.rejects(
     writeProjectFile(cwd, "../secret", "x", undefined),
     /inside/
@@ -141,7 +141,7 @@ void test("folders and FIFOs are refused, and a FIFO does not block", async () =
     within(writeProjectFile(cwd, fifo, "x", "version")),
     /not a regular file/
   )
-  await assert.rejects(within(projectImageFile(cwd, fifo)), /not a regular/)
+  await assert.rejects(within(projectRawFile(cwd, fifo)), /not a regular/)
   assert.deepEqual(await within(projectFilesExist(cwd, [fifo, other])), {
     [fifo]: null,
     [other]: null,
@@ -286,6 +286,38 @@ void test("the file routes read, write, and check files outside the folder", asy
     assert.equal(part.headers.get("content-range"), "bytes 2-5/10")
     assert.equal(part.headers.get("accept-ranges"), "bytes")
     assert.equal(await part.text(), "2345")
+    await writeFile(join(other, "cup.stl"), "solid cup")
+    await writeFile(join(other, "cup.obj"), "v 0 0 0\n")
+    await writeFile(join(other, "cup.mtl"), "newmtl red\n")
+    await writeFile(join(other, "main.obj"), Buffer.from([0x4c, 0x01, 0, 0]))
+    const read3d = async (name: string) =>
+      (await (
+        await fetch(`${url}/api/files/read?${query(join(other, name))}`)
+      ).json()) as { ok: boolean; model?: unknown; error?: string }
+    assert.deepEqual((await read3d("cup.stl")).model, {
+      format: "stl",
+      size: 9,
+    })
+    assert.deepEqual((await read3d("cup.obj")).model, {
+      format: "obj",
+      size: 8,
+    })
+    const compiled = await read3d("main.obj")
+    assert.equal(compiled.ok, false)
+    assert.match(String(compiled.error), /Binary files/)
+    for (const [name, status] of [
+      ["cup.stl", 200],
+      ["cup.mtl", 200],
+      ["main.obj", 400],
+      ["log.txt", 400],
+    ] as const) {
+      const file = await fetch(
+        `${url}/api/files/raw?${query(join(other, name))}`
+      )
+      assert.equal(file.status, status, name)
+      await file.body?.cancel()
+    }
+
     const beyond = await fetch(
       `${url}/api/files/raw?${query(join(other, "clip.mp4"))}`,
       { headers: { range: "bytes=20-" } }

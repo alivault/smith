@@ -150,6 +150,8 @@ export type FileCompletionsResponse =
     }
   | ApiErrorResponse
 
+export type ModelFormat = "3mf" | "fbx" | "gltf" | "obj" | "ply" | "stl"
+
 export type ProjectFileTreeResponse =
   | {
       ok: true
@@ -188,6 +190,7 @@ export type ProjectFileReadResponse =
       version: string
       image?: { mimeType: string; size: number }
       media?: { mimeType: string; size: number; kind: "video" | "audio" }
+      model?: { size: number; format: ModelFormat }
       resolved?: string
       outside?: true
     }

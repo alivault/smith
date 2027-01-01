@@ -13,7 +13,7 @@ import { test } from "node:test"
 import {
   checkDirectory,
   projectFavicon,
-  projectImageFile,
+  projectRawFile,
   projectTree,
   readProjectFile,
   resolveDirectory,
@@ -70,16 +70,16 @@ void test("image files have a version for the viewer, and only images are served
   assert.equal(svg.content, "<svg/>")
   assert.equal(svg.image, undefined)
   assert.equal(
-    (await projectImageFile(workspace, "icon.svg")).mimeType,
+    (await projectRawFile(workspace, "icon.svg")).mimeType,
     "image/svg+xml"
   )
 
   assert.equal(
-    (await projectImageFile(workspace, "dot.PNG")).mimeType,
+    (await projectRawFile(workspace, "dot.PNG")).mimeType,
     "image/png"
   )
-  await assert.rejects(projectImageFile(workspace, "notes.txt"), /images/)
-  await assert.rejects(projectImageFile(workspace, "../dot.PNG"), /inside/)
+  await assert.rejects(projectRawFile(workspace, "notes.txt"), /images/)
+  await assert.rejects(projectRawFile(workspace, "../dot.PNG"), /inside/)
 })
 
 void test("workspace file saves keep the mode and stop on a conflict", async () => {
