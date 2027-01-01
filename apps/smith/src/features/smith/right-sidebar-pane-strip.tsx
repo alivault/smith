@@ -60,6 +60,7 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
+import { useRevealInFinder } from "@/features/smith/use-reveal-in-finder"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
@@ -217,6 +218,7 @@ function PaneStripTab({
   const others = pane.tabs.filter((tab) => tab !== item && closable(tab))
   const toRight = pane.tabs.slice(index + 1).filter(closable)
   const path = filePathOfTabRowItem(item)
+  const revealInFinder = useRevealInFinder(context.cwd)
   const close = () => actions.onClose([item])
 
   return (
@@ -300,6 +302,11 @@ function PaneStripTab({
             <ContextMenuItem onClick={() => actions.onReveal(path)}>
               Reveal in Tree
             </ContextMenuItem>
+            {revealInFinder ? (
+              <ContextMenuItem onClick={() => revealInFinder(path)}>
+                Reveal in Finder
+              </ContextMenuItem>
+            ) : null}
           </>
         ) : null}
       </ContextMenuContent>

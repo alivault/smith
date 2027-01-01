@@ -4,7 +4,7 @@ import {
   type PreviewLoadFrom,
 } from "@/features/smith/agent/preview-origin"
 import { fetchJson } from "@/features/smith/app-shell-utils"
-import { hubUrl } from "@/lib/smith/machine"
+import { hubUrl, LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 
 export type PreviewClient = {
   sameDevice: boolean
@@ -54,6 +54,14 @@ export function forwardsToClient(
     client.localhostForward !== false &&
     client.canForward !== false
   )
+}
+
+export function clientRunsOn(
+  client: PreviewClient | undefined,
+  machineId: string
+) {
+  if (client?.sameDevice && machineId === LOCAL_MACHINE_ID) return true
+  return client?.machineId === machineId
 }
 
 export function clientIsMachine(client: PreviewClient | undefined) {

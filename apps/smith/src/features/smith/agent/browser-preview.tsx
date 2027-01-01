@@ -85,6 +85,7 @@ import {
   tabRoute,
   type PreviewClient,
 } from "@/features/smith/agent/preview-client"
+import { usePreviewClient } from "@/features/smith/agent/use-preview-client"
 import {
   BROWSER_ADDRESS_CLASS,
   BROWSER_TOOLBAR_CLASS,
@@ -196,22 +197,6 @@ let localhostBlocked = false
 
 export function fetchSameDevice() {
   return fetchPreviewClient().then((client) => client.sameDevice)
-}
-
-function usePreviewClient() {
-  const [client, setClient] = React.useState<PreviewClient | undefined>(
-    previewClientAnswer
-  )
-  React.useEffect(() => {
-    let current = true
-    void fetchPreviewClient().then((value) => {
-      if (current) setClient(value)
-    })
-    return () => {
-      current = false
-    }
-  }, [])
-  return client
 }
 
 export function navigateTab(tab: Window | null, url: string) {

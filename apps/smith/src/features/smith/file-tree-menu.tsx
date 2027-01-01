@@ -17,6 +17,7 @@ import {
 } from "@/features/smith/file-tree-menu-model"
 import type { FileChangeRequest } from "@/features/smith/file-change-dialogs"
 import { GIT_CHANGES_TAB } from "@/features/smith/plugins/git-tabs"
+import { useRevealInFinder } from "@/features/smith/use-reveal-in-finder"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -80,6 +81,7 @@ export function FileTreeMenu({
 }) {
   const machineId = useMachineId()
   const isMobile = useIsMobile()
+  const revealInFinder = useRevealInFinder(cwd)
   const pressedRef = React.useRef<Element | null>(null)
   const markedRef = React.useRef<Element | null>(null)
   const afterCloseRef = React.useRef<(() => void) | null>(null)
@@ -156,6 +158,14 @@ export function FileTreeMenu({
       {row?.path === "" ? (
         <ContextMenuContent className="w-48" finalFocus={keepsFocus}>
           {newItems}
+          {revealInFinder ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => revealInFinder(root)}>
+                Reveal in Finder
+              </ContextMenuItem>
+            </>
+          ) : null}
         </ContextMenuContent>
       ) : target && row ? (
         <ContextMenuContent className="w-48" finalFocus={keepsFocus}>
@@ -200,6 +210,13 @@ export function FileTreeMenu({
             </>
           ) : null}
           <ContextMenuSeparator />
+          {revealInFinder && !row.isDeleted ? (
+            <ContextMenuItem
+              onClick={() => revealInFinder(target.absolutePath)}
+            >
+              Reveal in Finder
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem onClick={() => void copyPath(target.absolutePath)}>
             Copy Path
           </ContextMenuItem>

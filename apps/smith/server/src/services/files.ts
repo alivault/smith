@@ -135,7 +135,7 @@ export type CompletionEntry = {
   isDirectory: boolean
 }
 
-function expandHome(path: string) {
+export function expandHome(path: string) {
   if (path === "~") return homedir()
   if (path.startsWith("~/")) return join(homedir(), path.slice(2))
   return path

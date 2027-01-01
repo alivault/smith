@@ -62,6 +62,14 @@ const FEATURES = [
   "agent-context",
 ] as const
 
+const MAC_FEATURES = ["reveal-in-finder"]
+
 export function serverFeatures(plugins: { features(): readonly string[] }) {
-  return [...new Set<string>([...FEATURES, ...plugins.features()])]
+  return [
+    ...new Set<string>([
+      ...FEATURES,
+      ...(process.platform === "darwin" ? MAC_FEATURES : []),
+      ...plugins.features(),
+    ]),
+  ]
 }

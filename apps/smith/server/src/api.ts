@@ -43,6 +43,7 @@ import {
   type Request,
 } from "./http.ts"
 import { changeFile, parseFileChange } from "./services/file-changes.ts"
+import { revealFile } from "./services/file-reveal.ts"
 import * as files from "./services/files.ts"
 import * as git from "./services/git.ts"
 import * as github from "./services/github.ts"
@@ -1095,6 +1096,17 @@ export function createApi(api: ApiContext) {
     if (!requested) throw badRequest("cwd is required")
     const cwd = await files.resolveDirectory(requested, baseCwd(request))
     return { ok: true, ...(await changeFile(parseFileChange(body), cwd)) }
+  })
+
+  router.post("/api/files/reveal", async (request) => {
+    const body = await request.body<{ cwd?: unknown; path?: unknown }>()
+    const requested = stringField(body.cwd)
+    if (!requested) throw badRequest("cwd is required")
+    const path = stringField(body.path)
+    if (!path) throw badRequest("path is required")
+    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    await revealFile(path, cwd)
+    return { ok: true }
   })
 
   router.get(

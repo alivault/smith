@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test"
 
 import {
   acceptsFrameMessage,
+  clientRunsOn,
   clientTabUrl,
   forwardsToClient,
   framesFromClient,
@@ -217,5 +218,17 @@ describe("acceptsFrameMessage", () => {
         { ...frame, origin: "" }
       )
     ).toBe(false)
+  })
+})
+
+describe("clientRunsOn", () => {
+  it("is true only for the machine that shows the page", () => {
+    expect(clientRunsOn(HUB_DEVICE, "local")).toBe(true)
+    expect(clientRunsOn({ sameDevice: true }, "local")).toBe(true)
+    expect(clientRunsOn(HUB_DEVICE, "m_air")).toBe(false)
+    expect(clientRunsOn(AIR, "m_air")).toBe(true)
+    expect(clientRunsOn(AIR, "local")).toBe(false)
+    expect(clientRunsOn(STRANGER, "local")).toBe(false)
+    expect(clientRunsOn(undefined, "local")).toBe(false)
   })
 })
