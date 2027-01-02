@@ -142,6 +142,17 @@ function connect() {
       notifyForwardsChanged()
       return
     }
+    if (data.type === "agent_message") {
+      const { machineId, from, to, text } = data as Record<string, unknown>
+      if ([machineId, from, to, text].every((part) => typeof part === "string"))
+        emitSmithEvent("smith:agent-message", {
+          machineId: String(machineId),
+          from: String(from),
+          to: String(to),
+          text: String(text),
+        })
+      return
+    }
     if (data.type === "themes") {
       notifyThemesChanged()
       return

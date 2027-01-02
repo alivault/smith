@@ -200,6 +200,7 @@ export type MachineAction =
     }
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }
+  | { type: "open-overview"; replace?: boolean }
   | { type: "open-settings" }
   | { type: "open-commands" }
   | { type: "open-terminal" }
@@ -225,7 +226,7 @@ export function takeMachineActions(machineId: string) {
 
 export function hasPendingNewAgentAction(machineId: string) {
   return (pendingActions.get(machineId) ?? []).some(
-    (action) => action.type === "new-agent"
+    (action) => action.type === "new-agent" || action.type === "open-overview"
   )
 }
 

@@ -7,6 +7,7 @@ import type { PendingEdit } from "../core/agents.ts"
 import type { QueuedItem } from "../core/queue.ts"
 import type { SmithSettingsData } from "../core/settings.ts"
 import type { MachineManager } from "../machines/manager.ts"
+import type { AgentMessages } from "../services/agent-messages.ts"
 import type { BrowserManager } from "../services/browser.ts"
 import type { Notifier } from "../services/notify.ts"
 import type { OriginalImages } from "../services/original-images.ts"
@@ -150,6 +151,7 @@ export type HostPlugins = Pick<LivePlugins, "dir" | "list" | "caughtUp">
 export type HostServices = {
   agents: HostAgents
   events: HostEvents
+  messages?: Pick<AgentMessages, "note">
   terminals: HostTerminals
   harness: Harness
   settings: () => Readonly<SmithSettingsData>

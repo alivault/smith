@@ -84,6 +84,12 @@ export type SmithEventMap = {
   }
   "smith:open-agent-settings": { page?: string }
   "smith:open-inbox": Record<string, never>
+  "smith:agent-message": {
+    machineId: string
+    from: string
+    to: string
+    text: string
+  }
   "smith:open-machines": Record<string, never>
   "smith:remove-machine": { machineId: string }
   "smith:add-machine": { target?: string }

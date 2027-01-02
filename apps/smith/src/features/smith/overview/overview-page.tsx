@@ -1,0 +1,274 @@
+import * as React from "react"
+import { MinusIcon, PlusIcon, SquarePenIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { TitleTooltip } from "@/components/ui/tooltip"
+import { useSmithEvent } from "@/features/smith/agent/events"
+import { OverviewEngine } from "@/features/smith/overview/overview-engine"
+import {
+  overviewCounts,
+  overviewForest,
+  overviewNodeKeyOfReference,
+  type OverviewNode,
+  type OverviewStatus,
+} from "@/features/smith/overview/overview-forest"
+import { OverviewLayout } from "@/features/smith/overview/overview-layout"
+import { OverviewNodeView } from "@/features/smith/overview/overview-node"
+import { useMachines } from "@/features/smith/machine-store"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { openMachine } from "@/lib/smith/machine"
+import { cn } from "@/lib/utils"
+
+const CLOCK_MS = 5000
+const DESKTOP_FRAME = {
+  insets: { top: 32, right: 40, bottom: 88, left: 40 },
+  minFitZoom: 0.5,
+}
+const PHONE_FRAME = {
+  insets: { top: 72, right: 16, bottom: 96, left: 16 },
+  minFitZoom: 0.62,
+}
+
+function useClock() {
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_MS)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+function keysWithStatus(
+  forest: ReadonlyArray<OverviewNode>,
+  status: OverviewStatus
+): Array<string> {
+  return forest.flatMap((node) => [
+    ...(node.status === status ? [node.key] : []),
+    ...keysWithStatus(node.children, status),
+  ])
+}
+
+const BAR_CLASS =
+  "pointer-events-auto flex items-center rounded-xl border bg-card/85 p-1 shadow-sm backdrop-blur-md"
+
+export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
+  const isMobile = useIsMobile()
+  const { machines, loaded } = useMachines()
+  const [engine] = React.useState(() => new OverviewEngine())
+  const [layout] = React.useState(() => new OverviewLayout())
+  const pageRef = React.useRef<HTMLDivElement>(null)
+  const surfaceRef = React.useRef<HTMLDivElement>(null)
+  const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  const worldRef = React.useRef<HTMLDivElement>(null)
+  const view = React.useSyncExternalStore(engine.subscribe, engine.view)
+  const now = useClock()
+  const forest = overviewForest(machines)
+  const counts = overviewCounts(forest)
+
+  React.useLayoutEffect(() => {
+    pageRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  React.useLayoutEffect(() => {
+    if (!surfaceRef.current || !canvasRef.current || !worldRef.current) return
+    return engine.attach(
+      surfaceRef.current,
+      canvasRef.current,
+      worldRef.current,
+      isMobile ? PHONE_FRAME : DESKTOP_FRAME
+    )
+  }, [engine, isMobile])
+
+  React.useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface) return
+    engine.setScene(
+      layout.scene(overviewForest(machines), {
+        width: Math.max(1, surface.clientWidth),
+        height: Math.max(1, surface.clientHeight),
+      })
+    )
+  }, [engine, layout, machines])
+
+  useSmithEvent("smith:agent-message", ({ machineId, from, to, text }) =>
+    engine.addMessage(
+      overviewNodeKeyOfReference(machineId, from),
+      overviewNodeKeyOfReference(machineId, to),
+      text
+    )
+  )
+
+  const lastShown = React.useRef<Partial<Record<OverviewStatus, string>>>({})
+  const showNext = (status: OverviewStatus) => {
+    const keys = keysWithStatus(forest, status)
+    const next = keys[keys.indexOf(lastShown.current[status] ?? "") + 1]
+    const key = next ?? keys[0]
+    if (!key) return
+    lastShown.current[status] = key
+    engine.show(key)
+  }
+  const isEmpty = loaded && view.places.length === 0 && forest.length === 0
+
+  return (
+    <div
+      ref={pageRef}
+      tabIndex={-1}
+      data-overview-page=""
+      data-no-sidebar-swipe=""
+      className="absolute inset-0 z-30 overflow-hidden bg-background outline-none"
+    >
+      <div
+        ref={surfaceRef}
+        className="absolute inset-0 cursor-grab touch-none select-none data-dragging:cursor-grabbing data-dragging:[&_*]:cursor-grabbing"
+      >
+        <canvas ref={canvasRef} className="absolute inset-0 size-full" />
+        <div
+          ref={worldRef}
+          data-far={view.isFar ? "" : undefined}
+          className="group/overview absolute top-0 left-0 size-0 origin-top-left"
+        >
+          {view.places.map((place) => (
+            <OverviewNodeView
+              key={place.node.key}
+              place={place}
+              now={now}
+              attach={engine.attachNode}
+              onFocus={(key) => engine.keepInView(key)}
+              onHover={(key) => engine.hover(key)}
+            />
+          ))}
+        </div>
+      </div>
+      {isMobile ? (
+        <div className="absolute top-[calc(env(safe-area-inset-top)+0.5rem)] left-2">
+          <SidebarTrigger />
+        </div>
+      ) : null}
+      {isEmpty ? (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div>
+            <p className="text-lg font-semibold">All quiet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Nothing is running, and you have read everything.
+            </p>
+          </div>
+          <Button
+            className="pointer-events-auto"
+            onClick={() =>
+              openMachine(shownMachineId, { action: { type: "new-agent" } })
+            }
+          >
+            <SquarePenIcon />
+            New agent
+          </Button>
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] flex items-end justify-between gap-2">
+          <div
+            className={cn(
+              BAR_CLASS,
+              "min-w-0 [scrollbar-width:none] overflow-x-auto"
+            )}
+          >
+            <Count
+              count={counts.working}
+              label="working"
+              dotClass="bg-(--primary-text)"
+              onClick={() => showNext("working")}
+            />
+            <Count
+              count={counts.asks}
+              label={counts.asks === 1 ? "asks you" : "ask you"}
+              dotClass="bg-warning"
+              onClick={() => showNext("asks")}
+            />
+            <Count
+              count={counts.unread}
+              label="unread"
+              dotClass="bg-success"
+              onClick={() => showNext("unread")}
+            />
+            <Count
+              count={counts.jobs}
+              label={counts.jobs === 1 ? "job" : "jobs"}
+              onClick={() => showNext("job")}
+            />
+          </div>
+          <div className={BAR_CLASS}>
+            {isMobile ? null : (
+              <>
+                <TitleTooltip title="Zoom out">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Zoom out"
+                    onClick={() => engine.zoomBy(1 / 1.3)}
+                  >
+                    <MinusIcon />
+                  </Button>
+                </TitleTooltip>
+                <TitleTooltip title="Zoom to 100%">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-12 px-0 text-xs font-normal tabular-nums"
+                    onClick={() => engine.zoomTo(1)}
+                  >
+                    {Math.round(view.zoom * 100)}%
+                  </Button>
+                </TitleTooltip>
+                <TitleTooltip title="Zoom in">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Zoom in"
+                    onClick={() => engine.zoomBy(1.3)}
+                  >
+                    <PlusIcon />
+                  </Button>
+                </TitleTooltip>
+              </>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+              onClick={() => engine.fit()}
+            >
+              Fit
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Count({
+  count,
+  label,
+  dotClass,
+  onClick,
+}: {
+  count: number
+  label: string
+  dotClass?: string
+  onClick: () => void
+}) {
+  if (count === 0) return null
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="gap-1.5 px-2 text-xs font-normal"
+      onClick={onClick}
+    >
+      {dotClass ? (
+        <span className={cn("size-1.5 rounded-full", dotClass)} />
+      ) : null}
+      <span className="font-semibold tabular-nums">{count}</span>
+      {label}
+    </Button>
+  )
+}

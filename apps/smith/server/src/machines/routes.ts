@@ -15,6 +15,7 @@ import {
   stringField,
   type Router,
 } from "../http.ts"
+import type { AgentMessages } from "../services/agent-messages.ts"
 import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { UserTabs } from "../services/user-tab.ts"
@@ -125,9 +126,10 @@ export function addMachineServerRoutes(
     viewers: Viewers
     ops: LocalAgentOps
     userTabs?: UserTabs
+    messages?: Pick<AgentMessages, "subscribe">
   }
 ) {
-  const { agents, runtime, hub, viewers, ops, userTabs } = context
+  const { agents, runtime, hub, viewers, ops, userTabs, messages } = context
 
   router.get("/api/machine/summary", () => ({
     ok: true,
@@ -149,7 +151,14 @@ export function addMachineServerRoutes(
     const stopTabs = userTabs?.onRequests(() =>
       stream.send({ type: "user_tab_requests", requests: userTabs.requests() })
     )
+    const stopMessages = messages?.subscribe(
+      ({ machineId, from, to, text }) => {
+        if (machineId === LOCAL_MACHINE_ID)
+          stream.send({ type: "agent_message", from, to, text })
+      }
+    )
     void stream.closed.then(() => {
+      stopMessages?.()
       stopSummary()
       stopNotify()
       stopTabs?.()
@@ -473,6 +482,7 @@ export function addHubRoutes(
     sidebar?: Pick<SidebarService, "onShow">
     previewForwards?: { subscribe(listener: () => void): () => void }
     themes?: { subscribe(listener: () => void): () => void }
+    messages?: Pick<AgentMessages, "subscribe">
   }
 ) {
   const { agents, runtime, hub, viewers, machines, localhostForward } = context
@@ -524,7 +534,11 @@ export function addHubRoutes(
     const stopThemes = context.themes?.subscribe(() =>
       stream.send({ type: "themes" })
     )
+    const stopMessages = context.messages?.subscribe((message) =>
+      stream.send({ type: "agent_message", ...message })
+    )
     void stream.closed.then(() => {
+      stopMessages?.()
       stopShow?.()
       stopForwards?.()
       stopThemes?.()

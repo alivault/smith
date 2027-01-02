@@ -4,10 +4,12 @@ import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
 
 export type SelectAgentNavigationOptions = {
   replace?: boolean
+  overview?: boolean
   agentPath?: string
 }
 
 export type CreateAgentOptions = {
+  overview?: { replace?: boolean }
   closeMobileSidebar?: boolean
 }
 

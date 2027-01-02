@@ -29,6 +29,7 @@ import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import {
   onMachineAction,
   openMachine,
+  queueMachineAction,
   takeMachineActions,
   type MachineAction,
 } from "@/lib/smith/machine"
@@ -1745,6 +1746,11 @@ function useAppShellAgentWorkspaceView({
     openMachinesPalette()
   }
 
+  const openOverview = () => {
+    if (isMobile) setOpenMobile(false)
+    queueMachineAction(machineId, { type: "open-overview" })
+  }
+
   const openInbox = () => {
     if (isMobile) setOpenMobile(false)
     openInboxPalette()
@@ -2827,7 +2833,10 @@ function useAppShellAgentWorkspaceView({
 
     const createAgentPromise = requestCreateAgent(nextCwd)
 
-    handleSelectAgent(undefined)
+    handleSelectAgent(
+      undefined,
+      options?.overview ? { ...options.overview, overview: true } : undefined
+    )
     clearSelectedSidebarSelection()
     setAwaitingFirstTurn(false)
     setPendingMessages((current) => (current.length === 0 ? current : []))
@@ -2883,6 +2892,14 @@ function useAppShellAgentWorkspaceView({
 
   const runMachineAction = React.useEffectEvent((action: MachineAction) => {
     switch (action.type) {
+      case "open-overview": {
+        const overview = { replace: action.replace }
+        const isStart = action.replace
+        if (agentStateRef.current.draft && !agentId && !isStart)
+          onSelectAgent?.(undefined, { ...overview, overview: true })
+        else void createAgent(undefined, { overview })
+        return
+      }
       case "add-project":
         addProjectDialogRef.current?.open()
         return
@@ -3743,6 +3760,15 @@ function useAppShellAgentWorkspaceView({
         keywords: ["agent", "waiting", "question", "done", "unread"],
         onSelect: openInbox,
       },
+      {
+        id: "overview",
+        group: "Agents",
+        title: "Overview",
+        description: "See all active and unread agents on one map",
+        shortcut: formatShortcutLabel(appShortcut("H")),
+        keywords: ["home", "map", "diagram", "canvas", "active", "unread"],
+        onSelect: openOverview,
+      },
       ...tabCommands(),
       {
         id: "open-git-view",
@@ -4162,6 +4188,7 @@ function useAppShellAgentWorkspaceView({
     openRenameDialog,
     openAgentsDialog,
     openMachines,
+    openOverview,
     openInbox,
     openSettingsDialog,
     openTreeDialog,

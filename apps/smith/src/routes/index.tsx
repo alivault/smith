@@ -10,6 +10,8 @@ import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
 import { CustomThemesLoader } from "@/features/smith/custom-themes"
+import { OverviewPage } from "@/features/smith/overview/overview-page"
+import { useOverviewAtStart } from "@/features/smith/overview/use-overview-at-start"
 import { InboxController } from "@/features/smith/inbox"
 import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
@@ -23,10 +25,12 @@ import {
 } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { queryClientForMachine } from "@/lib/smith/query-client"
+import { cn } from "@/lib/utils"
 
 const indexSearchSchema = z.object({
   agent: z.string().optional(),
   machine: z.string().optional(),
+  view: z.literal("overview").optional().catch(undefined),
 })
 
 type IndexSearch = z.infer<typeof indexSearchSchema>
@@ -41,11 +45,21 @@ type MachineWorkspaces = Record<string, { agentId?: string }>
 type WindowPlace = {
   machineId: string
   agentId?: string
+  isOverview: boolean
 }
 
-function placeOfSearch({ agent, machine }: IndexSearch): WindowPlace {
-  return { machineId: normalizeMachineId(machine), agentId: agent }
+function placeOfSearch({ agent, machine, view }: IndexSearch): WindowPlace {
+  return {
+    machineId: normalizeMachineId(machine),
+    agentId: agent,
+    isOverview: view === "overview" && !agent,
+  }
 }
+
+type ShowAgentOptions = Pick<
+  SelectAgentNavigationOptions,
+  "replace" | "overview"
+>
 
 function useWindowNavigation() {
   const navigate = Route.useNavigate()
@@ -60,14 +74,19 @@ function useWindowNavigation() {
     const showAgent = (
       machineId: string,
       agentId: string | undefined,
-      { replace = false }: { replace?: boolean } = {}
+      { replace = false, overview = false }: ShowAgentOptions = {}
     ) => {
       const current = place()
-      if (current.machineId === machineId && current.agentId === agentId) return
+      const isSamePlace =
+        current.machineId === machineId && current.agentId === agentId
+      const isOverview =
+        !agentId && (overview || (isSamePlace && replace && current.isOverview))
+      if (isSamePlace && current.isOverview === isOverview) return
       void navigate({
         search: {
           ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
           ...(agentId ? { agent: agentId } : {}),
+          ...(isOverview ? { view: "overview" as const } : {}),
         },
         replace,
       })
@@ -78,9 +97,11 @@ function useWindowNavigation() {
 }
 
 function App() {
-  const { machineId: shownMachine, agentId: agent } = placeOfSearch(
-    Route.useSearch()
-  )
+  const {
+    machineId: shownMachine,
+    agentId: agent,
+    isOverview,
+  } = placeOfSearch(Route.useSearch())
   const { place, showAgent } = useWindowNavigation()
 
   const [workspaces, setWorkspaces] = React.useState<MachineWorkspaces>(() => ({
@@ -140,27 +161,47 @@ function App() {
           )
           return
         }
-        showAgent(machineId, nextRouteAgentId, { replace: options?.replace })
+        showAgent(machineId, nextRouteAgentId, {
+          replace: options?.replace,
+          overview: options?.overview,
+        })
       }
   )
+
+  const isDeciding = useOverviewAtStart({
+    machineId: shownMachine,
+    hasPlace: Boolean(agent) || isOverview,
+  })
+  const coversShell = isOverview || isDeciding
 
   return (
     <SidebarProvider className="h-full flex-col overflow-hidden bg-background [--header-height:calc(3rem+env(safe-area-inset-top))]">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <WindowSidebar shownMachineId={shownMachine} />
+        <WindowSidebar shownMachineId={shownMachine} isOverview={isOverview} />
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {Object.entries(workspaces).map(([machineId, workspace]) => (
-            <React.Activity
-              key={machineId}
-              mode={machineId === shownMachine ? "visible" : "hidden"}
-            >
-              <MachineShell
-                machineId={machineId}
-                agentId={machineId === shownMachine ? agent : workspace.agentId}
-                onSelectAgent={selectAgent}
-              />
-            </React.Activity>
-          ))}
+          <div
+            inert={coversShell}
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+              coversShell && "invisible"
+            )}
+          >
+            {Object.entries(workspaces).map(([machineId, workspace]) => (
+              <React.Activity
+                key={machineId}
+                mode={machineId === shownMachine ? "visible" : "hidden"}
+              >
+                <MachineShell
+                  machineId={machineId}
+                  agentId={
+                    machineId === shownMachine ? agent : workspace.agentId
+                  }
+                  onSelectAgent={selectAgent}
+                />
+              </React.Activity>
+            ))}
+          </div>
+          {isOverview ? <OverviewPage shownMachineId={shownMachine} /> : null}
         </div>
       </div>
       <InboxController shownMachineId={shownMachine} />

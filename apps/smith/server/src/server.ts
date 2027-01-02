@@ -34,6 +34,7 @@ import {
   type BrowserViewEvent,
   type BrowserViewInput,
 } from "./services/browser-view.ts"
+import { AgentMessages, parseAgentMessage } from "./services/agent-messages.ts"
 import { Notifier } from "./services/notify.ts"
 import { eventNotifications } from "./services/notify-events.ts"
 import { Presence } from "./services/presence.ts"
@@ -269,6 +270,11 @@ export async function startServer(options: {
     },
   })
   const themes = new ThemeFiles(options.paths.dataDir)
+  const agentMessages = new AgentMessages()
+  machines.onRemoteEvent(({ machine, payload }) => {
+    const message = parseAgentMessage(machine.id, payload)
+    if (message) agentMessages.pass(message)
+  })
   host.bind({
     sidebar,
     plugins: runtime.livePlugins,
@@ -277,6 +283,7 @@ export async function startServer(options: {
     search,
     agents,
     events: hub,
+    messages: agentMessages,
     terminals,
     harness: runtime.harness,
     settings: () => runtime.settings.data,
@@ -376,6 +383,7 @@ export async function startServer(options: {
     viewers,
     ops,
     userTabs,
+    messages: agentMessages,
   })
   addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
@@ -427,6 +435,7 @@ export async function startServer(options: {
     localhostForward,
     sidebar,
     themes,
+    messages: agentMessages,
     previewForwards: {
       subscribe: (listener: () => void) => forwardsStatus.subscribe(listener),
     },

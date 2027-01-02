@@ -2,10 +2,12 @@ import * as React from "react"
 
 export type SidebarSlotKind =
   | "top"
+  | "overview"
   | "inbox"
   | "bottom"
   | "portals"
   | "strip-top"
+  | "strip-overview"
   | "strip-inbox"
   | "strip-bottom"
 

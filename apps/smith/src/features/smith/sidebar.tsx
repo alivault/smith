@@ -224,7 +224,10 @@ function isSidebarMultiSelectModifier(event: {
   return isMacPlatform() ? event.metaKey : event.ctrlKey
 }
 
-function formatSidebarAgentTime(value?: string, now = Date.now()) {
+export function formatSidebarAgentTime(
+  value?: string | number,
+  now = Date.now()
+) {
   if (!value) return ""
 
   const timestamp = new Date(value).getTime()
@@ -1253,6 +1256,11 @@ function AppSidebarHeader({
           ref={sidebarSlotRef("inbox", machineId)}
           className="flex flex-col gap-1"
         />
+        <div
+          key={`overview:${machineId}`}
+          ref={sidebarSlotRef("overview", machineId)}
+          className="contents"
+        />
       </div>
     </>
   )
@@ -1300,6 +1308,11 @@ function SidebarStripButtons({
         key={`strip-inbox:${machineId}`}
         ref={sidebarSlotRef("strip-inbox", machineId)}
         className="flex flex-col gap-1"
+      />
+      <div
+        key={`strip-overview:${machineId}`}
+        ref={sidebarSlotRef("strip-overview", machineId)}
+        className="contents"
       />
       <SearchAgentsButton
         onOpenAgentsDialog={onOpenAgentsDialog}

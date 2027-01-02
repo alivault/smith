@@ -11,6 +11,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { OverviewButton } from "@/features/smith/overview/overview-button"
 import { InboxButton } from "@/features/smith/inbox"
 import { InboxFeed } from "@/features/smith/inbox-feed"
 import { useSidebarMachines } from "@/features/smith/machines"
@@ -24,10 +25,18 @@ import { SidebarStrip } from "@/features/smith/sidebar-strip"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
-export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
+export function WindowSidebar({
+  shownMachineId,
+  isOverview,
+}: {
+  shownMachineId: string
+  isOverview: boolean
+}) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const machines = useSidebarMachines(shownMachineId)
+  const overviewSlot = useSidebarSlot("overview", shownMachineId)
+  const stripOverviewSlot = useSidebarSlot("strip-overview", shownMachineId)
   const inboxSlot = useSidebarSlot("inbox", shownMachineId)
   const stripInboxSlot = useSidebarSlot("strip-inbox", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
@@ -56,6 +65,25 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           className="contents"
         />
         <PortalContainerProvider value={portalsSlot ?? portalContainer ?? null}>
+          {overviewSlot
+            ? createPortal(
+                <OverviewButton
+                  shownMachineId={shownMachineId}
+                  isShown={isOverview}
+                />,
+                overviewSlot
+              )
+            : null}
+          {stripOverviewSlot
+            ? createPortal(
+                <OverviewButton
+                  shownMachineId={shownMachineId}
+                  isShown={isOverview}
+                  iconOnly
+                />,
+                stripOverviewSlot
+              )
+            : null}
           {inboxSlot ? createPortal(<InboxButton />, inboxSlot) : null}
           {stripInboxSlot
             ? createPortal(<InboxButton iconOnly />, stripInboxSlot)

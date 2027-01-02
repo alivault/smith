@@ -44,6 +44,7 @@ type ShortcutActions = {
   openRenameDialog: () => void
   openAgentsDialog: () => void
   openMachines: () => void
+  openOverview: () => void
   openInbox: () => void
   openSettingsDialog: () => void
   openTreeDialog: () => void | Promise<unknown>
@@ -549,6 +550,13 @@ export function useAppShellShortcuts({
       return
     }
 
+    if (key === "h") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openOverview()
+      return
+    }
+
     if (key === "i") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
@@ -804,6 +812,7 @@ export function useAppShellShortcuts({
         { key: "N" },
         { key: "S" },
         { key: "U" },
+        { key: "H" },
         { key: "I" },
         { key: "E" },
         { key: "F" },

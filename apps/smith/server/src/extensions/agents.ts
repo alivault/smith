@@ -186,8 +186,9 @@ async function markDelivered(
 }
 
 async function sendReport(
-  services: Pick<HostServices, "agents" | "harness">,
+  services: Pick<HostServices, "agents" | "harness" | "messages">,
   input: {
+    text: string
     parent: string
     agent: string
     key: string | undefined
@@ -212,6 +213,11 @@ async function sendReport(
   if (!agents.has(input.parent) || (await seen())) return
   const request = reportRequest(input.agent, input.key ?? input.fallbackKey)
   await agents.followUp(input.parent, input.message(), request, input.agent)
+  services.messages?.note({
+    from: input.agent,
+    to: input.parent,
+    text: input.text,
+  })
   if (await seen())
     await agents.withdrawReports(input.parent, (id) => id === request)
 }
@@ -620,6 +626,7 @@ function createReportTask(host: HostBridge) {
           {
             parent,
             stale,
+            text: questions[0]?.prompt ?? checkpoint.answer,
             agent: input.child,
             key: checkpoint.answerKey,
             fallbackKey: input.key,
@@ -926,6 +933,7 @@ function createRemoteReportTask(host: HostBridge) {
           {
             parent: currentAgent(services, input.parent),
             agent: `${input.machine}:${input.child}`,
+            text: checkpoint.question?.prompt ?? checkpoint.answer,
             key: checkpoint.answerKey,
             fallbackKey: input.key,
             message: () =>
@@ -1131,6 +1139,11 @@ export function createAgentsExtension(host: HostBridge) {
         }
         const name = remoteName(connection, created.agentId)
         const title = args.name ?? created.title ?? args.goal.slice(0, 60)
+        services.messages?.note({
+          from: parent,
+          to: `${connection.profile.id}:${created.agentId}`,
+          text: args.goal,
+        })
         const details = {
           agentId: created.agentId,
           machine: connection.profile.id,
@@ -1279,6 +1292,7 @@ export function createAgentsExtension(host: HostBridge) {
         images: [],
         requestId: `spawn:${api.callId}`,
       })
+      services.messages?.note({ from: parent, to: subagent, text: args.goal })
       const meta = services.agents.meta(subagent)
       const title = args.name ?? meta.name ?? args.goal.slice(0, 60)
       const where = meta.worktree
@@ -1368,6 +1382,11 @@ export function createAgentsExtension(host: HostBridge) {
           error instanceof Error ? error.message : String(error)
         )
       }
+      services.messages?.note({
+        from,
+        to: `${connection.profile.id}:${id}`,
+        text: message,
+      })
       if (args.noReply)
         return textResult(
           `Delivered to agent ${name}. Its answer stays in its own conversation.`,
@@ -1442,6 +1461,7 @@ export function createAgentsExtension(host: HostBridge) {
         `send:${api.callId}`,
         from
       )
+      services.messages?.note({ from, to: target, text: message })
       return textResult(
         `Sent to your parent agent ${target}. It gets the message in its follow-up queue. Keep working: its answer, if any, comes as a message.`,
         { details: { agentId: target } }
@@ -1455,6 +1475,7 @@ export function createAgentsExtension(host: HostBridge) {
       from,
       fromAgent: true,
     })
+    services.messages?.note({ from, to: target, text: message })
     const answered = sent.answered ? ANSWERED_NOTE : ""
     const title =
       services.agents.list({}).find((item) => item.id === target)?.title ??
