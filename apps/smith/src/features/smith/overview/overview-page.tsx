@@ -14,6 +14,7 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import { useSmithEvent } from "@/features/smith/agent/events"
 import { OverviewEngine } from "@/features/smith/overview/overview-engine"
 import {
+  nodesWithStatus,
   overviewCounts,
   overviewForest,
   overviewNodeKeyOfReference,
@@ -21,6 +22,7 @@ import {
   type OverviewStatus,
 } from "@/features/smith/overview/overview-forest"
 import { OverviewLayout } from "@/features/smith/overview/overview-layout"
+import { OverviewMenu } from "@/features/smith/overview/overview-menu"
 import { OverviewNodeView } from "@/features/smith/overview/overview-node"
 import { useMachines } from "@/features/smith/machine-store"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -46,16 +48,6 @@ function useClock() {
   return now
 }
 
-function keysWithStatus(
-  forest: ReadonlyArray<OverviewNode>,
-  status: OverviewStatus
-): Array<string> {
-  return forest.flatMap((node) => [
-    ...(node.status === status ? [node.key] : []),
-    ...keysWithStatus(node.children, status),
-  ])
-}
-
 const BAR_CLASS =
   "pointer-events-auto flex items-center rounded-xl border bg-card/85 p-1 shadow-sm backdrop-blur-md"
 
@@ -72,6 +64,19 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
   const now = useClock()
   const forest = overviewForest(machines)
   const counts = overviewCounts(forest)
+  const [menu, setMenu] = React.useState<{
+    isOpen: boolean
+    node: OverviewNode | undefined
+  }>({ isOpen: false, node: undefined })
+  const changeMenu = (isOpen: boolean, key: string | undefined) => {
+    engine.letGoOfPointers()
+    setMenu((current) => ({
+      isOpen,
+      node: isOpen
+        ? view.places.find(({ node }) => node.key === key)?.node
+        : current.node,
+    }))
+  }
 
   React.useLayoutEffect(() => {
     pageRef.current?.focus({ preventScroll: true })
@@ -108,7 +113,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
 
   const lastShown = React.useRef<Partial<Record<OverviewStatus, string>>>({})
   const showNext = (status: OverviewStatus) => {
-    const keys = keysWithStatus(forest, status)
+    const keys = nodesWithStatus(forest, status).map(({ key }) => key)
     const next = keys[keys.indexOf(lastShown.current[status] ?? "") + 1]
     const key = next ?? keys[0]
     if (!key) return
@@ -125,28 +130,38 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
       data-no-sidebar-swipe=""
       className="absolute inset-0 z-30 overflow-hidden bg-background outline-none"
     >
-      <div
-        ref={surfaceRef}
-        className="absolute inset-0 cursor-grab touch-none select-none data-dragging:cursor-grabbing data-dragging:[&_*]:cursor-grabbing"
+      <OverviewMenu
+        target={menu.node}
+        forest={forest}
+        shownMachineId={shownMachineId}
+        onOpenChange={changeMenu}
+        onZoom={(key) => engine.showGroup(key)}
+        onFit={() => engine.fit()}
       >
-        <canvas ref={canvasRef} className="absolute inset-0 size-full" />
         <div
-          ref={worldRef}
-          data-far={view.isFar ? "" : undefined}
-          className="group/overview absolute top-0 left-0 size-0 origin-top-left"
+          ref={surfaceRef}
+          className="absolute inset-0 cursor-grab touch-none select-none data-dragging:cursor-grabbing data-dragging:[&_*]:cursor-grabbing"
         >
-          {view.places.map((place) => (
-            <OverviewNodeView
-              key={place.node.key}
-              place={place}
-              now={now}
-              attach={engine.attachNode}
-              onFocus={(key) => engine.keepInView(key)}
-              onHover={(key) => engine.hover(key)}
-            />
-          ))}
+          <canvas ref={canvasRef} className="absolute inset-0 size-full" />
+          <div
+            ref={worldRef}
+            data-far={view.isFar ? "" : undefined}
+            className="group/overview absolute top-0 left-0 size-0 origin-top-left"
+          >
+            {view.places.map((place) => (
+              <OverviewNodeView
+                key={place.node.key}
+                place={place}
+                now={now}
+                hasMenu={menu.isOpen && menu.node?.key === place.node.key}
+                attach={engine.attachNode}
+                onFocus={(key) => engine.keepInView(key)}
+                onHover={(key) => engine.hover(key)}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      </OverviewMenu>
       {isMobile ? (
         <div className="absolute top-[calc(env(safe-area-inset-top)+0.5rem)] left-2">
           <SidebarTrigger />

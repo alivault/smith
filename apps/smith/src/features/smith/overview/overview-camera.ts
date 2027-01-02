@@ -11,6 +11,7 @@ export type Insets = {
 
 export const MIN_ZOOM = 0.12
 export const MAX_ZOOM = 1.6
+const MAX_GROUP_ZOOM = 1.3
 
 export function zoomAt(camera: Camera, at: Point, zoom: number): Camera {
   const next = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM)
@@ -26,14 +27,15 @@ export function fitCamera(
   bounds: OverviewBounds,
   view: OverviewBounds,
   insets: Insets,
-  minZoom = MIN_ZOOM
+  minZoom = MIN_ZOOM,
+  maxZoom = 1
 ): Camera {
   const width = Math.max(1, view.width - insets.left - insets.right)
   const height = Math.max(1, view.height - insets.top - insets.bottom)
   const fit = Math.min(
     width / Math.max(1, bounds.width),
     height / Math.max(1, bounds.height),
-    1
+    maxZoom
   )
   const zoom = Math.max(fit, minZoom)
   const centered = (room: number, size: number) =>
@@ -42,6 +44,28 @@ export function fitCamera(
     x: insets.left + centered(width, bounds.width),
     y: insets.top + centered(height, bounds.height),
     zoom,
+  }
+}
+
+export type Box = Point & OverviewBounds
+
+export function boxAround(boxes: ReadonlyArray<Box>): Box {
+  const x = Math.min(...boxes.map((box) => box.x))
+  const y = Math.min(...boxes.map((box) => box.y))
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((box) => box.x + box.width)) - x,
+    height: Math.max(...boxes.map((box) => box.y + box.height)) - y,
+  }
+}
+
+export function fitBox(box: Box, view: OverviewBounds, insets: Insets): Camera {
+  const camera = fitCamera(box, view, insets, MIN_ZOOM, MAX_GROUP_ZOOM)
+  return {
+    zoom: camera.zoom,
+    x: camera.x - box.x * camera.zoom,
+    y: camera.y - box.y * camera.zoom,
   }
 }
 

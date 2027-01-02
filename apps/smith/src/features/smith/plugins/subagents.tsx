@@ -11,7 +11,6 @@ import {
   Settings2Icon,
   SquareIcon,
 } from "lucide-react"
-import { toast } from "@/lib/smith/toast"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -38,6 +37,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace"
 import { AgentContextMenu } from "@/features/smith/agent-context-menu"
+import { stopAgent } from "@/features/smith/agent/stop-work"
 import {
   agentRowStatus,
   subagentsWorkingLabel,
@@ -57,17 +57,11 @@ import {
   REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
 import {
-  postAgentJson,
   useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import { SubagentQuestion } from "@/features/smith/agent/subagent-question-card"
-import {
-  errorText,
-  IconAction,
-  timeAgo,
-  useNow,
-} from "@/features/smith/agent/shared"
+import { IconAction, timeAgo, useNow } from "@/features/smith/agent/shared"
 import {
   registerToolRenderer,
   toolArgs,
@@ -102,20 +96,6 @@ export type Subagent = {
   messageCount: number
   lastMessagePreview?: string
   lastMessageAt?: number
-}
-
-function stopAgent(
-  machineId: string,
-  viewerContextId: string,
-  agentId: string
-) {
-  void postAgentJson(
-    machineId,
-    viewerContextId,
-    agentId,
-    "/api/abort",
-    {}
-  ).catch((error: unknown) => toast.error(errorText(error)))
 }
 
 function subagentState(
@@ -211,7 +191,8 @@ function SubagentMenu({
       entry={entry}
       pinnedAgentKeys={pinned ? [key] : []}
       actions={{
-        onStopAgent: () => stopAgent(machineId, viewerContextId, subagent.id),
+        onStopAgent: () =>
+          stopAgent({ machineId, viewerContextId, agentId: subagent.id }),
         onTogglePinnedAgent: () => run("pin"),
         onSetAgentUnread: (_, unread) => run(unread ? "unread" : "read"),
         onRenameAgent: () => run("rename"),
@@ -251,7 +232,9 @@ function SubagentRow({
       label="Stop the subagent"
       icon={<SquareIcon />}
       tone="destructive"
-      onClick={() => stopAgent(machineId, viewerContextId, subagent.id)}
+      onClick={() =>
+        stopAgent({ machineId, viewerContextId, agentId: subagent.id })
+      }
     />
   ) : finished ? (
     <>
@@ -453,7 +436,7 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
       tone="destructive"
       onClick={() => {
         for (const subagent of busy)
-          stopAgent(machineId, viewerContextId, subagent.id)
+          stopAgent({ machineId, viewerContextId, agentId: subagent.id })
       }}
     />
   )

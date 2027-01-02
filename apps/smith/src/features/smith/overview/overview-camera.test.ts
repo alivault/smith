@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vite-plus/test"
 
 import {
+  boxAround,
+  fitBox,
   curvePoint,
   curveStart,
   fitCamera,
@@ -51,4 +53,18 @@ test("a part of a line ends on the line", () => {
   ]
   expect(curveStart(curve, 0.3)[3]).toEqual(curvePoint(curve, 0.3))
   expect(curvePoint(curve, 1)).toEqual({ x: 100, y: 100 })
+})
+
+test("a group fits in the middle of the view, wherever it is on the map", () => {
+  const box = boxAround([
+    { x: 1000, y: 500, width: 200, height: 80 },
+    { x: 1400, y: 300, width: 200, height: 40 },
+  ])
+  expect(box).toEqual({ x: 1000, y: 300, width: 600, height: 280 })
+
+  const view = { width: 400, height: 400 }
+  const camera = fitBox(box, view, { top: 20, right: 50, bottom: 20, left: 50 })
+  expect(camera.zoom).toBe(0.5)
+  expect((box.x + box.width / 2) * camera.zoom + camera.x).toBe(200)
+  expect((box.y + box.height / 2) * camera.zoom + camera.y).toBe(200)
 })

@@ -1,8 +1,10 @@
 import {
+  boxAround,
   curvePoint,
   curveStart,
   easeInOut,
   easeOut,
+  fitBox,
   fitCamera,
   zoomAt,
   type Camera,
@@ -116,6 +118,7 @@ export class OverviewEngine {
   #follows = true
   #isStarted = false
   #hovered: string | undefined
+  #letGoOfPointers: (() => void) | undefined
   #surface: HTMLElement | undefined
   #canvas: HTMLCanvasElement | undefined
   #world: HTMLElement | undefined
@@ -258,6 +261,26 @@ export class OverviewEngine {
       x: this.#size.width / 2 - (item.to.x + width / 2) * zoom,
       y: this.#size.height / 2 - (item.to.y + height / 2) * zoom,
     })
+  }
+
+  showGroup(key: string) {
+    const group = [...this.#items.values()].filter(
+      (item) => !item.isLeaving && this.#isInGroup(item, key)
+    )
+    if (group.length === 0) return
+    const box = boxAround(
+      group.map(({ place, to }) => ({
+        ...to,
+        width: place.width,
+        height: place.height,
+      }))
+    )
+    this.#leaveFit()
+    this.#moveCamera(fitBox(box, this.#size, this.#insets))
+  }
+
+  letGoOfPointers() {
+    this.#letGoOfPointers?.()
   }
 
   keepInView(key: string) {
@@ -583,22 +606,23 @@ export class OverviewEngine {
     ]
   }
 
-  #isNearHovered(item: Item) {
-    const hovered = this.#hovered
-    if (!hovered) return false
+  #isInGroup(item: Item, key: string) {
     for (
       let current: Item | undefined = item;
       current;
       current = this.#items.get(current.place.parentKey ?? "")
     )
-      if (current.place.node.key === hovered) return true
-    for (
-      let current = this.#items.get(hovered);
-      current;
-      current = this.#items.get(current.place.parentKey ?? "")
-    )
-      if (current === item) return true
+      if (current.place.node.key === key) return true
     return false
+  }
+
+  #isNearHovered(item: Item) {
+    const hovered = this.#items.get(this.#hovered ?? "")
+    if (!hovered) return false
+    return (
+      this.#isInGroup(item, hovered.place.node.key) ||
+      this.#isInGroup(hovered, item.place.node.key)
+    )
   }
 
   #placeElement(item: Item) {
@@ -808,6 +832,12 @@ export class OverviewEngine {
       return first && second
         ? Math.hypot(first.x - second.x, first.y - second.y)
         : 0
+    }
+
+    this.#letGoOfPointers = () => {
+      pointers.clear()
+      samples = []
+      delete surface.dataset.dragging
     }
 
     const onDown = (event: PointerEvent) => {

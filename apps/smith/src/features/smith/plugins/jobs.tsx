@@ -10,6 +10,7 @@ import {
   SquareTerminalIcon,
 } from "lucide-react"
 import { toast } from "@/lib/smith/toast"
+import { stopJob } from "@/features/smith/agent/stop-work"
 
 import {
   Item,
@@ -53,7 +54,6 @@ import {
   type AgentJob,
 } from "@/features/smith/agent/job-state"
 import {
-  postAgentJson,
   useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
@@ -196,17 +196,8 @@ function JobsSection({
       window.clearTimeout(timer)
     }
   }, [revealed])
-  const stop = (jobId: string) => {
-    void postAgentJson(
-      machineId,
-      viewerContextId,
-      agentId,
-      "/api/agent/job/stop",
-      {
-        jobId,
-      }
-    ).catch((error: unknown) => toast.error(errorText(error)))
-  }
+  const stop = (jobId: string) =>
+    stopJob({ machineId, viewerContextId, agentId }, jobId)
   const row = (job: Job) => {
     const running = job.status === "running"
     const address = running && previewAvailable ? job.devServer : undefined

@@ -10,10 +10,10 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
+import { openOverviewNode } from "@/features/smith/overview/open-overview-node"
 import type { ShownPlace } from "@/features/smith/overview/overview-engine"
 import type { OverviewNode } from "@/features/smith/overview/overview-forest"
 import { formatSidebarAgentTime } from "@/features/smith/sidebar"
-import { openMachine } from "@/lib/smith/machine"
 import { cn } from "@/lib/utils"
 
 const ICON_CLASS = "size-3.5 shrink-0"
@@ -62,23 +62,17 @@ function StatusIcon({ node, isRoot }: { node: OverviewNode; isRoot: boolean }) {
   return <DoneIcon className={ICON_CLASS} aria-label={label} />
 }
 
-function openNode(node: OverviewNode) {
-  const jobId = node.kind === "job" ? node.key.split("/job/")[1] : undefined
-  openMachine(node.machineId, {
-    agentId: node.agentId,
-    ...(jobId ? { action: { type: "open-job-terminal", jobId } } : {}),
-  })
-}
-
 export const OverviewNodeView = React.memo(function OverviewNodeView({
   place,
   now,
+  hasMenu,
   attach,
   onFocus,
   onHover,
 }: {
   place: ShownPlace
   now: number
+  hasMenu: boolean
   attach: (key: string, element: HTMLElement) => () => void
   onFocus: (key: string) => void
   onHover: (key: string | undefined) => void
@@ -102,9 +96,10 @@ export const OverviewNodeView = React.memo(function OverviewNodeView({
         node.status === "working" && "border-(--primary-text)/70",
         node.status === "asks" && "border-warning",
         node.kind === "job" && node.status === "job" && "text-success",
-        isQuiet && !isRoot && "text-muted-foreground"
+        isQuiet && !isRoot && "text-muted-foreground",
+        hasMenu && "bg-hover"
       )}
-      onClick={() => openNode(node)}
+      onClick={() => openOverviewNode(node)}
       onFocus={(event) => {
         if (event.currentTarget.matches(":focus-visible")) onFocus(node.key)
       }}

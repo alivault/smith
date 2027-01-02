@@ -29,7 +29,30 @@ export type AgentMenuActions = {
   onStopAgent?: (entry: AgentListEntry) => void
 }
 
+function isOptimistic({ optimistic, id, path }: AgentListEntry) {
+  return Boolean(optimistic || (id?.startsWith("optimistic:") && !path))
+}
+
+type AgentMenuProps = React.ComponentProps<typeof AgentMenuItems>
+
 export function AgentContextMenu({
+  children,
+  ...items
+}: AgentMenuProps & { children: React.ReactElement }) {
+  const { entry } = items
+  const hasItems = Boolean(entry.path || (entry.id && !isOptimistic(entry)))
+  if (!hasItems) return children
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={children} />
+      <ContextMenuContent className="w-max min-w-44">
+        <AgentMenuItems {...items} />
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+export function AgentMenuItems({
   entry,
   label,
   pinnedAgentKeys,
@@ -43,19 +66,15 @@ export function AgentContextMenu({
     onTogglePinnedAgent,
     onStopAgent,
   },
-  children,
 }: {
   entry: AgentListEntry
   label?: string
   pinnedAgentKeys: Array<string>
   moveTargetProjects?: Array<string>
   actions: AgentMenuActions
-  children: React.ReactElement
 }) {
   const isPinned = pinnedAgentKeys.includes(agentListEntryKey(entry))
-  const isOptimisticAgent = Boolean(
-    entry.optimistic || (entry.id?.startsWith("optimistic:") && !entry.path)
-  )
+  const isOptimisticAgent = isOptimistic(entry)
   const availableMoveTargetProjects = moveTargetProjects.filter(
     (project) => project && project !== entry.cwd
   )
@@ -63,102 +82,84 @@ export function AgentContextMenu({
   const hasMoveTargets =
     Boolean(entry.path && onMoveAgent) && availableMoveTargetProjects.length > 0
   const hasMoveActions = hasMoveTargets || canMoveAnyProject
-  const hasAgentActions = Boolean(
-    (!isOptimisticAgent && onTogglePinnedAgent) ||
-    (entry.path && (onRenameAgent || onDeleteAgent || onSetAgentUnread)) ||
-    (entry.id && !isOptimisticAgent) ||
-    hasMoveActions
-  )
 
-  if (!hasAgentActions) return children
   return (
-    <ContextMenu>
-      <ContextMenuTrigger render={children} />
-      <ContextMenuContent className="w-max min-w-44">
-        <ContextMenuGroup>
-          {label ? (
-            <ContextMenuLabel className="truncate">{label}</ContextMenuLabel>
-          ) : null}
-          {onStopAgent && entry.streaming ? (
-            <ContextMenuItem onClick={() => onStopAgent(entry)}>
-              Stop
-            </ContextMenuItem>
-          ) : null}
-          {onTogglePinnedAgent && !isOptimisticAgent ? (
-            <ContextMenuItem onClick={() => onTogglePinnedAgent(entry)}>
-              {isPinned ? "Unpin" : "Pin to sidebar"}
-            </ContextMenuItem>
-          ) : null}
-          {onSetAgentUnread && entry.path ? (
-            <ContextMenuItem
-              onClick={() => onSetAgentUnread(entry, !entry.unread)}
-            >
-              {entry.unread ? "Mark as read" : "Mark as unread"}
-            </ContextMenuItem>
-          ) : null}
-          {hasMoveActions ? (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Move to…</ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-72">
-                {availableMoveTargetProjects.map((project) => (
-                  <ContextMenuItem
-                    key={project}
-                    onClick={() => onMoveAgent?.(entry, project)}
-                  >
-                    <span className="truncate">
-                      {formatDisplayPath(project)}
-                    </span>
-                  </ContextMenuItem>
-                ))}
-                {canMoveAnyProject ? (
-                  <ContextMenuItem
-                    onClick={() => onMoveAgentAnyProject?.(entry)}
-                  >
-                    Other project…
-                  </ContextMenuItem>
-                ) : null}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          ) : null}
-          {onRenameAgent && entry.path ? (
-            <ContextMenuItem onClick={() => onRenameAgent(entry)}>
-              Rename
-            </ContextMenuItem>
-          ) : null}
-          {entry.id && !isOptimisticAgent ? (
-            <ContextMenuItem
-              onClick={() => {
-                if (entry.id) void copyAgentId(entry.id)
-              }}
-            >
-              Copy agent ID
-            </ContextMenuItem>
-          ) : null}
-          {entry.worktreeBranch ? (
-            <ContextMenuItem
-              onClick={() => void copyBranchName(entry.worktreeBranch!)}
-            >
-              Copy branch name
-            </ContextMenuItem>
-          ) : null}
-          {onDeleteAgent && entry.path ? (
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteAgent(entry)}
-            >
-              Archive
-            </ContextMenuItem>
-          ) : null}
-          {onDeleteAgent && entry.path && entry.worktreeBranch ? (
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteAgent(entry, { removeWorktree: true })}
-            >
-              Archive and remove worktree…
-            </ContextMenuItem>
-          ) : null}
-        </ContextMenuGroup>
-      </ContextMenuContent>
-    </ContextMenu>
+    <ContextMenuGroup>
+      {label ? (
+        <ContextMenuLabel className="truncate">{label}</ContextMenuLabel>
+      ) : null}
+      {onStopAgent && entry.streaming ? (
+        <ContextMenuItem onClick={() => onStopAgent(entry)}>
+          Stop
+        </ContextMenuItem>
+      ) : null}
+      {onTogglePinnedAgent && !isOptimisticAgent ? (
+        <ContextMenuItem onClick={() => onTogglePinnedAgent(entry)}>
+          {isPinned ? "Unpin" : "Pin to sidebar"}
+        </ContextMenuItem>
+      ) : null}
+      {onSetAgentUnread && entry.path ? (
+        <ContextMenuItem onClick={() => onSetAgentUnread(entry, !entry.unread)}>
+          {entry.unread ? "Mark as read" : "Mark as unread"}
+        </ContextMenuItem>
+      ) : null}
+      {hasMoveActions ? (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>Move to…</ContextMenuSubTrigger>
+          <ContextMenuSubContent className="w-72">
+            {availableMoveTargetProjects.map((project) => (
+              <ContextMenuItem
+                key={project}
+                onClick={() => onMoveAgent?.(entry, project)}
+              >
+                <span className="truncate">{formatDisplayPath(project)}</span>
+              </ContextMenuItem>
+            ))}
+            {canMoveAnyProject ? (
+              <ContextMenuItem onClick={() => onMoveAgentAnyProject?.(entry)}>
+                Other project…
+              </ContextMenuItem>
+            ) : null}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      ) : null}
+      {onRenameAgent && entry.path ? (
+        <ContextMenuItem onClick={() => onRenameAgent(entry)}>
+          Rename
+        </ContextMenuItem>
+      ) : null}
+      {entry.id && !isOptimisticAgent ? (
+        <ContextMenuItem
+          onClick={() => {
+            if (entry.id) void copyAgentId(entry.id)
+          }}
+        >
+          Copy agent ID
+        </ContextMenuItem>
+      ) : null}
+      {entry.worktreeBranch ? (
+        <ContextMenuItem
+          onClick={() => void copyBranchName(entry.worktreeBranch!)}
+        >
+          Copy branch name
+        </ContextMenuItem>
+      ) : null}
+      {onDeleteAgent && entry.path ? (
+        <ContextMenuItem
+          variant="destructive"
+          onClick={() => onDeleteAgent(entry)}
+        >
+          Archive
+        </ContextMenuItem>
+      ) : null}
+      {onDeleteAgent && entry.path && entry.worktreeBranch ? (
+        <ContextMenuItem
+          variant="destructive"
+          onClick={() => onDeleteAgent(entry, { removeWorktree: true })}
+        >
+          Archive and remove worktree…
+        </ContextMenuItem>
+      ) : null}
+    </ContextMenuGroup>
   )
 }

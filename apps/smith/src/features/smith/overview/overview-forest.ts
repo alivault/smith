@@ -18,11 +18,13 @@ export type OverviewNode = {
   kind: "agent" | "job" | "more"
   machineId: string
   agentId: string
+  jobId?: string
   title: string
   text: string
   status: OverviewStatus
   time?: number
   waiting?: string
+  agent: MachineAgentSummary
   children: Array<OverviewNode>
 }
 
@@ -84,6 +86,8 @@ function machineTrees(machine: MachineSource) {
         title: job.name,
         text: "",
         status: job.state === "input" ? "asks" : "job",
+        jobId: job.id,
+        agent,
         children: [],
       }))
     const built = (childrenOf.get(agent.id) ?? [])
@@ -104,6 +108,7 @@ function machineTrees(machine: MachineSource) {
               title: `${hidden.size} more finished`,
               text: "",
               status: "done",
+              agent,
               children: [],
             },
           ]
@@ -121,6 +126,7 @@ function machineTrees(machine: MachineSource) {
       time:
         (agent.busy ? agent.turnStartedAt : undefined) ?? agent.lastMessageAt,
       ...(agent.waiting ? { waiting: agent.waiting } : {}),
+      agent,
       children: [
         ...jobs,
         ...built.filter((child) => !hidden.has(child)).map(({ node }) => node),
@@ -157,6 +163,16 @@ export function overviewForest(
         STATUS_ORDER[left.status] - STATUS_ORDER[right.status] ||
         (right.time ?? 0) - (left.time ?? 0)
     )
+}
+
+export function nodesWithStatus(
+  forest: ReadonlyArray<OverviewNode>,
+  status: OverviewStatus
+): Array<OverviewNode> {
+  return forest.flatMap((node) => [
+    ...(node.status === status ? [node] : []),
+    ...nodesWithStatus(node.children, status),
+  ])
 }
 
 export type OverviewCounts = {

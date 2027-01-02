@@ -1587,7 +1587,9 @@ function SidebarFooterButton({
 
 const NO_MOVE_TARGET_PROJECTS: Array<string> = []
 
-function machineSummaryEntry(agent: MachineAgentSummary): AgentListEntry {
+export function machineSummaryEntry(
+  agent: MachineAgentSummary
+): AgentListEntry {
   return {
     id: agent.id,
     path: `smith:${agent.id}`,
@@ -1743,8 +1745,12 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   const [archiveRequest, setArchiveRequest] = React.useState<{
     entry: AgentListEntry
     subagents: Array<AgentListEntry>
+    removeWorktree: boolean
   }>()
-  const archiveAgent = (entry: AgentListEntry) => {
+  const archiveAgent = (
+    entry: AgentListEntry,
+    { removeWorktree = false }: { removeWorktree?: boolean } = {}
+  ) => {
     if (entry.streaming) {
       toast.error(workingAgentsMessage([entry]))
       return
@@ -1753,8 +1759,8 @@ function useOtherMachineSidebar(machine: MachineInfo) {
       [entry],
       Object.values(grouped.agentsByProject).flat()
     )
-    if (subagents.length > 0) {
-      setArchiveRequest({ entry, subagents })
+    if (removeWorktree || subagents.length > 0) {
+      setArchiveRequest({ entry, subagents, removeWorktree })
       return
     }
     void archiveOtherMachineAgent(machine.id, entry)
@@ -1820,6 +1826,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
         machineLabel={machine.label}
         entry={archiveRequest?.entry}
         subagents={archiveRequest?.subagents ?? []}
+        removeWorktree={archiveRequest?.removeWorktree ?? false}
         onOpenChange={(open) => {
           if (!open) setArchiveRequest(undefined)
         }}
