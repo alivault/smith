@@ -1,3 +1,4 @@
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { plainWords } from "@/lib/smith/plain-words"
 import { hasLiveJob } from "@/features/smith/agent-status"
 import type {
@@ -25,12 +26,18 @@ export type OverviewNode = {
   time?: number
   waiting?: string
   agent: MachineAgentSummary
+  project: string
+  machineLabel: string
+  isInOtherProject: boolean
   children: Array<OverviewNode>
 }
 
 export const MAX_FINISHED_SUBAGENTS = 8
 
-type MachineSource = Pick<MachineInfo, "id" | "enabled" | "state" | "summary">
+type MachineSource = Pick<
+  MachineInfo,
+  "id" | "label" | "enabled" | "state" | "summary"
+>
 
 export function overviewNodeKey(machineId: string, agentId: string) {
   return `${machineId}/${agentId}`
@@ -74,7 +81,10 @@ function machineTrees(machine: MachineSource) {
     else roots.push(agent)
   }
 
-  const build = (agent: MachineAgentSummary, isRoot: boolean): Built => {
+  const machineLabel = machine.id === LOCAL_MACHINE_ID ? "" : machine.label
+  const build = (agent: MachineAgentSummary, parentProject?: string): Built => {
+    const isRoot = parentProject === undefined
+    const project = agent.project || agent.cwd
     const status = statusOf(agent, isRoot)
     const jobs: Array<OverviewNode> = (agent.jobs ?? [])
       .filter((job) => job.state !== "failed")
@@ -88,11 +98,14 @@ function machineTrees(machine: MachineSource) {
         status: job.state === "input" ? "asks" : "job",
         jobId: job.id,
         agent,
+        project,
+        machineLabel,
+        isInOtherProject: false,
         children: [],
       }))
     const built = (childrenOf.get(agent.id) ?? [])
       .toSorted((left, right) => createdOrder(left.id) - createdOrder(right.id))
-      .map((child) => build(child, false))
+      .map((child) => build(child, project))
     const finished = built
       .filter(({ isActive }) => !isActive)
       .toSorted((left, right) => (right.node.time ?? 0) - (left.node.time ?? 0))
@@ -109,6 +122,9 @@ function machineTrees(machine: MachineSource) {
               text: "",
               status: "done",
               agent,
+              project,
+              machineLabel,
+              isInOtherProject: false,
               children: [],
             },
           ]
@@ -127,6 +143,9 @@ function machineTrees(machine: MachineSource) {
         (agent.busy ? agent.turnStartedAt : undefined) ?? agent.lastMessageAt,
       ...(agent.waiting ? { waiting: agent.waiting } : {}),
       agent,
+      project,
+      machineLabel,
+      isInOtherProject: !isRoot && project !== parentProject,
       children: [
         ...jobs,
         ...built.filter((child) => !hidden.has(child)).map(({ node }) => node),
@@ -138,7 +157,7 @@ function machineTrees(machine: MachineSource) {
   }
 
   return roots
-    .map((agent) => build(agent, true))
+    .map((agent) => build(agent))
     .filter(({ isActive }) => isActive)
     .map(({ node }) => node)
 }

@@ -36,9 +36,10 @@ function agent(
 function machine(
   agents: Array<MachineAgentSummary>,
   change: Partial<MachineInfo> = {}
-): Pick<MachineInfo, "id" | "enabled" | "state" | "summary"> {
+): Pick<MachineInfo, "id" | "label" | "enabled" | "state" | "summary"> {
   return {
     id: "local",
+    label: "Mac",
     enabled: true,
     state: "online",
     summary: { hostname: "h", version: "1", projects: [], agents },
@@ -65,6 +66,30 @@ const overlaps = (places: ReadonlyArray<OverviewPlace>) =>
   )
 
 describe("who is on the map", () => {
+  test("an agent names its project and its other machine, a subagent only another project", () => {
+    const agents = [
+      agent("s1", { project: "/code/app", cwd: "/worktrees/app-1" }),
+      agent("s2", { parent: "s1", project: "/code/app", busy: true }),
+      agent("s3", { parent: "s1", project: "/code/site", busy: true }),
+    ]
+    const facts = ({
+      project,
+      machineLabel,
+      isInOtherProject,
+    }: OverviewNode) => [project, machineLabel, isInOtherProject]
+
+    const [here] = overviewForest([machine(agents)])
+    expect([here!, ...here!.children].map(facts)).toEqual([
+      ["/code/app", "", false],
+      ["/code/app", "", false],
+      ["/code/site", "", true],
+    ])
+    const [there] = overviewForest([
+      machine(agents, { id: "m_1", label: "server" }),
+    ])
+    expect(facts(there!)).toEqual(["/code/app", "server", false])
+  })
+
   test("agents that work, ask, are unread or run a job, and no quiet ones", () => {
     const forest = overviewForest([
       machine([

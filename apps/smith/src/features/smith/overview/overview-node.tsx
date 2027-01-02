@@ -13,7 +13,10 @@ import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import { openOverviewNode } from "@/features/smith/overview/open-overview-node"
 import type { ShownPlace } from "@/features/smith/overview/overview-engine"
 import type { OverviewNode } from "@/features/smith/overview/overview-forest"
+import { formatFolderName } from "@/features/smith/app-shell-common"
+import { ProjectIcon } from "@/features/smith/project-icon"
 import { formatSidebarAgentTime } from "@/features/smith/sidebar"
+import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
 const ICON_CLASS = "size-3.5 shrink-0"
@@ -62,6 +65,80 @@ function StatusIcon({ node, isRoot }: { node: OverviewNode; isRoot: boolean }) {
   return <DoneIcon className={ICON_CLASS} aria-label={label} />
 }
 
+function NodeProjectIcon({
+  node,
+  className,
+}: {
+  node: OverviewNode
+  className: string
+}) {
+  return (
+    <MachineProvider machineId={node.machineId}>
+      <ProjectIcon project={node.project} className={className} />
+    </MachineProvider>
+  )
+}
+
+function CardContent({ node, time }: { node: OverviewNode; time: string }) {
+  const place = [formatFolderName(node.project), node.machineLabel]
+    .filter(Boolean)
+    .join(" · ")
+  return (
+    <>
+      <span className="flex w-full min-w-0 items-center gap-2.5 group-data-far/overview:h-full">
+        <NodeProjectIcon
+          node={node}
+          className="size-8 rounded-[7px] group-data-far/overview:size-10 group-data-far/overview:rounded-[9px]"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[13px] leading-5 font-semibold group-data-far/overview:text-[19px] group-data-far/overview:leading-6">
+            <TitleTooltip title={node.title} onlyWhenTruncated>
+              <span className="min-w-0 flex-1 truncate group-data-far/overview:line-clamp-2 group-data-far/overview:whitespace-normal">
+                {node.title}
+              </span>
+            </TitleTooltip>
+            <span className="flex shrink-0 group-data-far/overview:absolute group-data-far/overview:top-2 group-data-far/overview:right-2">
+              <StatusIcon node={node} isRoot />
+            </span>
+          </span>
+          <span className="flex items-center gap-2 text-[11px] leading-4 text-muted-foreground group-data-far/overview:hidden">
+            <span className="min-w-0 flex-1 truncate">{place}</span>
+            <span className="shrink-0 tabular-nums">{time}</span>
+          </span>
+        </span>
+      </span>
+      {node.text ? (
+        <span className="mt-1.5 line-clamp-2 text-xs leading-[17px] text-muted-foreground group-data-far/overview:hidden">
+          {node.text}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+function RowContent({ node, time }: { node: OverviewNode; time: string }) {
+  return (
+    <span className="flex w-full min-w-0 items-center gap-2 text-xs font-medium group-data-far/overview:text-[17px]">
+      <StatusIcon node={node} isRoot={false} />
+      {node.isInOtherProject ? (
+        <TitleTooltip title={formatFolderName(node.project)}>
+          <span className="shrink-0">
+            <NodeProjectIcon node={node} className="size-4" />
+          </span>
+        </TitleTooltip>
+      ) : null}
+      <TitleTooltip title={node.title} onlyWhenTruncated>
+        <span className="min-w-0 flex-1 truncate">{node.title}</span>
+      </TitleTooltip>
+      {time ? (
+        <span className="shrink-0 text-[11px] font-normal text-muted-foreground tabular-nums group-data-far/overview:hidden">
+          {time}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
 export const OverviewNodeView = React.memo(function OverviewNodeView({
   place,
   now,
@@ -108,37 +185,11 @@ export const OverviewNodeView = React.memo(function OverviewNodeView({
       }}
       onPointerLeave={() => onHover(undefined)}
     >
-      <span
-        className={cn(
-          "flex w-full min-w-0 items-center gap-2",
-          isRoot
-            ? "text-[13px] leading-5 font-semibold group-data-far/overview:h-full group-data-far/overview:text-[22px] group-data-far/overview:leading-7"
-            : "text-xs font-medium group-data-far/overview:text-[17px]"
-        )}
-      >
-        <StatusIcon node={node} isRoot={isRoot} />
-        <TitleTooltip title={node.title} onlyWhenTruncated>
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              isRoot &&
-                "group-data-far/overview:line-clamp-2 group-data-far/overview:whitespace-normal"
-            )}
-          >
-            {node.title}
-          </span>
-        </TitleTooltip>
-        {time ? (
-          <span className="shrink-0 text-[11px] font-normal text-muted-foreground tabular-nums group-data-far/overview:hidden">
-            {time}
-          </span>
-        ) : null}
-      </span>
-      {isRoot && node.text ? (
-        <span className="mt-0.5 line-clamp-2 text-xs leading-[17px] text-muted-foreground group-data-far/overview:hidden">
-          {node.text}
-        </span>
-      ) : null}
+      {isRoot ? (
+        <CardContent node={node} time={time} />
+      ) : (
+        <RowContent node={node} time={time} />
+      )}
     </button>
   )
 })

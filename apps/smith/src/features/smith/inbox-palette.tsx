@@ -326,9 +326,9 @@ function InboxRow({
           <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80">
             <MachineProvider machineId={item.machineId}>
               {item.project ? (
-                <ProjectIcon project={item.project} className="size-3" />
+                <ProjectIcon project={item.project} className="size-3.5" />
               ) : (
-                <FolderIcon className="size-3!" />
+                <FolderIcon className="size-3.5!" />
               )}
             </MachineProvider>
             <span className="truncate">{place}</span>

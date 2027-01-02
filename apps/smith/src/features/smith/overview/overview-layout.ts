@@ -17,7 +17,7 @@ export type OverviewScene = {
   bounds: OverviewBounds
 }
 
-const CARD = { width: 248, height: 84 }
+const CARD = { width: 248, height: 100 }
 const ROW = { width: 216, height: 34 }
 const ROW_GAP = 10
 const CARD_TO_ROW = 190

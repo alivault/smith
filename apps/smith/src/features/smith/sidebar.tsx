@@ -703,7 +703,7 @@ function SidebarAgentItem({
             >
               {place ? (
                 <>
-                  <ProjectIcon project={project} className="size-3" />
+                  <ProjectIcon project={project} className="size-3.5" />
                   <span className="truncate">{place}</span>
                 </>
               ) : null}

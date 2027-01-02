@@ -1,10 +1,7 @@
 import { formatFolderName } from "@/features/smith/app-shell-common"
 import { ProjectIcon } from "@/features/smith/project-icon"
-import { projectHue } from "@/features/smith/sidebar-strip-model"
-import { useMachineId } from "@/lib/smith/machine-context"
 
 export function NewAgentGreeting({ project }: { project: string }) {
-  const machineId = useMachineId()
   const name = formatFolderName(project)
   return (
     <div
@@ -16,8 +13,7 @@ export function NewAgentGreeting({ project }: { project: string }) {
           <ProjectIcon
             key={project}
             project={project}
-            letterHue={projectHue(machineId, project)}
-            className="size-10 rounded-[9px] text-xl"
+            className="size-10 rounded-[9px]"
           />
         ) : null}
         <h2 className="max-w-md font-heading text-xl font-medium tracking-tight text-balance wrap-anywhere">

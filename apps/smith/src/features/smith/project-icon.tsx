@@ -1,12 +1,12 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
-import { FolderIcon } from "lucide-react"
 
 import {
   formatDisplayPath,
   formatFolderName,
 } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { projectAvatar } from "@/features/smith/project-avatar"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import {
   followsColorScheme,
@@ -26,19 +26,38 @@ type ProjectFaviconResponse = {
 
 const FAVICON_STALE_MS = 5 * 60_000
 
-function firstLetter(name: string) {
-  return (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? name.charAt(0)).toUpperCase()
+function ProjectAvatar({
+  project,
+  className,
+}: {
+  project: string
+  className?: string
+}) {
+  const { field, layers } = projectAvatar(project.replace(/[\\/]+$/, ""))
+  return (
+    <span
+      aria-hidden="true"
+      data-project-avatar=""
+      className={cn(
+        "relative block size-4 shrink-0 overflow-hidden rounded-[22%] after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-foreground/10 after:ring-inset",
+        className
+      )}
+    >
+      <svg viewBox="0 0 64 64" className="block size-full">
+        <rect width="64" height="64" fill={field} />
+        {layers.map(({ d, fill }) => (
+          <path key={d} d={d} fill={fill} />
+        ))}
+      </svg>
+    </span>
+  )
 }
 
 export function ProjectIcon({
   project,
   className,
-  letterHue,
-  letters = firstLetter(formatFolderName(project)),
 }: {
   project: string
-  letterHue?: number
-  letters?: string
   className?: string
 }) {
   const machineId = useMachineId()
@@ -91,24 +110,11 @@ export function ProjectIcon({
         )}`
       : fileSrc
 
-  if (letterHue !== undefined && (!src || src === failedSrc))
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[oklch(0.89_0.075_var(--hue))] text-[11px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]",
-          isLoading && "invisible",
-          className
-        )}
-        style={{ "--hue": letterHue } as React.CSSProperties}
-      >
-        {letters}
-      </span>
-    )
   if (!src || src === failedSrc)
     return (
-      <FolderIcon
-        className={cn("size-4 shrink-0 text-muted-foreground", className)}
+      <ProjectAvatar
+        project={project}
+        className={cn(className, isLoading && "invisible")}
       />
     )
   return (

@@ -17,11 +17,7 @@ import {
 } from "@/features/smith/sidebar"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
-import {
-  initials,
-  projectHue,
-  STRIP_STATUS_TEXT,
-} from "@/features/smith/sidebar-strip-model"
+import { STRIP_STATUS_TEXT } from "@/features/smith/sidebar-strip-model"
 import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
@@ -138,10 +134,8 @@ function StripAgent({
             >
               <ProjectIcon
                 project={project}
-                letterHue={projectHue(machineId, project)}
-                letters={initials(formatFolderName(project))}
                 className={cn(
-                  "size-5.5 rounded-[5px] text-[10px]",
+                  "size-5.5 rounded-[5px]",
                   status === "working"
                     ? "cutout [--cutout-at:21px_1px] [--cutout-r:7px]"
                     : (status === "waiting" || status === "done") &&
