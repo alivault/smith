@@ -27,6 +27,35 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   nonisolated struct Summary: Decodable, Sendable, Equatable {
     var hostname: String?
     var version: String?
+    var projects: [String]?
+    var agents: [Agent]?
+  }
+
+  nonisolated struct Agent: Decodable, Sendable, Equatable {
+    var id: String
+    var family: String?
+    var title: String?
+    var cwd: String?
+    var project: String?
+    var busy: Bool?
+    var needsInput: Bool?
+    var question: String?
+    var waiting: String?
+    var unread: Bool?
+    var parent: String?
+    var worktreeBranch: String?
+    var lastMessageAt: Double?
+    var lastUserMessageAt: Double?
+    var lastMessagePreview: String?
+
+    var summary: AgentSummary {
+      let date = { (ms: Double?) in ms.map { Date(timeIntervalSince1970: $0 / 1000).formatted(.iso8601) } }
+      return AgentSummary(
+        path: "smith:" + id, id: id, family: family, cwd: project ?? cwd, title: title,
+        lastUserMessageAt: date(lastUserMessageAt), lastMessageAt: date(lastMessageAt),
+        lastMessagePreview: lastMessagePreview, streaming: busy, unread: unread, parent: parent,
+        worktreeBranch: worktreeBranch, needsInput: needsInput, question: question, waiting: waiting)
+    }
   }
 
   var id: String
@@ -96,11 +125,15 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
       reason: problem.reason, message: problem.message, detail: problem.detail, url: problem.url)
   }
 
+  func needsAttention(hasPins: Bool) -> Bool {
+    guard enabled, !updating else { return false }
+    return approval != nil || state == .attention || (state == .offline && hasPins)
+  }
+
   var canRepair: Bool {
     guard !isLocal, enabled, state == .attention, approval?.url == nil else { return false }
     return ["auth", "stopped", "setup"].contains(problem?.kind ?? "")
   }
-
 
   var updating: Bool { update?.state == "updating" }
 

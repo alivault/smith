@@ -42,7 +42,6 @@ struct AgentManagementView: View {
   let onArchived: () -> Void
   @State private var busy = false
   @State private var error: String?
-  @State private var folder = ""
   @State private var removeWorktree = false
   @State private var includeChildren = false
   @State private var messages: [ForkMessage]?
@@ -63,6 +62,10 @@ struct AgentManagementView: View {
       Group {
         if target.action == .tree {
           ConversationTreePage(agents: agents, query: query, open: open, saving: $busy)
+        } else if target.action == .move {
+          ProjectPicker(onlyMachine: agents.machine, selected: agent.cwd.map { ProjectRef(agents.machine, $0) }) {
+            try await move(to: $0)
+          }
         } else if target.action == .fork {
           forks
         } else {
@@ -89,18 +92,6 @@ struct AgentManagementView: View {
             case .clone:
               Text("Start a new agent with a copy of this conversation in the same folder.")
               Button("Clone Agent") { run { try await copy() } }
-            case .move:
-              FolderChoice(client: client, projects: agents.projects, path: $folder)
-              Button("Move Agent") {
-                run {
-                  struct Moved: Decodable { let cwd: String }
-                  let moved = try await client.post(
-                    "/api/agent/move", ["path": .string(agent.path), "cwd": .string(folder)], as: Moved.self)
-                  await agents.ensureProject(moved.cwd)
-                  await agents.refresh()
-                  dismiss()
-                }
-              }.disabled(folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || folder == agent.cwd)
             case .archive: archiveOptions
             default: EmptyView()
             }
@@ -126,8 +117,17 @@ struct AgentManagementView: View {
     .interactiveDismissDisabled(busy)
   }
 
+  private func move(to project: ProjectRef) async throws {
+    guard let folder = project.project, folder != agent.cwd else { return }
+    struct Moved: Decodable { let cwd: String }
+    let moved = try await client.post(
+      "/api/agent/move", ["path": .string(agent.path), "cwd": .string(folder)], as: Moved.self)
+    await agents.ensureProject(moved.cwd)
+    await agents.refresh()
+  }
+
   private var archiveOptions: some View {
-    let children = AgentTree.descendants(of: agent.id, children: AgentTree.children(of: agents.allAgents))
+    let children = agents.descendants(of: agent)
     let targets = [agent] + (includeChildren ? children : [])
     let branches = targets.compactMap(\.worktreeBranch)
     return Section {

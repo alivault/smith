@@ -18,6 +18,7 @@ nonisolated struct AgentSummaryJob: Codable, Sendable, Hashable {
 nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
   var path: String
   var id: String
+  var family: String?
   var cwd: String?
   var name: String?
   var title: String?
@@ -31,6 +32,7 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
   var parent: String?
   var worktreeBranch: String?
   var needsInput: Bool?
+  var question: String?
   var waiting: String?
   var jobs: [AgentSummaryJob]?
   var project: String?
@@ -38,6 +40,7 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
 
   var isStreaming: Bool { streaming ?? false }
   var isUnread: Bool { unread ?? false }
+  var hasLiveJob: Bool { jobs?.contains { $0.state != "failed" } == true }
   var needsAnswer: Bool { needsInput ?? false }
 
   var displayTitle: String {
@@ -50,7 +53,11 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
   var pinKey: String { path.isEmpty ? "id:\(id)" : "path:\(path)" }
 
   var activity: Date? {
-    SmithDate.parse(lastMessageAt ?? lastUserMessageAt ?? modified)
+    SmithDate.parse(lastMessageAt ?? modified ?? lastUserMessageAt)
+  }
+
+  var promptTime: Double {
+    SmithDate.parse(lastUserMessageAt ?? modified ?? lastMessageAt)?.timeIntervalSince1970 ?? 0
   }
 }
 
@@ -72,9 +79,22 @@ nonisolated struct AgentsEvent: Decodable, Sendable {
   var projectStates: [ProjectState]?
 }
 
+nonisolated struct AgentDone: Decodable, Sendable, Equatable {
+  var id: String?
+  var agentId: String?
+  var agentPath: String?
+  var title: String?
+  var text: String?
+  var reason: String?
+  var outcome: String?
+  var parent: String?
+  var waiting: String?
+}
+
 nonisolated struct SidebarState: Codable, Sendable, Equatable {
   var projects: [String] = []
   var pinnedAgentKeys: [String] = []
+  var pinOrder: [String] = []
   var initialized: Bool = false
   var revision: Int = -1
 
@@ -84,6 +104,7 @@ nonisolated struct SidebarState: Codable, Sendable, Equatable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     projects = try container.decodeIfPresent([String].self, forKey: .projects) ?? []
     pinnedAgentKeys = try container.decodeIfPresent([String].self, forKey: .pinnedAgentKeys) ?? []
+    pinOrder = try container.decodeIfPresent([String].self, forKey: .pinOrder) ?? []
     initialized = try container.decodeIfPresent(Bool.self, forKey: .initialized) ?? false
     revision = (try? container.decodeIfPresent(Int.self, forKey: .revision)) ?? -1
   }
@@ -496,6 +517,7 @@ nonisolated enum ServerEvent: Sendable {
   case stateSync(StateSync)
   case delta(ConversationDelta)
   case agents(AgentsEvent)
+  case agentDone(AgentDone)
   case sidebarState(clientId: String?)
   case agentExtensions(agentId: String?)
   case extensionUI(ExtensionRequest)
@@ -523,6 +545,7 @@ nonisolated enum ServerEvent: Sendable {
       case "state_sync": return .stateSync(try decoder.decode(StateSync.self, from: data))
       case "conversation_delta": return .delta(try decoder.decode(ConversationDelta.self, from: data))
       case "agents": return .agents(try decoder.decode(AgentsEvent.self, from: data))
+      case "agent_done": return .agentDone(try decoder.decode(AgentDone.self, from: data))
       case "sidebar_state": return .sidebarState(clientId: head.clientId)
       case "agent_extensions": return .agentExtensions(agentId: head.agentId)
       case "extension_ui_request", "extension_ui_dismiss":

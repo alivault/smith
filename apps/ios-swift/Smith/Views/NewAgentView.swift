@@ -9,9 +9,7 @@ struct NewAgentView: View {
   @State private var insertedPrompt = false
   var onStarted: (AgentRef) -> Void
 
-  @State private var machine: String?
-  @State private var project: String?
-  @State private var otherPath = ""
+  @State private var chosen: ProjectRef?
   @State private var draft: ConversationStore?
   @State private var error: String?
   @State private var started = 0
@@ -27,14 +25,8 @@ struct NewAgentView: View {
 
   private var starting: Bool { draft?.composerDraft.sending == true || draft?.startedAgentPath != nil }
 
-  private static let other = "\u{0}other"
-
-  private var cwd: String {
-    project == Self.other || project == nil
-      ? otherPath.trimmingCharacters(in: .whitespacesAndNewlines) : project!
-  }
-
-  private var machineId: String { machine ?? initial?.machine ?? SmithClient.localMachine }
+  private var cwd: String { chosen?.project ?? "" }
+  private var machineId: String { chosen?.machine ?? SmithClient.localMachine }
   private var agents: AgentsStore { machines.store(machineId) }
 
   private struct DraftKey: Equatable {
@@ -47,40 +39,24 @@ struct NewAgentView: View {
   var body: some View {
     NavigationStack {
       Form {
-        if machines.multiple {
-          Section {
-            Picker("Machine", selection: machineBinding) {
-              ForEach(machines.machines) { machine in
-                Label {
-                  Text(machine.reachable ? machine.name : "\(machine.name) (\(machine.stateText))")
-                } icon: {
-                  Image(icon: machine.isLocal ? .laptop : .server)
-                }
-                .tag(machine.id)
-                .selectionDisabled(!machine.reachable)
-              }
-            }
-          } footer: {
-            if let shown = machines.machine(machineId), !shown.reachable {
-              Text("\(shown.name) is \(shown.stateText.lowercased()). Choose another machine.")
+        Section {
+          NavigationLink {
+            ProjectPicker(selected: chosen) { chosen = $0 }
+          } label: {
+            if let project = chosen?.project {
+              ProjectLabel(
+                project: project, detail: [machines.machineName(machineId), Format.shortPath(project)]
+                  .compactMap { $0 }.joined(separator: " · "))
+                .environment(agents)
+            } else {
+              Text("Choose Project")
             }
           }
-        }
-        Section("Project") {
-          Picker("Project", selection: $project) {
-            ForEach(agents.projects, id: \.self) { path in
-              Text(Format.projectName(path)).tag(Optional(path))
-            }
-            Text("Other Folder…").tag(Optional(Self.other))
+          .accessibilityIdentifier("choose-project")
+        } footer: {
+          if let shown = machines.machine(machineId), !shown.reachable {
+            Text("\(shown.name) is \(shown.stateText.lowercased()).")
           }
-          if let project, project != Self.other {
-            Text(Format.shortPath(project))
-              .font(.footnote.monospaced())
-              .foregroundStyle(.secondary)
-          }
-        }
-        if project == Self.other || agents.projects.isEmpty {
-          FolderChoice(client: agents.client, path: $otherPath).id(machineId)
         }
         if readyKey == key, let draft { AgentProfileSection(store: draft) }
         if readyKey == key, gitFolder != nil {
@@ -124,15 +100,7 @@ struct NewAgentView: View {
       }
       .sensoryFeedback(.success, trigger: started)
       .onAppear {
-        if machine == nil { machine = initial?.machine ?? SmithClient.localMachine }
-        if project == nil {
-          if let folder = initial?.project, !agents.projects.contains(folder) {
-            project = Self.other
-            otherPath = folder
-          } else {
-            project = initial?.project ?? agents.projects.first ?? Self.other
-          }
-        }
+        if chosen == nil { chosen = initialProject }
       }
       .task(id: key) {
         guard !starting else { return }
@@ -148,10 +116,13 @@ struct NewAgentView: View {
         dismiss()
         onStarted(AgentRef(draft.client.machine, path.isEmpty ? draft.api.agentPath : path))
       }
-      .onChange(of: agents.projects) { _, projects in
-        if !starting && project == Self.other && otherPath.isEmpty, let first = projects.first { project = first }
-      }
     }
+  }
+
+  private var initialProject: ProjectRef? {
+    if initial?.project != nil { return initial }
+    guard let machine = initial?.machine else { return machines.lastUsedProject }
+    return machines.store(machine).projectsByLastUse.first.map { ProjectRef(machine, $0) }
   }
 
   private func saveWorktree(_ enabled: Bool) {
@@ -173,17 +144,6 @@ struct NewAgentView: View {
     }
   }
 
-  private var machineBinding: Binding<String> {
-    Binding(
-      get: { machineId },
-      set: { next in
-        guard !starting, next != machineId else { return }
-        machine = next
-        otherPath = ""
-        project = machines.store(next).projects.first ?? Self.other
-      })
-  }
-
   private func makeDraft() async {
     let request = key
     readyKey = nil
@@ -192,10 +152,6 @@ struct NewAgentView: View {
     guard !folder.isEmpty, machines.machine(machineId)?.reachable != false else {
       draft?.stop()
       return
-    }
-    if project == Self.other || agents.projects.isEmpty {
-      try? await Task.sleep(for: .milliseconds(600))
-      guard !Task.isCancelled else { return }
     }
     let client = agents.client
     let context = app.newAgentContext
@@ -268,7 +224,7 @@ struct ArchivedView: View {
 
   private var shown: [AgentSummary] {
     let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-    let candidates = (archived ?? []).filter { !liveOnly || SidebarStatus.live.matches($0) }
+    let candidates = (archived ?? []).filter { !liveOnly || $0.hasLiveJob }
     guard !needle.isEmpty else { return candidates }
     return candidates.filter {
       $0.id.lowercased().contains(needle) || $0.displayTitle.lowercased().contains(needle)
@@ -289,7 +245,7 @@ struct ArchivedView: View {
         if let error {
           Label(error, icon: .warning).foregroundStyle(.red)
         }
-        if archived?.contains(where: { SidebarStatus.live.matches($0) }) == true || liveOnly {
+        if archived?.contains(where: { $0.hasLiveJob }) == true || liveOnly {
           Toggle("Live Jobs Only", isOn: $liveOnly)
         }
         if let archived, shown.isEmpty && error == nil {
@@ -313,7 +269,7 @@ struct ArchivedView: View {
                   .font(.footnote)
                   .foregroundStyle(.secondary)
               }
-              if SidebarStatus.live.matches(agent) {
+              if agent.hasLiveJob {
                 Label("Live Jobs", systemImage: "terminal").font(.caption).foregroundStyle(.green)
               }
               Text(Format.projectName(agent.project ?? agent.cwd ?? ""))

@@ -69,33 +69,3 @@ nonisolated enum AgentStatus: Sendable, Equatable {
     }
   }
 }
-
-nonisolated enum AgentOrder {
-  private static func time(_ value: String?) -> Double {
-    SmithDate.parse(value)?.timeIntervalSince1970 ?? 0
-  }
-
-  private static func group(_ agent: AgentSummary) -> Int {
-    if agent.isUnread && !agent.isStreaming { return 0 }
-    if agent.isStreaming { return 1 }
-    return 2
-  }
-
-  static func precedes(_ left: AgentSummary, _ right: AgentSummary) -> Bool {
-    let byGroup = group(left) - group(right)
-    if byGroup != 0 { return byGroup < 0 }
-    if group(left) == 0 {
-      let l = time(left.lastMessageAt ?? left.modified)
-      let r = time(right.lastMessageAt ?? right.modified)
-      if l != r { return l > r }
-    }
-    let l = time(left.lastUserMessageAt ?? left.modified ?? left.lastMessageAt)
-    let r = time(right.lastUserMessageAt ?? right.modified ?? right.lastMessageAt)
-    if l != r { return l > r }
-    return time(left.modified) > time(right.modified)
-  }
-
-  static func sorted(_ agents: [AgentSummary]) -> [AgentSummary] {
-    agents.sorted(by: precedes)
-  }
-}

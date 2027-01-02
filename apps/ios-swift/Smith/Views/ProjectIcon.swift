@@ -1,22 +1,50 @@
 import SwiftUI
 import WebKit
 
+struct AgentIcon: View {
+  @Environment(AgentsStore.self) private var agents
+  let agent: AgentSummary
+  var size: CGFloat = 32
+
+  var body: some View {
+    FaviconOrAvatar(
+      project: agent.cwd ?? "",
+      seed: ProjectAvatar.seed(machine: agents.machine, agent: agent.id, family: agent.family), size: size)
+  }
+}
+
 struct ProjectIcon: View {
   @Environment(AgentsStore.self) private var agents
   let project: String
-  var size: CGFloat = 17
+  var size: CGFloat = 32
+
+  var body: some View {
+    FaviconOrAvatar(project: project, seed: ProjectAvatar.seed(machine: agents.machine, project: project), size: size)
+  }
+}
+
+private struct FaviconOrAvatar: View {
+  @Environment(AgentsStore.self) private var agents
+  @Environment(\.colorScheme) private var colorScheme
+  let project: String
+  let seed: String?
+  let size: CGFloat
   @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
   var body: some View {
-    let side = size * scale
+    let side = size * min(scale, 1.6)
+    let favicon = agents.favicons[project]
     Group {
-      if let url = agents.favicons[project]?.url {
+      if let url = (colorScheme == .dark ? favicon?.darkURL : nil) ?? favicon?.url {
         RemoteImage(url: url, fill: false) { failed in
-          if failed { folder } else { Color.clear }
+          if failed { avatar } else { Color.clear }
         }
-        .clipShape(.rect(cornerRadius: side * 0.2))
+        .id(url)
+        .clipShape(.rect(cornerRadius: side * 0.19))
+      } else if favicon != nil {
+        avatar
       } else {
-        folder
+        Color.clear
       }
     }
     .frame(width: side, height: side)
@@ -24,13 +52,26 @@ struct ProjectIcon: View {
     .task(id: project) { await agents.loadFavicon(project) }
   }
 
-  private var folder: some View {
-    Image(icon: .folder)
-      .resizable()
-      .scaledToFit()
-      .fontWeight(.medium)
-      .foregroundStyle(.secondary)
-      .padding(size * scale * 0.06)
+  @ViewBuilder private var avatar: some View {
+    if let seed {
+      Image(uiImage: AvatarImages.image(seed))
+        .resizable()
+        .clipShape(.rect(cornerRadius: size * 0.22))
+        .overlay { RoundedRectangle(cornerRadius: size * 0.22).strokeBorder(.primary.opacity(0.1)) }
+    }
+  }
+}
+
+@MainActor
+private enum AvatarImages {
+  private static let cache = NSCache<NSString, UIImage>()
+
+  static func image(_ seed: String) -> UIImage {
+    if let image = cache.object(forKey: seed as NSString) { return image }
+    let size = CGSize(width: ProjectAvatar.side, height: ProjectAvatar.side)
+    let image = UIGraphicsImageRenderer(size: size).image { ProjectAvatar(seed: seed).draw(in: $0.cgContext) }
+    cache.setObject(image, forKey: seed as NSString)
+    return image
   }
 }
 

@@ -27,22 +27,16 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  func notify(_ ref: AgentRef, _ agent: AgentSummary, status: AgentStatus, machineName: String? = nil) {
+  func notify(_ ref: AgentRef, _ notice: NoticeText) {
     let push = PushManager.shared
     guard push.authorization == .authorized, !push.active, ref != visibleAgent else { return }
     let content = UNMutableNotificationContent()
-    content.title = agent.displayTitle
-    switch status {
-    case .waiting: content.body = "Waits for your answer."
-    default:
-      content.body = agent.lastMessagePreview.map { Format.plainText($0) } ?? "Finished."
-    }
-    content.subtitle = [machineName, Format.projectName(agent.cwd ?? "")].compactMap { $0 }.joined(separator: " · ")
-    content.sound = PushManager.shared.sound.notificationSound
+    content.title = notice.title
+    content.body = notice.body
+    content.sound = push.sound.notificationSound
     content.userInfo = ["agentPath": ref.path, "machine": ref.machine]
     content.threadIdentifier = ref.machine + "/" + ref.path
-    let request = UNNotificationRequest(
-      identifier: "\(ref.machine)-\(agent.id)-\(status)", content: content, trigger: nil)
+    let request = UNNotificationRequest(identifier: content.threadIdentifier, content: content, trigger: nil)
     UNUserNotificationCenter.current().add(request)
   }
 
