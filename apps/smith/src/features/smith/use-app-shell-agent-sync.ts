@@ -72,10 +72,9 @@ import {
   SERVER_RESTARTING_EVENT,
 } from "@/lib/smith/server-connection"
 import { useLatestRef } from "@/features/smith/app-shell-common"
-import { useMachineFeature } from "@/features/smith/machine-store"
+import { useOffersNoProject } from "@/features/smith/machine-store"
 import {
   NO_PROJECT,
-  NO_PROJECT_FEATURE,
   shownFolder,
   withShownFolders,
 } from "@/lib/smith/no-project"
@@ -674,9 +673,7 @@ export function useAppShellAgentSync({
     initialEventsAgentIdRef.current = agentId
   }, [agentId])
 
-  const canHaveNoProjectRef = useLatestRef(
-    useMachineFeature(NO_PROJECT_FEATURE)
-  )
+  const canHaveNoProjectRef = useLatestRef(useOffersNoProject())
   const syncedAgentId = useSelector(
     agentStore,
     (agentState) => agentState.agentId

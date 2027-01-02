@@ -6,6 +6,7 @@ import { notifyThemesChanged } from "@/features/smith/custom-themes"
 import { notifyForwardsChanged } from "@/features/smith/forwarded-ports"
 import { firstUiShow, parseUiShowEvent } from "@/features/smith/ui-show"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { NO_PROJECT_FEATURE } from "@/lib/smith/no-project"
 import {
   MACHINE_FEATURES_STORAGE_KEY,
   safeLocalStorageGetItem,
@@ -288,6 +289,23 @@ export function useMachineFeatureCheck(
 
 export function useMachineFeature(feature: string, marker?: string) {
   return useMachineFeatureCheck()(feature, marker)
+}
+
+export function offersNoProject(
+  features: ReadonlyArray<string> | undefined,
+  machineId: string
+) {
+  return features
+    ? features.includes(NO_PROJECT_FEATURE)
+    : !isRemoteMachine(machineId)
+}
+
+export function useOffersNoProject() {
+  const machineId = useMachineId()
+  return offersNoProject(
+    featuresOf(useMachines(), lastFeatures, machineId),
+    machineId
+  )
 }
 
 export function useGitAvailable() {

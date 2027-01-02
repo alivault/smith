@@ -45,7 +45,7 @@ import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-ty
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
-  useMachineFeature,
+  useOffersNoProject,
   useMachineReadOnly,
   useMachines,
   type MachineInfo,
@@ -85,7 +85,6 @@ import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
 import {
   isNoProject,
   NO_PROJECT,
-  NO_PROJECT_FEATURE,
   NO_PROJECT_LABEL,
 } from "@/lib/smith/no-project"
 
@@ -254,7 +253,7 @@ function NoProjectItem({
   disabled?: boolean
   onSelect: (project: string) => void
 }) {
-  if (!useMachineFeature(NO_PROJECT_FEATURE)) return null
+  if (!useOffersNoProject()) return null
   return (
     <>
       <DropdownMenuItem

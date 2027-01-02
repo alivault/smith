@@ -12,6 +12,7 @@ import {
   NoProjectContext,
   useMachineFeature,
   useMachineFeatureCheck,
+  useOffersNoProject,
 } from "@/features/smith/machine-store"
 import {
   GIT_CHANGES_TAB,
@@ -359,11 +360,7 @@ import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
 import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
-import {
-  isNoProject,
-  NO_PROJECT_FEATURE,
-  shownFolder,
-} from "@/lib/smith/no-project"
+import { isNoProject, shownFolder } from "@/lib/smith/no-project"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
 function afterNextPaint(task: () => void) {
@@ -1315,6 +1312,7 @@ function useAppShellAgentWorkspaceView({
 
   const hasNoProject = isNoProject(shownFolder(agentState))
   const hasFeature = useMachineFeatureCheck(hasNoProject)
+  const offersNoProject = useOffersNoProject()
   const readExternalTabs = () =>
     externalPluginTabs(
       readTabPlugins(queryClient, { machineId, viewerContextId })
@@ -2492,7 +2490,7 @@ function useAppShellAgentWorkspaceView({
     agentProject,
     sidebarProjects: baseSidebarProjects,
     storedProject: storedDraftProject,
-    canHaveNoProject: hasFeature(NO_PROJECT_FEATURE),
+    canHaveNoProject: offersNoProject,
   })
   const newAgentProjectOptions = Array.from(
     new Set(

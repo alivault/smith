@@ -5,9 +5,10 @@ import {
   formatFolderName,
   startProject,
 } from "@/features/smith/app-shell-common"
-import { hasServerFeature } from "@/features/smith/machine-store"
+import { offersNoProject } from "@/features/smith/machine-store"
 import { greetingOf } from "@/features/smith/new-agent-greeting"
 import { normalizeStoredProjectList } from "@/lib/smith"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import {
   NO_PROJECT,
   NO_PROJECT_FEATURE,
@@ -46,10 +47,10 @@ describe("the start choice of the New agent page", () => {
   })
 
   test("needs a machine that knows it", () => {
-    expect(hasServerFeature(["git"], NO_PROJECT_FEATURE)).toBe(false)
-    expect(hasServerFeature(["git", "no-project"], NO_PROJECT_FEATURE)).toBe(
-      true
-    )
+    expect(offersNoProject(["git"], "m_box")).toBe(false)
+    expect(offersNoProject(["git", NO_PROJECT_FEATURE], "m_box")).toBe(true)
+    expect(offersNoProject(undefined, "m_box")).toBe(false)
+    expect(offersNoProject(undefined, LOCAL_MACHINE_ID)).toBe(true)
   })
 })
 
