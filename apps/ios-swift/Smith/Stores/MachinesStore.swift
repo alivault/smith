@@ -150,7 +150,7 @@ final class MachinesStore {
   }
 
   var needingAttention: [MachineInfo] {
-    machines.filter { !$0.isLocal && $0.needsAttention(hasPins: !store($0.id).pinnedKeys.isEmpty) }
+    machines.filter { !$0.isLocal && $0.needsAttention }
   }
 
   var firstError: String? { listed.filter(\.machine.reachable).compactMap(\.store.error).first }

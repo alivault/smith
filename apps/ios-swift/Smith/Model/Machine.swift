@@ -125,9 +125,8 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
       reason: problem.reason, message: problem.message, detail: problem.detail, url: problem.url)
   }
 
-  func needsAttention(hasPins: Bool) -> Bool {
-    guard enabled, !updating else { return false }
-    return approval != nil || state == .attention || (state == .offline && hasPins)
+  var needsAttention: Bool {
+    enabled && !updating && (approval != nil || state == .attention)
   }
 
   var canRepair: Bool {
