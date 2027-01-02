@@ -157,6 +157,16 @@ enum ChatPart: Equatable {
           spacing: afterTurn ? Shape.block.gap(before: .line) : Shape.lineAfterMessage, version: hasher.finalize()))
       if working.message == nil { result[result.count - 1].heightClass = "working" }
     }
+    return withUniqueIDs(result)
+  }
+
+  private static func withUniqueIDs(_ segments: [ChatSegment]) -> [ChatSegment] {
+    var seen = Set<String>(minimumCapacity: segments.count)
+    var result = segments
+    for i in result.indices where !seen.insert(result[i].id).inserted {
+      result[i].id = "\(result[i].rowID)|\(result[i].id)"
+      seen.insert(result[i].id)
+    }
     return result
   }
 
@@ -230,12 +240,12 @@ enum ChatPart: Equatable {
     func add(_ id: String, _ kind: ChatSegment.Kind, _ shape: Shape, version: Int, space: CGFloat? = nil) {
       let gap = previous?.gap(before: shape) ?? (shape == .line ? Shape.lineAfterMessage : Shape.blockAfterMessage)
       result.append(
-        ChatSegment(id: "\(row.id)|\(id)", rowID: row.id, kind: kind, spacing: space ?? gap, version: version))
+        ChatSegment(id: id, rowID: row.id, kind: kind, spacing: space ?? gap, version: version))
       previous = shape
     }
 
     func addText(_ text: TextBlock, entry: TurnEntry) {
-      let key = "\(row.id)|\(entry.id)|\(text.isError == true)"
+      let key = "\(entry.id)|\(text.isError == true)"
       let known = cache.parts[key] ?? []
       var versions: [(part: ChatPart, version: Int)] = []
       let chunks = parts(text.text)
@@ -288,7 +298,7 @@ enum ChatPart: Equatable {
       let working = section.working || (running && last && section.kind == .work)
       let sought = section.entries.contains(where: isSought)
       let layout = TurnLayout(
-        hideThinking: hideThinking, working: working, keepsParts: cache.unfolded.contains(row.id),
+        hideThinking: hideThinking, working: working, keepsParts: cache.unfolded.contains(row.endKey),
         isOpen: { sought || OpenRows.isOpen($0) })
       for part in layout.parts(section) {
         let shape = shape(part, hideThinking: hideThinking)
@@ -308,7 +318,7 @@ enum ChatPart: Equatable {
         hasher.combine(model)
         hasher.combine(section.endedAt)
         add(
-          "footer", .footer(copyText: copy, model: model, endedAt: section.endedAt), .block,
+          "footer:\(row.endKey)", .footer(copyText: copy, model: model, endedAt: section.endedAt), .block,
           version: hasher.finalize(), space: 4)
       }
     }
@@ -984,6 +994,20 @@ final class ChatCollectionView: UICollectionView {
       ?? heights.measure(segments[index], width: width, size: sizeKey, state: state, environment: environment)
   }
 
+  private func layRowsAbove(filling: Bool) {
+    guard view.bounds.width > 0, laidFrom > 0 else { return }
+    var below: CGFloat = 0
+    var i = laidFrom
+    while filling, i < segments.count, below < view.bounds.height {
+      below += measure(i) + segments[i].spacing
+      i += 1
+    }
+    while laidFrom > 0, exact(laidFrom - 1) != nil || (filling && below < view.bounds.height) {
+      below += measure(laidFrom - 1) + segments[laidFrom - 1].spacing
+      laidFrom -= 1
+    }
+  }
+
   private func computeFrames() {
     tops = Array(repeating: 0, count: segments.count)
     sizes = Array(repeating: 0, count: segments.count)
@@ -1247,12 +1271,11 @@ final class ChatCollectionView: UICollectionView {
 
   private func foldReadParts() {
     guard !buildCache.unfolded.isEmpty, glideLink == nil, let before = anchor() else { return }
-    let waiting = buildCache.unfolded
     let shown = Set(before.places.map(\.rowID))
-    let away = waiting.subtracting(shown)
-    for rowID in away {
-      buildCache.unfolded.remove(rowID)
-      buildCache.forget(rowID)
+    let away = rows.filter { buildCache.unfolded.contains($0.endKey) && !shown.contains($0.id) }
+    for row in away {
+      buildCache.unfolded.remove(row.endKey)
+      buildCache.forget(row.id)
     }
     guard !away.isEmpty else { return }
     let change = replaceSegments()
@@ -1268,7 +1291,7 @@ final class ChatCollectionView: UICollectionView {
     waitingCards = segments.compactMap { segment in segment.waitingCard.map { (segment.id, $0) } }
     guard opened else { return (.reload, []) }
     laidFrom = oldLaid.compactMap { self.index[$0] }.first ?? 0
-    if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
+    layRowsAbove(filling: oldLaidFrom == 0)
     if old.count != segments.count || oldLaidFrom != laidFrom {
       EngineLog.write("update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(state.atStart) gap=\(state.hasGap)"
       )
@@ -1442,7 +1465,7 @@ final class ChatCollectionView: UICollectionView {
         if case .pinned = hold { hold = .free }
       } else {
         let gone = Set(before.places.filter { index[$0.id] == nil }.map(\.rowID))
-        buildCache.unfolded.formUnion(gone)
+        buildCache.unfolded.formUnion(rows.filter { gone.contains($0.id) }.map(\.endKey))
         gone.forEach(buildCache.forget)
         segments = buildSegments()
         index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })

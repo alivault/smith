@@ -235,11 +235,12 @@ enum TurnPart {
     guard folded.contains(where: { !$0.isText && !$0.isCompaction }) else {
       return section.entries.map { .entry($0, nested: false) }
     }
-    let key = "work:\(section.id)"
+    let keys = ["work:\(section.id)", "work-until:\(folded[folded.count - 1].id)"]
     let span = section.span
     let only = folded.count == 1 ? folded[0] : nil
     let group = StepsGroup(
-      id: folded[0].id, openKeys: [key, "steps:\(folded[0].id)"], steps: folded, live: false, open: isOpen(key),
+      id: folded[0].id, openKeys: keys + ["steps:\(folded[0].id)"], steps: folded, live: false,
+      open: keys.contains(where: isOpen),
       start: only?.startedAt ?? span?.start, end: only == nil ? span?.end : only?.endedAt)
     var parts: [TurnPart] = [.steps(group)]
     if !group.open {
@@ -257,11 +258,12 @@ enum TurnPart {
     var run: [TurnEntry] = []
     func flush(last: Bool) {
       guard let first = run.first else { return }
-      let key = "steps:\(first.id)"
+      let keys = ["steps:\(first.id)"] + (run.last.map { ["steps-until:\($0.id)"] } ?? [])
       let live = working && last
       let end = run.compactMap(\.endedAt).max()
       let group = StepsGroup(
-        id: first.id, openKeys: [key, "work:\(section.id)"], steps: run, live: live, open: isOpen(key),
+        id: first.id, openKeys: keys + ["work:\(section.id)"], steps: run, live: live,
+        open: keys.contains(where: isOpen),
         start: live || end != nil ? run.lazy.compactMap(\.startedAt).first : nil, end: live ? nil : end)
       parts.append(.steps(group))
       if group.open {

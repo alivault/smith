@@ -703,6 +703,7 @@ struct ConversationView: View {
     var id: String
     var item: ConversationItem
     var assistants: [AssistantItem] = []
+    var endKey: String { assistants.last?.renderKey ?? assistants.last?.itemKey ?? id }
   }
 
   static func jumpStops(_ rows: [Row]) -> [String] {
