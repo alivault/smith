@@ -1,3 +1,4 @@
+import { plainWords } from "../../../src/lib/smith/plain-words.ts"
 import { LOCAL_MACHINE_ID } from "../machines/profiles.ts"
 
 const TEXT_CHARS = 90
@@ -12,13 +13,7 @@ export type AgentMessage = {
 type Note = { from: string; to: string; text: string }
 
 function firstWords(text: string) {
-  const plain = text
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, "")
-    .replace(/[*_`]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
+  const plain = plainWords(text)
   return plain.length > TEXT_CHARS
     ? `${plain.slice(0, TEXT_CHARS - 1).trimEnd()}…`
     : plain

@@ -1,3 +1,4 @@
+import { plainWords } from "@/lib/smith/plain-words"
 import { hasLiveJob } from "@/features/smith/agent-status"
 import type {
   MachineAgentSummary,
@@ -113,8 +114,9 @@ function machineTrees(machine: MachineSource) {
       machineId: machine.id,
       agentId: agent.id,
       title: agent.title,
-      text:
-        (agent.needsInput && agent.question) || agent.lastMessagePreview || "",
+      text: plainWords(
+        (agent.needsInput && agent.question) || agent.lastMessagePreview || ""
+      ),
       status,
       time:
         (agent.busy ? agent.turnStartedAt : undefined) ?? agent.lastMessageAt,

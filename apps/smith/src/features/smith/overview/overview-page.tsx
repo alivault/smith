@@ -1,7 +1,14 @@
 import * as React from "react"
-import { MinusIcon, PlusIcon, SquarePenIcon } from "lucide-react"
+import {
+  MessageCircleQuestionIcon,
+  MinusIcon,
+  PlusIcon,
+  SquarePenIcon,
+  SquareTerminalIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useSmithEvent } from "@/features/smith/agent/events"
@@ -174,24 +181,27 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
             <Count
               count={counts.working}
               label="working"
-              dotClass="bg-(--primary-text)"
+              icon={<Spinner size="xs" aria-hidden="true" />}
               onClick={() => showNext("working")}
             />
             <Count
               count={counts.asks}
               label={counts.asks === 1 ? "asks you" : "ask you"}
-              dotClass="bg-warning"
+              icon={
+                <MessageCircleQuestionIcon className="size-3 text-warning" />
+              }
               onClick={() => showNext("asks")}
             />
             <Count
               count={counts.unread}
               label="unread"
-              dotClass="bg-success"
+              icon={<span className="size-2 rounded-full bg-primary" />}
               onClick={() => showNext("unread")}
             />
             <Count
               count={counts.jobs}
               label={counts.jobs === 1 ? "job" : "jobs"}
+              icon={<SquareTerminalIcon className="size-3 text-success" />}
               onClick={() => showNext("job")}
             />
           </div>
@@ -248,12 +258,12 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
 function Count({
   count,
   label,
-  dotClass,
+  icon,
   onClick,
 }: {
   count: number
   label: string
-  dotClass?: string
+  icon: React.ReactNode
   onClick: () => void
 }) {
   if (count === 0) return null
@@ -264,9 +274,7 @@ function Count({
       className="gap-1.5 px-2 text-xs font-normal"
       onClick={onClick}
     >
-      {dotClass ? (
-        <span className={cn("size-1.5 rounded-full", dotClass)} />
-      ) : null}
+      {icon}
       <span className="font-semibold tabular-nums">{count}</span>
       {label}
     </Button>

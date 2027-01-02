@@ -48,7 +48,7 @@ function StatusIcon({ node, isRoot }: { node: OverviewNode; isRoot: boolean }) {
       <span
         role="img"
         aria-label={label}
-        className="mx-[3px] size-2 shrink-0 rounded-full bg-success"
+        className="mx-[3px] size-2 shrink-0 rounded-full bg-primary"
       />
     )
   if (node.status === "job")

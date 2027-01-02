@@ -82,7 +82,7 @@ const STATUS_COLORS: Partial<Record<OverviewStatus, ColorName>> = {
   working: "primary",
   asks: "warning",
   job: "success",
-  unread: "success",
+  unread: "primary",
 }
 
 const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
