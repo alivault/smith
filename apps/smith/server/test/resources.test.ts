@@ -88,7 +88,6 @@ void test("job scopes get limits from the settings", () => {
   ])
 })
 
-/** Start a job with a child in the background, stop it, and find no orphans. */
 async function stopLeavesNoOrphans(scoped: boolean) {
   const terminals = new Terminals()
   try {
@@ -225,15 +224,12 @@ void test("memory pressure frees idle things and names the heaviest jobs, one ti
     assert.equal(first?.freed.transcripts, 2)
     assert.equal(first?.notified, true)
     assert.match(sent[0]!.body, /big build \(.*, agent "Resume match"\)/)
-    // The same episode does nothing more.
     assert.equal(await watch.check(), undefined)
     pressure = { some: 1, full: 0 }
     assert.equal(await watch.check(), undefined)
-    // A new episode frees again, but does not notify again so soon.
     pressure = { some: 40, full: 10 }
     const again = await watch.check()
     assert.equal(again?.notified, false)
-    // The job still runs: pressure never stops a job.
     assert.ok(terminals.jobPid("jheavy"))
 
     const resources = await collectResources({

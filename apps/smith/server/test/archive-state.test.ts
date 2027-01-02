@@ -1,8 +1,3 @@
-/**
- * An open view of an archived agent knows that the agent is archived: the
- * `state_sync` has `archived: true`, and archive and restore publish a new
- * state to the views that show the agent.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -27,7 +22,16 @@ async function eventually<T>(read: () => T | undefined, ms = 5000) {
   throw new Error("Timed out")
 }
 
-void test("state_sync shows that an agent is archived", async () => {
+async function withParentAndSubagent(
+  run: (given: {
+    agents: Agents
+    viewers: Viewers
+    events: ServerEvent[]
+    dir: string
+    id: string
+    subagent: string
+  }) => Promise<void>
+) {
   const dir = await tempDir("smith-archive-state-test-")
   const registry = createRegistry()
   const { NodeExecutionEnv } =
@@ -42,25 +46,30 @@ void test("state_sync shows that an agent is archived", async () => {
     ctx
   )
   try {
-    const conversation = await harness.createConversation(
-      {
-        ownership: { kind: "ownerless" },
-        agent: { model: TEST_MODEL, cwd: dir },
-        init: async (tx, id) => {
-          Object.assign(await tx.doc(AgentMetaDoc, id), {
-            cwd: dir,
-            name: "Archive me",
-            nameSource: "user",
-            createdAt: Date.now(),
-            modifiedAt: Date.now(),
-            firstMessage: "",
-            messageCount: 0,
-          })
+    const create = async (parent?: string) => {
+      const conversation = await harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          agent: { model: TEST_MODEL, cwd: dir },
+          init: async (tx, id) => {
+            Object.assign(await tx.doc(AgentMetaDoc, id), {
+              cwd: dir,
+              name: "Archive me",
+              nameSource: "user",
+              createdAt: Date.now(),
+              modifiedAt: Date.now(),
+              firstMessage: "",
+              messageCount: 0,
+              ...(parent ? { parent } : {}),
+            })
+          },
         },
-      },
-      ctx
-    )
-    const id = publicId(conversation.id)
+        ctx
+      )
+      return publicId(conversation.id)
+    }
+    const id = await create()
+    const subagent = await create(id)
     const settings = { data: { ...DEFAULT_SETTINGS } }
     const runtime = {
       harness,
@@ -77,13 +86,22 @@ void test("state_sync shows that an agent is archived", async () => {
     const hub = new EventHub()
     const events: ServerEvent[] = []
     hub.subscribe((event) => events.push(event))
-    const agents = new Agents(runtime, hub, new Viewers(join(dir, "viewers")))
+    const viewers = new Viewers(join(dir, "viewers"))
+    const agents = new Agents(runtime, hub, viewers)
     await agents.load()
 
+    await run({ agents, viewers, events, dir, id, subagent })
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+}
+
+void test("state_sync shows that an agent is archived", async () => {
+  await withParentAndSubagent(async ({ agents, events, id, subagent }) => {
     assert.equal("archived" in (await agents.stateSync(id)), false)
 
     const stopWatching = agents.watch(id)
-    /** The `archived` field of the newest published state, after `from`. */
     const publishedArchived = (from: number) =>
       events
         .slice(from)
@@ -114,9 +132,64 @@ void test("state_sync shows that an agent is archived", async () => {
     assert.equal(publishedArchived(from), undefined, "restore publishes")
     assert.equal("archived" in (await agents.stateSync(id)), false)
 
+    for (const change of [
+      () => agents.rename(subagent, "Renamed"),
+      () => agents.archive(subagent),
+      () => agents.restore(subagent),
+    ]) {
+      from = events.length
+      change()
+      assert.deepEqual(
+        events
+          .slice(from)
+          .find(({ payload }) => payload.type === "agent_extensions")?.payload,
+        { type: "agent_extensions", agentId: id, kind: "subagents" }
+      )
+    }
+
     stopWatching()
-    await agents.flushMeta()
-  } finally {
-    await harness.close(ctx)
-  }
+  })
+})
+
+type AgentUpdate = {
+  cursor: string
+  totalCount?: number
+  agents?: { id?: string; title?: string }[]
+  changed?: { id?: string; title?: string }[]
+  removed?: string[]
+}
+
+void test("a list with a cursor sends only the agents that changed", async () => {
+  await withParentAndSubagent(
+    async ({ agents, viewers, dir, id, subagent }) => {
+      const project = (since = ""): AgentUpdate =>
+        agents.projectIndexSince(dir, viewers.unread(), since)
+      const subagents = (since = ""): AgentUpdate =>
+        agents.subagentChanges(id, since)
+      const first = project()
+      const own = subagents()
+      assert.equal(first.agents?.length, 2)
+      assert.deepEqual(
+        own.agents?.map((agent) => agent.id),
+        [subagent]
+      )
+      assert.deepEqual(project(first.cursor).changed, [])
+
+      agents.rename(subagent, "Renamed")
+      for (const list of [project(first.cursor), subagents(own.cursor)]) {
+        assert.deepEqual(
+          list.changed?.map(({ id, title }) => [id, title]),
+          [[subagent, "Renamed"]]
+        )
+        assert.deepEqual(list.removed, [])
+      }
+
+      const renamed = project(first.cursor)
+      agents.archive(subagent)
+      const archived = project(renamed.cursor)
+      assert.deepEqual(archived.removed, [subagent])
+      assert.equal(archived.totalCount, 1)
+      assert.deepEqual(subagents(own.cursor).removed, [subagent])
+    }
+  )
 })

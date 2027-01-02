@@ -1,7 +1,3 @@
-/**
- * Machine setup from the web: the jobs of the hub (see the server's
- * `machines/setup-jobs.ts`), and what the setup dialog shows of them.
- */
 import type { MachineInfo } from "@/features/smith/machine-store"
 import type { TailscaleDevice } from "@/lib/smith/api"
 
@@ -48,10 +44,6 @@ export type SetupJob = {
   state: "running" | "waiting" | "done" | "failed"
   steps: Array<{ id: SetupStepId; state: SetupStepState; detail?: string }>
   prompt?: SetupPrompt
-  /**
-   * While the job runs: SSH waits for a Tailscale SSH check. The job
-   * continues by itself after the approval at `url`.
-   */
   approval?: {
     reason: "tailscale-check" | (string & {})
     message: string
@@ -61,7 +53,6 @@ export type SetupJob = {
     message: string
     detail?: string
     needsTerminal?: boolean
-    /** `tailscale-check`: nobody approved the Tailscale SSH check in time. */
     reason?: "tailscale-check" | (string & {})
     url?: string
     canceled?: boolean
@@ -116,10 +107,6 @@ export type SetupStepRow = {
   detail?: string
 }
 
-/**
- * The rows of the step list. The install step shows only when the setup
- * installs or updates Smith.
- */
 export function setupStepRows(job: SetupJob): Array<SetupStepRow> {
   return job.steps
     .filter(
@@ -148,7 +135,6 @@ export function setupStepRows(job: SetupJob): Array<SetupStepRow> {
     })
 }
 
-/** The short name of a host key type: `ssh-ed25519` gives `ED25519`. */
 export function keyTypeLabel(keyType: string) {
   if (/ed25519/i.test(keyType)) return "ED25519"
   if (/ecdsa/i.test(keyType)) return "ECDSA"
@@ -156,7 +142,6 @@ export function keyTypeLabel(keyType: string) {
   return keyType.toUpperCase()
 }
 
-/** The title and the button of a prompt. */
 export function promptTitle(prompt: SetupPrompt, label: string) {
   if (prompt.kind === "host-key")
     return {
@@ -174,14 +159,12 @@ export function promptTitle(prompt: SetupPrompt, label: string) {
   }
 }
 
-/** A short label from an SSH target: `ali@workbox.ts.net:22` gives `workbox`. */
 export function labelFromTarget(target: string) {
   const host = targetHost(target)
   if (/^[\d.]+$/.test(host) || host.includes(":")) return host
   return host.split(".")[0] || host
 }
 
-/** The host of an SSH target, without user, port, and brackets. */
 function targetHost(target: string) {
   return target
     .trim()
@@ -191,15 +174,10 @@ function targetHost(target: string) {
     .replace(/^\[|\]$/g, "")
 }
 
-/** Phones and tablets: they cannot run Smith over SSH. */
 function isMobileOs(os: string) {
   return /^(ios|ipados|android)$/i.test(os.trim())
 }
 
-/**
- * The tailnet devices that the Add Machine dialog offers: online, not a
- * phone or tablet, not this machine, and not a machine of Smith yet.
- */
 export function tailnetCandidates(
   devices: Array<TailscaleDevice>,
   selfDnsName: string | undefined,
@@ -220,13 +198,11 @@ export function tailnetCandidates(
   )
 }
 
-/** The SSH target for a tailnet device: keeps the `user@` of the current. */
 export function tailnetTarget(current: string, name: string) {
   const user = /^(?:ssh:\/\/)?([^@\s/]+)@/.exec(current.trim())?.[1]
   return user ? `${user}@${name}` : name
 }
 
-/** Why an SSH target is not good, or undefined when it is. */
 export function targetProblem(target: string) {
   const value = target.trim()
   if (!value) return "Enter an SSH target."
@@ -235,12 +211,7 @@ export function targetProblem(target: string) {
   return undefined
 }
 
-/**
- * A problem message without the terminal command at its end: the web shows
- * a Repair button in its place.
- */
 export function problemText(message: string) {
-  // An older hub shows the raw lines of a Tailscale SSH check.
   if (isTailscaleCheckText(message)) return "Tailscale SSH needs approval."
   return message.replace(/\s*Run: smith machine \S+ \S+\.?$/, "").trim()
 }
@@ -259,11 +230,6 @@ type ProblemLike = {
   url?: string
 }
 
-/**
- * The approval of a Tailscale SSH check that a problem waits for, with the
- * URL that approves it. Undefined for other problems. Also reads the raw
- * lines of an older hub, which did not set `reason`.
- */
 export function tailscaleApproval(
   problem: ProblemLike | undefined
 ): { url?: string } | undefined {
@@ -281,22 +247,14 @@ export function tailscaleApproval(
   return url ? { url } : {}
 }
 
-/** The machine waits for the approval of a Tailscale SSH check. */
 export function machineNeedsApproval(machine: MachineInfo) {
   if (machine.state === "online" || machine.state === "disabled")
     return undefined
   return tailscaleApproval(machine.problem)
 }
 
-/**
- * Whether the web can repair the connection of a machine: the problems
- * that the CLI fixes with `smith machine reconnect` (sign-in, a stopped
- * Smith, a missing Smith).
- */
 export function canRepairMachine(machine: MachineInfo) {
   if (machine.id === "local" || !machine.enabled) return false
-  // Approve in Tailscale and Try Again fix it. A repair would start
-  // another SSH connection that needs another approval.
   if (machineNeedsApproval(machine)?.url) return false
   const kind = machine.problem?.kind
   return (

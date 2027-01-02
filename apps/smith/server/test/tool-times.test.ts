@@ -1,4 +1,3 @@
-/** Tool blocks carry when their call started and when its result arrived. */
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -192,8 +191,6 @@ void test("a streaming message's calls have no start until they run", () => {
 })
 
 void test("a call without a result ends when a later assistant message exists", () => {
-  // The user closed a question with a chat message: its call has no result,
-  // and the agent works on a later turn.
   const items = itemsFromEntries(
     [
       assistant(1, ["ask"], { timestamp: 1_000, durationMs: 500 }),
@@ -223,4 +220,83 @@ void test("a call of the last assistant message that has not started still waits
   }
   const [, b] = tools(applyLiveTools(items, live as never, true))
   assert.equal(b?.running, true)
+})
+
+void test("a user message has the time when the agent got it", () => {
+  const user = (id: number, timestamp?: number) => ({
+    id,
+    kind: "pi.user",
+    model: [
+      { role: "user", content: "hi", ...(timestamp ? { timestamp } : {}) },
+    ],
+  })
+  const items = itemsFromEntries([user(1, 7_000), user(2)] as never, "abc")
+  assert.deepEqual(
+    items.map((item) => (item.kind === "user" ? item.receivedAt : "none")),
+    [7_000, undefined]
+  )
+})
+
+void test("a report has the time when its work began", () => {
+  const call = (id: number, name: string, args: object, timestamp: number) => ({
+    id,
+    kind: "pi.assistant",
+    model: [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: `c${id}`, name, arguments: args }],
+        timestamp,
+        durationMs: 0,
+      },
+    ],
+  })
+  const done = (id: number, details: object, timestamp: number) => ({
+    id: id + 1,
+    kind: "pi.tool-result",
+    model: [
+      {
+        role: "toolResult",
+        toolCallId: `c${id}`,
+        content: [{ type: "text", text: "ok" }],
+        details,
+        timestamp,
+      },
+    ],
+  })
+  const user = (id: number, text: string, timestamp: number) => ({
+    id,
+    kind: "pi.user",
+    model: [{ role: "user", content: text, timestamp }],
+  })
+  const send = { action: "send", id: "s2", message: "more" }
+  const items = itemsFromEntries(
+    [
+      call(1, "spawn_subagent", { goal: "x" }, 1_000),
+      done(1, { agentId: "s2" }, 1_100),
+      user(3, "[Subagent s2: question] T\nWhich?", 5_000),
+      call(4, "agents", send, 6_000),
+      done(4, { agentId: "s2" }, 6_100),
+      user(6, "[Subagent s2: done] T\nDone.", 9_000),
+      call(7, "agents", send, 10_000),
+      done(7, { agentId: "s2" }, 10_100),
+      call(9, "agents", send, 19_000),
+      done(9, { agentId: "s2" }, 19_100),
+      user(11, "[Subagent s2: done] T\nFirst.", 20_000),
+      user(12, "[Subagent s2: done] T\nSecond.", 26_000),
+      call(13, "watch", { kind: "url" }, 30_000),
+      done(13, { id: "77" }, 30_100),
+      user(
+        15,
+        "[Watch] Up\n(watch 77: url, 3 check(s))\nLast check:\nok",
+        40_000
+      ),
+      user(16, "[Subagent s9: done] T\nDone.", 41_000),
+      user(17, "hi", 42_000),
+    ] as never,
+    "abc"
+  )
+  assert.deepEqual(
+    items.flatMap((item) => (item.kind === "user" ? [item.workStartedAt] : [])),
+    [1_000, 1_000, 10_000, 20_000, 30_000, undefined, undefined]
+  )
 })

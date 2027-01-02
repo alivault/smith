@@ -1,16 +1,14 @@
-/**
- * Presence: while the user works in Smith on a computer, the page shows its
- * own notice and the hub sends no push (Web Push, APNs, ntfy).
- * A local HTTP/2 server plays APNs and a local HTTP server plays ntfy; no
- * test sends a real notification.
- */
 import assert from "node:assert/strict"
 import { generateKeyPairSync } from "node:crypto"
 import { spawn } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { mkdir, readFile } from "node:fs/promises"
 import { createServer as createHttpServer } from "node:http"
-import { createServer, type Http2Server } from "node:http2"
+import {
+  createServer,
+  type Http2Server,
+  type ServerHttp2Stream,
+} from "node:http2"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -26,7 +24,6 @@ const MAC_CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-// iPadOS Safari sends the user agent of a Mac.
 const IPAD = MAC_CHROME.replace("Chrome/140.0 ", "Version/18.0 ")
 
 void test("a client counts as active until its last report is too old", () => {
@@ -36,7 +33,6 @@ void test("a client counts as active until its last report is too old", () => {
   presence.report("a", true)
   presence.report("b", true)
   assert.deepEqual(presence.status(), { active: 2, lastActiveAt: now })
-  // A heartbeat keeps a client; no heartbeat ends it after the TTL.
   now += 30_000
   presence.report("a", true)
   const heartbeat = now
@@ -45,29 +41,48 @@ void test("a client counts as active until its last report is too old", () => {
   now += 1
   assert.deepEqual(presence.status(), { active: 1, lastActiveAt: heartbeat })
   assert.equal(presence.isActive(), true)
-  // "Not active" ends a client at once.
   now += 1_000
   presence.report("a", false)
   assert.deepEqual(presence.status(), { active: 0, lastActiveAt: now })
   assert.equal(presence.isActive(), false)
-  // "Not active" from an unknown client changes nothing.
   now += 1_000
   presence.report("x", false)
   assert.equal(presence.status().lastActiveAt, now - 1_000)
 })
 
-/** A fake APNs that answers 200 and counts the requests. */
+void test("quiet period follows the last input, not focus, heartbeats or page lifetime", () => {
+  let now = 1_000_000
+  const p = new Presence({ now: () => now })
+  p.report("desk", true, 0)
+  now += 120_000
+  assert.equal(p.isActive(), true)
+  p.report("desk", true, 30_000)
+  const last = now - 30_000
+  p.report("desk", true, 120_000)
+  now = last + 599_999
+  p.report("desk", true, 599_999)
+  assert.deepEqual(p.status(), { active: 1, lastActiveAt: last })
+  now++
+  assert.deepEqual(p.status(), { active: 0, lastActiveAt: last })
+  p.report("desk", true, 0)
+  now += 600_000
+  assert.equal(p.isActive(), false)
+})
+
 async function fakeApns() {
   const paths: string[] = []
   const server: Http2Server = createServer()
-  server.on("stream", (stream, headers) => {
-    stream.resume()
-    stream.on("end", () => {
-      paths.push(String(headers[":path"]))
-      stream.respond({ ":status": 200 })
-      stream.end()
-    })
-  })
+  server.on(
+    "stream",
+    (stream: ServerHttp2Stream, headers: Record<string, unknown>) => {
+      stream.resume()
+      stream.on("end", () => {
+        paths.push(String(headers[":path"]))
+        stream.respond({ ":status": 200 })
+        stream.end()
+      })
+    }
+  )
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   const { port } = server.address() as AddressInfo
   return {
@@ -77,7 +92,6 @@ async function fakeApns() {
   }
 }
 
-/** A fake ntfy that counts the posts. */
 async function fakeNtfy() {
   const titles: string[] = []
   const server = createHttpServer((request, response) => {
@@ -102,7 +116,6 @@ const subscription = (name: string) => ({
   keys: { p256dh: "key", auth: "auth" },
 })
 
-/** A notifier with a desktop browser, a phone, an iPad, and an iOS device. */
 async function setup() {
   const dir = await tempDir("smith-presence-")
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
@@ -190,16 +203,13 @@ void test("while a computer is active, a send skips every push channel", async (
     assert.equal(result.delivered, 0)
     assert.deepEqual(t.sent(), NOTHING)
 
-    // A test notification goes everywhere, also while active.
     await t.notifier.send(notice, { push: true })
     assert.deepEqual(t.sent(), EVERYTHING)
 
-    // No heartbeat: the computer is not active any more.
     t.tick(PRESENCE_TTL_MS + 1)
     await t.notifier.send(notice)
     assert.deepEqual(t.sent(), EVERYTHING)
 
-    // With the setting off, a send goes everywhere.
     t.presence.report("desk", true)
     t.settings.silencePhoneAtComputer = false
     await t.notifier.send(notice)
@@ -212,16 +222,21 @@ void test("while a computer is active, a send skips every push channel", async (
 void test("agent events of the hub and of remote machines follow the same rule", async () => {
   const t = await setup()
   const sends: Array<Promise<unknown>> = []
+  const texts: string[] = []
   const notices = eventNotifications({
     notifier: {
       send: (notification, options) => {
+        texts.push(`${notification.title} | ${notification.body}`)
         const sent = t.notifier.send(notification, options)
         sends.push(sent)
         return sent
       },
     },
     settings: () => t.settings,
-    agentTitle: (id) => (id === "s1" ? "Fix the build" : undefined),
+    agent: (id) =>
+      id === "s1"
+        ? { title: "Fix the build" }
+        : { title: "Run the tests", parent: "s1" },
     localMachineId: "local",
   })
   const flush = async () => {
@@ -238,9 +253,21 @@ void test("agent events of the hub and of remote machines follow the same rule",
 
     notices.fromEvent(done)
     assert.deepEqual(await flush(), EVERYTHING)
-    // A remote machine has its own ntfy, so the hub never sends one.
     notices.fromRemote(remote(ask))
     assert.deepEqual(await flush(), { ...EVERYTHING, ntfy: 0 })
+
+    notices.fromEvent({ ...done, agentId: "s2", parent: "s1" })
+    notices.fromEvent({ ...ask, agentId: "s2" })
+    notices.fromRemote(remote({ ...done, agentId: "s2", parent: "s1" }))
+    notices.fromRemote({
+      ...remote({ ...ask, agentId: "s2" }),
+      machine: {
+        id: "m_box1",
+        label: "box",
+        summary: { agents: [{ id: "s2", parent: "s1" }] },
+      } as unknown as RemoteEvent["machine"],
+    })
+    assert.deepEqual(await flush(), NOTHING)
 
     t.presence.report("desk", true)
     notices.fromEvent(done)
@@ -252,6 +279,27 @@ void test("agent events of the hub and of remote machines follow the same rule",
     t.settings.silencePhoneAtComputer = false
     notices.fromRemote(remote(done))
     assert.deepEqual(await flush(), { ...EVERYTHING, ntfy: 0 })
+
+    texts.length = 0
+    const title = "Fix the build"
+    const job = { reason: "job", jobName: "deploy", prompt: "Password:" }
+    notices.fromEvent({ ...done, title, text: "It works." })
+    notices.fromEvent({ ...done, title, outcome: "error" })
+    notices.fromEvent({ ...ask, question: "May I push?" })
+    notices.fromEvent({ ...ask, ...job })
+    notices.fromRemote(remote({ ...done, title, text: "It works." }))
+    notices.fromRemote(remote({ ...ask, title, question: "May I push?" }))
+    notices.fromRemote(remote({ ...done, title }))
+    await flush()
+    assert.deepEqual(texts, [
+      "Fix the build | It works.",
+      "Fix the build | Stopped with an error",
+      "Fix the build | May I push?",
+      "Fix the build | deploy: Password:",
+      "Fix the build | It works.",
+      "Fix the build | May I push?",
+      "Fix the build | Done",
+    ])
   } finally {
     await t.close()
   }
@@ -315,8 +363,19 @@ void test("the presence routes keep client IDs on the hub, and the setting is st
       ok: true,
       active: 0,
       lastActiveAt: 0,
+      pushes: { done: true, question: true },
     })
     assert.equal((await call("/api/presence", { active: true })).status, 400)
+    assert.equal(
+      (
+        await call("/api/presence", {
+          clientId: "c1",
+          active: true,
+          inputAgeMs: -1,
+        })
+      ).status,
+      400
+    )
     assert.equal(
       (await call("/api/presence", { clientId: "c1", active: "yes" })).status,
       400
@@ -328,6 +387,11 @@ void test("the presence routes keep client IDs on the hub, and the setting is st
       200
     )
     const status = await call("/api/presence")
+    assert.deepEqual(
+      (JSON.parse(status.body) as { pushes: unknown }).pushes,
+      { done: false, question: false },
+      "the hub sends no push while someone is at a computer"
+    )
     assert.ok(!status.body.includes("secret-1"))
     const parsed = JSON.parse(status.body) as {
       active: number

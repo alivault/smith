@@ -7,13 +7,13 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 
 import {
   checkDirectory,
   projectFavicon,
-  projectImageFile,
+  projectRawFile,
   projectTree,
   readProjectFile,
   resolveDirectory,
@@ -34,8 +34,7 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
   await assert.rejects(readProjectFile(workspace, "../secret"), /inside/)
   await assert.rejects(readProjectFile(workspace, "escaped"), /inside/)
   await assert.rejects(readProjectFile(workspace, "binary"), /Binary/)
-  assert.ok((await projectTree(workspace)).includes("readme.md"))
-  // An absolute path names a file outside the project on purpose.
+  assert.ok((await projectTree(workspace)).paths.includes("readme.md"))
   const outside = await readProjectFile(workspace, join(root, "secret"))
   assert.equal(outside.content, "outside")
   assert.equal(outside.path, join(root, "secret"))
@@ -49,7 +48,6 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
 
 void test("image files have a version for the viewer, and only images are served raw", async () => {
   const workspace = await tempDir("smith-files-test-")
-  // A 1×1 PNG.
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64"
@@ -62,28 +60,26 @@ void test("image files have a version for the viewer, and only images are served
   assert.deepEqual(read.image, { mimeType: "image/png", size: png.length })
   assert.equal(read.content, "")
   assert.ok(read.version)
-  // A change of the file changes the version, so the viewer loads it again.
   await writeFile(join(workspace, "dot.PNG"), Buffer.concat([png, png]))
   assert.notEqual(
     (await readProjectFile(workspace, "dot.PNG")).version,
     read.version
   )
 
-  // An SVG is text, and also an image.
   const svg = await readProjectFile(workspace, "icon.svg")
   assert.equal(svg.content, "<svg/>")
   assert.equal(svg.image, undefined)
   assert.equal(
-    (await projectImageFile(workspace, "icon.svg")).mimeType,
+    (await projectRawFile(workspace, "icon.svg")).mimeType,
     "image/svg+xml"
   )
 
   assert.equal(
-    (await projectImageFile(workspace, "dot.PNG")).mimeType,
+    (await projectRawFile(workspace, "dot.PNG")).mimeType,
     "image/png"
   )
-  await assert.rejects(projectImageFile(workspace, "notes.txt"), /images/)
-  await assert.rejects(projectImageFile(workspace, "../dot.PNG"), /inside/)
+  await assert.rejects(projectRawFile(workspace, "notes.txt"), /images/)
+  await assert.rejects(projectRawFile(workspace, "../dot.PNG"), /inside/)
 })
 
 void test("workspace file saves keep the mode and stop on a conflict", async () => {
@@ -139,7 +135,6 @@ void test("a project favicon is found in its folder, or in a monorepo app", asyn
   await mkdir(join(web, "public"))
   await writeFile(join(web, "public", "favicon.ico"), "ico")
   await writeFile(join(web, "public", "favicon.svg"), "<svg/>")
-  // An SVG comes before an ICO in the same folder.
   assert.equal((await projectFavicon(web))?.path, "public/favicon.svg")
 
   const monorepo = await tempDir("smith-files-test-")
@@ -151,6 +146,86 @@ void test("a project favicon is found in its folder, or in a monorepo app", asyn
   const favicon = await projectFavicon(monorepo)
   assert.equal(favicon?.path, "apps/web/src/app/icon.png")
   assert.match(favicon?.version ?? "", /^\d+-3$/)
+})
+
+async function projectWith(files: Record<string, string>) {
+  const root = await tempDir("smith-files-test-")
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(root, dirname(path)), { recursive: true })
+    await writeFile(join(root, path), content)
+  }
+  return root
+}
+
+void test("a project can have a favicon for each theme", async () => {
+  const assets = "apps/web/public/assets"
+  const both = await projectFavicon(
+    await projectWith({
+      [`${assets}/favicon-dark.svg`]: "<svg />",
+      [`${assets}/favicon-light.svg`]: "<svg/>",
+    })
+  )
+  assert.equal(both?.path, `${assets}/favicon-light.svg`)
+  assert.match(both?.version ?? "", /^\d+-6$/)
+  assert.equal(both?.dark?.path, `${assets}/favicon-dark.svg`)
+  assert.match(both?.dark?.version ?? "", /^\d+-7$/)
+
+  const mixed = await projectFavicon(
+    await projectWith({
+      "public/favicon-light.png": "png",
+      "public/favicon-dark.png": "png",
+      "public/favicon-dark.svg": "<svg/>",
+    })
+  )
+  assert.equal(mixed?.path, "public/favicon-light.png")
+  assert.equal(mixed?.dark?.path, "public/favicon-dark.svg")
+})
+
+void test("one theme favicon is for both themes", async () => {
+  for (const name of ["favicon-light.svg", "favicon-dark.png"]) {
+    const favicon = await projectFavicon(
+      await projectWith({ [`public/${name}`]: "icon" })
+    )
+    assert.equal(favicon?.path, `public/${name}`)
+    assert.equal(favicon?.dark, undefined)
+  }
+  const large = await projectFavicon(
+    await projectWith({
+      "public/favicon-light.svg": "x".repeat(1_000_001),
+      "public/favicon-dark.svg": "<svg/>",
+    })
+  )
+  assert.equal(large?.path, "public/favicon-dark.svg")
+  assert.equal(large?.dark, undefined)
+})
+
+void test("an exact favicon name comes before the theme names and public/assets", async () => {
+  const theme = {
+    "favicon-light.svg": "<svg/>",
+    "favicon-dark.svg": "<svg/>",
+    "public/favicon-light.svg": "<svg/>",
+    "public/favicon-dark.svg": "<svg/>",
+  }
+  const path = async (files: Record<string, string>) => {
+    const favicon = await projectFavicon(await projectWith(files))
+    assert.equal(favicon?.dark, undefined)
+    return favicon?.path
+  }
+  for (const exact of [
+    "public/favicon.ico",
+    "www/apple-icon.png",
+    "packages/ui/src/icon.png",
+  ]) {
+    assert.equal(await path({ ...theme, [exact]: "icon" }), exact)
+    assert.equal(
+      await path({ "public/assets/favicon.svg": "<svg/>", [exact]: "icon" }),
+      exact
+    )
+  }
+  assert.equal(
+    await path({ ...theme, "public/assets/favicon.png": "png" }),
+    "public/assets/favicon.png"
+  )
 })
 
 void test("folder search matches words across separators, not every subfolder", async () => {
@@ -187,7 +262,6 @@ void test("resolveDirectory creates a missing folder only inside the home folder
   const previousHome = process.env.HOME
   process.env.HOME = home
   try {
-    // Check mode reports and makes nothing.
     assert.deepEqual(await checkDirectory("~/code/existing", "/"), {
       exists: true,
       path: join(realHome, "code", "existing"),
@@ -223,7 +297,6 @@ void test("resolveDirectory creates a missing folder only inside the home folder
       /Directory not found/
     )
 
-    // Create makes the nested folder; an existing folder is unchanged.
     const created = await resolveDirectory("~/code/new/deep", "/", {
       create: true,
     })

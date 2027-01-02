@@ -1,12 +1,3 @@
-/**
- * The Browser tab of the right sidebar: a live view of the agent's browser
- * (server/src/services/browser-view.ts). It shows the active tab as frames
- * and sends what the user does in it: clicks, the wheel, keys, and text.
- * The agent and the user use the same tabs and cookies, so the user can log
- * in for the agent. When the agent asks for the user (a handoff), a banner
- * shows what to do, and its buttons answer the agent. The Preview shows a dev
- * server of the machine as a real page (`browser-preview.tsx`).
- */
 import * as React from "react"
 import {
   AppWindowIcon,
@@ -79,7 +70,6 @@ type ViewState = {
   active?: string
   handoff?: BrowserHandoff
   fileChooser?: { multiple: boolean }
-  /** The agent drives a tab of the user's own Chrome. */
   userTab?: { title: string; url: string }
 }
 
@@ -92,10 +82,8 @@ type Frame = { src: string; width: number; height: number }
 
 const RECONNECT_DELAY_MS = 1500
 
-/** The pixels of a wheel line, for a wheel event in lines. */
 const WHEEL_LINE_PX = 16
 
-/** Keys that the view sends by name; other keys come as text. */
 const NAMED_KEYS = new Set([
   "Enter",
   "Tab",
@@ -116,12 +104,6 @@ const NAMED_KEYS = new Set([
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph"])
 
-/**
- * The key of a keydown as Playwright names it, with its modifiers, or
- * undefined when the key comes as text (a printable key without Control or
- * Command). Command is Control in the agent's Chrome, which runs on the
- * server.
- */
 function playwrightKey(event: React.KeyboardEvent) {
   if (MODIFIER_KEYS.has(event.key)) return undefined
   const command = event.ctrlKey || event.metaKey
@@ -136,7 +118,6 @@ function playwrightKey(event: React.KeyboardEvent) {
   return [...modifiers, key].join("+")
 }
 
-/** Files as the server takes them: name, type, and base64 data. */
 async function encodeFiles(files: Iterable<File>) {
   return Promise.all(
     [...files].map(
@@ -232,7 +213,6 @@ function useBrowserSocket({
     }
   }, [active, agentId, machineId, viewerContextId])
 
-  // Another agent: the view starts empty.
   React.useEffect(() => {
     setState(null)
     setFrame(null)
@@ -248,7 +228,6 @@ function useBrowserSocket({
   return { state, frame, error, send }
 }
 
-/** Answer the agent's handoff question. */
 function useAnswerHandoff(viewerContextId: string, agentId?: string) {
   const machineId = useMachineId()
   const [sending, setSending] = React.useState(false)
@@ -278,7 +257,6 @@ function AgentBrowserView({
   agentId: string | undefined
   viewerContextId: string
   active: boolean
-  /** The switch between the Preview and the agent's browser. */
   modeSwitch?: React.ReactNode
 }) {
   const { state, frame, error, send } = useBrowserSocket({
@@ -292,20 +270,16 @@ function AgentBrowserView({
   const activeTab = state?.tabs.find((tab) => tab.id === state.active)
   const [address, setAddress] = React.useState("")
   const [editingAddress, setEditingAddress] = React.useState(false)
-  // While the user does not edit it, the field shows the address without
-  // its scheme, cut in the middle, so the host stays visible.
   const [addressRef, fittedAddress] = useFittedAddress(
     compactUrl(activeTab?.url ?? "")
   )
   const shownAddress = editingAddress ? address : fittedAddress
-  // The controls that do not fit go into the More menu.
   const [toolbarRef, tier] = useToolbarTier()
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const keysRef = React.useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
   const [dragging, setDragging] = React.useState(false)
 
-  /** Send files: for the open file dialog, or as a drop at a point. */
   const sendFiles = (
     files: FileList | null,
     point?: { x: number; y: number }
@@ -332,7 +306,6 @@ function AgentBrowserView({
     setEditingAddress(false)
   }
 
-  /** The page point under a pointer, in the page's CSS pixels. */
   const pagePoint = (clientX: number, clientY: number) => {
     const image = imageRef.current
     if (!image || !frame) return undefined
@@ -345,7 +318,6 @@ function AgentBrowserView({
   }
 
   const sendMove = (point: { x: number; y: number }) => {
-    // At most one move for each animation frame.
     pendingMoveRef.current = point
     if (moveFrameRef.current) return
     moveFrameRef.current = window.requestAnimationFrame(() => {
@@ -366,7 +338,6 @@ function AgentBrowserView({
     event.preventDefault()
     if (!isMobile) keysRef.current?.focus({ preventScroll: true })
     if (event.pointerType === "touch") {
-      // A touch is a click, or a scroll when it moves.
       touchRef.current = {
         x: event.clientX,
         y: event.clientY,
@@ -378,9 +349,7 @@ function AgentBrowserView({
     }
     try {
       event.currentTarget.setPointerCapture(event.pointerId)
-    } catch {
-      // A pointer that is gone already.
-    }
+    } catch {}
     send({
       type: "mouse",
       action: "down",
@@ -449,9 +418,6 @@ function AgentBrowserView({
     })
   }
 
-  // Keys go to a hidden text field, so that phones show their keyboard and
-  // input methods work. Text comes from `beforeinput`; named keys and keys
-  // with Control or Command from `keydown`.
   React.useEffect(() => {
     const field = keysRef.current
     if (!field) return
@@ -485,8 +451,6 @@ function AgentBrowserView({
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
-    // Paste comes as text in `onPaste`: the agent's Chrome cannot read
-    // this computer's clipboard.
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v")
       return
     const key = playwrightKey(event)
@@ -501,7 +465,6 @@ function AgentBrowserView({
     if (text) send({ type: "text", text })
   }
 
-  // The tabs of the agent's browser, in the tabs menu or in More.
   const tabItems = (state?.tabs ?? []).map((tab) => (
     <DropdownMenuItem
       key={tab.id}
@@ -536,8 +499,6 @@ function AgentBrowserView({
       </div>
     )
 
-  // The agent drives a tab of the user's Chrome: the user sees the real
-  // tab, so no video here.
   if (state?.userTab)
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -616,7 +577,6 @@ function AgentBrowserView({
           onSubmit={(event) => {
             event.preventDefault()
             navigate(address)
-            // The field shows the tab's address again.
             const field = event.currentTarget.elements.namedItem("address")
             if (field instanceof HTMLInputElement) field.blur()
           }}
@@ -769,7 +729,6 @@ function AgentBrowserView({
         </div>
       ) : null}
       {state?.fileChooser ? (
-        // Chrome runs without a window, so its file dialog does not show.
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/70 bg-muted/40 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">
             The page asks for {state.fileChooser.multiple ? "files" : "a file"}.
@@ -808,7 +767,6 @@ function AgentBrowserView({
           "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30 p-2",
           dragging && "ring-2 ring-primary/60 ring-inset"
         )}
-        // Files from this computer drop on the page at the same point.
         onDragOver={(event) => {
           if (readOnly || !frame || !event.dataTransfer.types.includes("Files"))
             return
@@ -894,20 +852,11 @@ function AgentBrowserView({
   )
 }
 
-/**
- * Whether a button of the mode switch shows only its icon (a narrow panel):
- * its tooltip opens then.
- */
 function showsIconOnly(trigger: HTMLElement) {
   const icon = trigger.querySelector("svg")
   return icon ? getComputedStyle(icon).display !== "none" : false
 }
 
-/**
- * The Browser tab: the Preview of a dev server, or the agent's browser. A
- * handoff shows the agent's browser, because the agent waits for the user
- * there.
- */
 export function BrowserPanel({
   agentId,
   viewerContextId,
@@ -924,11 +873,9 @@ export function BrowserPanel({
   const machineId = useMachineId()
   const storedMode = useBrowserMode(machineId)
   const previewAddress = usePreviewAddress(machineId, cwd)
-  // Without a choice: the Preview when the project has one.
   const mode: BrowserMode = handoff
     ? "agent"
     : (storedMode ?? (previewAddress ? "preview" : "agent"))
-  // The switch goes into the toolbar row of the view, so there is one row.
   const modeSwitch = (
     <ToggleGroup
       variant="outline"
@@ -964,7 +911,6 @@ export function BrowserPanel({
     </ToggleGroup>
   )
   return (
-    // The container of the toolbar rows (`browser-toolbar.ts`).
     <div className="@container/browser flex h-full min-h-0 flex-col">
       {mode === "preview" ? (
         <PreviewPanel cwd={cwd} modeSwitch={modeSwitch} />
@@ -980,10 +926,6 @@ export function BrowserPanel({
   )
 }
 
-/**
- * The browser as a top-level tab on mobile (see `AppShellTabsList`). It is
- * the same panel as the right sidebar's Browser tab on a wide screen.
- */
 export function MobileBrowserTab({
   active,
   agentId,

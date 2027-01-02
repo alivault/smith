@@ -1,24 +1,3 @@
-/**
- * Previews of dev servers for the Browser tab. The web client shows a dev
- * server, such as `localhost:5173` on a machine, in an iframe:
- *
- *   iframe → http://<page host>:<listener>/<path>      (this module, hub)
- *          → http://localhost:<port>/<path>            (local machine)
- *          → <remote Smith>/api/preview-proxy/<port>/<path>
- *            → http://localhost:<port>/<path>          (remote machine)
- *
- * Each preview gets its own listener port on the hub, so the page of the
- * dev server has its own origin. Its paths stay as they are, so absolute
- * paths and hot reload sockets work, and Smith's origin check keeps it away
- * from the Smith API. Network access is the same as for Smith itself.
- *
- * When the user opens Smith over HTTPS through Tailscale Serve, the listener
- * also gets a Serve entry on the same port (services/tailscale-serve.ts),
- * so the iframe loads `https://<machine>.ts.net:<listener>/<path>`.
- *
- * The listener puts a small script into HTML pages, which tells Smith the
- * page's background color (services/preview-background.ts).
- */
 import {
   createServer,
   request as httpRequest,
@@ -38,15 +17,12 @@ import { isSmithServer } from "./dev-server-url.ts"
 import { previewPage } from "./preview-background.ts"
 import { serveTarget, type TailscaleServe } from "./tailscale-serve.ts"
 
-/** The hub sets it on requests to `/api/preview-proxy/`. */
 export const PREVIEW_PROXY_HEADER = "x-smith-preview-proxy"
-/** The browser request had an Origin header (the hub removes it). */
 const PREVIEW_ORIGIN_HEADER = "x-smith-preview-origin"
 
 const LOCAL_MACHINE_ID = "local"
 const MAX_LISTENERS = 32
 
-/** `/api/preview-proxy/<port>/<path>`: the port and the dev server path. */
 export function previewProxyRoute(url: string) {
   const match = /^\/api\/preview-proxy\/(\d{1,5})(\/[^?#]*)?(\?[^#]*)?$/.exec(
     url
@@ -90,12 +66,10 @@ type Target = {
   socket: () => Socket
 }
 
-/** The request headers for the dev server on this machine. */
 function localHeaders(headers: IncomingHttpHeaders, port: number) {
   const result: OutgoingHttpHeaders = {}
   for (const [key, value] of Object.entries(headers))
     if (value !== undefined && !HOP_BY_HOP.has(key)) result[key] = value
-  // Dev servers such as Vite allow only known hosts and origins.
   result.host = `localhost:${port}`
   if (headers.origin || headers[PREVIEW_ORIGIN_HEADER])
     result.origin = `http://localhost:${port}`
@@ -115,10 +89,6 @@ function localTarget(
   }
 }
 
-/**
- * The response headers for the iframe: no frame block, and redirects to the
- * dev server stay in the preview.
- */
 function previewResponseHeaders(headers: IncomingHttpHeaders, port: number) {
   const result: OutgoingHttpHeaders = { ...headers }
   delete result.connection
@@ -144,12 +114,6 @@ function previewResponseHeaders(headers: IncomingHttpHeaders, port: number) {
   return result
 }
 
-/**
- * The answer for the iframe from the dev server's reply: its status,
- * headers (`previewResponseHeaders`), and body. With `inject`, an HTML page
- * gets the page script (`previewPage`). Also used by the localhost forwards
- * (`preview-frames.ts`).
- */
 export function previewReply(
   request: { method?: string; headers: IncomingHttpHeaders },
   reply: IncomingMessage,
@@ -211,7 +175,6 @@ function forwardHttp(
   request.pipe(upstream)
 }
 
-/** Send a WebSocket upgrade on as raw bytes, for hot reload. */
 function forwardUpgrade(
   request: IncomingMessage,
   socket: Duplex,
@@ -252,12 +215,6 @@ function forwardUpgrade(
   socket.once("error", () => upstream.destroy())
 }
 
-/**
- * The machine side: `/api/preview-proxy/<port>/<path>` from the hub, to the
- * dev server on this machine. Only the hub sends the header; a browser
- * cannot send it in a navigation, so the dev server never gets Smith's
- * origin. False when the request is not one.
- */
 export function handlePreviewProxy(
   request: IncomingMessage,
   response: ServerResponse
@@ -278,7 +235,6 @@ export function handlePreviewProxy(
   return true
 }
 
-/** The machine side of a WebSocket upgrade. False when it is not one. */
 export function upgradePreviewProxy(
   request: IncomingMessage,
   socket: Duplex,
@@ -299,26 +255,20 @@ export function upgradePreviewProxy(
   return true
 }
 
-/** The preview cannot use Tailscale Serve; plain HTTP can still work. */
 export class TailscalePreviewError extends Error {}
 
 type Listener = {
   server: Server
   port: number
   used: number
-  /** The Tailscale Serve port, when the listener has an entry. */
   serve?: Promise<number>
 }
 
-/** Where the browser loads a preview. */
 export type OpenedPreview = {
-  /** The listener port on the hub. */
   port: number
-  /** The origin to load, when the page host alone does not give it. */
   url?: string
 }
 
-/** The hub side: one listener for each previewed machine and port. */
 export class PreviewProxy {
   readonly #host: string
   readonly #machines: MachineManager
@@ -338,11 +288,6 @@ export class PreviewProxy {
     this.#serve = serve
   }
 
-  /**
-   * The listener that shows `port` of a machine. With `tailscaleHost`, the
-   * page came through Tailscale Serve over HTTPS: the listener gets a Serve
-   * entry, and `url` is its HTTPS origin.
-   */
   async open(
     machineId: string,
     port: number,
@@ -350,7 +295,6 @@ export class PreviewProxy {
   ): Promise<OpenedPreview> {
     if (machineId !== LOCAL_MACHINE_ID && !this.#machines.get(machineId))
       throw new Error(`Unknown machine: ${machineId}`)
-    // Smith cannot show itself: its page would load in a broken frame.
     if (machineId === LOCAL_MACHINE_ID && (await isSmithServer(port)))
       throw new Error(
         `Port ${port} is a Smith server, not a dev server. Enter the address of your dev server.`
@@ -370,7 +314,6 @@ export class PreviewProxy {
     return { port: opened.port, url: `https://${tailscaleHost}:${servePort}` }
   }
 
-  /** The Tailscale Serve port of a listener; adds the entry the first time. */
   async #tailscale(listener: Listener) {
     const serve = this.#serve
     if (!serve)
@@ -397,7 +340,6 @@ export class PreviewProxy {
     }
   }
 
-  /** Close a listener and remove its Tailscale Serve entry. */
   async #closeListener(listener: Listener) {
     await new Promise<void>((resolve) => {
       listener.server.close(() => resolve())
@@ -412,7 +354,6 @@ export class PreviewProxy {
     }
   }
 
-  /** Close the least recently used listeners over the limit. */
   async #trim() {
     if (this.#listeners.size <= MAX_LISTENERS) return
     const entries = await Promise.all(
@@ -431,7 +372,6 @@ export class PreviewProxy {
       })
   }
 
-  /** How to reach the dev server; undefined when the machine is offline. */
   #target(
     machineId: string,
     port: number,
@@ -482,7 +422,6 @@ export class PreviewProxy {
         sendText(response, 503, target)
         return
       }
-      // Only the hub puts in the background script, so it goes in one time.
       forwardHttp(request, response, target, port, this.#label(machineId), true)
     })
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head) => {

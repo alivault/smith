@@ -1,8 +1,3 @@
-/**
- * Quick actions on pull requests, with a fake `gh` on PATH and a real git
- * repository. The fake logs its arguments and reads its answers from a
- * JSON file.
- */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { chmod, readFile, writeFile } from "node:fs/promises"
@@ -134,7 +129,6 @@ void test("pr actions: edit flags and input checks", () => {
       /Not a GitHub login/,
       bad
     )
-  // A team can review, but not be assigned.
   assert.throws(
     () => actions.editArgs(7, { addAssignees: ["acme/core"] }),
     /Not a GitHub login/
@@ -249,13 +243,11 @@ void test("pr actions: check out only in a clean project", async () => {
       dirty: false,
       worktree: "",
     })
-    // Uncommitted changes: refused, and gh does not run.
     await writeFile(join(path, "a.txt"), "changed\n")
     assert.equal((await actions.checkoutInfo(path, 7)).dirty, true)
     await assert.rejects(actions.checkoutPr(path, 7), /uncommitted changes/)
     assert.ok(!(await calls()).some((args) => args[1] === "checkout"))
     sh(path, "checkout", "-q", "--", "a.txt")
-    // An untracked file does not count.
     await writeFile(join(path, "new.txt"), "x\n")
     const result = await actions.checkoutPr(path, 7)
     assert.equal(result.branch, "feature")
@@ -267,12 +259,10 @@ void test("pr actions: check out only in a clean project", async () => {
       "--branch",
       "feature",
     ])
-    // A fork gets its own local name.
     sh(path, "checkout", "-q", "main")
     await setState({ fork: true, head: "main" })
     info = await actions.checkoutInfo(path, 8)
     assert.equal(info.branch, "pr-8-main")
-    // A branch in another worktree is refused.
     await setState({})
     sh(path, "branch", "-q", "-D", "feature")
     sh(path, "worktree", "add", "-q", "-b", "feature", join(dir, "wt"))

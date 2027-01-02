@@ -1,7 +1,20 @@
 import * as React from "react"
 import { AsyncDebouncer } from "@tanstack/pacer"
+import { FolderPlusIcon, ServerIcon } from "lucide-react"
 
-import type { CompletionItem } from "@/lib/smith/api"
+import {
+  directoryInputLooksLikePath,
+  formatDirectoryDisplayPath,
+  machinesToSearch,
+  machinesWithPath,
+  projectGroups,
+  typedFolders,
+  type FolderMachine,
+  type MachineFolder,
+  type MachinePathCheck,
+  type TypedFolder,
+} from "@/features/smith/add-project-model"
+import { ProjectLabel } from "@/features/smith/project-icon"
 
 import {
   Command,
@@ -22,62 +35,9 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { settle } from "@/lib/settle"
+import { MachineProvider } from "@/lib/smith/machine-context"
 
 import { useLatestRef } from "./app-shell-common"
-
-function formatDirectoryDisplayPath(value: string) {
-  const path = value.trim()
-  if (!path) return value
-
-  const displayPath = path
-    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
-    .replace(/^\/home\/[^/]+(?=\/|$)/, "~")
-
-  return displayPath === "~" ? "~/" : displayPath
-}
-
-function normalizeDirectorySearchText(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .replace(/\s+/g, " ")
-}
-
-function directoryMatchesQuery(directoryPath: string, query: string) {
-  const normalizedQuery = query.trim().toLowerCase()
-  if (!normalizedQuery) return true
-
-  const displayPath = formatDirectoryDisplayPath(directoryPath)
-  const normalizedSearchQuery = normalizeDirectorySearchText(query)
-
-  return (
-    directoryPath.toLowerCase().includes(normalizedQuery) ||
-    displayPath.toLowerCase().includes(normalizedQuery) ||
-    normalizeDirectorySearchText(directoryPath).includes(
-      normalizedSearchQuery
-    ) ||
-    normalizeDirectorySearchText(displayPath).includes(normalizedSearchQuery)
-  )
-}
-
-function directoryDialogHasExactMatch(
-  directoryPaths: Array<string>,
-  normalizedQuery: string
-) {
-  if (!normalizedQuery) return false
-  return directoryPaths.some((directoryPath) => {
-    const normalizedPath = directoryPath.trim().toLowerCase()
-    const normalizedDisplayPath = formatDirectoryDisplayPath(directoryPath)
-      .trim()
-      .toLowerCase()
-
-    return (
-      normalizedPath === normalizedQuery ||
-      normalizedDisplayPath === normalizedQuery
-    )
-  })
-}
 
 function splitDisplayPath(value: string) {
   if (!value) return { leading: "", trailing: "" }
@@ -128,94 +88,92 @@ function FooterKbd({ children }: { children: React.ReactNode }) {
   return <Kbd>{children}</Kbd>
 }
 
-type CompletionLoader = (input: string) => Promise<Array<CompletionItem>>
+type FolderLoader = (
+  input: string,
+  machineIds: ReadonlyArray<string>,
+  add: (folders: Array<MachineFolder>) => void
+) => Promise<void>
 
-/**
- * A debouncer that gets the loader with each call, so that the component does
- * not read a ref when it makes the debouncer. The last call gives the loader.
- */
-function createCompletionDebouncer(key: string, wait: number) {
+function createFolderDebouncer(key: string, wait: number) {
   return new AsyncDebouncer<
     (
       input: string,
-      load: CompletionLoader | undefined
-    ) => Promise<Array<CompletionItem>>
+      machineIds: ReadonlyArray<string>,
+      add: (folders: Array<MachineFolder>) => void,
+      load: FolderLoader | undefined
+    ) => Promise<void>
   >(
-    async (input, load) => {
-      if (!load) return []
-      return await load(input)
+    async (input, machineIds, add, load) => {
+      await load?.(input, machineIds, add)
     },
     { key, wait }
   )
 }
 
-/** Waits for the debounced load. Pacer types its result as a nested promise. */
-async function loadDebouncedCompletions(
-  debouncer: ReturnType<typeof createCompletionDebouncer>,
+async function firstFolder(
+  load: FolderLoader,
   input: string,
-  load: CompletionLoader | undefined
-): Promise<Array<CompletionItem> | undefined> {
-  return await debouncer.maybeExecute(input, load)
+  machineIds: ReadonlyArray<string>
+) {
+  const folders: Array<MachineFolder> = []
+  await load(input, machineIds, (items) => folders.push(...items))
+  return machineIds
+    .flatMap((id) => folders.filter(({ machineId }) => machineId === id))
+    .find((item) => item.isDirectory && item.value.trim() !== input)
 }
 
-function pathCompletionCommandValue(item: CompletionItem, index: number) {
-  return `path-completion:${index}:${item.value}`
-}
+const pathCompletionCommandValue = (item: MachineFolder) =>
+  `path-completion ${item.machineId} ${item.value}`
 
-function directorySearchCommandValue(item: CompletionItem, index: number) {
-  return `directory-search:${index}:${item.value}`
-}
+const directorySearchCommandValue = (item: MachineFolder) =>
+  `directory-search ${item.machineId} ${item.value}`
 
-function directoryInputLooksLikePath(value: string) {
-  const input = value.trim()
-  return (
-    input.startsWith("~") ||
-    input.startsWith(".") ||
-    input.startsWith("/") ||
-    input.includes("/") ||
-    input.includes("\\")
-  )
-}
+const projectCommandValue = (machineId: string, project: string) =>
+  `project ${machineId} ${project}`
 
-function directoryCompletionInputValue(item: CompletionItem) {
-  const displayPath = formatDirectoryDisplayPath(item.value)
+const TYPED_FOLDER_PREFIX = "typed "
+
+const typedFolderCommandValue = (
+  { machine, state }: TypedFolder,
+  path: string
+) => `${TYPED_FOLDER_PREFIX}${state} ${machine.id} ${path}`
+
+function directoryCompletionInputValue(path: string) {
+  const displayPath = formatDirectoryDisplayPath(path)
   return displayPath.endsWith("/") ? displayPath : `${displayPath}/`
 }
 
-/** What the server says about a typed folder (`check` mode). */
-export type DirectoryPathCheck = {
-  exists: boolean
-  canCreate: boolean
-  reason?: string
-}
+const withoutEndSlash = (path: string) =>
+  formatDirectoryDisplayPath(path).replace(/\/+$/, "")
 
-/** `create` asks the server to make a missing folder first. */
 export type ProjectPathSelectOptions = { create?: boolean }
 
-type DirectoryPathChecker = (path: string) => Promise<DirectoryPathCheck | null>
+type DirectoryPathChecker = (
+  path: string,
+  machineIds: ReadonlyArray<string>
+) => Promise<Array<MachinePathCheck>>
 
 function createPathCheckDebouncer(key: string, wait: number) {
   return new AsyncDebouncer<
     (
       input: string,
+      machineIds: ReadonlyArray<string>,
       check: DirectoryPathChecker | undefined
-    ) => Promise<DirectoryPathCheck | null>
+    ) => Promise<Array<MachinePathCheck>>
   >(
-    async (input, check) => {
-      if (!check) return null
-      return await check(input)
-    },
+    async (input, machineIds, check) =>
+      check ? await check(input, machineIds) : [],
     { key, wait }
   )
 }
 
-/** Waits for the debounced check. Pacer types its result as a nested promise. */
 async function loadDebouncedPathCheck(
   debouncer: ReturnType<typeof createPathCheckDebouncer>,
   input: string,
+  machineIds: ReadonlyArray<string>,
   check: DirectoryPathChecker | undefined
-): Promise<DirectoryPathCheck | null | undefined> {
-  return await debouncer.maybeExecute(input, check)
+): Promise<Array<MachinePathCheck> | undefined> {
+  return await debouncer.maybeExecute(input, machineIds, check)
 }
 
 export type AppShellAddProjectDialogHandle = {
@@ -225,23 +183,28 @@ export type AppShellAddProjectDialogHandle = {
 }
 
 type AddProjectDialogState = {
-  pathCompletionItems: Array<CompletionItem>
+  pathCompletionItems: Array<MachineFolder>
   pathCompletionLoading: boolean
-  directorySearchItems: Array<CompletionItem>
+  directorySearchItems: Array<MachineFolder>
   directorySearchLoading: boolean
-  /** The check of the typed path; it applies only while the input matches. */
-  pathCheck: { input: string; result: DirectoryPathCheck } | null
+  pathCheck: { input: string; result: Array<MachinePathCheck> } | null
   selectedCommandValue: string
 }
 
 type AddProjectDialogAction =
   | { type: "pathCompletionsStarted" }
-  | { type: "pathCompletionsFinished"; items: Array<CompletionItem> }
+  | { type: "pathCompletionsAdded"; items: Array<MachineFolder> }
+  | { type: "pathCompletionsFinished" }
   | { type: "pathCompletionsReset" }
   | { type: "directorySearchStarted" }
-  | { type: "directorySearchFinished"; items: Array<CompletionItem> }
+  | { type: "directorySearchAdded"; items: Array<MachineFolder> }
+  | { type: "directorySearchFinished" }
   | { type: "directorySearchReset" }
-  | { type: "pathCheckFinished"; input: string; result: DirectoryPathCheck }
+  | {
+      type: "pathCheckFinished"
+      input: string
+      result: Array<MachinePathCheck>
+    }
   | { type: "pathCheckReset" }
   | { type: "selectedCommandValueChanged"; value: string }
 
@@ -265,12 +228,13 @@ function addProjectDialogReducer(
         pathCompletionLoading: true,
         pathCompletionItems: [],
       }
-    case "pathCompletionsFinished":
+    case "pathCompletionsAdded":
       return {
         ...state,
-        pathCompletionLoading: false,
-        pathCompletionItems: action.items,
+        pathCompletionItems: [...state.pathCompletionItems, ...action.items],
       }
+    case "pathCompletionsFinished":
+      return { ...state, pathCompletionLoading: false }
     case "pathCompletionsReset":
       if (
         !state.pathCompletionLoading &&
@@ -290,16 +254,18 @@ function addProjectDialogReducer(
         directorySearchLoading: true,
         directorySearchItems: [],
       }
-    case "directorySearchFinished":
-      // The found folders come before "Add path", so the first one becomes
-      // the choice for Enter, not the typed text.
+    case "directorySearchAdded":
       return {
         ...state,
-        directorySearchLoading: false,
-        directorySearchItems: action.items,
+        directorySearchItems: [...state.directorySearchItems, ...action.items],
         selectedCommandValue:
-          action.items.length > 0 ? "" : state.selectedCommandValue,
+          action.items.length > 0 &&
+          state.selectedCommandValue.startsWith(TYPED_FOLDER_PREFIX)
+            ? ""
+            : state.selectedCommandValue,
       }
+    case "directorySearchFinished":
+      return { ...state, directorySearchLoading: false }
     case "directorySearchReset":
       if (
         !state.directorySearchLoading &&
@@ -334,17 +300,19 @@ type AppShellAddProjectDialogProps = {
   onOpenChange: (open: boolean) => void
   directoryInput: string
   onDirectoryInputChange: (value: string) => void
-  openedProjects: Array<string>
-  currentDirectory?: string
-  recentProjects: Array<string>
-  knownProjects: Array<string>
-  useForNewAgent?: boolean
+  machines: ReadonlyArray<FolderMachine>
   useForMoveAgent?: boolean
-  onAddProjectPath: (path: string, options?: ProjectPathSelectOptions) => void
-  onRequestPathCompletions?: (prefix: string) => Promise<Array<CompletionItem>>
-  onSearchDirectories?: (query: string) => Promise<Array<CompletionItem>>
+  onSelectFolder: (
+    machineId: string,
+    path: string,
+    options?: ProjectPathSelectOptions
+  ) => void
+  onRequestPathCompletions?: FolderLoader
+  onSearchDirectories?: FolderLoader
   onCheckPath?: DirectoryPathChecker
 }
+
+const DIALOG_DESCRIPTION = "Search projects and folders, or paste a path."
 
 function AppShellAddProjectDialog(props: AppShellAddProjectDialogProps) {
   return useAppShellAddProjectDialogView(props)
@@ -355,13 +323,9 @@ function useAppShellAddProjectDialogView({
   onOpenChange,
   directoryInput,
   onDirectoryInputChange,
-  openedProjects,
-  currentDirectory,
-  recentProjects,
-  knownProjects,
-  useForNewAgent = false,
+  machines,
   useForMoveAgent = false,
-  onAddProjectPath,
+  onSelectFolder,
   onRequestPathCompletions,
   onSearchDirectories,
   onCheckPath,
@@ -379,7 +343,7 @@ function useAppShellAddProjectDialogView({
     initialAddProjectDialogState
   )
   const {
-    pathCompletionItems,
+    pathCompletionItems: allPathCompletionItems,
     pathCompletionLoading,
     directorySearchItems,
     directorySearchLoading,
@@ -387,65 +351,35 @@ function useAppShellAddProjectDialogView({
     selectedCommandValue,
   } = state
   const [pathCompletionDebouncer] = React.useState(() =>
-    createCompletionDebouncer("smith.add-project.path-completions", 80)
+    createFolderDebouncer("smith.add-project.path-completions", 80)
   )
   const [directorySearchDebouncer] = React.useState(() =>
-    createCompletionDebouncer("smith.add-project.directory-search", 120)
+    createFolderDebouncer("smith.add-project.directory-search", 120)
   )
   const [pathCheckDebouncer] = React.useState(() =>
     createPathCheckDebouncer("smith.add-project.path-check", 80)
   )
   const directoryQuery = directoryInput.trim()
-  const normalizedDirectoryQuery = directoryQuery.toLowerCase()
-  const openedSet = new Set(openedProjects)
-  const recentSet = new Set(recentProjects)
-  const openedMatching = directoryQuery
-    ? openedProjects.filter((directoryPath) =>
-        directoryMatchesQuery(directoryPath, directoryQuery)
-      )
-    : []
-  const currentMatching =
-    currentDirectory &&
-    !openedSet.has(currentDirectory) &&
-    directoryMatchesQuery(currentDirectory, directoryQuery)
-      ? [currentDirectory]
-      : []
-  const recentMatching = recentProjects.filter(
-    (directoryPath) =>
-      !openedSet.has(directoryPath) &&
-      directoryMatchesQuery(directoryPath, directoryQuery)
-  )
-  const knownMatching = knownProjects.filter(
-    (directoryPath) =>
-      !openedSet.has(directoryPath) &&
-      directoryPath !== currentDirectory &&
-      !recentSet.has(directoryPath) &&
-      directoryMatchesQuery(directoryPath, directoryQuery)
-  )
-  const manualPath =
-    directoryQuery &&
-    !directoryDialogHasExactMatch(
-      [...openedProjects, ...recentProjects, ...knownProjects],
-      normalizedDirectoryQuery
+  const hasMachineNames = machines.length > 1
+  const matchingProjects = projectGroups(machines, directoryQuery)
+  const hasDirectoryMatches = matchingProjects.length > 0
+  const shownPaths = new Set(
+    matchingProjects.flatMap(({ machine, projects }) =>
+      projects.map((project) => `${machine.id} ${withoutEndSlash(project)}`)
     )
-      ? directoryQuery
-      : ""
-  const hasDirectoryMatches =
-    openedMatching.length > 0 ||
-    currentMatching.length > 0 ||
-    recentMatching.length > 0 ||
-    knownMatching.length > 0
+  )
+  const pathCompletionItems = allPathCompletionItems.filter(
+    ({ machineId, value }) =>
+      !shownPaths.has(`${machineId} ${withoutEndSlash(value)}`)
+  )
   const queryLooksLikePath = directoryInputLooksLikePath(directoryQuery)
-  // A path shows its completions also when saved projects match it: a
-  // match such as the current directory must not hide the folders in it.
+  const pathMachineIds = machinesWithPath(machines, directoryQuery).join()
+  const searchMachineIds = machinesToSearch(machines, directoryQuery).join()
   const shouldShowPathCompletions = Boolean(
-    directoryQuery && onRequestPathCompletions && queryLooksLikePath
+    pathMachineIds && onRequestPathCompletions
   )
   const shouldShowDirectorySearch = Boolean(
-    directoryQuery &&
-    onSearchDirectories &&
-    !hasDirectoryMatches &&
-    !queryLooksLikePath
+    searchMachineIds && onSearchDirectories
   )
   const hasPathCompletionResults =
     shouldShowPathCompletions &&
@@ -453,63 +387,36 @@ function useAppShellAddProjectDialogView({
   const hasDirectorySearchResults =
     shouldShowDirectorySearch &&
     (directorySearchLoading || directorySearchItems.length > 0)
+  const shouldCheckTypedPath = Boolean(pathMachineIds && onCheckPath)
+  const { folders: typed, isProject: typedIsProject } = typedFolders(
+    machines,
+    directoryQuery,
+    shouldCheckTypedPath && pathCheck?.input === directoryQuery
+      ? pathCheck.result
+      : undefined
+  )
+  const typedExists = typed.some((folder) => folder.state === "add")
+  const typedFirst =
+    queryLooksLikePath &&
+    !typedIsProject &&
+    (typedExists || !hasDirectoryMatches)
   const hasDirectoryResults =
-    Boolean(manualPath) ||
+    typed.length > 0 ||
     hasDirectoryMatches ||
     hasPathCompletionResults ||
     hasDirectorySearchResults
-  // A typed path that does not exist becomes "Create and add". Until the
-  // check answers for this input, the row stays the usual "Add" row.
-  const shouldCheckManualPath = Boolean(
-    manualPath && queryLooksLikePath && onCheckPath
-  )
-  const manualPathCheck =
-    shouldCheckManualPath && pathCheck?.input === manualPath
-      ? pathCheck.result
-      : undefined
-  const manualPathMissing = Boolean(manualPathCheck && !manualPathCheck.exists)
-  const manualPathCreate =
-    manualPathMissing && Boolean(manualPathCheck?.canCreate)
-  const manualPathBlocked = manualPathMissing && !manualPathCreate
-  const addPathDescription = useForMoveAgent
-    ? "Resolve and move this agent to this project."
-    : useForNewAgent
-      ? "Add to sidebar and use for this new agent."
-      : "Resolve and add this path to the sidebar."
-  const openedDescription = useForMoveAgent
-    ? "Move this agent here."
-    : useForNewAgent
-      ? "Use for this new agent."
-      : "Expand and show it in the sidebar."
-  const currentDescription = useForMoveAgent
-    ? "Move this agent to the current Smith working directory."
-    : useForNewAgent
-      ? "Use the current Smith working directory for this new agent."
-      : "Use the current Smith working directory."
-  const addKnownDescription = useForMoveAgent
-    ? "Move this agent here."
-    : useForNewAgent
-      ? "Add to sidebar and use for this new agent."
-      : ""
-  const manualGroupHeading = useForMoveAgent ? "Move to path" : "Add path"
-  const manualPathPrefix = manualPathCreate
-    ? useForMoveAgent
-      ? "Create and move to"
-      : useForNewAgent
-        ? "Create and use"
-        : "Create and add"
-    : useForMoveAgent
-      ? "Move to"
-      : "Add"
-  const manualPathDescription = manualPathCreate
-    ? "This folder does not exist. Smith creates it."
-    : manualPathBlocked
-      ? manualPathCheck?.reason || "Smith cannot use this folder."
-      : addPathDescription
+  const typedFolderVerb = (state: TypedFolder["state"]) =>
+    [
+      state === "create" ? "Create" : useForMoveAgent ? "Move to" : "Add",
+      state === "create" && useForMoveAgent ? "and move to" : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
   const dialogTitle = useForMoveAgent ? "Move agent" : "Add project"
-  const dialogDescription = useForMoveAgent
-    ? "Search recent and known projects, or paste a path to move this agent."
-    : "Search recent and known projects, or add a new path to the sidebar."
+
+  React.useEffect(() => {
+    if (open) dispatch({ type: "selectedCommandValueChanged", value: "" })
+  }, [open])
 
   React.useEffect(() => {
     if (!shouldShowPathCompletions) {
@@ -526,9 +433,19 @@ function useAppShellAddProjectDialogView({
 
     const load = async () => {
       const result = await settle(
-        loadDebouncedCompletions(
-          pathCompletionDebouncer,
+        pathCompletionDebouncer.maybeExecute(
           requestedPrefix,
+          pathMachineIds.split(","),
+          (items) => {
+            if (requestId !== pathCompletionRequestIdRef.current) return
+            dispatch({
+              type: "pathCompletionsAdded",
+              items: items.filter(
+                (item) =>
+                  item.isDirectory && item.value.trim() !== requestedPrefix
+              ),
+            })
+          },
           requestPathCompletionsRef.current
         )
       )
@@ -545,16 +462,16 @@ function useAppShellAddProjectDialogView({
         return
       }
 
-      dispatch({
-        type: "pathCompletionsFinished",
-        items: (result.value ?? []).filter(
-          (item) => item.isDirectory && item.value.trim() !== requestedPrefix
-        ),
-      })
+      dispatch({ type: "pathCompletionsFinished" })
     }
 
     void load()
-  }, [directoryQuery, pathCompletionDebouncer, shouldShowPathCompletions])
+  }, [
+    directoryQuery,
+    pathCompletionDebouncer,
+    pathMachineIds,
+    shouldShowPathCompletions,
+  ])
 
   React.useEffect(() => {
     if (!shouldShowDirectorySearch) {
@@ -571,9 +488,16 @@ function useAppShellAddProjectDialogView({
 
     const load = async () => {
       const result = await settle(
-        loadDebouncedCompletions(
-          directorySearchDebouncer,
+        directorySearchDebouncer.maybeExecute(
           requestedQuery,
+          searchMachineIds.split(","),
+          (items) => {
+            if (requestId !== directorySearchRequestIdRef.current) return
+            dispatch({
+              type: "directorySearchAdded",
+              items: items.filter((item) => item.isDirectory),
+            })
+          },
           searchDirectoriesRef.current
         )
       )
@@ -590,24 +514,26 @@ function useAppShellAddProjectDialogView({
         return
       }
 
-      dispatch({
-        type: "directorySearchFinished",
-        items: (result.value ?? []).filter((item) => item.isDirectory),
-      })
+      dispatch({ type: "directorySearchFinished" })
     }
 
     void load()
-  }, [directoryQuery, directorySearchDebouncer, shouldShowDirectorySearch])
+  }, [
+    directoryQuery,
+    directorySearchDebouncer,
+    searchMachineIds,
+    shouldShowDirectorySearch,
+  ])
 
   React.useEffect(() => {
-    if (!shouldCheckManualPath) {
+    if (!shouldCheckTypedPath) {
       pathCheckRequestIdRef.current += 1
       pathCheckDebouncer.cancel()
       dispatch({ type: "pathCheckReset" })
       return
     }
 
-    const requestedPath = manualPath
+    const requestedPath = directoryQuery
     const requestId = pathCheckRequestIdRef.current + 1
     pathCheckRequestIdRef.current = requestId
 
@@ -616,6 +542,7 @@ function useAppShellAddProjectDialogView({
         loadDebouncedPathCheck(
           pathCheckDebouncer,
           requestedPath,
+          pathMachineIds.split(","),
           checkPathRef.current
         )
       )
@@ -634,7 +561,7 @@ function useAppShellAddProjectDialogView({
     }
 
     void load()
-  }, [manualPath, pathCheckDebouncer, shouldCheckManualPath])
+  }, [directoryQuery, pathCheckDebouncer, pathMachineIds, shouldCheckTypedPath])
 
   React.useEffect(
     () => () => {
@@ -648,79 +575,128 @@ function useAppShellAddProjectDialogView({
     [directorySearchDebouncer, pathCheckDebouncer, pathCompletionDebouncer]
   )
 
-  // Completions come first, except when saved projects match the input:
-  // then the match stays the first item, so Enter keeps choosing it.
-  const pathCompletionsGroup =
-    shouldShowPathCompletions &&
-    (pathCompletionLoading || pathCompletionItems.length > 0) ? (
-      <CommandGroup heading="Path completions">
-        {pathCompletionLoading && pathCompletionItems.length === 0 ? (
-          <CommandItem value="path-completion:loading" disabled>
-            Loading directories…
+  const machineHeading = (machine: FolderMachine) =>
+    hasMachineNames ? (
+      <span className="flex items-center gap-1.5">
+        <ServerIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{machine.label}</span>
+        {machine.online ? null : <span className="ml-auto">Offline</span>}
+      </span>
+    ) : undefined
+  const folderGroups = (
+    items: Array<MachineFolder>,
+    loadingLabel: string | undefined,
+    commandValue: (item: MachineFolder) => string
+  ) => (
+    <>
+      {machines.map((machine) => {
+        const folders = items.filter(
+          ({ machineId }) => machineId === machine.id
+        )
+        return folders.length > 0 ? (
+          <MachineProvider key={machine.id} machineId={machine.id}>
+            <CommandGroup
+              heading={
+                hasMachineNames ? `Folders on ${machine.label}` : "Folders"
+              }
+            >
+              {folders.map((folder) => (
+                <CommandItem
+                  key={folder.value}
+                  value={commandValue(folder)}
+                  onSelect={() => onSelectFolder(machine.id, folder.value)}
+                >
+                  <ProjectLabel project={folder.value} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </MachineProvider>
+        ) : null
+      })}
+      {loadingLabel && items.length === 0 ? (
+        <CommandGroup heading="Folders">
+          <CommandItem value="folders:loading" disabled>
+            {loadingLabel}
           </CommandItem>
-        ) : null}
-        {pathCompletionItems.map((completion, index) => (
-          <CommandItem
-            key={`path-completion:${completion.value}`}
-            value={pathCompletionCommandValue(completion, index)}
-            onSelect={() => onAddProjectPath(completion.value)}
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <DirectoryPathLabel path={completion.value} />
-              <span className="truncate text-xs text-muted-foreground">
-                Press Tab to complete this path instead.
-              </span>
-            </div>
-          </CommandItem>
-        ))}
+        </CommandGroup>
+      ) : null}
+    </>
+  )
+  const inMachineOrder = (items: Array<MachineFolder>) =>
+    machines.flatMap(({ id }) =>
+      items.filter(({ machineId }) => machineId === id)
+    )
+
+  const pathCompletionsGroup = hasPathCompletionResults
+    ? folderGroups(
+        pathCompletionItems,
+        pathCompletionLoading ? "Loading directories…" : undefined,
+        pathCompletionCommandValue
+      )
+    : null
+  const directorySearchGroup = hasDirectorySearchResults
+    ? folderGroups(
+        directorySearchItems,
+        directorySearchLoading ? "Searching directories…" : undefined,
+        directorySearchCommandValue
+      )
+    : null
+
+  const typedGroup =
+    typed.length > 0 ? (
+      <CommandGroup>
+        {typed.map((folder) => {
+          const { machine, state: folderState, reason } = folder
+          return (
+            <CommandItem
+              key={machine.id}
+              value={typedFolderCommandValue(folder, directoryQuery)}
+              disabled={folderState === "blocked"}
+              onSelect={() =>
+                onSelectFolder(
+                  machine.id,
+                  directoryQuery,
+                  folderState === "create" ? { create: true } : undefined
+                )
+              }
+            >
+              <FolderPlusIcon className="size-4 shrink-0 text-muted-foreground" />
+              <DirectoryPathLabel
+                path={directoryQuery}
+                prefix={<>{typedFolderVerb(folderState)}&nbsp;</>}
+              />
+              {folderState === "blocked" ? (
+                <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  {reason || "Smith cannot use this folder."}
+                </span>
+              ) : hasMachineNames ? (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {machine.label}
+                </span>
+              ) : null}
+            </CommandItem>
+          )
+        })}
       </CommandGroup>
     ) : null
 
-  // A typed path comes first. Search words come last, so Enter chooses a
-  // found project, not a folder named after the words.
-  const manualFirst = queryLooksLikePath
-  const manualGroup = manualPath ? (
-    <CommandGroup heading={manualGroupHeading}>
-      <CommandItem
-        value={`add ${manualPath}`}
-        disabled={manualPathBlocked}
-        onSelect={() =>
-          onAddProjectPath(
-            manualPath,
-            manualPathCreate ? { create: true } : undefined
-          )
-        }
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <DirectoryPathLabel
-            path={manualPath}
-            prefix={<>{manualPathPrefix}&nbsp;</>}
-          />
-          <span className="truncate text-xs text-muted-foreground">
-            {manualPathDescription}
-          </span>
-        </div>
-      </CommandItem>
-    </CommandGroup>
-  ) : null
-
-  // A row that cannot be chosen is not a choice for Enter.
-  const manualCommandValue =
-    manualPath && !manualPathBlocked ? `add ${manualPath}` : ""
+  const typedCommandValues = typed
+    .filter((folder) => folder.state !== "blocked")
+    .map((folder) => typedFolderCommandValue(folder, directoryQuery))
+  const pathCompletionCommandValues = inMachineOrder(pathCompletionItems).map(
+    pathCompletionCommandValue
+  )
   const commandValues = [
-    ...(hasDirectoryMatches
-      ? []
-      : pathCompletionItems.map(pathCompletionCommandValue)),
-    ...directorySearchItems.map(directorySearchCommandValue),
-    ...(manualCommandValue && manualFirst ? [manualCommandValue] : []),
-    ...openedMatching.map((directoryPath) => `opened ${directoryPath}`),
-    ...currentMatching.map((directoryPath) => `current ${directoryPath}`),
-    ...recentMatching.map((directoryPath) => `recent ${directoryPath}`),
-    ...knownMatching.map((directoryPath) => `known ${directoryPath}`),
-    ...(hasDirectoryMatches
-      ? pathCompletionItems.map(pathCompletionCommandValue)
-      : []),
-    ...(manualCommandValue && !manualFirst ? [manualCommandValue] : []),
+    ...(hasDirectoryMatches ? [] : pathCompletionCommandValues),
+    ...(typedFirst ? typedCommandValues : []),
+    ...matchingProjects.flatMap(({ machine, projects }) =>
+      machine.online
+        ? projects.map((project) => projectCommandValue(machine.id, project))
+        : []
+    ),
+    ...(hasDirectoryMatches ? pathCompletionCommandValues : []),
+    ...inMachineOrder(directorySearchItems).map(directorySearchCommandValue),
+    ...(typedFirst ? [] : typedCommandValues),
   ]
 
   React.useEffect(() => {
@@ -735,77 +711,59 @@ function useAppShellAddProjectDialogView({
   }, [commandValues, selectedCommandValue])
 
   const selectedPathCompletionItem = pathCompletionItems.find(
-    (item, index) =>
-      pathCompletionCommandValue(item, index) === selectedCommandValue
+    (item) => pathCompletionCommandValue(item) === selectedCommandValue
   )
   const selectedDirectorySearchItem = directorySearchItems.find(
-    (item, index) =>
-      directorySearchCommandValue(item, index) === selectedCommandValue
+    (item) => directorySearchCommandValue(item) === selectedCommandValue
   )
 
-  const applyDirectoryCompletion = (completion: CompletionItem) => {
-    onDirectoryInputChange(completion.value)
-    return true
-  }
-
-  const applyDirectorySearchCompletion = (completion: CompletionItem) => {
-    onDirectoryInputChange(directoryCompletionInputValue(completion))
-    return true
-  }
-
   const completeDirectoryInput = async () => {
-    const visiblePathCompletion = selectedPathCompletionItem
-    if (visiblePathCompletion) {
-      return applyDirectoryCompletion(visiblePathCompletion)
+    const complete = (value: string) => {
+      onDirectoryInputChange(value)
     }
-
-    const visibleDirectorySearchItem = selectedDirectorySearchItem
-    if (visibleDirectorySearchItem) {
-      return applyDirectorySearchCompletion(visibleDirectorySearchItem)
-    }
+    const selectedProject = matchingProjects
+      .flatMap(({ machine, projects }) =>
+        projects.map((project) => ({ machine, project }))
+      )
+      .find(
+        ({ machine, project }) =>
+          projectCommandValue(machine.id, project) === selectedCommandValue
+      )?.project
+    if (selectedProject)
+      return complete(directoryCompletionInputValue(selectedProject))
+    if (selectedPathCompletionItem)
+      return complete(selectedPathCompletionItem.value)
+    if (selectedDirectorySearchItem)
+      return complete(
+        directoryCompletionInputValue(selectedDirectorySearchItem.value)
+      )
 
     const currentInput = directoryInputRef.current.trim()
-    if (!currentInput) return false
+    const isPath = directoryInputLooksLikePath(currentInput)
+    const load = isPath ? onRequestPathCompletions : onSearchDirectories
+    const machineIds = isPath
+      ? machinesWithPath(machines, currentInput)
+      : machinesToSearch(machines, currentInput)
+    if (!currentInput || !load || machineIds.length === 0) return
 
-    if (!directoryInputLooksLikePath(currentInput) && onSearchDirectories) {
-      const requestId = directorySearchRequestIdRef.current + 1
-      directorySearchRequestIdRef.current = requestId
-
-      const result = await settle(onSearchDirectories(currentInput))
-      if (!result.ok) return false
-      if (
-        requestId !== directorySearchRequestIdRef.current ||
-        directoryInputRef.current.trim() !== currentInput
-      ) {
-        return true
-      }
-
-      const completion = result.value.find((item) => item.isDirectory)
-      if (!completion) return false
-
-      return applyDirectorySearchCompletion(completion)
-    }
-
-    if (!onRequestPathCompletions) return false
-
-    const requestId = pathCompletionRequestIdRef.current + 1
-    pathCompletionRequestIdRef.current = requestId
-
-    const result = await settle(onRequestPathCompletions(currentInput))
-    if (!result.ok) return false
+    const requestIdRef = isPath
+      ? pathCompletionRequestIdRef
+      : directorySearchRequestIdRef
+    const requestId = requestIdRef.current + 1
+    requestIdRef.current = requestId
+    const result = await settle(firstFolder(load, currentInput, machineIds))
     if (
-      requestId !== pathCompletionRequestIdRef.current ||
+      !result.ok ||
+      !result.value ||
+      requestId !== requestIdRef.current ||
       directoryInputRef.current.trim() !== currentInput
-    ) {
-      return true
-    }
-
-    const completion = result.value.find(
-      (item) => item.isDirectory && item.value.trim() !== currentInput
     )
-    if (!completion) return false
-
-    return applyDirectoryCompletion(completion)
+      return
+    complete(
+      isPath
+        ? result.value.value
+        : directoryCompletionInputValue(result.value.value)
+    )
   }
 
   const handleDirectoryInputKeyDown = (
@@ -844,7 +802,7 @@ function useAppShellAddProjectDialogView({
         placeholder="Search or paste a path"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         {!hasDirectoryResults ? (
           <CommandEmpty>
             {directoryQuery
@@ -853,111 +811,36 @@ function useAppShellAddProjectDialogView({
           </CommandEmpty>
         ) : null}
         {hasDirectoryMatches ? null : pathCompletionsGroup}
-        {shouldShowDirectorySearch &&
-        (directorySearchLoading || directorySearchItems.length > 0) ? (
-          <CommandGroup heading="Matching folders">
-            {directorySearchLoading && directorySearchItems.length === 0 ? (
-              <CommandItem value="directory-search:loading" disabled>
-                Searching directories…
-              </CommandItem>
-            ) : null}
-            {directorySearchItems.map((completion, index) => (
-              <CommandItem
-                key={`directory-search:${completion.value}`}
-                value={directorySearchCommandValue(completion, index)}
-                onSelect={() => onAddProjectPath(completion.value)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={completion.value} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {completion.description || "Found on disk"}
-                  </span>
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {manualFirst ? manualGroup : null}
-        {openedMatching.length > 0 ? (
-          <CommandGroup heading="Already added">
-            {openedMatching.map((directoryPath) => (
-              <CommandItem
-                key={`opened:${directoryPath}`}
-                value={`opened ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {openedDescription}
-                  </span>
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {currentMatching.length > 0 ? (
-          <CommandGroup heading="Current directory">
-            {currentMatching.map((directoryPath) => (
-              <CommandItem
-                key={`current:${directoryPath}`}
-                value={`current ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {currentDescription}
-                  </span>
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {recentMatching.length > 0 ? (
-          <CommandGroup heading="Recent projects">
-            {recentMatching.map((directoryPath) => (
-              <CommandItem
-                key={`recent:${directoryPath}`}
-                value={`recent ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  {addKnownDescription ? (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {addKnownDescription}
-                    </span>
-                  ) : null}
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {knownMatching.length > 0 ? (
-          <CommandGroup
-            heading={directoryQuery ? "Matching projects" : "Known projects"}
+        {typedFirst ? typedGroup : null}
+        {matchingProjects.map(({ machine, projects, isLast }) => (
+          <MachineProvider
+            key={`${machine.id} ${isLast}`}
+            machineId={machine.id}
           >
-            {knownMatching.map((directoryPath) => (
-              <CommandItem
-                key={`known:${directoryPath}`}
-                value={`known ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  {addKnownDescription ? (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {addKnownDescription}
-                    </span>
-                  ) : null}
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
+            <CommandGroup
+              heading={
+                isLast
+                  ? `Other folders on ${machine.label}`
+                  : (machineHeading(machine) ??
+                    (hasPathCompletionResults ? "Projects" : undefined))
+              }
+            >
+              {projects.map((project) => (
+                <CommandItem
+                  key={project}
+                  value={projectCommandValue(machine.id, project)}
+                  disabled={!machine.online}
+                  onSelect={() => onSelectFolder(machine.id, project)}
+                >
+                  <ProjectLabel project={project} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </MachineProvider>
+        ))}
         {hasDirectoryMatches ? pathCompletionsGroup : null}
-        {manualFirst ? null : manualGroup}
+        {directorySearchGroup}
+        {typedFirst ? null : typedGroup}
       </CommandList>
       <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:flex">
         <span className="inline-flex items-center gap-1">
@@ -984,7 +867,9 @@ function useAppShellAddProjectDialogView({
         <DrawerContent className="max-h-[90svh] overflow-hidden">
           <DrawerHeader>
             <DrawerTitle>{dialogTitle}</DrawerTitle>
-            <DrawerDescription>{dialogDescription}</DrawerDescription>
+            <DrawerDescription className="sr-only">
+              {DIALOG_DESCRIPTION}
+            </DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
             {directoryPicker}
@@ -999,7 +884,7 @@ function useAppShellAddProjectDialogView({
       open={open}
       onOpenChange={onOpenChange}
       title={dialogTitle}
-      description={dialogDescription}
+      description={DIALOG_DESCRIPTION}
       className="sm:max-w-2xl"
       initialFocus
     >
@@ -1010,31 +895,24 @@ function useAppShellAddProjectDialogView({
 type AppShellAddProjectDialogControllerProps = {
   ref?: React.Ref<AppShellAddProjectDialogHandle>
   openStateRef?: React.RefObject<boolean>
-  openedProjects: Array<string>
-  currentDirectory?: string
-  recentProjects: Array<string>
-  knownProjects: Array<string>
-  useForNewAgent?: boolean
+  machines: ReadonlyArray<FolderMachine>
   useForMoveAgent?: boolean
-  onAddProjectPath: (
+  onSelectFolder: (
+    machineId: string,
     path: string,
     options?: ProjectPathSelectOptions
-  ) => Promise<boolean | string> | boolean | string | void
-  onRequestPathCompletions?: (prefix: string) => Promise<Array<CompletionItem>>
-  onSearchDirectories?: (query: string) => Promise<Array<CompletionItem>>
+  ) => Promise<boolean | string | void> | boolean | string | void
+  onRequestPathCompletions?: FolderLoader
+  onSearchDirectories?: FolderLoader
   onCheckPath?: DirectoryPathChecker
 }
 
 export function AppShellAddProjectDialogController({
   ref,
   openStateRef,
-  openedProjects,
-  currentDirectory,
-  recentProjects,
-  knownProjects,
-  useForNewAgent,
+  machines,
   useForMoveAgent,
-  onAddProjectPath,
+  onSelectFolder,
   onRequestPathCompletions,
   onSearchDirectories,
   onCheckPath,
@@ -1051,11 +929,12 @@ export function AppShellAddProjectDialogController({
     setOpen(nextOpen)
   }
 
-  const addProjectPath = async (
+  const selectFolder = async (
+    machineId: string,
     path: string,
     options?: ProjectPathSelectOptions
   ) => {
-    const success = await onAddProjectPath(path, options)
+    const success = await onSelectFolder(machineId, path, options)
     if (success === false) return
 
     setDirectoryInput("")
@@ -1083,14 +962,10 @@ export function AppShellAddProjectDialogController({
       onOpenChange={setOpenState}
       directoryInput={directoryInput}
       onDirectoryInputChange={setDirectoryInput}
-      openedProjects={openedProjects}
-      currentDirectory={currentDirectory}
-      recentProjects={recentProjects}
-      knownProjects={knownProjects}
-      useForNewAgent={useForNewAgent}
+      machines={machines}
       useForMoveAgent={useForMoveAgent}
-      onAddProjectPath={(path, options) => {
-        void addProjectPath(path, options)
+      onSelectFolder={(machineId, path, options) => {
+        void selectFolder(machineId, path, options)
       }}
       onRequestPathCompletions={onRequestPathCompletions}
       onSearchDirectories={onSearchDirectories}

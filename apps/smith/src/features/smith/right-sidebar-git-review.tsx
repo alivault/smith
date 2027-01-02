@@ -1,18 +1,44 @@
 import * as React from "react"
-import type {
-  AnnotationSide,
-  DiffLineAnnotation,
-  SelectedLineRange,
-} from "@pierre/diffs"
+import type { AnnotationSide, SelectedLineRange } from "@pierre/diffs"
 import { MultiFileDiff, PatchDiff } from "@pierre/diffs/react"
-import { LineCommentForm } from "@/features/smith/line-comment-form"
+import {
+  DiffLineCommentView,
+  diffLineCommentAnnotations,
+  type DiffLineCommentMetadata,
+  type DiffLineCommentTarget,
+  type PendingDiffLineComment,
+} from "@/features/smith/diff-line-comments"
+import {
+  DiffStyleToggle,
+  ToggleAllDiffsButton,
+  useDiffStyle,
+  type DiffStyle,
+} from "@/features/smith/diff-style"
+import {
+  ChangesScopeMenu,
+  changesHeadingClassName,
+  useChangesScope,
+} from "@/features/smith/changes-scope"
+import {
+  DiffFileName,
+  DiffFileRows,
+  DiffTreeButton,
+  diffTreeIndent,
+  useClosedDiffFolders,
+} from "@/features/smith/diff-tree"
+import { DiffWorkers } from "@/features/smith/diff-workers"
+import {
+  takeChangedFileReveal,
+  useChangedFileReveal,
+} from "@/features/smith/changed-file-reveal"
+import { useDiffCommentReveal } from "@/features/smith/line-comment-reveal"
+import { NearView, useNearView } from "@/features/smith/near-view"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
   AlertTriangleIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  Maximize2Icon,
   MinusIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -54,22 +80,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import {
+  useMachineFeature,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
-import { GitCommitsSection } from "@/features/smith/right-sidebar-git-commits"
 import {
   GIT_REVIEW_FULL_CONTEXT_CHANGED_LINE_THRESHOLD,
   GIT_REVIEW_FULL_CONTEXT_SIZE_THRESHOLD_BYTES,
+  gitBranchFilesQueryOptions,
   gitChangesQueryOptions,
   gitFileDiffQueryOptions,
   gitFileHasLineChanges,
@@ -83,41 +110,34 @@ import {
   selectGitFiles,
 } from "@/features/smith/right-sidebar-git-data"
 import { ChangesPrCard } from "@/features/smith/changes-pr-card"
-import { GitPanelToolbar } from "@/features/smith/right-sidebar-git-toolbar"
+import {
+  GitChangesErrorToast,
+  GitPanelToolbar,
+} from "@/features/smith/right-sidebar-git-toolbar"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
   getErrorMessage,
   normalizeCwd,
 } from "@/features/smith/right-sidebar-shared"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
-import type {
-  GitCommitDiffTabRequest,
-  GitScopedProps,
-} from "@/features/smith/right-sidebar-types"
+import type { GitScopedProps } from "@/features/smith/right-sidebar-types"
 import {
   getStuckScrollTriggerValue,
-  hasScrolledContent,
   setDerivedScrollState,
 } from "@/features/smith/scroll-shadow-utils"
 import {
   ScrollGradientOverlays,
   useScrollGradients,
 } from "@/features/smith/scroll-gradient-utils"
-import {
-  RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY,
-  safeLocalStorageGetItem,
-  safeLocalStorageSetItem,
-} from "@/lib/smith"
-import type { GitActionResponse, GitChangeFile } from "@/lib/smith/api"
+import type {
+  GitActionResponse,
+  GitBranchBase,
+  GitChangeFile,
+} from "@/lib/smith/api"
 import { useIsMobile } from "@/hooks/use-mobile"
-import {
-  getSidebarVerticalResizeCursor,
-  installGlobalResizeCursor,
-  type SidebarVerticalResizeCursor,
-} from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { isAltChange } from "@/features/smith/machines"
+import { isAltChange } from "@/features/smith/alt-change"
 
 function GitFileStatus({ status }: { status: string | undefined }) {
   const [indexCharacter, worktreeCharacter] = gitFileStatusCharacters(status)
@@ -157,6 +177,35 @@ function GitFileStatus({ status }: { status: string | undefined }) {
   )
 }
 
+const BRANCH_FILE_STATUS: Record<string, { label: string; className: string }> =
+  {
+    A: { label: "Added", className: "text-emerald-500" },
+    C: { label: "Copied", className: "text-sky-500" },
+    D: { label: "Deleted", className: "text-red-500" },
+    M: { label: "Modified", className: "text-amber-500" },
+    R: { label: "Renamed", className: "text-sky-500" },
+    T: { label: "Type changed", className: "text-amber-500" },
+    U: { label: "Conflict", className: "text-red-500" },
+  }
+
+function BranchFileStatus({ status }: { status: string }) {
+  const letter = status === "??" ? "A" : status
+  const { label, className } = BRANCH_FILE_STATUS[letter] ?? {
+    label: "Changed",
+    className: "text-muted-foreground",
+  }
+  return (
+    <TitleTooltip title={label} side="top">
+      <span
+        aria-label={label}
+        className={cn("w-[1ch] shrink-0 cursor-help text-center", className)}
+      >
+        {letter}
+      </span>
+    </TitleTooltip>
+  )
+}
+
 function GitFileDiff({ file }: { file: GitChangeFile }) {
   if (!gitFileHasLineChanges(file)) {
     return null
@@ -177,7 +226,6 @@ function GitFileDiff({ file }: { file: GitChangeFile }) {
   )
 }
 
-type ReviewDiffStyle = "unified" | "split"
 type ReviewBulkGitAction =
   | "discard-all"
   | "nuke-working-tree"
@@ -220,25 +268,6 @@ function reviewBulkGitActionErrorFallback(action: ReviewBulkGitAction) {
   }
 }
 
-type ReviewDiffCommentTarget = Omit<
-  ComposerDiffLineComment,
-  "cwd" | "id" | "kind" | "text"
->
-
-type PendingReviewDiffLineComment = ReviewDiffCommentTarget & {
-  kind: "pending"
-  onCancel: () => void
-  onSubmit: (text: string) => void
-}
-
-type ReviewDiffLineAnnotationMetadata =
-  | ComposerDiffLineComment
-  | PendingReviewDiffLineComment
-
-function reviewDiffCommentSideLabel(side: AnnotationSide) {
-  return side === "deletions" ? "old" : "new"
-}
-
 function reviewDiffCommentLineFromRange(range: SelectedLineRange) {
   return Math.min(range.start, range.end)
 }
@@ -251,148 +280,29 @@ function reviewDiffCommentPath(file: GitChangeFile, side: AnnotationSide) {
   return side === "deletions" ? file.previousPath || file.path : file.path
 }
 
-function reviewDiffCommentTabKey(file: GitChangeFile) {
-  return `changes:${reviewFileValue(file)}`
-}
-
-function reviewDiffLineCommentAnnotations({
-  comments,
-  pendingComment,
-}: {
-  comments: Array<ComposerDiffLineComment>
-  pendingComment?: PendingReviewDiffLineComment | null
-}): Array<DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>> {
-  const annotations: Array<
-    DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>
-  > = comments.map((comment) => ({
-    lineNumber: comment.lineNumber,
-    metadata: comment,
-    side: comment.side,
-  }))
-
-  if (pendingComment) {
-    annotations.push({
-      lineNumber: pendingComment.lineNumber,
-      metadata: pendingComment,
-      side: pendingComment.side,
-    })
-  }
-
-  return annotations
-}
-
-function ReviewDiffPendingLineComment({
-  comment,
-}: {
-  comment: PendingReviewDiffLineComment
-}) {
-  return (
-    <LineCommentForm
-      title={`Comment on ${comment.path}:L${comment.lineNumber} (${reviewDiffCommentSideLabel(comment.side)})`}
-      onCancel={comment.onCancel}
-      onSubmit={comment.onSubmit}
-    />
-  )
-}
-
-function ReviewDiffLineAnnotation({
-  annotation,
-}: {
-  annotation: DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>
-}) {
-  const comment = annotation.metadata
-  if (!comment) return null
-
-  if ((comment as PendingReviewDiffLineComment).kind === "pending") {
-    return (
-      <ReviewDiffPendingLineComment
-        comment={comment as PendingReviewDiffLineComment}
-      />
-    )
-  }
-
-  const savedComment = comment as ComposerDiffLineComment
-
-  return (
-    <div className="my-1 ml-2 inline-flex max-w-[min(32rem,calc(100vw_-_5rem),90%)] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
-      <span className="shrink-0">💬</span>
-      <span className="truncate">{savedComment.text}</span>
-    </div>
-  )
-}
-
-const GIT_HISTORY_PANEL_MIN_HEIGHT = 160
-const GIT_HISTORY_PANEL_MAX_STORED_HEIGHT = 1600
-
-function clampStoredGitHistoryPanelHeight(height: number) {
-  if (!Number.isFinite(height)) return undefined
-
-  return Math.round(
-    Math.min(
-      GIT_HISTORY_PANEL_MAX_STORED_HEIGHT,
-      Math.max(GIT_HISTORY_PANEL_MIN_HEIGHT, height)
-    )
-  )
-}
-
-function readStoredGitHistoryPanelHeight() {
-  const storedHeight = safeLocalStorageGetItem(
-    RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY
-  )
-  if (storedHeight == null) return undefined
-
-  return clampStoredGitHistoryPanelHeight(Number(storedHeight))
-}
-
-function storeGitHistoryPanelHeight(height: number) {
-  const nextHeight = clampStoredGitHistoryPanelHeight(height)
-  if (typeof nextHeight !== "number") return
-
-  safeLocalStorageSetItem(
-    RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY,
-    String(nextHeight)
-  )
+function reviewDiffCommentTabKey(
+  file: GitChangeFile,
+  base: GitBranchBase | undefined
+) {
+  return `${base ? "branch" : "changes"}:${reviewFileValue(file)}`
 }
 
 type FileReviewState = {
-  diffStyle: ReviewDiffStyle
-  historyOpen: boolean
-  historyPanelHeight?: number
-  defaultHistoryPanelHeight?: number
   openFiles: Array<string>
   stickyReviewFileValue: string
-  historyHeaderShadowed: boolean
 }
 
 type FileReviewAction =
-  | { type: "diffStyleChanged"; diffStyle: ReviewDiffStyle }
-  | { type: "historyOpenToggled" }
-  | { type: "historyPanelHeightChanged"; height: number }
-  | {
-      type: "historyPanelLayoutChanged"
-      defaultHeight?: number
-      maxHeight: number
-      minHeight: number
-    }
   | { type: "openFilesChanged"; openFiles: Array<string> }
-  | { type: "cwdChanged"; historyPanelHeight?: number }
+  | { type: "cwdChanged" }
   | {
       type: "stickyReviewFileValueChanged"
       value: React.SetStateAction<string>
     }
-  | {
-      type: "historyHeaderShadowedChanged"
-      value: React.SetStateAction<boolean>
-    }
 
 const initialFileReviewState: FileReviewState = {
-  diffStyle: "unified",
-  historyOpen: true,
-  historyPanelHeight: undefined,
-  defaultHistoryPanelHeight: undefined,
   openFiles: [],
   stickyReviewFileValue: "",
-  historyHeaderShadowed: false,
 }
 
 function applyStateAction<T>(current: T, value: React.SetStateAction<T>) {
@@ -406,52 +316,12 @@ function fileReviewReducer(
   action: FileReviewAction
 ): FileReviewState {
   switch (action.type) {
-    case "diffStyleChanged":
-      return state.diffStyle === action.diffStyle
-        ? state
-        : { ...state, diffStyle: action.diffStyle }
-    case "historyOpenToggled":
-      return { ...state, historyOpen: !state.historyOpen }
-    case "historyPanelHeightChanged":
-      return Object.is(state.historyPanelHeight, action.height)
-        ? state
-        : { ...state, historyPanelHeight: action.height }
-    case "historyPanelLayoutChanged": {
-      const historyPanelHeight =
-        typeof state.historyPanelHeight === "number"
-          ? Math.min(
-              action.maxHeight,
-              Math.max(action.minHeight, state.historyPanelHeight)
-            )
-          : state.historyPanelHeight
-
-      if (
-        Object.is(state.defaultHistoryPanelHeight, action.defaultHeight) &&
-        Object.is(state.historyPanelHeight, historyPanelHeight)
-      ) {
-        return state
-      }
-
-      return {
-        ...state,
-        defaultHistoryPanelHeight: action.defaultHeight,
-        historyPanelHeight,
-      }
-    }
     case "openFilesChanged":
       return state.openFiles === action.openFiles
         ? state
         : { ...state, openFiles: action.openFiles }
     case "cwdChanged":
-      return {
-        ...state,
-        historyOpen: true,
-        historyPanelHeight: action.historyPanelHeight,
-        defaultHistoryPanelHeight: undefined,
-        openFiles: [],
-        stickyReviewFileValue: "",
-        historyHeaderShadowed: false,
-      }
+      return { ...state, openFiles: [], stickyReviewFileValue: "" }
     case "stickyReviewFileValueChanged": {
       const stickyReviewFileValue = applyStateAction(
         state.stickyReviewFileValue,
@@ -461,26 +331,9 @@ function fileReviewReducer(
         ? state
         : { ...state, stickyReviewFileValue }
     }
-    case "historyHeaderShadowedChanged": {
-      const historyHeaderShadowed = applyStateAction(
-        state.historyHeaderShadowed,
-        action.value
-      )
-      return Object.is(state.historyHeaderShadowed, historyHeaderShadowed)
-        ? state
-        : { ...state, historyHeaderShadowed }
-    }
     default:
       return state
   }
-}
-
-function subscribeSidebarVerticalResizeCursor() {
-  return () => {}
-}
-
-function getServerSidebarVerticalResizeCursor(): SidebarVerticalResizeCursor {
-  return "row-resize"
 }
 
 function reviewFileValue(file: GitChangeFile) {
@@ -503,11 +356,14 @@ function gitFileShouldPreviewPatch(file: GitChangeFile) {
   )
 }
 
-type FileReviewContentProps = GitScopedProps & {
-  onMaximizeHistory?: () => void
-  onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
-  showEmbeddedHistory?: boolean
+type ReviewCommentProps = {
+  diffLineComments: Array<ComposerDiffLineComment>
+  onAddDiffLineComment: (
+    comment: Omit<ComposerDiffLineComment, "cwd" | "id">
+  ) => void
 }
+
+type FileReviewContentProps = GitScopedProps & ReviewCommentProps
 
 export function FileReviewContent(props: FileReviewContentProps) {
   return useFileReviewContentView(props)
@@ -517,12 +373,9 @@ function useFileReviewContentView({
   viewerContextId,
   cwd,
   active,
-  diffLineComments = [],
+  diffLineComments,
   onAddDiffLineComment,
-  onMaximizeHistory,
-  onOpenCommitDiff,
   onOpenFile,
-  showEmbeddedHistory = true,
 }: FileReviewContentProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -530,36 +383,14 @@ function useFileReviewContentView({
   const isMobile = useIsMobile()
   const [state, dispatch] = React.useReducer(
     fileReviewReducer,
-    initialFileReviewState,
-    (initialState) => ({
-      ...initialState,
-      historyPanelHeight: readStoredGitHistoryPanelHeight(),
-    })
+    initialFileReviewState
   )
-  const {
-    diffStyle,
-    historyOpen,
-    historyPanelHeight,
-    defaultHistoryPanelHeight,
-    openFiles,
-    stickyReviewFileValue,
-    historyHeaderShadowed,
-  } = state
-  const verticalResizeCursor = React.useSyncExternalStore(
-    subscribeSidebarVerticalResizeCursor,
-    getSidebarVerticalResizeCursor,
-    getServerSidebarVerticalResizeCursor
-  )
+  const { openFiles, stickyReviewFileValue } = state
+  const diffStyle = useDiffStyle()
   const setStickyReviewFileValue: React.Dispatch<
     React.SetStateAction<string>
   > = (value) => {
     dispatch({ type: "stickyReviewFileValueChanged", value })
-  }
-  const [historyMeta, setHistoryMeta] = React.useState("")
-  const setHistoryHeaderShadowed: React.Dispatch<
-    React.SetStateAction<boolean>
-  > = (value) => {
-    dispatch({ type: "historyHeaderShadowedChanged", value })
   }
   const changesScrollRef = React.useRef<HTMLDivElement>(null)
   const {
@@ -572,10 +403,7 @@ function useFileReviewContentView({
     changesScrollRef.current = element
     setChangesScrollGradientElement(element)
   }
-  const reviewContentRef = React.useRef<HTMLDivElement>(null)
   const machineReadOnly = useMachineReadOnly()
-  const historyPanelRef = React.useRef<HTMLDivElement>(null)
-  const historyScrollRef = React.useRef<HTMLDivElement>(null)
   const previousNormalizedCwdRef = React.useRef(normalizedCwd)
   const filesQuery = useQuery({
     ...gitChangesQueryOptions({
@@ -588,7 +416,22 @@ function useFileReviewContentView({
     select: selectGitFiles,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
+  const branchAvailable = useMachineFeature("git-branch-files")
+  const showsBranch = useChangesScope() === "branch" && branchAvailable
+  const branchQuery = useQuery({
+    ...gitBranchFilesQueryOptions({
+      machineId,
+      viewerContextId,
+      cwd: normalizedCwd,
+    }),
+    enabled: Boolean(showsBranch && active && viewerContextId && normalizedCwd),
+    notifyOnChangeProps: ["data", "isPending", "error"],
+  })
+  const base = showsBranch ? branchQuery.data?.base : undefined
   const files = filesQuery.data
+  const shownQuery = showsBranch ? branchQuery : filesQuery
+  const listedFiles = showsBranch ? branchQuery.data?.files : files
+  const shownFiles = listedFiles ?? []
   const changedFiles = Array.isArray(files) ? files : []
   const canStageAll = changedFiles.some(gitFileCanStage)
   const canUnstageAll = changedFiles.some(gitFileCanUnstage)
@@ -632,10 +475,7 @@ function useFileReviewContentView({
     if (previousNormalizedCwdRef.current === normalizedCwd) return
     previousNormalizedCwdRef.current = normalizedCwd
 
-    dispatch({
-      type: "cwdChanged",
-      historyPanelHeight: readStoredGitHistoryPanelHeight(),
-    })
+    dispatch({ type: "cwdChanged" })
   }, [normalizedCwd])
 
   const updateStickyReviewFileHeader = (
@@ -651,130 +491,70 @@ function useFileReviewContentView({
     )
   }
 
-  const updateHistoryHeaderShadow = (scrollElement: HTMLDivElement | null) => {
-    setDerivedScrollState(
-      setHistoryHeaderShadowed,
-      hasScrolledContent(scrollElement)
-    )
-  }
-
   React.useEffect(() => {
     updateStickyReviewFileHeader(changesScrollRef.current)
   }, [openFiles])
 
-  React.useEffect(() => {
-    if (!historyOpen) {
-      setDerivedScrollState<boolean>(setHistoryHeaderShadowed, false)
-      return
-    }
-    updateHistoryHeaderShadow(historyScrollRef.current)
-  }, [historyOpen])
-
-  const getHistoryPanelHeightBounds = () => {
-    const containerHeight =
-      reviewContentRef.current?.getBoundingClientRect().height || 0
-    if (containerHeight <= 0) {
-      return {
-        minHeight: GIT_HISTORY_PANEL_MIN_HEIGHT,
-        maxHeight: Number.POSITIVE_INFINITY,
-      }
-    }
-
-    const minHeight = Math.min(
-      GIT_HISTORY_PANEL_MIN_HEIGHT,
-      containerHeight / 2
-    )
-    return {
-      minHeight,
-      maxHeight: Math.max(minHeight, containerHeight - minHeight),
-    }
-  }
-
-  const startHistoryResize = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isMobile || event.button !== 0) return
-    event.preventDefault()
-
-    const { maxHeight, minHeight } = getHistoryPanelHeightBounds()
-    const startHeight =
-      historyPanelRef.current?.getBoundingClientRect().height || minHeight
-    const startY = event.clientY
-    const previousCursor = document.body.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-    const cursor = getSidebarVerticalResizeCursor()
-    const cleanupGlobalResizeCursor = installGlobalResizeCursor(cursor)
-    let latestHeight = Math.min(maxHeight, Math.max(minHeight, startHeight))
-
-    Object.assign(document.body.style, {
-      cursor,
-      userSelect: "none",
-    })
-
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      const nextHeight = startHeight - (moveEvent.clientY - startY)
-      latestHeight = Math.min(maxHeight, Math.max(minHeight, nextHeight))
-      dispatch({ type: "historyPanelHeightChanged", height: latestHeight })
-    }
-    const handlePointerUp = () => {
-      storeGitHistoryPanelHeight(latestHeight)
-      cleanupGlobalResizeCursor()
-      Object.assign(document.body.style, {
-        cursor: previousCursor,
-        userSelect: previousUserSelect,
-      })
-      document.removeEventListener("pointermove", handlePointerMove)
-      document.removeEventListener("pointerup", handlePointerUp)
-      document.removeEventListener("pointercancel", handlePointerUp)
-    }
-
-    document.addEventListener("pointermove", handlePointerMove)
-    document.addEventListener("pointerup", handlePointerUp)
-    document.addEventListener("pointercancel", handlePointerUp)
-  }
-
-  React.useEffect(() => {
-    if (isMobile || !historyOpen) return
-
-    const updateDefaultHistoryPanelHeight = () => {
-      const containerHeight =
-        reviewContentRef.current?.getBoundingClientRect().height || 0
-      const { maxHeight, minHeight } = getHistoryPanelHeightBounds()
-      const defaultHeight = containerHeight > 0 ? containerHeight * 0.5 : 0
-
-      dispatch({
-        type: "historyPanelLayoutChanged",
-        defaultHeight:
-          defaultHeight > 0
-            ? Math.min(maxHeight, Math.max(minHeight, defaultHeight))
-            : undefined,
-        maxHeight,
-        minHeight,
-      })
-    }
-
-    updateDefaultHistoryPanelHeight()
-    // Watch the container, not the window: the panel can mount while it is
-    // hidden (height 0), and then show without a window resize.
-    const container = reviewContentRef.current
-    if (!container || typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateDefaultHistoryPanelHeight)
-      return () => {
-        window.removeEventListener("resize", updateDefaultHistoryPanelHeight)
-      }
-    }
-    const observer = new ResizeObserver(updateDefaultHistoryPanelHeight)
-    observer.observe(container)
-    return () => {
-      observer.disconnect()
-    }
-  }, [historyOpen, isMobile, normalizedCwd])
-
-  const showHistoryPanel = Boolean(
-    showEmbeddedHistory &&
-    normalizedCwd &&
-    viewerContextId &&
-    files !== null &&
-    !filesQuery.error
+  const anyFileOpen = shownFiles.some((file) =>
+    openFiles.includes(reviewFileValue(file))
   )
+  const closedFolders = useClosedDiffFolders(normalizedCwd)
+  const setAllFilesOpen = (open: boolean) => {
+    if (open) closedFolders.setClosed([])
+    dispatch({
+      type: "openFilesChanged",
+      openFiles: open ? shownFiles.map(reviewFileValue) : [],
+    })
+  }
+
+  const reveal = useDiffCommentReveal()
+  const openRevealedFile = React.useEffectEvent((tabKey: string) => {
+    const value = tabKey.slice(tabKey.indexOf(":") + 1)
+    closedFolders.setClosed([])
+    if (!openFiles.includes(value))
+      dispatch({ type: "openFilesChanged", openFiles: [...openFiles, value] })
+  })
+  React.useEffect(() => {
+    if (reveal && !reveal.commitTab && reveal.cwd === normalizedCwd)
+      openRevealedFile(reveal.tabKey)
+  }, [normalizedCwd, reveal])
+
+  const fileReveal = useChangedFileReveal(machineId, normalizedCwd)
+  const revealedFile =
+    fileReveal && active && !base
+      ? shownFiles.find((file) => file.path === fileReveal.path)
+      : undefined
+  const revealedValue = revealedFile ? reviewFileValue(revealedFile) : undefined
+  const openFileOfValue = React.useEffectEvent((value: string) => {
+    closedFolders.setClosed([])
+    if (!openFiles.includes(value))
+      dispatch({ type: "openFilesChanged", openFiles: [...openFiles, value] })
+  })
+  React.useEffect(() => {
+    if (!fileReveal || !revealedValue) return
+    openFileOfValue(revealedValue)
+    let canceled = false
+    const frame = window.requestAnimationFrame(() => {
+      const item = changesScrollRef.current
+        ?.querySelector(
+          `[data-review-file-value="${CSS.escape(revealedValue)}"]`
+        )
+        ?.closest("[data-slot=accordion-item]")
+      const opening = item
+        ?.getAnimations({ subtree: true })
+        .map(({ finished }) => finished)
+      void Promise.allSettled(opening ?? []).then(() => {
+        if (canceled) return
+        item?.scrollIntoView({ block: "start" })
+        takeChangedFileReveal(fileReveal)
+      })
+    })
+    return () => {
+      canceled = true
+      window.cancelAnimationFrame(frame)
+    }
+  }, [fileReveal, revealedValue])
+
   const bulkActionPending = bulkGitActionMutation.isPending
   const bulkActionDisabled =
     bulkActionPending ||
@@ -807,12 +587,19 @@ function useFileReviewContentView({
   }
 
   return (
-    <div
-      ref={reviewContentRef}
-      className="flex h-full min-h-0 flex-col bg-background"
-    >
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <GitChangesErrorToast
+        viewerContextId={viewerContextId}
+        cwd={normalizedCwd}
+        active={active}
+      />
       <ProjectFileIconSprite />
-      <div className="flex min-h-12 shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2">
+      <div
+        className={cn(
+          "flex shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2",
+          isMobile ? "min-h-[49px]" : "min-h-[45px]"
+        )}
+      >
         <fieldset disabled={machineReadOnly} className="contents">
           <GitPanelToolbar
             viewerContextId={viewerContextId}
@@ -827,98 +614,86 @@ function useFileReviewContentView({
         </fieldset>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background p-2">
-        <div className="flex min-w-0 items-center">
-          <span className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            Diffs
-          </span>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size={isMobile ? "icon" : "icon-sm"}
-                  aria-label="Diff actions"
-                  disabled={bulkActionDisabled}
-                />
-              }
-            >
-              {bulkActionPending ? (
-                <Spinner size="xs" />
-              ) : (
-                <MoreHorizontalIcon className="size-4" />
-              )}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  disabled={bulkActionDisabled || !canStageAll}
-                  onClick={() => runBulkGitAction("stage-all")}
-                >
-                  {stageAllPending ? <Spinner size="xs" /> : <PlusIcon />}
-                  Stage all
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={bulkActionDisabled || !canUnstageAll}
-                  onClick={() => runBulkGitAction("unstage-all")}
-                >
-                  {unstageAllPending ? <Spinner size="xs" /> : <MinusIcon />}
-                  Unstage all
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={bulkActionDisabled || !canDiscardAll}
-                  onClick={() => runBulkGitAction("discard-all")}
-                >
-                  {discardAllPending ? <Spinner size="xs" /> : <Undo2Icon />}
-                  Discard all
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={bulkActionDisabled}
-                  onClick={requestNukeWorkingTree}
-                >
-                  {nukeWorkingTreePending ? (
-                    <Spinner size="xs" />
-                  ) : (
-                    <Trash2Icon />
-                  )}
-                  Nuke working tree
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ToggleGroup
-            variant="outline"
-            size={isMobile ? "default" : "sm"}
-            value={[diffStyle]}
-            onValueChange={(values) => {
-              const value = values[0]
-              if (value === "unified" || value === "split") {
-                dispatch({ type: "diffStyleChanged", diffStyle: value })
-              }
-            }}
-          >
-            {(["unified", "split"] as const).map((value) => (
-              <ToggleGroupItem key={value} value={value}>
-                {value === "unified" ? "Unified" : "Split"}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+        {branchAvailable ? (
+          <ChangesScopeMenu base={base} />
+        ) : (
+          <span className={changesHeadingClassName}>Diffs</span>
+        )}
+        <div className="flex shrink-0 items-center justify-end gap-1">
+          {shownFiles.length > 0 ? (
+            <ToggleAllDiffsButton
+              anyOpen={anyFileOpen}
+              onToggle={() => setAllFilesOpen(!anyFileOpen)}
+            />
+          ) : null}
+          {shownFiles.length > 0 ? <DiffTreeButton /> : null}
+          {showsBranch ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size={isMobile ? "icon" : "icon-sm"}
+                    aria-label="Diff actions"
+                    disabled={bulkActionDisabled}
+                  />
+                }
+              >
+                {bulkActionPending ? (
+                  <Spinner size="xs" />
+                ) : (
+                  <MoreHorizontalIcon className="size-4" />
+                )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    disabled={bulkActionDisabled || !canStageAll}
+                    onClick={() => runBulkGitAction("stage-all")}
+                  >
+                    {stageAllPending ? <Spinner size="xs" /> : <PlusIcon />}
+                    Stage all
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={bulkActionDisabled || !canUnstageAll}
+                    onClick={() => runBulkGitAction("unstage-all")}
+                  >
+                    {unstageAllPending ? <Spinner size="xs" /> : <MinusIcon />}
+                    Unstage all
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={bulkActionDisabled || !canDiscardAll}
+                    onClick={() => runBulkGitAction("discard-all")}
+                  >
+                    {discardAllPending ? <Spinner size="xs" /> : <Undo2Icon />}
+                    Discard all
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={bulkActionDisabled}
+                    onClick={requestNukeWorkingTree}
+                  >
+                    {nukeWorkingTreePending ? (
+                      <Spinner size="xs" />
+                    ) : (
+                      <Trash2Icon />
+                    )}
+                    Nuke working tree
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <DiffStyleToggle />
         </div>
       </div>
-      <div
-        className={cn(
-          "relative min-h-0 flex-1",
-          // The history panel is below it, at the bottom edge.
-          showHistoryPanel && "safe-bottom-none"
-        )}
-      >
+      <div className="relative min-h-0 flex-1">
         <div
           ref={setChangesScrollElement}
-          className="safe-scroll-end h-full overflow-auto"
+          data-near-view-root
+          className="isolate safe-scroll-end h-full overflow-auto"
           onScroll={(event) => {
             updateStickyReviewFileHeader(event.currentTarget)
             onChangesScrollGradientScroll(event)
@@ -932,54 +707,66 @@ function useFileReviewContentView({
             <GitSectionNote className="px-3 py-2.5">
               Waiting for viewer context…
             </GitSectionNote>
-          ) : filesQuery.isPending && typeof files === "undefined" ? (
+          ) : shownQuery.isPending && typeof listedFiles === "undefined" ? (
             <GitSectionNote className="px-3 py-2.5">
               <Spinner /> Loading changes…
             </GitSectionNote>
-          ) : filesQuery.error ? (
+          ) : shownQuery.error ? (
             <GitSectionNote tone="destructive" className="px-3 py-2.5">
-              {getErrorMessage(filesQuery.error, "Failed to load changes")}
+              {getErrorMessage(shownQuery.error, "Failed to load changes")}
             </GitSectionNote>
-          ) : files === null ? (
+          ) : listedFiles === null ? (
             <GitSectionNote className="px-3 py-2.5">
               No git repository detected.
             </GitSectionNote>
-          ) : changedFiles.length > 0 ? (
+          ) : showsBranch && !base ? (
+            <GitSectionNote className="px-3 py-2.5">
+              No main or master branch to compare with.
+            </GitSectionNote>
+          ) : shownFiles.length > 0 ? (
             <Accordion
               multiple
               value={openFiles}
               onValueChange={(nextOpenFiles, details) => {
-                // An Option-click opens or closes all files.
-                const opened = nextOpenFiles.length > openFiles.length
-                dispatch({
-                  type: "openFilesChanged",
-                  openFiles: !isAltChange(details)
-                    ? nextOpenFiles
-                    : opened
-                      ? changedFiles.map(reviewFileValue)
-                      : [],
-                })
+                if (isAltChange(details)) {
+                  setAllFilesOpen(nextOpenFiles.length > openFiles.length)
+                } else {
+                  dispatch({
+                    type: "openFilesChanged",
+                    openFiles: nextOpenFiles,
+                  })
+                }
               }}
               className="border-b border-border/80"
             >
-              {changedFiles.map((file) => (
-                <ReviewFileAccordionItem
-                  key={reviewFileValue(file)}
-                  viewerContextId={viewerContextId}
-                  cwd={normalizedCwd}
-                  active={active}
-                  diffLineComments={diffLineComments}
-                  diffStyle={diffStyle}
-                  file={file}
-                  open={openFiles.includes(reviewFileValue(file))}
-                  stuck={stickyReviewFileValue === reviewFileValue(file)}
-                  onAddDiffLineComment={onAddDiffLineComment}
-                  onOpenFile={onOpenFile}
-                />
-              ))}
+              <DiffFileRows
+                files={shownFiles}
+                pathOf={(file) => file.path}
+                folders={closedFolders}
+              >
+                {(file, _index, depth) => (
+                  <ReviewFileAccordionItem
+                    key={reviewFileValue(file)}
+                    viewerContextId={viewerContextId}
+                    cwd={normalizedCwd}
+                    active={active}
+                    base={base ?? undefined}
+                    diffLineComments={diffLineComments}
+                    diffStyle={diffStyle}
+                    file={file}
+                    depth={depth}
+                    open={openFiles.includes(reviewFileValue(file))}
+                    stuck={stickyReviewFileValue === reviewFileValue(file)}
+                    onAddDiffLineComment={onAddDiffLineComment}
+                    onOpenFile={onOpenFile}
+                  />
+                )}
+              </DiffFileRows>
             </Accordion>
           ) : (
-            <GitSectionNote className="px-3 py-2.5">No changes.</GitSectionNote>
+            <GitSectionNote className="px-3 py-2.5">
+              {base ? `No changes since ${base.name}.` : "No changes."}
+            </GitSectionNote>
           )}
         </div>
         <ScrollGradientOverlays
@@ -987,99 +774,6 @@ function useFileReviewContentView({
           topHeight={changesScrollTopGradientHeight}
         />
       </div>
-      {showHistoryPanel ? (
-        <div
-          ref={historyPanelRef}
-          className={cn(
-            "relative flex max-h-[50%] min-h-0 shrink-0 flex-col overflow-hidden border-t border-border/70 bg-card/50 md:max-h-none",
-            // Closed, its header is the bar at the bottom edge.
-            !historyOpen && "pb-safe-0"
-          )}
-          style={
-            !isMobile && historyOpen
-              ? { height: historyPanelHeight ?? defaultHistoryPanelHeight }
-              : undefined
-          }
-        >
-          {historyOpen ? (
-            <div
-              role="separator"
-              aria-label="Resize history panel"
-              aria-orientation="horizontal"
-              style={{ cursor: verticalResizeCursor }}
-              className={cn(
-                "absolute inset-x-0 top-0 z-10 hidden h-2 -translate-y-1/2 touch-none bg-transparent after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-transparent md:block",
-                resizeRailPrimaryInteractiveClass,
-                verticalResizeCursor === "ns-resize"
-                  ? "cursor-ns-resize"
-                  : "cursor-row-resize"
-              )}
-              onPointerDown={startHistoryResize}
-            />
-          ) : null}
-          <div
-            className={cn(
-              "flex min-h-10 shrink-0 items-center bg-background transition-shadow",
-              historyHeaderShadowed && "shadow-sm"
-            )}
-          >
-            <button
-              type="button"
-              aria-expanded={historyOpen}
-              className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/60"
-              onClick={() => {
-                dispatch({ type: "historyOpenToggled" })
-              }}
-            >
-              <span className="flex min-w-0 items-center">
-                <span className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-                  History
-                </span>
-                {historyMeta ? (
-                  <span className="ml-3 min-w-0 truncate text-xs text-muted-foreground/80">
-                    {historyMeta}
-                  </span>
-                ) : null}
-              </span>
-              {historyOpen ? (
-                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              )}
-            </button>
-            {onMaximizeHistory ? (
-              <TitleTooltip title="Open history tab">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="mr-1 size-8 shrink-0"
-                  aria-label="Open history tab"
-                  onClick={onMaximizeHistory}
-                >
-                  <Maximize2Icon className="size-4" />
-                </Button>
-              </TitleTooltip>
-            ) : null}
-          </div>
-          {historyOpen ? (
-            <div className="flex min-h-0 flex-1 flex-col border-t border-border/70">
-              <GitCommitsSection
-                viewerContextId={viewerContextId}
-                cwd={normalizedCwd}
-                active={active && historyOpen}
-                embedded
-                scrollRef={historyScrollRef}
-                onScroll={(event) => {
-                  updateHistoryHeaderShadow(event.currentTarget)
-                }}
-                onMetaChange={setHistoryMeta}
-                onOpenCommitDiff={onOpenCommitDiff}
-              />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
       <AlertDialog
         open={confirmNukeWorkingTreeOpen}
         onOpenChange={setConfirmNukeWorkingTreeOpen}
@@ -1116,38 +810,50 @@ function ReviewFileAccordionItem({
   viewerContextId,
   cwd,
   active,
-  diffLineComments = [],
+  base,
+  depth,
+  diffLineComments,
   diffStyle,
   file,
   open,
   stuck,
   onAddDiffLineComment,
   onOpenFile,
-}: GitScopedProps & {
-  diffStyle: ReviewDiffStyle
-  file: GitChangeFile
-  open: boolean
-  stuck: boolean
-}) {
+}: GitScopedProps &
+  ReviewCommentProps & {
+    base: GitBranchBase | undefined
+    depth: number | undefined
+    diffStyle: DiffStyle
+    file: GitChangeFile
+    open: boolean
+    stuck: boolean
+  }) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const queryClient = useQueryClient()
   const value = reviewFileValue(file)
-  const commentTabKey = reviewDiffCommentTabKey(file)
+  const commentTabKey = reviewDiffCommentTabKey(file, base)
   const [commentTarget, setCommentTarget] =
-    React.useState<ReviewDiffCommentTarget | null>(null)
+    React.useState<DiffLineCommentTarget | null>(null)
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
   const previewPatch = gitFileShouldPreviewPatch(file) && !fullContextRequested
+  const reveal = useDiffCommentReveal()
+  const nearView = useNearView({
+    lines: gitFileChangedLineCount(file),
+    hold: Boolean(commentTarget) || reveal?.tabKey === commentTabKey,
+  })
+  const loadsDiff = Boolean(
+    nearView.near && open && active && viewerContextId && normalizedCwd
+  )
   const diffQuery = useQuery({
     ...gitFileDiffQueryOptions({
       machineId,
       viewerContextId,
       cwd: normalizedCwd,
       path: file.path,
+      ...(base ? { base: base.commit, previousPath: file.previousPath } : {}),
     }),
-    enabled: Boolean(
-      previewPatch && open && active && viewerContextId && normalizedCwd
-    ),
+    enabled: previewPatch && loadsDiff,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
   const reviewQuery = useQuery({
@@ -1157,10 +863,9 @@ function ReviewFileAccordionItem({
       cwd: normalizedCwd,
       path: file.path,
       previousPath: file.previousPath,
+      base: base?.commit,
     }),
-    enabled: Boolean(
-      !previewPatch && open && active && viewerContextId && normalizedCwd
-    ),
+    enabled: !previewPatch && loadsDiff,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
   const oldContent = reviewQuery.data?.oldContent ?? ""
@@ -1174,37 +879,35 @@ function ReviewFileAccordionItem({
     if (!onAddDiffLineComment) return
     const side = reviewDiffCommentSideFromRange(range)
     setCommentTarget({
-      commit: "working-tree",
+      commit: base?.commit ?? "working-tree",
       lineNumber: reviewDiffCommentLineFromRange(range),
       mode: "head",
       path: reviewDiffCommentPath(file, side),
-      shortHash: "working tree",
+      shortHash: base ? `branch changes since ${base.name}` : "working tree",
       side,
       tabKey: commentTabKey,
-      tabTitle: "Working tree changes",
+      tabTitle: base ? "Branch changes" : "Working tree changes",
     })
   }
-  const pendingComment: PendingReviewDiffLineComment | null = commentTarget
+  const pendingComment: PendingDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,
         kind: "pending",
         onCancel: () => setCommentTarget(null),
         onSubmit: (text) => {
-          onAddDiffLineComment?.({ ...commentTarget, text })
+          onAddDiffLineComment({ ...commentTarget, text })
           setCommentTarget(null)
         },
       }
     : null
-  const lineAnnotations = reviewDiffLineCommentAnnotations({
+  const lineAnnotations = diffLineCommentAnnotations({
     comments: commentsForFile,
     pendingComment,
   })
-  const commentableOptions = onAddDiffLineComment
-    ? {
-        enableGutterUtility: true,
-        onGutterUtilityClick: startLineComment,
-      }
-    : {}
+  const commentableOptions = {
+    enableGutterUtility: true,
+    onGutterUtilityClick: startLineComment,
+  }
   const themeOptions = useSmithDiffThemeOptions()
   const canStage = gitFileCanStage(file)
   const canUnstage = gitFileCanUnstage(file)
@@ -1326,22 +1029,21 @@ function ReviewFileAccordionItem({
     <AccordionPrimitive.Trigger
       data-review-file-trigger
       data-review-file-value={value}
-      className="group/review-file-trigger relative flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-none border border-transparent bg-background px-3 py-2 text-left text-[13px] font-medium transition-all outline-none hover:no-underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground"
+      style={depth === undefined ? undefined : diffTreeIndent(depth)}
+      className="group/review-file-trigger relative flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-none border border-transparent bg-background px-3 py-2 text-left text-[13px] font-medium transition outline-none hover:no-underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground"
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <GitFileStatus status={file.status} />
+        {base ? (
+          <BranchFileStatus status={file.status} />
+        ) : (
+          <GitFileStatus status={file.status} />
+        )}
         <ProjectFileTypeIcon path={file.path} />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {file.previousPath ? (
-            <>
-              <span className="text-muted-foreground">{file.previousPath}</span>
-              <span className="text-muted-foreground/70"> → </span>
-              <span>{file.path}</span>
-            </>
-          ) : (
-            file.path
-          )}
-        </span>
+        <DiffFileName
+          path={file.path}
+          previousPath={file.previousPath}
+          inTree={depth !== undefined}
+        />
         <GitFileDiff file={file} />
       </span>
       <ChevronRightIcon
@@ -1370,33 +1072,37 @@ function ReviewFileAccordionItem({
               <ArrowUpRightIcon />
               Open file
             </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              disabled={gitActionDisabled || !canStage}
-              onClick={stageFileChanges}
-            >
-              {stagePending ? <Spinner size="xs" /> : <PlusIcon />}
-              Stage changes
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={gitActionDisabled || !canUnstage}
-              onClick={unstageFileChanges}
-            >
-              {unstagePending ? <Spinner size="xs" /> : <MinusIcon />}
-              Unstage changes
-            </ContextMenuItem>
-            <ContextMenuItem
-              variant="destructive"
-              disabled={gitActionDisabled}
-              onClick={discardFileChanges}
-            >
-              {discardMutation.isPending ? (
-                <Spinner size="xs" />
-              ) : (
-                <Undo2Icon />
-              )}
-              Discard changes
-            </ContextMenuItem>
+            {base ? null : (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  disabled={gitActionDisabled || !canStage}
+                  onClick={stageFileChanges}
+                >
+                  {stagePending ? <Spinner size="xs" /> : <PlusIcon />}
+                  Stage changes
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={gitActionDisabled || !canUnstage}
+                  onClick={unstageFileChanges}
+                >
+                  {unstagePending ? <Spinner size="xs" /> : <MinusIcon />}
+                  Unstage changes
+                </ContextMenuItem>
+                <ContextMenuItem
+                  variant="destructive"
+                  disabled={gitActionDisabled}
+                  onClick={discardFileChanges}
+                >
+                  {discardMutation.isPending ? (
+                    <Spinner size="xs" />
+                  ) : (
+                    <Undo2Icon />
+                  )}
+                  Discard changes
+                </ContextMenuItem>
+              </>
+            )}
           </ContextMenuContent>
         </ContextMenu>
       </AccordionPrimitive.Header>
@@ -1414,64 +1120,123 @@ function ReviewFileAccordionItem({
               <span>Open file</span>
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            aria-label={`Discard changes to ${file.path}`}
-            className="min-w-0 flex-1 text-muted-foreground hover:text-destructive"
-            disabled={actionPending || !viewerContextId || !normalizedCwd}
-            onClick={discardFileChanges}
-          >
-            <Undo2Icon className="size-3.5" />
-            <span>Discard</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            aria-label={`Stage changes to ${file.path}`}
-            className="min-w-0 flex-1 text-muted-foreground hover:text-emerald-500"
-            disabled={
-              actionPending || !canStage || !viewerContextId || !normalizedCwd
-            }
-            onClick={stageFileChanges}
-          >
-            <PlusIcon className="size-3.5" />
-            <span>Stage</span>
-          </Button>
+          {base ? null : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={`Discard changes to ${file.path}`}
+                className="min-w-0 flex-1 text-muted-foreground hover:text-destructive"
+                disabled={actionPending || !viewerContextId || !normalizedCwd}
+                onClick={discardFileChanges}
+              >
+                <Undo2Icon className="size-3.5" />
+                <span>Discard</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={`Stage changes to ${file.path}`}
+                className="min-w-0 flex-1 text-muted-foreground hover:text-emerald-500"
+                disabled={
+                  actionPending ||
+                  !canStage ||
+                  !viewerContextId ||
+                  !normalizedCwd
+                }
+                onClick={stageFileChanges}
+              >
+                <PlusIcon className="size-3.5" />
+                <span>Stage</span>
+              </Button>
+            </>
+          )}
         </div>
-        {previewPatch ? (
-          diffQuery.isPending && !diffQuery.data ? (
+        <NearView
+          view={nearView}
+          pending={previewPatch ? diffQuery.isPending : reviewQuery.isPending}
+        >
+          {previewPatch ? (
+            diffQuery.isPending && !diffQuery.data ? (
+              <div className="p-3">
+                <GitSectionNote>
+                  <Spinner /> Loading hunk…
+                </GitSectionNote>
+              </div>
+            ) : diffQuery.error ? (
+              <div className="p-3">
+                <GitSectionNote tone="destructive">
+                  {getErrorMessage(diffQuery.error, "Failed to load hunk")}
+                </GitSectionNote>
+              </div>
+            ) : patch ? (
+              <div>
+                <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">
+                  <span>Showing changed hunks only for this large change.</span>
+                  <Button
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => {
+                      setFullContextRequested(true)
+                    }}
+                  >
+                    Load full context
+                  </Button>
+                </div>
+                <DiffWorkers>
+                  <PatchDiff<DiffLineCommentMetadata>
+                    patch={patch}
+                    lineAnnotations={lineAnnotations}
+                    renderAnnotation={(annotation) => (
+                      <DiffLineCommentView annotation={annotation} />
+                    )}
+                    options={{
+                      ...themeOptions,
+                      diffStyle,
+                      disableFileHeader: true,
+                      ...commentableOptions,
+                      overflow: "wrap",
+                    }}
+                  />
+                </DiffWorkers>
+              </div>
+            ) : (
+              <div className="p-3">
+                <GitSectionNote>No line changes.</GitSectionNote>
+              </div>
+            )
+          ) : reviewQuery.isPending && !reviewQuery.data ? (
             <div className="p-3">
               <GitSectionNote>
                 <Spinner /> Loading hunk…
               </GitSectionNote>
             </div>
-          ) : diffQuery.error ? (
+          ) : reviewQuery.error ? (
             <div className="p-3">
               <GitSectionNote tone="destructive">
-                {getErrorMessage(diffQuery.error, "Failed to load hunk")}
+                {getErrorMessage(reviewQuery.error, "Failed to load hunk")}
               </GitSectionNote>
             </div>
-          ) : patch ? (
-            <div>
-              <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">
-                <span>Showing changed hunks only for this large change.</span>
-                <Button
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => {
-                    setFullContextRequested(true)
-                  }}
-                >
-                  Load full context
-                </Button>
-              </div>
-              <PatchDiff<ReviewDiffLineAnnotationMetadata>
-                patch={patch}
-                disableWorkerPool
+          ) : reviewQuery.data?.binary ? (
+            <div className="p-3">
+              <GitSectionNote>
+                Binary file. Open the file to view it.
+              </GitSectionNote>
+            </div>
+          ) : oldContent !== newContent ? (
+            <DiffWorkers>
+              <MultiFileDiff<DiffLineCommentMetadata>
+                oldFile={{
+                  name: file.previousPath || file.path,
+                  contents: oldContent,
+                }}
+                newFile={{
+                  name: file.path,
+                  contents: newContent,
+                }}
                 lineAnnotations={lineAnnotations}
                 renderAnnotation={(annotation) => (
-                  <ReviewDiffLineAnnotation annotation={annotation} />
+                  <DiffLineCommentView annotation={annotation} />
                 )}
                 options={{
                   ...themeOptions,
@@ -1481,58 +1246,13 @@ function ReviewFileAccordionItem({
                   overflow: "wrap",
                 }}
               />
-            </div>
+            </DiffWorkers>
           ) : (
             <div className="p-3">
               <GitSectionNote>No line changes.</GitSectionNote>
             </div>
-          )
-        ) : reviewQuery.isPending && !reviewQuery.data ? (
-          <div className="p-3">
-            <GitSectionNote>
-              <Spinner /> Loading hunk…
-            </GitSectionNote>
-          </div>
-        ) : reviewQuery.error ? (
-          <div className="p-3">
-            <GitSectionNote tone="destructive">
-              {getErrorMessage(reviewQuery.error, "Failed to load hunk")}
-            </GitSectionNote>
-          </div>
-        ) : reviewQuery.data?.binary ? (
-          <div className="p-3">
-            <GitSectionNote>
-              Binary file. Open the file to view it.
-            </GitSectionNote>
-          </div>
-        ) : oldContent !== newContent ? (
-          <MultiFileDiff<ReviewDiffLineAnnotationMetadata>
-            oldFile={{
-              name: file.previousPath || file.path,
-              contents: oldContent,
-            }}
-            newFile={{
-              name: file.path,
-              contents: newContent,
-            }}
-            disableWorkerPool
-            lineAnnotations={lineAnnotations}
-            renderAnnotation={(annotation) => (
-              <ReviewDiffLineAnnotation annotation={annotation} />
-            )}
-            options={{
-              ...themeOptions,
-              diffStyle,
-              disableFileHeader: true,
-              ...commentableOptions,
-              overflow: "wrap",
-            }}
-          />
-        ) : (
-          <div className="p-3">
-            <GitSectionNote>No line changes.</GitSectionNote>
-          </div>
-        )}
+          )}
+        </NearView>
       </AccordionContent>
     </AccordionItem>
   )

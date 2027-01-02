@@ -12,11 +12,7 @@ import {
   type HostAgentMeta,
   type HostServices,
 } from "../src/extensions/host.ts"
-import {
-  createJobsExtension,
-  jobAccess,
-  JobsDoc,
-} from "../src/extensions/jobs.ts"
+import { jobAccess, JobsDoc } from "../src/plugins/builtin/jobs/plugin.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import {
   ctx,
@@ -25,8 +21,8 @@ import {
   tempDir,
   TEST_MODEL,
 } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
-/** Stub agents over a map of metas: enough for the jobs extension. */
 function stubAgents(metas: Map<string, Partial<HostAgentMeta>>) {
   const visible = () =>
     [...metas.entries()].filter(([, meta]) => !meta.archived)
@@ -64,18 +60,14 @@ void test("job access: own, control from above or after archive, view in the pro
   ])
   const services = { agents: stubAgents(metas) }
   assert.equal(jobAccess(services, "s1", "s1"), "own")
-  // A parent and a grandparent control a subagent's jobs.
   assert.equal(jobAccess(services, "s1", "s2"), "control")
   assert.equal(jobAccess(services, "s1", "s3"), "control")
-  // A subagent only reads its parent's jobs.
   assert.equal(jobAccess(services, "s2", "s1"), "view")
   assert.equal(jobAccess(services, "s4", "s1"), "view")
   assert.equal(jobAccess(services, "s5", "s1"), undefined)
-  // An archived agent without a visible agent above it: the project controls.
   assert.equal(jobAccess(services, "s4", "s6"), "control")
   assert.equal(jobAccess(services, "s4", "s7"), "control")
   assert.equal(jobAccess(services, "s5", "s6"), undefined)
-  // An archived subagent of a visible agent: that agent controls, others read.
   assert.equal(jobAccess(services, "s1", "s8"), "control")
   assert.equal(jobAccess(services, "s4", "s8"), "view")
 })
@@ -108,7 +100,7 @@ async function entriesText(conversation: Conversation) {
 void test("agents of a project see each other's jobs; only the parent stops a subagent's job", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let jobId = ""
   const results: Record<string, string[]> = {
     child: [],
@@ -204,10 +196,8 @@ void test("agents of a project see each other's jobs; only the parent stops a su
     assert.match(send!, /belongs to agent/)
     assert.match(wait!, /Timed out/)
     assert.match(output!, /dev server/)
-    // The viewer's prompt names the job.
     const viewerEntries = await entriesText(viewer)
     assert.match(viewerEntries, new RegExp(`project_jobs[\\s\\S]*${jobId}`))
-    // The wait's details name the job and its agent for the client.
     assert.ok(
       viewerEntries.includes(
         JSON.stringify({

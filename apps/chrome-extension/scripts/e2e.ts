@@ -1,21 +1,6 @@
-/**
- * A real check of the unpacked extension: `pnpm --filter
- * @smith/chrome-extension e2e`. Not part of `pnpm check`: it opens a Chrome
- * window.
- *
- * It starts a small hub (the server's extension relay and user tabs, on a
- * random port), opens Chrome for Testing (Playwright's Chromium; branded
- * Chrome no longer loads unpacked extensions from the command line) with a
- * temp profile and `dist/` loaded, pairs on the options page, shares a tab
- * from the popup with an agent that asks, drives it with Playwright over
- * the relay, and stops it from the popup. Screenshots of the popup and the
- * options page, light and dark, go to `$SMITH_E2E_OUT` (default: a temp
- * folder).
- *
- * Never the user's Chrome profile, never Smith's ports, never ~/.smith.
- */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -24,7 +9,9 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
+import { Router } from "../../smith/server/src/http.ts"
 import { Security } from "../../smith/server/src/security.ts"
+import { remoteTabsHandler } from "../../smith/server/src/services/remote-tabs.ts"
 import {
   BrowserExtensionHub,
   EXTENSION_PATH,
@@ -50,7 +37,6 @@ const dist = join(root, "dist")
 
 const step = (text: string) => console.log(`• ${text}`)
 
-// A page of "the user's" site.
 const site = createServer((_request, response) => {
   response.writeHead(200, { "content-type": "text/html" })
   response.end(`<!doctype html><title>My bank</title><h1>Balance</h1>
@@ -59,16 +45,18 @@ const site = createServer((_request, response) => {
 await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve))
 const siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`
 
-// The hub: the extension socket, as in server.ts.
 const dataDir = mkdtempSync(join(tmpdir(), "smith-ext-e2e-hub-"))
 const userTabs = new UserTabs()
 const hub = new BrowserExtensionHub({
   dataDir,
   local: userTabs,
-  localLabel: "e2e hub",
+  localLabel: () => "e2e hub",
 })
 const security = new Security("127.0.0.1")
-const http = createServer((_request, response) => {
+const remotePath = "/api/browser/extensions/remote"
+const router = new Router().post(remotePath, remoteTabsHandler(hub))
+const http = createServer(async (request, response) => {
+  if (await router.handle(request, response)) return
   response.writeHead(404)
   response.end()
 })
@@ -104,7 +92,6 @@ try {
   const extensionId = new URL(worker.url()).host
   step(`extension ${extensionId} loaded`)
 
-  // Pair on the options page.
   const { code } = hub.pairings.createCode()
   const options = await context.newPage()
   await options.goto(`chrome-extension://${extensionId}/options.html`)
@@ -122,7 +109,6 @@ try {
     await options.screenshot({ path: join(out, `options-${scheme}.png`) })
   }
 
-  // The user's tab.
   const page = await context.newPage()
   await page.goto(siteUrl)
   const tabId = (await options.evaluate(
@@ -131,7 +117,6 @@ try {
   )) as number
   assert.ok(tabId)
 
-  // An agent asks.
   let attached = false
   const cancel = userTabs.ask(
     {
@@ -167,7 +152,6 @@ try {
   )
   assert.equal(badge, "ON")
 
-  // The agent drives the real tab through the hub and chrome.debugger.
   const driver = await userTabs.driver(1)
   const { page: driven } = await driver.page()
   const snapshot = await driver.snapshot(driven)
@@ -180,7 +164,6 @@ try {
   assert.ok(shot.length > 1000)
   step("snapshot, fill, click, eval, and screenshot on the real tab")
 
-  // A tab that the agent opens is a child of the shared tab.
   const opened = await driver.open(1, [], `${siteUrl}?two`, true)
   assert.equal(await opened.page.title(), "My bank")
   const tabs = await driver.tabs()
@@ -188,7 +171,6 @@ try {
   await driver.closeTab(1, opened.id)
   step("a child tab opened and closed")
 
-  // Stop sharing in the popup.
   await popup.click("text=Stop sharing")
   await popup.waitForSelector("text=Share this tab with Smith")
   for (let i = 0; i < 50 && userTabs.attachment(1); i++)
@@ -203,6 +185,89 @@ try {
     ""
   )
   step("stopped from the popup; the agent learns why")
+  const device = {
+    extensionId: hub.status().extensions[0]!.id,
+    token: randomBytes(32).toString("hex"),
+  }
+  const post = (fields: Record<string, unknown>) =>
+    fetch(hubUrl + remotePath, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...device, ...fields }),
+    })
+  const target = { machineId: "local", agentId: "s2" }
+  const stop = userTabs.ask(
+    {
+      conversationId: 2,
+      agentId: target.agentId,
+      title: "Second agent",
+      reason: "Inspect the page",
+    },
+    () => {}
+  )
+  const list = { action: "list", ...target }
+  assert.equal((await post(list)).ok, false)
+  await options.click("#toggleRemote")
+  await options.click("#generateCode")
+  await options.waitForSelector("#remoteCode:visible")
+  const digits = await options.locator("#remoteCode").innerText()
+  const pair = { action: "pair", code: digits }
+  assert.ok((await post(pair)).ok, "device must pair")
+  assert.equal(
+    (await post({ ...pair, token: randomBytes(32).toString("hex") })).ok,
+    false
+  )
+  const select = async () => {
+    const response = await post(list)
+    assert.ok(response.ok, "paired client can list tabs")
+    const result = (await response.json()) as {
+      request: { at: number }
+      tabs: { id: string; origin: string; title: string }[]
+    }
+    assert.ok(!JSON.stringify(result.tabs).includes("private-query"))
+    const tab = result.tabs.find((t) => t.origin === new URL(siteUrl).origin)
+    assert.ok(tab)
+    return { action: "share", ...target, tabId: tab.id, at: result.request.at }
+  }
+  const stale = await select()
+  await page.goto(siteUrl + "?private-query")
+  assert.equal((await post(stale)).ok, false)
+  assert.equal(userTabs.attachment(2), undefined)
+  const grant = await select()
+  assert.ok((await post(grant)).ok, "fresh explicit grant must succeed")
+  stop()
+  const remoteDriver = await userTabs.driver(2)
+  const remotePage = (await remoteDriver.page()).page
+  assert.equal(remotePage.url(), page.url())
+  const remoteSnapshot = await remoteDriver.snapshot(remotePage)
+  assert.equal(remoteSnapshot.title, "My bank")
+  assert.match(remoteSnapshot.elements.join("\n"), /button "Save"/)
+  const detached = new Promise<void>((resolve) => {
+    const unsubscribe = userTabs.watch(2, () => {
+      if (userTabs.attachment(2)) return
+      unsubscribe()
+      resolve()
+    })
+  })
+  await options.click("#toggleRemote")
+  await detached
+  assert.equal(userTabs.attachment(2), undefined)
+  await options.click("#toggleRemote")
+  await options.waitForSelector("#generateCode")
+  const cancelAgain = userTabs.ask(
+    {
+      conversationId: 2,
+      agentId: target.agentId,
+      title: "Second agent",
+      reason: "Ask again",
+    },
+    () => {}
+  )
+  assert.equal((await post(list)).ok, false)
+  cancelAgain()
+  step(
+    "remote opt-in, one-time pairing, stale tab rejection, control and revocation"
+  )
   console.log(`Screenshots: ${out}`)
   console.log("E2E passed")
 } finally {

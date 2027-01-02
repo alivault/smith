@@ -8,17 +8,12 @@ import {
 import { useToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { cn } from "@/lib/utils"
 
-/**
- * A job's live terminal in its tool call in the chat (`job_start` with
- * `interactive`). It takes keys while the user works in it.
- */
 export default function InlineJobTerminal({
   jobId,
   hidden = false,
   inputRef,
 }: {
   jobId: string
-  /** Keep the terminal connected but do not show it. */
   hidden?: boolean
   inputRef?: React.Ref<((data: string) => boolean) | null>
 }) {
@@ -30,9 +25,6 @@ export default function InlineJobTerminal({
   const [status, setStatus] = React.useState<TerminalStatus>({
     type: "idle",
   })
-  // Hide the terminal with a clip, not with `display: none`: xterm.js
-  // measures its cells when it opens, and in an element without a size it
-  // shows nothing, also after the element shows again.
   return (
     <div className={cn(hidden && "invisible h-0 overflow-hidden")}>
       <div

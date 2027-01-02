@@ -21,15 +21,12 @@ async function startedState(data: string, notPid?: number) {
         )
         if (health.ok) return state
       }
-    } catch {
-      /* Wait for startup. */
-    }
+    } catch {}
     await new Promise((done) => setTimeout(done, 100))
   }
   throw new Error("The server did not start")
 }
 
-/** The text of a stream until the server closes it (or cuts it off). */
 async function readUntilClosed(response: Response) {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
@@ -40,9 +37,7 @@ async function readUntilClosed(response: Response) {
       if (done) break
       text += decoder.decode(value, { stream: true })
     }
-  } catch {
-    // A closed connection ends the stream with an error.
-  }
+  } catch {}
   return text
 }
 
@@ -81,7 +76,6 @@ void test("a supervised server exits with the restart code", async () => {
     }
     assert.deepEqual(health.restart, {})
     assert.equal(health.update?.available, false)
-    // The pages hear of the restart before the connections close.
     const events = await fetch(`${url}/api/machines/events`)
     const eventText = readUntilClosed(events)
     const response = await fetch(`${url}/api/system/restart`, {
@@ -139,10 +133,6 @@ void test("a server without a launcher starts itself again", async () => {
   }
 })
 
-/**
- * A fake OpenAI-compatible model. While `slow` is set, its answers come
- * after a minute (a restart cuts them off); later answers come at once.
- */
 async function slowModel() {
   let requests = 0
   let slow = true
@@ -218,7 +208,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
   const exited = new Promise<number | null>((done) =>
     child.once("exit", (code) => done(code))
   )
-  // Not spawnSync: the fake model answers in this process.
   const cli = (args: string[]) =>
     new Promise<{ status: number | null; stdout: string; stderr: string }>(
       (done) => {
@@ -253,7 +242,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
     ).json()) as { activeTurnCount: number }
     assert.equal(health.activeTurnCount, 1)
 
-    // Without --now: the restart is at once all the same.
     model.answerFast()
     const started = Date.now()
     const restart = await cli(["restart"])
@@ -264,7 +252,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
     const after = await startedState(data, before.pid)
     assert.notEqual(after.pid, before.pid)
 
-    // The new server continues the turn that the restart cut off.
     const list = await cli(["agent", "list", "--json"])
     assert.equal(list.status, 0, list.stderr)
     const agentId = (JSON.parse(list.stdout) as Array<{ id: string }>)[0]!.id
@@ -282,10 +269,6 @@ void test("a restart does not wait for an active turn, and the turn continues", 
   }
 })
 
-/**
- * A fake OpenAI-compatible model whose first answer in a turn with tools
- * is one `job_start` call; after the tool result it answers with text.
- */
 async function jobStartModel(agentDir: string, command: string) {
   let toolCalls = 0
   const server = createServer((request, response) => {
@@ -361,9 +344,6 @@ async function jobStartModel(agentDir: string, command: string) {
   return { server, toolCalls: () => toolCalls }
 }
 
-// An agent ran `smith restart` as a job: the restart came while its
-// job_start call waited for the job's first output. The server then exited
-// with code 0 instead of the restart code, and the launcher stopped.
 void test("a supervised server exits with the restart code while a job_start call waits", async () => {
   const data = await tempDir("smith-restart-test-")
   const project = await tempDir("smith-restart-project-")
@@ -372,7 +352,6 @@ void test("a supervised server exits with the restart code while a job_start cal
   const env = {
     ...process.env,
     PI_CODING_AGENT_DIR: agentDir,
-    // The jobs run in a pty-host, as in a real Smith.
     SMITH_NO_PTY_HOST: undefined,
     SMITH_SUPERVISED: undefined,
   }
@@ -407,7 +386,6 @@ void test("a supervised server exits with the restart code while a job_start cal
       "fake/fake",
     ])
     assert.equal(start.status, 0, start.output)
-    // Restart while the call waits (2 s by default) for the job's output.
     for (let i = 0; i < 100 && model.toolCalls() === 0; i++)
       await new Promise((done) => setTimeout(done, 50))
     assert.equal(model.toolCalls(), 1)
@@ -428,7 +406,180 @@ void test("a supervised server exits with the restart code while a job_start cal
       child.kill("SIGTERM")
       await exited
     }
-    // Stop the pty-host, and the job in it.
+    await cli(["stop", "--pty-host"])
+    model.server.closeAllConnections()
+    model.server.close()
+  }
+})
+
+void test("Jobs owns its memory settings and cannot be disabled while a job runs", async () => {
+  const data = await tempDir("smith-restart-test-")
+  const project = await tempDir("smith-restart-project-")
+  const agentDir = join(data, "agent")
+  const model = await jobStartModel(agentDir, "sleep 30")
+  const env = {
+    ...process.env,
+    PI_CODING_AGENT_DIR: agentDir,
+    SMITH_NO_PTY_HOST: undefined,
+    SMITH_SUPERVISED: undefined,
+  }
+  const child = spawn(process.execPath, serverArgs(data), {
+    env: { ...env, SMITH_SUPERVISED: "1" },
+    stdio: "ignore",
+  })
+  const exited = new Promise<number | null>((done) =>
+    child.once("exit", (code) => done(code))
+  )
+  const cli = (args: string[]) =>
+    new Promise<{ status: number | null; output: string }>((done) => {
+      const command = spawn(
+        process.execPath,
+        ["dist/smith-server.mjs", ...args, "--data-dir", data],
+        { env, stdio: ["ignore", "pipe", "pipe"] }
+      )
+      let output = ""
+      command.stdout.on("data", (chunk) => (output += chunk.toString()))
+      command.stderr.on("data", (chunk) => (output += chunk.toString()))
+      command.once("exit", (status) => done({ status, output }))
+    })
+  try {
+    const state = await startedState(data)
+    const url = `http://127.0.0.1:${state.port}`
+    const catalog = (await (await fetch(`${url}/api/plugins`)).json()) as {
+      plugins: Array<{
+        id: string
+        enabled: boolean
+        configuration?: Array<{ key: string; default: unknown }>
+        config: Record<string, unknown>
+      }>
+    }
+    const jobs = catalog.plugins.find((plugin) => plugin.id === "jobs")!
+    assert.deepEqual(
+      jobs.configuration?.map((field) => field.key),
+      ["jobMemoryHigh", "jobMemoryMax"]
+    )
+    assert.equal(jobs.configuration?.[0]?.default, "")
+    assert.deepEqual(jobs.config, {})
+
+    const configure = (values: Record<string, unknown>) =>
+      fetch(`${url}/api/plugins/jobs/config`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ values }),
+      })
+    const invalid = await configure({ jobMemoryHigh: "lots" })
+    assert.equal(invalid.status, 400)
+    assert.match(
+      ((await invalid.json()) as { error: string }).error,
+      /Enter a size/
+    )
+    const valid = await configure({ jobMemoryHigh: "4G", jobMemoryMax: "off" })
+    assert.equal(valid.status, 200)
+    const configured = (await valid.json()) as {
+      plugins: Array<{ id: string; config: Record<string, unknown> }>
+    }
+    assert.deepEqual(
+      configured.plugins.find((plugin) => plugin.id === "jobs")?.config,
+      { jobMemoryHigh: "4G", jobMemoryMax: "off" }
+    )
+    const agentSettings = (await (
+      await fetch(`${url}/api/settings/agent`)
+    ).json()) as Record<string, unknown>
+    assert.equal(agentSettings.jobMemoryHigh, "4G")
+    assert.equal(agentSettings.jobMemoryMax, "off")
+    const changedLimit = await fetch(`${url}/api/settings/agent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jobMemoryHigh: "5G" }),
+    })
+    const changedLimits = (await changedLimit.json()) as Record<string, unknown>
+    assert.equal(changedLimits.jobMemoryHigh, "5G")
+    assert.equal(changedLimits.jobMemoryMax, "off")
+
+    const start = await cli([
+      "agent",
+      "start",
+      project,
+      "hello",
+      "--model",
+      "fake/fake",
+    ])
+    assert.equal(start.status, 0, start.output)
+    for (let i = 0; i < 100 && model.toolCalls() === 0; i++)
+      await new Promise((done) => setTimeout(done, 50))
+    assert.equal(model.toolCalls(), 1)
+    await new Promise((done) => setTimeout(done, 300))
+
+    const disabled = await fetch(`${url}/api/plugins/jobs/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(disabled.status, 400)
+    assert.match(
+      ((await disabled.json()) as { error: string }).error,
+      /running background job/
+    )
+    const after = (await (await fetch(`${url}/api/plugins`)).json()) as {
+      plugins: Array<{ id: string; enabled: boolean }>
+    }
+    assert.equal(
+      after.plugins.find((plugin) => plugin.id === "jobs")?.enabled,
+      true
+    )
+
+    const list = await cli(["agent", "list", "--json"])
+    const agent = (JSON.parse(list.output) as Array<{ id: string }>)[0]!.id
+    const old = async (
+      method: string,
+      path: string,
+      body?: Record<string, unknown>
+    ) => {
+      const response = await fetch(
+        `${url}${path}${path.includes("?") ? "&" : "?"}agent=${agent}`,
+        {
+          method,
+          ...(body
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        }
+      )
+      return {
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      }
+    }
+    const added = await old("POST", "/api/agent/todo", {
+      op: "add",
+      text: "From the phone",
+    })
+    assert.equal(added.status, 200)
+    assert.match(JSON.stringify(added.body.items), /From the phone/)
+    const cancel = await old("POST", "/api/agent/timer/cancel", { id: "1" })
+    assert.equal(cancel.status, 200)
+    const cleared = await old("DELETE", "/api/agent/scratch?all=1")
+    assert.deepEqual(cleared, { status: 200, body: { ok: true, deleted: 0 } })
+    const missing = await old("GET", "/api/agent/scratch?id=none")
+    assert.equal(missing.status, 400)
+    assert.match(String(missing.body.error), /No scratch entry/)
+    const extensions = await old("GET", "/api/agent/extensions")
+    const jobId = /"id":"([^"]+)"/.exec(
+      JSON.stringify((extensions.body.state as Record<string, unknown>).jobs)
+    )?.[1]
+    assert.ok(jobId, JSON.stringify(extensions.body))
+    const log = await old("GET", `/api/agent/job/log?jobId=${jobId}&tail=10`)
+    assert.equal(log.status, 200)
+    assert.equal(typeof log.body.text, "string")
+    const stopped = await old("POST", "/api/agent/job/stop", { jobId })
+    assert.deepEqual(stopped, { status: 200, body: { ok: true } })
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await exited
+    }
     await cli(["stop", "--pty-host"])
     model.server.closeAllConnections()
     model.server.close()

@@ -519,7 +519,7 @@ function DeleteAgentsDialog({
 
   if (isMobile) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog drawer={false} open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90svh] overflow-hidden p-0">
           <DialogHeader className="sr-only">
             <DialogTitle>{title}</DialogTitle>
@@ -560,7 +560,6 @@ export type DeleteAgentsDialogHandle = {
     targets: Array<AgentListEntry>,
     options?: {
       removeWorktree?: boolean
-      /** Working subagents of the targets: their reports will be lost. */
       subagents?: Array<AgentListEntry>
     }
   ) => void
@@ -982,7 +981,7 @@ function ForkAgentDialog({
         placeholder="Search fork points"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         {forkLoading ? (
           <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
             <Spinner /> Loading fork points…

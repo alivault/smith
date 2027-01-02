@@ -1,8 +1,3 @@
-/**
- * Quick actions on a GitHub pull request, through `gh`: run failed checks
- * again, update the branch, ready or draft, assignees, reviewers and
- * labels, close or reopen, and check out the branch in the project.
- */
 import { badRequest } from "../http.ts"
 import { runCommand } from "../extensions/util.ts"
 import { gh } from "./github.ts"
@@ -12,9 +7,6 @@ import { repoRoot } from "./worktree.ts"
 
 const MAX_PEOPLE = 20
 const MAX_LABELS = 50
-
-// ---------------------------------------------------------------------------
-// Input checks
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 const TEAM = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -30,7 +22,6 @@ function list(value: unknown, name: string, max: number) {
   })
 }
 
-/** Logins (and `@me`); teams (`org/team`) only for reviewers. */
 export function people(
   value: unknown,
   name: string,
@@ -46,7 +37,6 @@ export function people(
   return result
 }
 
-/** Label names. `gh` splits its flag values at commas, so a comma cannot pass. */
 export function labelNames(value: unknown, name: string) {
   const result = list(value, name, MAX_LABELS)
   for (const label of result) {
@@ -65,13 +55,8 @@ async function git(cwd: string, args: Array<string>, timeoutMs = 60_000) {
   return result.stdout.trim()
 }
 
-// ---------------------------------------------------------------------------
-// Checks
-
 export type RerunResult = {
-  /** Actions runs that run their failed jobs again. */
   rerun: Array<string>
-  /** Failed checks of other providers: only a link. */
   links: Array<{ name: string; link: string }>
   errors: Array<string>
 }
@@ -107,9 +92,6 @@ export async function rerunFailed(
     throw badRequest(errors.join("\n"))
   return { rerun, links, errors }
 }
-
-// ---------------------------------------------------------------------------
-// Branch and state
 
 export async function updateBranch(
   cwd: string,
@@ -148,7 +130,6 @@ export type PrEdit = {
   removeLabels?: unknown
 }
 
-/** The `gh pr edit` flags of an edit; throws on bad input or no change. */
 export function editArgs(number: number, edit: PrEdit) {
   const parts: Array<[string, Array<string>]> = [
     ["--add-assignee", people(edit.addAssignees, "assignees")],
@@ -173,14 +154,9 @@ export async function editPr(cwd: string, number: number, edit: PrEdit) {
   clearBranchPrCache()
 }
 
-// ---------------------------------------------------------------------------
-// People for the pickers
-
 export type PrPeople = {
   viewer: string
-  /** Users who can be assigned, the most likely first. */
   assignable: Array<{ login: string; name: string }>
-  /** Reviewers that GitHub suggests for this pull request. */
   suggested: Array<{ login: string; name: string }>
 }
 
@@ -236,18 +212,11 @@ export async function prPeople(cwd: string, number: number): Promise<PrPeople> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Check out in the project
-
 export type CheckoutInfo = {
   root: string
-  /** The branch the main checkout is on. */
   current: string
-  /** The local branch for the pull request. */
   branch: string
-  /** True when the main checkout has uncommitted changes to tracked files. */
   dirty: boolean
-  /** A worktree that has the branch checked out (not the main checkout). */
   worktree: string
 }
 
@@ -286,7 +255,6 @@ export async function checkoutInfo(
   }
 }
 
-/** Switch the main checkout to the branch of the pull request. */
 export async function checkoutPr(cwd: string, number: number) {
   const info = await checkoutInfo(cwd, number)
   if (info.dirty)

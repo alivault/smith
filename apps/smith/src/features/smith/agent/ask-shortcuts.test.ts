@@ -37,7 +37,6 @@ describe("askShortcutAction", () => {
       type: "option",
       index: 8,
     })
-    // 0 is not an option: it focuses the question.
     expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
     expect(askShortcutAction(keys("Numpad1"))).toBeNull()
   })
@@ -48,17 +47,14 @@ describe("askShortcutAction", () => {
     expect(askShortcutAction(keys("Enter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("NumpadEnter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
-    // Alt+Shift+Q stays "show or hide the queue".
     expect(askShortcutAction(keys("KeyQ"))).toBeNull()
-    // Alt+Shift+Up stays "previous agent" on Windows and Linux.
     expect(askShortcutAction(keys("ArrowUp"))).toBeNull()
     expect(askShortcutAction(keys("ArrowDown"))).toBeNull()
   })
 
-  test("leaves plain Alt+1…9, Alt+ArrowUp and Alt+Q to the app", () => {
+  test("leaves plain Alt+1…9 and Alt+ArrowUp to the app", () => {
     expect(askShortcutAction(keys("Digit1", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("ArrowUp", { shiftKey: false }))).toBeNull()
-    expect(askShortcutAction(keys("KeyQ", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("KeyY", { shiftKey: false }))).toBeNull()
   })
 
@@ -116,7 +112,6 @@ describe("askShortcutTarget", () => {
     expect(askShortcutTarget(element("div", { isContentEditable: true }))).toBe(
       "editable"
     )
-    // The file editor (CodeMirror) and the terminal.
     expect(
       askShortcutTarget(element("span", {}, ['[contenteditable="true"]']))
     ).toBe("editable")

@@ -1,10 +1,11 @@
 import * as React from "react"
 
 import { useMessageScroller } from "@/components/ui/message-scroller"
-
-// Scroll behavior comes from the shadcn MessageScroller primitive. This module
-// adds the Smith extras on top of it: jumps to the previous or next user message and extra
-// "the reader is busy here" signals that stop follow-output.
+import { traceHeadersAbove } from "@/components/ui/trace"
+import {
+  stopScrollMomentum,
+  trackScrollMomentum,
+} from "@/features/smith/scroll-momentum"
 
 export type MessageJumpStateSnapshot = {
   hasPreviousMessageJumpTarget: boolean
@@ -67,12 +68,18 @@ function anchorScrollTop(anchor: HTMLElement, viewport: HTMLElement) {
   )
 }
 
-function messageAnchorTops(viewport: HTMLElement) {
+function messageAnchors(viewport: HTMLElement) {
   return [
     ...viewport.querySelectorAll<HTMLElement>(
       "[data-user-message-anchor='true']"
     ),
-  ].map((anchor) => anchorScrollTop(anchor, viewport))
+  ]
+}
+
+function messageAnchorTops(viewport: HTMLElement) {
+  return messageAnchors(viewport).map((anchor) =>
+    anchorScrollTop(anchor, viewport)
+  )
 }
 
 function previousMessageJumpTop(viewport: HTMLElement) {
@@ -95,71 +102,17 @@ function nextMessageJumpTop(viewport: HTMLElement) {
   return null
 }
 
-// The primitive stops follow-output on wheel, touch, and scroll keys. A
-// synthetic wheel event reuses that path for other reader signals.
-/** How long after a jump the rest of a trackpad fling is dropped. */
-const MOMENTUM_GUARD_MS = 900
-
-/**
- * Stop the scroll momentum of a fling, so a jump lands where it should. A
- * smooth scroll stops it as a side effect; an instant jump does not:
- * - Touch (WebKit): momentum ends when the scroller stops being one for a
- *   moment.
- * - Trackpad: the system sends the rest of the fling as wheel events with
- *   falling deltas. Drop them for a short time, until a delta grows again,
- *   which is a new gesture of the reader.
- */
-function stopMomentum(viewport: HTMLElement) {
-  const overflow = viewport.style.overflowY
-  viewport.style.overflowY = "hidden"
-  void viewport.offsetHeight
-  viewport.style.overflowY = overflow
-
-  const until = performance.now() + MOMENTUM_GUARD_MS
-  let last = Number.POSITIVE_INFINITY
-  const onWheel = (event: WheelEvent) => {
-    if (!event.isTrusted) return
-    const delta = Math.abs(event.deltaY)
-    if (performance.now() > until || delta > last * 1.5 + 1) {
-      viewport.removeEventListener("wheel", onWheel, { capture: true })
-      return
-    }
-    last = delta
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-  viewport.addEventListener("wheel", onWheel, {
-    capture: true,
-    passive: false,
-  })
-  window.setTimeout(
-    () => viewport.removeEventListener("wheel", onWheel, { capture: true }),
-    MOMENTUM_GUARD_MS
-  )
-}
-
 function releaseFollowOutput(viewport: HTMLElement) {
   viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
 }
 
-/**
- * Whether a new turn holds the top of the view: the scroller shows its
- * spacer below the reply, so the turn can start at the top.
- */
-function newTurnHoldsTop(viewport: HTMLElement) {
+export function newTurnHoldsTop(viewport: HTMLElement) {
   const spacer = viewport.querySelector<HTMLElement>(
     "[data-message-scroller-spacer]"
   )
   return Boolean(spacer && !spacer.hidden)
 }
 
-/**
- * Stop follow-output for a reader signal (opening a tool row, a key, a
- * text selection). While a new turn holds the top, do nothing: the
- * scroller keeps the turn in place as the row opens. Freed there, it sees
- * the end of the reply in view, follows the bottom again, and its next
- * scroll to the end removes the spacer, so the view jumps.
- */
 function releaseFollowOutputForReader(viewport: HTMLElement) {
   if (newTurnHoldsTop(viewport)) return
   releaseFollowOutput(viewport)
@@ -170,9 +123,14 @@ function isOpeningToolCollapsibleTrigger(
   viewport: HTMLElement
 ) {
   if (!(target instanceof Element)) return false
-  const trigger = target.closest<HTMLElement>(
-    "[data-conversation-tool-collapsible-trigger='true']"
-  )
+  const selector = "[data-conversation-tool-collapsible-trigger='true']"
+  const trigger =
+    target.closest<HTMLElement>(selector) ??
+    (target.closest("button")
+      ? null
+      : target
+          .closest("[data-agent-notice-header]")
+          ?.querySelector<HTMLElement>(selector))
   if (!trigger || !viewport.contains(trigger)) return false
   return trigger.getAttribute("aria-expanded") !== "true"
 }
@@ -214,14 +172,6 @@ export function useAppShellMessageScroll() {
       }
     }
 
-    // The primitive ends follow-output on every wheel event. A trackpad
-    // fling sends its rest as wheel events also after the view reached the
-    // bottom; the last scroll event turned following on, and those wheel
-    // events turned it off again, with no scroll event after them. So a
-    // downward wheel that cannot move the view (it is at the bottom) does
-    // not reach the primitive. Every other wheel does: a downward wheel
-    // above the bottom is how the reader leaves a new turn that the
-    // scroller holds at the top.
     const handleDownwardWheel = (event: WheelEvent) => {
       if (event.deltaY <= 0 || !event.isTrusted) return
       const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
@@ -238,6 +188,7 @@ export function useAppShellMessageScroll() {
       }
     }
 
+    const untrackMomentum = trackScrollMomentum(viewport)
     syncJumpState()
     const resizeObserver =
       typeof ResizeObserver === "undefined"
@@ -260,6 +211,7 @@ export function useAppShellMessageScroll() {
     document.addEventListener("selectionchange", handleSelectionChange)
 
     return () => {
+      untrackMomentum()
       window.cancelAnimationFrame(frame)
       resizeObserver?.disconnect()
       viewport.removeEventListener("scroll", syncJumpState)
@@ -279,36 +231,73 @@ export function useAppShellMessageScroll() {
     const top = getTop(viewport)
     if (top === null) return
     releaseFollowOutput(viewport)
-    stopMomentum(viewport)
+    stopScrollMomentum(viewport)
     viewport.scrollTo({
       top: Math.max(0, top - JUMP_OFFSET_PX),
       behavior: "auto",
     })
   }
 
-  const jumpToPreviousMessage = () => jumpTo(previousMessageJumpTop)
+  const messageInView = () => {
+    if (!viewport) return null
+    const viewportTop = viewport.scrollTop + JUMP_OFFSET_PX - 1
+    return (
+      messageAnchors(viewport).find(
+        (anchor) => anchorScrollTop(anchor, viewport) >= viewportTop
+      ) ?? null
+    )
+  }
+  const jumpToMessageBefore = (
+    from: HTMLElement | null,
+    olderAtStart: boolean
+  ) => {
+    if (!viewport) return true
+    const anchors = messageAnchors(viewport)
+    const index = from ? anchors.indexOf(from) : anchors.length
+    const target = anchors[(index < 0 ? anchors.length : index) - 1]
+    const gap = viewport.querySelector("[data-conversation-history-gap]")
+    const isAfter = (node: Element, other: Element) =>
+      Boolean(
+        other.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    if (gap) {
+      const startsAfterGap = from
+        ? isAfter(from, gap)
+        : anchorScrollTop(gap as HTMLElement, viewport) < viewport.scrollTop
+      if (startsAfterGap && !(target && isAfter(target, gap))) return false
+    } else if (!target && olderAtStart) {
+      return false
+    }
+    if (target) jumpTo((view) => anchorScrollTop(target, view))
+    return true
+  }
   const jumpToNextMessage = () => jumpTo(nextMessageJumpTop)
   const scrollConversationToBottom = () => {
-    if (viewport) stopMomentum(viewport)
+    if (viewport) stopScrollMomentum(viewport)
     scrollToEnd({ behavior: "auto" })
   }
   const scrollConversationToTop = () => {
-    if (viewport) stopMomentum(viewport)
+    if (viewport) stopScrollMomentum(viewport)
     scrollToStart({ behavior: "auto" })
   }
 
-  const stopScrollMomentum = () => {
-    if (viewport) stopMomentum(viewport)
+  const takeOverScroll = () => {
+    if (viewport) stopScrollMomentum(viewport)
   }
 
   return {
     jumpStateStore: jumpStateStore as MessageJumpStateStore,
+    jumpToElement: (element: HTMLElement) =>
+      jumpTo(
+        (view) => anchorScrollTop(element, view) - traceHeadersAbove(element)
+      ),
     jumpToNextMessage,
-    jumpToPreviousMessage,
+    jumpToMessageBefore,
+    messageInView,
     scrollConversationToBottom,
     scrollConversationToTop,
     setViewport,
-    stopScrollMomentum,
+    takeOverScroll,
     viewport,
   }
 }

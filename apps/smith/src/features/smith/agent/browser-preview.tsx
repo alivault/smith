@@ -1,12 +1,3 @@
-/**
- * The Preview of the Browser tab: a dev server of the machine, such as
- * `localhost:5173`, in an iframe. The hub shows it on its own port
- * (server/src/services/preview-proxy.ts), so the page is real: it scrolls,
- * selects, and reloads as in a browser tab, and hot reload works. When this
- * computer is a machine of the hub, "Automatic" loads it at
- * `http://localhost:<port>` here instead (`framesFromClient`), so logins
- * see the real origin.
- */
 import * as React from "react"
 import {
   ArrowLeftIcon,
@@ -94,6 +85,7 @@ import {
   tabRoute,
   type PreviewClient,
 } from "@/features/smith/agent/preview-client"
+import { usePreviewClient } from "@/features/smith/agent/use-preview-client"
 import {
   BROWSER_ADDRESS_CLASS,
   BROWSER_TOOLBAR_CLASS,
@@ -123,11 +115,6 @@ import {
 
 export type BrowserMode = "preview" | "agent"
 
-/**
- * A dev server address: a port ("5173"), a host and port
- * ("localhost:5173/app"), or a URL ("http://127.0.0.1:3000/?a=1"). Only
- * this machine's own addresses; undefined for others.
- */
 export function parsePreviewAddress(text: string) {
   const value = text.trim()
   if (!value) return undefined
@@ -149,12 +136,10 @@ export function parsePreviewAddress(text: string) {
   return { port, path: `${url.pathname}${url.search}${url.hash}` }
 }
 
-/** The address as the field shows it, as "localhost:5173/app". */
 function formatAddress({ port, path }: { port: number; path: string }) {
   return `localhost:${port}${path === "/" ? "" : path}`
 }
 
-// Window events, so that all views of a key update together.
 const STORAGE_EVENT = "smith:preview-storage"
 
 function subscribeStorage(
@@ -186,7 +171,6 @@ function useStoredValue(key: string) {
   )
 }
 
-/** The "Load from" choice of a machine in this browser. */
 function readLoadFrom(machineId: string) {
   return parseLoadFrom(
     machineLocalStorageGetItem(machineId, PREVIEW_LOAD_FROM_STORAGE_KEY)
@@ -195,8 +179,6 @@ function readLoadFrom(machineId: string) {
 
 function useLoadFrom(machineId: string): PreviewLoadFrom {
   const stored = React.useSyncExternalStore(
-    // Any storage change: the stored name of a machine key is the storage
-    // module's business. The read is cheap.
     (listener) => subscribeStorage(undefined, listener),
     () =>
       machineLocalStorageGetItem(machineId, PREVIEW_LOAD_FROM_STORAGE_KEY) ??
@@ -211,42 +193,12 @@ function setLoadFrom(machineId: string, value: PreviewLoadFrom) {
   window.dispatchEvent(new Event(STORAGE_EVENT))
 }
 
-// The Preview could not load localhost in this browser (mixed content or
-// local network access): "auto" uses Smith's address then.
 let localhostBlocked = false
 
-/**
- * Ask the hub whether this browser runs on its machine (false on error).
- * It does not change while the page is open, so the page asks one time
- * (`preview-client.ts`).
- */
 export function fetchSameDevice() {
   return fetchPreviewClient().then((client) => client.sameDevice)
 }
 
-/** The hub's answer about this browser's computer, asked one time. */
-function usePreviewClient() {
-  const [client, setClient] = React.useState<PreviewClient | undefined>(
-    previewClientAnswer
-  )
-  React.useEffect(() => {
-    let current = true
-    void fetchPreviewClient().then((value) => {
-      if (current) setClient(value)
-    })
-    return () => {
-      current = false
-    }
-  }, [])
-  return client
-}
-
-/** Load a URL in a tab that the click opened, or open a new one. */
-/**
- * Send a tab that the click opened (blank) to its URL. Navigate first, then
- * cut the link back to this page: Chrome does not navigate a tab whose
- * `opener` was set to null before.
- */
 export function navigateTab(tab: Window | null, url: string) {
   if (tab) {
     tab.location.href = url
@@ -254,7 +206,6 @@ export function navigateTab(tab: Window | null, url: string) {
   } else window.open(url, "_blank", "noopener,noreferrer")
 }
 
-/** The error of a forward to this computer, for a toast or a note. */
 function clientForwardError(
   client: PreviewClient | undefined,
   port: number,
@@ -263,21 +214,8 @@ function clientForwardError(
   return `Could not open port ${port} at localhost on ${client?.machineLabel ?? "this computer"}: ${errorText(error)}`
 }
 
-/** Whether the dev servers of a machine load from localhost now. */
-/**
- * The hosts (`http://localhost`) that this page reached. A browser blocks a
- * host, not a port (mixed content, local network access), so one answer
- * holds for all ports.
- */
 const reachedHosts = new Set<string>()
 
-/**
- * Whether the page can load frames from the host of `url`. The check loads
- * the page itself (`HEAD /`), and the answer of a dev server that renders on
- * the server can take seconds: ask only for the first port of a host. If a
- * frame does not load later, the frame check falls back (see
- * `LOCALHOST_LOAD_CHECK_MS`).
- */
 async function canReachHost(url: URL) {
   const host = `${url.protocol}//${url.hostname}`
   if (reachedHosts.has(host)) return true
@@ -309,12 +247,10 @@ function previewAddressKey(machineId: string, cwd: string) {
   return `smith-preview-address:${machineId}:${cwd}`
 }
 
-/** Set when the user typed or picked the address: it stays then. */
 function previewAddressByUserKey(machineId: string, cwd: string) {
   return `smith-preview-address-by-user:${machineId}:${cwd}`
 }
 
-/** The project's known dev servers (`preview-servers.ts`). */
 function previewServersKey(machineId: string, cwd: string) {
   return `smith-preview-servers:${machineId}:${cwd}`
 }
@@ -327,10 +263,6 @@ function browserModeKey(machineId: string) {
   return `smith-browser-mode:${machineId}`
 }
 
-/**
- * Save the preview address of a project. `byUser`: the user typed or picked
- * it, so a new dev server does not replace it.
- */
 function setPreviewAddress(
   machineId: string,
   cwd: string,
@@ -341,7 +273,6 @@ function setPreviewAddress(
   storeValue(previewAddressByUserKey(machineId, cwd), byUser ? "1" : "")
 }
 
-/** Add a dev server to the project's list of known dev servers. */
 function rememberPreviewServer(
   machineId: string,
   cwd: string,
@@ -352,7 +283,6 @@ function rememberPreviewServer(
   storeValue(key, JSON.stringify(addPreviewServer(list, server, Date.now())))
 }
 
-/** The ports of a machine that listen now, of the given ones. */
 export async function fetchListeningPorts(
   machineId: string,
   ports: readonly number[]
@@ -368,16 +298,8 @@ export async function fetchListeningPorts(
   return Array.isArray(response.listening) ? response.listening : []
 }
 
-// One decision at a time for each project, so that two dev servers that
-// come together do not both take the address.
 const previewDecisions = new Map<string, Promise<void>>()
 
-/**
- * A dev server came: add it to the project's list, make it the preview
- * address when `shouldSwitchPreview` says so, and tell the shell of its
- * machine. With `open`, the user asked for it: it becomes the address, and
- * the shell shows the Preview always.
- */
 export function showPreview(detail: SmithEventMap["smith:preview-available"]) {
   const { machineId, cwd } = detail
   rememberPreviewServer(machineId, cwd, detail)
@@ -407,19 +329,13 @@ export function showPreview(detail: SmithEventMap["smith:preview-available"]) {
   })
 }
 
-/** The project's known dev servers, newest data from storage. */
 function usePreviewServers(machineId: string, cwd: string) {
   const stored = useStoredValue(previewServersKey(machineId, cwd))
   return React.useMemo(() => parsePreviewServers(stored), [stored])
 }
 
-/** How often the Preview checks which of its dev servers listen. */
 const PREVIEW_SERVER_CHECK_MS = 15_000
 
-/**
- * Check which of the project's dev servers listen, and save the result:
- * a server that stopped shows dimmed, and drops off later.
- */
 async function refreshPreviewServers(machineId: string, cwd: string) {
   const key = previewServersKey(machineId, cwd)
   const before = parsePreviewServers(safeLocalStorageGetItem(key) ?? "")
@@ -428,25 +344,16 @@ async function refreshPreviewServers(machineId: string, cwd: string) {
     machineId,
     before.map((server) => server.port)
   )
-  // The list can change during the check: update the newest one.
   const current = parsePreviewServers(safeLocalStorageGetItem(key) ?? "")
   const next = updatePreviewServers(current, listening, Date.now())
   if (JSON.stringify(next) !== JSON.stringify(current))
     storeValue(key, JSON.stringify(next))
 }
 
-/** The label of a dev server in the list: its job, the agent's browser, or the port. */
 function previewServerLabel(server: PreviewServer) {
   return server.label || `Port ${server.port}`
 }
 
-/**
- * The URL of a dev server of a machine for this browser. The hub shows it on
- * its own port (`/api/preview/open`). Over Tailscale HTTPS, the hub gives the
- * origin to load (a Tailscale Serve port); else it is the page host. With
- * `fromLocalhost`, the browser runs on the hub's machine: the origin is
- * `http://localhost:<port>`, and the hub adds no Tailscale Serve entry.
- */
 export async function previewUrl(
   machineId: string,
   address: { port: number; path: string },
@@ -474,19 +381,12 @@ export async function previewUrl(
   return `${origin}${address.path}`
 }
 
-/**
- * The direct URL of a dev server when this browser loads it from localhost
- * (`preview-origin.ts`), else undefined. Undefined also while the hub has
- * not told yet whether this browser runs on its machine.
- */
 export function directPreviewUrl(
   machineId: string,
   address: { port: number; path: string }
 ) {
   const loadFrom = readLoadFrom(machineId)
   const client = previewClientAnswer()
-  // Without the hub's answer, the route can be wrong: "helper" in place of
-  // the hub's forward to this computer. The caller then asks the hub.
   if (!client) return undefined
   const route = tabRoute({
     targetMachineId: machineId,
@@ -505,14 +405,6 @@ export function directPreviewUrl(
   return undefined
 }
 
-/**
- * The URL of a dev server for a new tab (`tabRoute`): direct from
- * localhost when this browser runs on the machine; from localhost on this
- * computer when it is another machine of the hub, which listens for the
- * hub; from `smith forward` on this computer when it forwards the port;
- * else through the hub. A new tab is not mixed content, so localhost works
- * in every browser. A forward that fails shows a toast and uses the hub.
- */
 export async function devServerTabUrl(
   machineId: string,
   address: { port: number; path: string }
@@ -536,11 +428,9 @@ export async function devServerTabUrl(
   }
   if (route === "helper") {
     const forwarded = helperUrl({
-      // A user action: it may ask the helper also before the page saw it.
       state: await checkForwardHelper(true),
       machineId,
       address,
-      // The helper's own choice, or "auto".
       loadFrom: loadFrom === "forward" ? "forward" : "auto",
     })
     if (forwarded) return forwarded
@@ -548,12 +438,10 @@ export async function devServerTabUrl(
   return previewUrl(machineId, address)
 }
 
-/** The saved preview address of a project, or "". */
 export function usePreviewAddress(machineId: string, cwd: string) {
   return useStoredValue(previewAddressKey(machineId, cwd))
 }
 
-/** What the Browser tab shows: the Preview or the agent's browser. */
 export function useBrowserMode(machineId: string): BrowserMode | undefined {
   const value = useStoredValue(browserModeKey(machineId))
   return value === "preview" || value === "agent" ? value : undefined
@@ -567,11 +455,8 @@ type OpenedPreview = {
   src: string
   address: string
   port: number
-  /** Loaded from localhost, with Smith open on another host. */
   localhost?: boolean
-  /** Loaded from `smith forward` on this computer. */
   forward?: boolean
-  /** Loaded from localhost on this computer, a machine of the hub. */
   client?: boolean
 }
 
@@ -579,7 +464,6 @@ const LOCALHOST_BLOCKED_NOTE =
   "localhost is blocked in this browser; using Tailscale"
 const LOCALHOST_FAILED_ERROR =
   "This browser does not load localhost in the Preview. Choose Automatic or Tailscale in Load from."
-/** How long the iframe from localhost can take before Smith checks it. */
 const LOCALHOST_LOAD_CHECK_MS = 8000
 
 const FORWARD_FAILED_ERROR =
@@ -588,7 +472,6 @@ const FORWARD_LABEL = "This computer (smith forward)"
 const CLIENT_FAILED_ERROR =
   "This browser does not load localhost on this computer in the Preview. Choose Automatic or Tailscale in Load from."
 
-/** The "Load from" label of this computer when it is a machine. */
 function clientLabel(client: PreviewClient | undefined) {
   return `This computer (${client?.machineLabel ?? "localhost"})`
 }
@@ -601,9 +484,7 @@ const LOAD_FROM_CHOICES: { value: PreviewLoadFrom; label: string }[] = [
   { value: "tailscale", label: "Tailscale" },
 ]
 
-/** The message type of a new address of the previewed page. */
 const LOCATION_MESSAGE = "smith-preview-location"
-/** The message type of a command to the previewed page. */
 const COMMAND_MESSAGE = "smith-preview-command"
 
 type LocationKind = "load" | "push" | "replace" | "pop"
@@ -611,12 +492,6 @@ type PreviewLocation = { href: string; kind: LocationKind }
 
 const LOCATION_KINDS = new Set<unknown>(["load", "push", "replace", "pop"])
 
-/**
- * The address from a location message of the page, or undefined when the
- * message is not one. The address must be on the origin of the preview.
- * The proxy puts a script in the page that sends it
- * (server/src/services/preview-background.ts).
- */
 export function pageLocation(
   data: unknown,
   origin: string
@@ -639,23 +514,10 @@ export function pageLocation(
   }
 }
 
-/**
- * The history of the iframe as Smith knows it: the addresses that the page
- * told, and the one it shows. `key` is the frame key: a new iframe starts a
- * new history.
- */
 type FrameHistory = { key: string; entries: string[]; index: number }
 
 const EMPTY_HISTORY: FrameHistory = { key: "", entries: [], index: -1 }
 
-/**
- * The history after a location message. `pending` is the step of a Back
- * (-1) or Forward (1) that Smith asked for, or 0. A move to the address
- * next to the current one in that direction is that step. A "pop" without
- * a step (the page went back itself) is a step when it shows the address
- * next to the current one. A replace changes the current entry. Any other
- * new address removes the entries after the current one and adds it.
- */
 function nextFrameHistory(
   history: FrameHistory,
   { href, kind }: PreviewLocation,
@@ -680,10 +542,8 @@ function nextFrameHistory(
   }
 }
 
-/** How long a Back or Forward waits for the page to move. */
 const PENDING_STEP_MS = 5000
 
-/** The field text for a page address, as "localhost:5173/settings". */
 function locationAddress(href: string, port: number) {
   const url = new URL(href)
   return formatAddress({
@@ -692,13 +552,9 @@ function locationAddress(href: string, port: number) {
   })
 }
 
-/** The iframe background before the page tells its own. */
 const DEFAULT_PAGE_BACKGROUND = "#ffffff"
-/** For a transparent page with a dark color scheme. */
 const DARK_PAGE_BACKGROUND = "#121212"
 
-// Numbers, units and separators, one character or word at a time, so the
-// match takes linear time.
 const COLOR_ARGUMENTS = String.raw`(?:[\d\s.,/%+\-e]|deg|none)+`
 const PAGE_COLOR = new RegExp(
   [
@@ -712,13 +568,6 @@ const PAGE_COLOR = new RegExp(
   "i"
 )
 
-/**
- * The background for the iframe from a message of the page, or undefined
- * when the message is not one. The proxy puts a script in the page that
- * sends it (server/src/services/preview-background.ts). Only plain color
- * values: rgb, hsl, hex, the CSS color functions that browsers give as a
- * computed color, and transparent.
- */
 export function pageBackground(data: unknown) {
   if (typeof data !== "object" || data === null) return undefined
   const { type, color, colorScheme } = data as Record<string, unknown>
@@ -738,11 +587,6 @@ export function pageBackground(data: unknown) {
 type ViewportMode = "fit" | "mobile" | "tablet" | "custom"
 type ViewportSize = { width: number; height: number }
 
-/**
- * The viewport of the Preview. "fit" fills the pane; the other modes give
- * the iframe a fixed CSS size. `rotated` swaps the size of a preset; a
- * custom size is swapped in `custom`.
- */
 type ViewportSetting = {
   mode: ViewportMode
   rotated: boolean
@@ -803,7 +647,6 @@ function parseViewport(text: string): ViewportSetting {
   }
 }
 
-/** The CSS size of the iframe, or undefined when it fills the pane. */
 function viewportSize(setting: ViewportSetting): ViewportSize | undefined {
   if (setting.mode === "fit") return undefined
   if (setting.mode === "custom") return setting.custom
@@ -820,7 +663,6 @@ function rotateViewport(setting: ViewportSetting): ViewportSetting {
   return { ...setting, rotated: !setting.rotated }
 }
 
-/** The viewport of a project's Preview, saved per machine and cwd. */
 function usePreviewViewport(machineId: string, cwd: string) {
   const key = previewViewportKey(machineId, cwd)
   const stored = useStoredValue(key)
@@ -832,10 +674,6 @@ function usePreviewViewport(machineId: string, cwd: string) {
   return [setting, setSetting] as const
 }
 
-/**
- * The inner size of an element, kept current with a ResizeObserver. Give
- * the returned callback ref to the element.
- */
 function useElementSize() {
   const [element, setElement] = React.useState<HTMLElement | null>(null)
   const [size, setSize] = React.useState<ViewportSize>({ width: 0, height: 0 })
@@ -856,7 +694,6 @@ function useElementSize() {
   return [setElement, size] as const
 }
 
-/** A number field of a custom viewport size. It saves on Enter and blur. */
 function ViewportLengthInput({
   label,
   value,
@@ -911,7 +748,6 @@ export function PreviewPanel({
   modeSwitch,
 }: {
   cwd: string
-  /** The switch between the Preview and the agent's browser. */
   modeSwitch?: React.ReactNode
 }) {
   const machineId = useMachineId()
@@ -919,8 +755,6 @@ export function PreviewPanel({
   const savedAddress = usePreviewAddress(machineId, cwd)
   const servers = usePreviewServers(machineId, cwd)
   const serverPorts = servers.map((server) => server.port).join(",")
-  // Check which dev servers listen when the list changes, and from time to
-  // time while it has more than one.
   React.useEffect(() => {
     if (!serverPorts) return
     const refresh = () =>
@@ -935,16 +769,10 @@ export function PreviewPanel({
   const [opened, setOpened] = React.useState<OpenedPreview | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState("")
-  // A short note, as when the Preview went from localhost to Tailscale.
   const [note, setNote] = React.useState("")
   const pageHostname = window.location.hostname
   const choosesLoadFrom = canChooseLoadFrom(machineId, pageHostname)
-  // The menu also shows `smith forward`, for every machine, on a page that
-  // is not on loopback.
   const showsLoadFrom = wantsForwardHelper(pageHostname)
-  // The browser's computer: the hub's machine, another machine, or not a
-  // machine. Only for the last one, the page asks `smith forward` on
-  // 127.0.0.1 (a local network prompt in Chrome).
   const client = usePreviewClient()
   const helperAllowed =
     showsLoadFrom && client !== undefined && !clientIsMachine(client)
@@ -956,9 +784,7 @@ export function PreviewPanel({
   const [viewport, setViewport] = usePreviewViewport(machineId, cwd)
   const fixedSize = viewportSize(viewport)
   const [stageRef, stage] = useElementSize()
-  // The controls that do not fit go into the More menu.
   const [toolbarRef, tier] = useToolbarTier()
-  // Scale a fixed size down so that the frame and its 1px border fit.
   const scale =
     fixedSize && stage.width > 0 && stage.height > 0
       ? Math.min(
@@ -972,19 +798,14 @@ export function PreviewPanel({
     VIEWPORT_CHOICES.find((choice) => choice.mode === viewport.mode) ??
     VIEWPORT_CHOICES[0]
   const ViewportIcon = viewportChoice.icon
-  // A new key loads the iframe again.
   const [reloads, setReloads] = React.useState(0)
   const frameKey = opened ? `${opened.src}:${reloads}` : ""
-  // The background color that the page tells, for the iframe that has the
-  // key. A new address or a reload starts with white again.
   const frameRef = React.useRef<HTMLIFrameElement>(null)
   const [pageColor, setPageColor] = React.useState({ key: "", color: "" })
   const background =
     pageColor.key === frameKey && pageColor.color
       ? pageColor.color
       : DEFAULT_PAGE_BACKGROUND
-  // The history of the iframe that has the key. A new address or a reload
-  // starts a new one.
   const [storedHistory, setFrameHistory] = React.useState(EMPTY_HISTORY)
   const frameHistory =
     storedHistory.key === frameKey ? storedHistory : EMPTY_HISTORY
@@ -993,7 +814,6 @@ export function PreviewPanel({
   const canGoForward =
     frameHistory.index >= 0 &&
     frameHistory.index < frameHistory.entries.length - 1
-  // A Back or Forward that waits for the page to move.
   const pendingStepRef = React.useRef<{
     key: string
     step: -1 | 1
@@ -1042,10 +862,8 @@ export function PreviewPanel({
     return () => window.removeEventListener("message", onMessage)
   }, [frameKey, frameOrigin])
 
-  /** Ask the page to go back (-1) or forward (1) in its history. */
   const step = (direction: -1 | 1) => {
     const frame = frameRef.current?.contentWindow
-    // The page loads this address when its browser has no Navigation API.
     const href = frameHistory.entries[frameHistory.index + direction]
     if (!frame || !frameOrigin || !href) return
     pendingStepRef.current = {
@@ -1062,10 +880,8 @@ export function PreviewPanel({
       frameOrigin
     )
   }
-  // The address that the iframe shows or loads.
   const loadedAddressRef = React.useRef("")
 
-  /** Load an address. `byUser`: the user typed or picked it; it stays then. */
   const open = React.useCallback(
     async (text: string, byUser = false) => {
       const parsed = parsePreviewAddress(text)
@@ -1081,19 +897,11 @@ export function PreviewPanel({
       setError("")
       setNote("")
       try {
-        // The user stopped the forward of this port: the hub's listener.
         const hubOnly = prefersHubListener(machineId, parsed.port)
-        // "This computer": the dev server itself through `smith forward`,
-        // without the hub's listener. The helper puts the page script into
-        // iframe documents, so Back and Forward work.
         const wantsHelper = !hubOnly && readLoadFrom(machineId) === "forward"
         const viaHelper = wantsHelper
           ? forwardedUrl(await checkForwardHelper(true), machineId, parsed)
           : undefined
-        // "This computer (macbook-air)", and "Automatic" when this computer
-        // is a machine of the hub: the hub forwards the dev server to
-        // localhost on this computer. The forward puts the page script into
-        // iframe documents.
         const wantsClient = !hubOnly && readLoadFrom(machineId) === "client"
         let viaClient: string | undefined
         let clientNote = ""
@@ -1125,15 +933,12 @@ export function PreviewPanel({
             clientNote = `This computer does not open dev servers of this machine at localhost; using ${remoteLoadLabel(window.location.hostname)}`
         }
         const viaLocal = viaHelper ?? viaClient
-        // Smith open on loopback loads from the page host, as always.
         const choosing = canChooseLoadFrom(machineId, window.location.hostname)
         const fromLocalhost =
           !viaLocal && choosing && (await loadsFromLocalhost(machineId))
         let src =
           viaLocal ?? (await previewUrl(machineId, parsed, fromLocalhost))
         let localhost = Boolean(viaLocal) || fromLocalhost
-        // An https page can block an http://localhost frame (Safari), and
-        // Chrome can ask for local network access. Check it first.
         if (localhost && !(await canReachHost(new URL(src)))) {
           if (readLoadFrom(machineId) !== "auto")
             throw new Error(
@@ -1176,8 +981,6 @@ export function PreviewPanel({
     [cwd, machineId]
   )
 
-  // Show the saved address of the project when the panel opens, and a new
-  // one, as the dev server that an agent started.
   const projectRef = React.useRef("")
   React.useEffect(() => {
     const project = `${machineId}:${cwd}`
@@ -1192,7 +995,6 @@ export function PreviewPanel({
       void open(savedAddress)
   }, [cwd, machineId, open, savedAddress])
 
-  // A new "Load from" choice loads the address again.
   const loadFromRef = React.useRef(loadFrom)
   React.useEffect(() => {
     if (loadFromRef.current === loadFrom) return
@@ -1201,11 +1003,10 @@ export function PreviewPanel({
     if (loadedAddressRef.current) void open(loadedAddressRef.current)
   }, [loadFrom, machineId, open])
 
-  // A blocked frame does not fire `load`. When the frame from localhost does
-  // not load in time and the browser cannot reach localhost, use Tailscale.
   const frameLoadedRef = React.useRef("")
-  /** The frame that fired `load`: until then, a spinner shows. */
   const [loadedFrameKey, setLoadedFrameKey] = React.useState("")
+  const pageLoading =
+    Boolean(opened) && !error && (loading || frameKey !== loadedFrameKey)
   const frameLocalhost = Boolean(opened?.localhost)
   React.useEffect(() => {
     if (!frameKey || !frameLocalhost) return
@@ -1235,26 +1036,18 @@ export function PreviewPanel({
     return () => window.clearTimeout(timer)
   }, [frameKey, frameLocalhost, frameOrigin, machineId, open])
 
-  // Over Tailscale HTTPS, the hub serves previews over HTTPS too.
   const httpsPage =
     window.location.protocol === "https:" &&
     !window.location.hostname.endsWith(".ts.net")
 
-  // The field shows the page's address, as the page tells it, while the
-  // user does not edit it. After an error, it keeps what the user typed.
   const pageAddress =
     opened && currentHref && !error
       ? locationAddress(currentHref, opened.port)
       : undefined
   const fullAddress = pageAddress ?? address
-  // While the user does not edit it, a long address is cut in the middle.
   const [addressRef, fittedAddress] = useFittedAddress(fullAddress)
   const shownAddress = editingAddress ? address : fittedAddress
-  // The page that the iframe shows now, for Reload and a new tab.
   const shownSrc = currentHref ?? opened?.src
-  // A new tab opens the dev server itself, not the hub's preview listener
-  // that the frame uses: through `smith forward` on this computer when it
-  // forwards the port, or on this device.
   const newTabSrc =
     opened && shownSrc
       ? (helperTabUrl({
@@ -1281,11 +1074,6 @@ export function PreviewPanel({
       machines.find((machine) => machine.id === machineId)?.label ?? machineId,
     cwd,
   })
-  /**
-   * Stop the tunnel of the frame and load the page from the hub's
-   * listener. A forward to this computer closes on its machine; the
-   * user runs `smith forward`, so the Preview only stops using it.
-   */
   const stopTunnel = async () => {
     if (!opened || !tunnel) return
     if (tunnel.kind === "client" && client?.machineId)
@@ -1336,7 +1124,6 @@ export function PreviewPanel({
   const onLoadFromOpenChange = (menuOpen: boolean) => {
     if (menuOpen && helperAllowed) void checkForwardHelper(true)
   }
-  // The same items in the Load from menu and in the More menu.
   const loadFromItems = (
     <>
       <DropdownMenuRadioGroup
@@ -1411,7 +1198,6 @@ export function PreviewPanel({
       )}
     </>
   )
-  // The same items in the viewport menu and in the More menu.
   const viewportItems = (
     <>
       <DropdownMenuRadioGroup
@@ -1452,7 +1238,6 @@ export function PreviewPanel({
       </DropdownMenuItem>
     </>
   )
-  // The project's dev servers, in their menu or in More.
   const serverItems = (
     <DropdownMenuRadioGroup
       value={opened ? String(opened.port) : ""}
@@ -1485,21 +1270,16 @@ export function PreviewPanel({
     </DropdownMenuRadioGroup>
   )
   const reload = () => {
-    // Load the page that the iframe shows now, in a new iframe.
     if (opened && shownSrc && shownSrc !== opened.src)
       setOpened({ ...opened, src: shownSrc })
     setReloads((count) => count + 1)
   }
   const openInNewTab = () => {
     if (!newTabSrc) return
-    // The frame loads from localhost already (this device, `smith forward`,
-    // or this computer as a machine).
     if (!opened || !shownSrc || opened.localhost) {
       window.open(newTabSrc, "_blank", "noopener")
       return
     }
-    // Decide in a tab opened in the click (`tabRoute`): the browser blocks
-    // a tab that opens later.
     const tab = window.open("", "_blank")
     void (async () => {
       const info = await fetchPreviewClient()
@@ -1521,8 +1301,6 @@ export function PreviewPanel({
       else if (route === "helper" && showsLoadFrom)
         url =
           helperTabUrl({
-            // A user action: it may ask the helper also before the page
-            // saw it.
             state: await checkForwardHelper(true),
             machineId,
             port: opened.port,
@@ -1566,6 +1344,9 @@ export function PreviewPanel({
             <ArrowRightIcon />
           </Button>
         </TitleTooltip>
+        <span role="status" className="sr-only">
+          {pageLoading ? "Loading the page" : ""}
+        </span>
         <TitleTooltip title="Reload">
           <Button
             size="icon-sm"
@@ -1575,7 +1356,7 @@ export function PreviewPanel({
             disabled={!opened || readOnly}
             onClick={reload}
           >
-            <RotateCwIcon />
+            {pageLoading ? <Spinner /> : <RotateCwIcon />}
           </Button>
         </TitleTooltip>
         <form
@@ -1619,7 +1400,6 @@ export function PreviewPanel({
             />
           </TitleTooltip>
           {tunnel ? (
-            // The tunnel icon, as a browser's lock icon.
             <DropdownMenu>
               <TitleTooltip title={tunnel.title}>
                 <DropdownMenuTrigger
@@ -1660,7 +1440,6 @@ export function PreviewPanel({
             </DropdownMenu>
           ) : null}
           {servers.length > 1 ? (
-            // The project's dev servers, at the end of the field.
             <DropdownMenu
               onOpenChange={(menuOpen) => {
                 if (menuOpen)
@@ -1738,8 +1517,6 @@ export function PreviewPanel({
             className={MEDIUM_UP_CLASS}
             aria-label="Open in a new tab"
             disabled={!opened}
-            // A button, not a link: the tooltip does not open on a link that
-            // the Button renders.
             onClick={openInNewTab}
           >
             <ExternalLinkIcon />
@@ -1762,7 +1539,7 @@ export function PreviewPanel({
                 />
               }
             >
-              <EllipsisIcon />
+              {pageLoading && tier === "tiny" ? <Spinner /> : <EllipsisIcon />}
             </DropdownMenuTrigger>
           </TitleTooltip>
           <DropdownMenuContent align="end" className="w-56">
@@ -1891,20 +1668,7 @@ export function PreviewPanel({
         </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col bg-muted/30">
-        {opened && frameKey !== loadedFrameKey && !error ? (
-          // The old page stays until the new one shows: a dev server that
-          // renders on the server can take seconds.
-          <div
-            role="status"
-            aria-label="Loading the page"
-            className="pointer-events-none absolute top-2 right-2 z-10 rounded-full bg-background/90 p-1.5 shadow-sm"
-          >
-            <Spinner className="size-3.5" />
-          </div>
-        ) : null}
         {opened ? (
-          // The same tree for all viewports, so that a change of the
-          // viewport does not load the page again.
           <div
             ref={stageRef}
             className={

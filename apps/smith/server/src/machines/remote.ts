@@ -1,9 +1,3 @@
-/**
- * Commands that a hub runs on a remote machine through its transport: find
- * `node` and `smith`, read the server status, start the server, and
- * install Smith. A non-interactive SSH shell often has a short `PATH`, so the
- * search also looks in common places.
- */
 import type { MachineCache, MachineProfile } from "./profiles.ts"
 import {
   TransportError,
@@ -13,19 +7,13 @@ import {
   type TailscaleCheck,
 } from "./transport.ts"
 
-export const MIN_NODE = [22, 19] as const
+export const MIN_NODE = [26, 0] as const
 
-/** The remote server needs this contract version and this feature. */
 export const MIN_API_CONTRACT_VERSION = 2
 export const HUB_FEATURE = "machine-hub"
 
-/** No single quotes: the script goes to the remote shell in single quotes. */
 const DISCOVER_SCRIPT = [
-  // The PATH of an SSH command, before the search adds to it. Commands on
-  // the remote machine keep it, so they find git and other tools (on NixOS
-  // they are not in /usr/bin).
   'echo "path=$PATH"',
-  // Smith installs into ~/.local, so its smith comes first.
   'P="$HOME/.local/bin:$PATH"',
   'for d in "$HOME/.volta/bin" "$HOME/.local/share/mise/shims" "$HOME/.local/share/pnpm" "$HOME/Library/pnpm" "$HOME/.bun/bin" /opt/homebrew/bin /usr/local/bin "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/mise/installs/node/*/bin "$HOME"/.local/share/fnm/node-versions/*/installation/bin; do P="$P:$d"; done',
   'echo "os=$(uname -s)"',
@@ -33,8 +21,6 @@ const DISCOVER_SCRIPT = [
   "IFS=:",
   "for d in $P; do",
   '  [ -n "$d" ] || continue',
-  // A shim folder (vite-plus, volta, mise) has no npm next to its node, so
-  // report the folder of the real node binary, which has npm.
   '  if [ -x "$d/node" ]; then',
   '    r=$("$d/node" -e "process.stdout.write(process.execPath)" 2>/dev/null)',
   '    case "$r" in */node) r="${r%/node}" ;; *) r="$d" ;; esac',
@@ -48,10 +34,8 @@ const DISCOVER_SCRIPT = [
 export type Discovery = {
   os?: string
   home?: string
-  /** Directories with a `node`, and the version of each, in PATH order. */
   nodes: Array<{ dir: string; version: string }>
   smiths: string[]
-  /** The PATH of an SSH command on the remote machine. */
   path?: string
 }
 
@@ -77,7 +61,6 @@ export function parseDiscovery(stdout: string): Discovery {
   return result
 }
 
-/** `v22.19.0` as numbers; undefined for anything else. */
 export function parseVersion(value: string | undefined) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value?.trim() ?? "")
   return match ? match.slice(1, 4).map(Number) : undefined
@@ -94,7 +77,6 @@ export function versionAtLeast(value: string | undefined, minimum: number[]) {
   return true
 }
 
-/** The first `node` that is new enough. */
 export function pickNode(discovery: Discovery) {
   return discovery.nodes.find((node) =>
     versionAtLeast(node.version, [...MIN_NODE])
@@ -119,7 +101,6 @@ export async function discover(
   return parseDiscovery(result.stdout)
 }
 
-/** Fill the cache from a search. */
 export function cacheFromDiscovery(
   discovery: Discovery,
   previous: MachineCache = {}
@@ -139,10 +120,6 @@ export function cacheFromDiscovery(
   return cache
 }
 
-/**
- * The PATH of remote commands: the found `node` first, then the PATH of an
- * SSH command there, then the usual system folders.
- */
 export function remotePath(cache: Pick<MachineCache, "nodeDir" | "shellPath">) {
   const dirs = [
     cache.nodeDir,
@@ -154,7 +131,6 @@ export function remotePath(cache: Pick<MachineCache, "nodeDir" | "shellPath">) {
   return [...new Set(dirs)].join(":")
 }
 
-/** A `smith` command with the found `node` in `PATH`. */
 export function smithCommand(
   cache: MachineCache,
   profile: Pick<MachineProfile, "dataDir">,
@@ -179,10 +155,6 @@ export type RemoteStatus = {
   version: string
 }
 
-/**
- * The status of the remote server: undefined when it is not running.
- * Throws when the command fails in another way.
- */
 export async function remoteStatus(
   transport: MachineTransport,
   cache: MachineCache,
@@ -236,7 +208,6 @@ export async function remoteVersion(
   return result.code === 0 ? result.stdout.trim() : undefined
 }
 
-/** Whether the remote `smith` can work with a hub (`serve --detach`). */
 export async function remoteSupportsHub(
   transport: MachineTransport,
   cache: MachineCache
@@ -248,7 +219,6 @@ export async function remoteSupportsHub(
   return result.code === 0 && result.stdout.includes("--detach")
 }
 
-/** Start the remote server in the background on its loopback. */
 export async function startRemote(
   transport: MachineTransport,
   cache: MachineCache,
@@ -274,10 +244,6 @@ export async function startRemote(
     )
 }
 
-/**
- * Install Smith with npm into `~/.local` on the remote host. This needs no
- * root and does not change the global packages of the remote `node`.
- */
 export async function installRemote(
   transport: MachineTransport,
   nodeDir: string,
@@ -299,11 +265,6 @@ export async function installRemote(
     )
 }
 
-/**
- * Restart the remote server so that it runs new files. Ask it to restart
- * itself, so that it stays under its launcher or systemd unit. Only a server
- * without a restart route is stopped and started again in the background.
- */
 export async function restartRemote(
   transport: MachineTransport,
   cache: MachineCache,
@@ -321,13 +282,6 @@ export async function restartRemote(
   }
 }
 
-/**
- * Update Smith on the remote host over SSH: `smith update [version]` there,
- * which installs where that Smith is installed and restarts it. A `smith`
- * without `update` (or none) gets the install of `machine add` (npm into
- * `~/.local`) and a restart. A server that does not run is started.
- * Without `version`, the newest version on the remote's channel.
- */
 export async function updateOverSsh(
   transport: MachineTransport,
   previous: MachineCache,
@@ -380,39 +334,16 @@ export async function updateOverSsh(
   return { cache, ...(upToDate ? { upToDate } : {}) }
 }
 
-/**
- * Why a machine is not online (`problem` in `GET /api/machines`). Clients
- * show `message`; `detail` has the raw SSH lines.
- *
- * A Tailscale SSH check (Tailscale SSH in check mode waits until the user
- * approves the connection in a browser) is:
- *
- *     { "kind": "auth", "reason": "tailscale-check",
- *       "message": "Tailscale SSH needs approval to reach asahi.",
- *       "url": "https://login.tailscale.com/a/…",
- *       "detail": "# Tailscale SSH requires an additional check.\n…" }
- *
- * with machine state `attention`. Open `url`; the waiting connection then
- * continues, and the machine goes online by itself. A client that does
- * not know `reason` sees a normal `auth` problem with a `url`.
- */
 export type ConnectionProblem = {
   kind: "auth" | "stopped" | "update" | "setup" | "error"
-  /**
-   * A more exact cause. Only `tailscale-check` for now (with `kind:
-   * "auth"`). Clients must accept and ignore other values.
-   */
   reason?: ProblemReason
   message: string
-  /** The last lines of SSH or command errors. */
   detail?: string
-  /** A URL to open, for example the approval of a Tailscale SSH check. */
   url?: string
 }
 
 export type ProblemReason = "tailscale-check"
 
-/** The problem of a connection that waits for a Tailscale SSH check. */
 export function tailscaleCheckProblem(
   label: string,
   check: TailscaleCheck
@@ -430,7 +361,6 @@ export function tailscaleCheckMessage(label: string) {
   return `Tailscale SSH needs approval to reach ${label}.`
 }
 
-/** A step failed because SSH still waits for a Tailscale SSH check. */
 export class TailscaleCheckError extends Error {
   readonly check: TailscaleCheck
   constructor(message: string, check: TailscaleCheck) {
@@ -439,12 +369,10 @@ export class TailscaleCheckError extends Error {
   }
 }
 
-/** The Tailscale SSH check in an error, if any. */
 export function errorTailscaleCheck(
   error: unknown
 ): TailscaleCheck | undefined {
   if (error instanceof TailscaleCheckError) return error.check
-  // The message of an SSH error is a line of its errors.
   if (error instanceof TransportError)
     return tailscaleCheck(error.stderr) ?? tailscaleCheck(error.message)
   if (error instanceof Error) return tailscaleCheck(error.message)
@@ -464,12 +392,10 @@ const AUTH_PATTERNS = [
   /to authenticate, visit/i,
 ]
 
-/** Whether SSH failed because it needs the user, not because of the network. */
 export function isAuthFailure(stderr: string) {
   return AUTH_PATTERNS.some((pattern) => pattern.test(stderr))
 }
 
-/** The first URL in SSH output, for example a Tailscale SSH check. */
 export function firstUrl(text: string) {
   return /https:\/\/\S+/.exec(text)?.[0]?.replace(/[).,]+$/, "")
 }

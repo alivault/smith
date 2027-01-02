@@ -7,7 +7,7 @@ import {
   parseTerminalMode,
   promptLike,
   type TerminalMode,
-} from "../src/services/input-wait.ts"
+} from "../src/plugins/builtin/jobs/input-wait.ts"
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -57,21 +57,17 @@ void test("a quiet job with echo off waits; Enter with no change is reported", a
     watcher.output("Password: ")
     await sleep(60)
     assert.deepEqual(events, ["waiting Password: true"])
-    // Typing echoes nothing; Enter with no output is reported.
     watcher.input("wrong\r")
     await sleep(80)
     assert.deepEqual(events.at(-1), "ignored Password:")
-    // Output with a line break ends the wait.
     watcher.output("\r\nWelcome\r\n")
     assert.equal(events.at(-1), "resumed")
     mode = { echo: true, icanon: true }
-    // A prompt-like line counts after the longer quiet time.
     watcher.output("Continue? [y/N] ")
     await sleep(30)
     assert.equal(events.at(-1), "resumed")
     await sleep(80)
     assert.equal(events.at(-1), "waiting Continue? [y/N] false")
-    // Raw mode (a TUI or a shortcut handler) with no prompt is not a wait.
     watcher.output("y\r\n  press h + enter to show help\r\n")
     mode = { echo: false, icanon: false }
     await sleep(120)
@@ -100,14 +96,12 @@ void test("in a shell, only a secret prompt counts as a wait", async () => {
     }
   )
   try {
-    // The shell's own prompt is not a question.
     watcher.output("smith main ❯ ")
     await sleep(100)
     assert.deepEqual(events, [])
     watcher.input("ls\r")
     await sleep(60)
     assert.deepEqual(events, [])
-    // sudo turns echo off: that is a wait.
     mode = { echo: false, icanon: true }
     watcher.output("\r\n[sudo] password for ali: ")
     await sleep(60)

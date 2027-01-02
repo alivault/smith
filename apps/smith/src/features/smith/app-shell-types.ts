@@ -4,10 +4,12 @@ import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
 
 export type SelectAgentNavigationOptions = {
   replace?: boolean
+  overview?: boolean
   agentPath?: string
 }
 
 export type CreateAgentOptions = {
+  overview?: { replace?: boolean }
   closeMobileSidebar?: boolean
 }
 
@@ -32,7 +34,10 @@ export type AppShellAgentWorkspaceHandle = {
   openAgentsDialog: () => void
   openSettingsDialog: () => void
   setAgentUnread: (entry: AgentListEntry, unread: boolean) => Promise<boolean>
-  markAgentsRead: (entries: Array<AgentListEntry>) => Promise<boolean>
+  markAgentsRead: (
+    entries: Array<AgentListEntry>,
+    options?: { quiet?: boolean }
+  ) => Promise<boolean>
   selectAgent: (
     nextAgentId?: string,
     options?: SelectAgentNavigationOptions
@@ -41,8 +46,6 @@ export type AppShellAgentWorkspaceHandle = {
 
 export type AppShellUiState = {
   currentTab: string
-  gitPanelOpen: boolean
-  terminalPanelOpen: boolean
   initialLoadingAgentId: string | null
   loadingAgentId: string | null
 }

@@ -1,8 +1,3 @@
-/**
- * Pure helpers for the GitHub Actions runs of the GitHub tab: one state per
- * run, job or step, the order of the list, and durations. No React here, so
- * the unit tests can load it.
- */
 import type { GhRun } from "@/lib/smith/api"
 
 export type RunState =
@@ -21,7 +16,6 @@ const FAILED = new Set([
 ])
 const SKIPPED = new Set(["skipped", "neutral", "stale"])
 
-/** One state from the `status` and `conclusion` of a run, job or step. */
 export function runState(item: {
   status: string
   conclusion: string
@@ -30,7 +24,6 @@ export function runState(item: {
   const conclusion = item.conclusion.toLowerCase()
   if (status !== "completed") {
     if (status === "in_progress") return "running"
-    // queued, waiting, requested, pending, or unknown.
     return conclusion ? stateOfConclusion(conclusion) : "queued"
   }
   return stateOfConclusion(conclusion)
@@ -44,7 +37,6 @@ function stateOfConclusion(conclusion: string): RunState {
   return conclusion ? "success" : "queued"
 }
 
-/** Queued or running: it can still change, and it can be cancelled. */
 export function isActiveState(state: RunState) {
   return state === "queued" || state === "running"
 }
@@ -62,7 +54,6 @@ export const RUN_STATE_TITLES: Record<RunState, string> = {
   skipped: "Skipped",
 }
 
-/** Running and queued runs first, then the newest. */
 export function sortRuns<T extends GhRun>(runs: Array<T>) {
   const time = (run: GhRun) => Date.parse(run.createdAt) || 0
   return [...runs].sort(
@@ -73,14 +64,12 @@ export function sortRuns<T extends GhRun>(runs: Array<T>) {
   )
 }
 
-/** "45s", "3m 12s", or "1h 4m"; empty without a start. */
 export function formatDuration(
   startedAt: string,
   completedAt: string,
   now = Date.now()
 ) {
   const start = Date.parse(startedAt)
-  // GitHub gives year 1 for a step that never started.
   if (!Number.isFinite(start) || start <= 0) return ""
   const parsedEnd = Date.parse(completedAt)
   const end = Number.isFinite(parsedEnd) && parsedEnd > 0 ? parsedEnd : now
@@ -103,7 +92,6 @@ const EVENT_TITLES: Record<string, string> = {
   repository_dispatch: "Dispatch",
 }
 
-/** A short name for the event that started a run. */
 export function eventTitle(event: string) {
   return EVENT_TITLES[event] ?? event.replace(/_/g, " ")
 }

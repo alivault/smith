@@ -1,7 +1,3 @@
-/**
- * Project files for the workspace panel and the composer: directory lookup
- * and search, path and `@file` completions, the file tree, and file preview.
- */
 import { createHash, randomBytes } from "node:crypto"
 import { constants as fsConstants, type Dirent, type Stats } from "node:fs"
 import {
@@ -34,10 +30,6 @@ const TREE_LIMIT = 20_000
 const READ_LIMIT = 1_000_000
 const IMAGE_LIMIT = 50_000_000
 
-/**
- * Images that the file viewer shows. SVG is text: the viewer reads it as
- * text, and can also show it as an image.
- */
 const IMAGE_TYPES: Record<string, string> = {
   ".apng": "image/apng",
   ".avif": "image/avif",
@@ -55,11 +47,6 @@ function imageType(path: string) {
   return IMAGE_TYPES[extname(path).toLowerCase()]
 }
 
-/**
- * Video and audio files that the file viewer plays. /api/files/raw answers
- * range requests, so the browser loads only what it plays, and there is no
- * size limit.
- */
 const MEDIA_TYPES: Record<
   string,
   { mimeType: string; kind: "video" | "audio" }
@@ -81,6 +68,46 @@ const MEDIA_TYPES: Record<
 
 function mediaType(path: string) {
   return MEDIA_TYPES[extname(path).toLowerCase()]
+}
+
+const MODEL_FORMATS = {
+  ".3mf": "3mf",
+  ".fbx": "fbx",
+  ".glb": "gltf",
+  ".gltf": "gltf",
+  ".obj": "obj",
+  ".ply": "ply",
+  ".stl": "stl",
+} as const
+
+export type ModelFormat = (typeof MODEL_FORMATS)[keyof typeof MODEL_FORMATS]
+
+const MODEL_PART_EXTENSIONS = new Set([".bin", ".mtl"])
+const BINARY_CHECK_BYTES = 4096
+
+async function modelFormat(
+  name: string,
+  resolved: string
+): Promise<ModelFormat | undefined> {
+  const extension = extname(name).toLowerCase()
+  const format = MODEL_FORMATS[extension as keyof typeof MODEL_FORMATS]
+  if (format === "obj" && (await startsBinary(resolved))) return undefined
+  return format
+}
+
+async function startsBinary(path: string) {
+  const handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK)
+  try {
+    const { buffer, bytesRead } = await handle.read(
+      Buffer.alloc(BINARY_CHECK_BYTES),
+      0,
+      BINARY_CHECK_BYTES,
+      0
+    )
+    return buffer.subarray(0, bytesRead).includes(0)
+  } finally {
+    await handle.close()
+  }
 }
 const SEARCH_DEPTH = 4
 const SEARCH_LIMIT = 50
@@ -108,7 +135,7 @@ export type CompletionEntry = {
   isDirectory: boolean
 }
 
-function expandHome(path: string) {
+export function expandHome(path: string) {
   if (path === "~") return homedir()
   if (path.startsWith("~/")) return join(homedir(), path.slice(2))
   return path
@@ -117,13 +144,9 @@ function expandHome(path: string) {
 const display = (path: string) => path.split(sep).join("/")
 
 export type DirectoryCheck = {
-  /** The path is an existing folder. */
   exists: boolean
-  /** The real path of the existing folder. */
   path?: string
-  /** The path does not exist, and Smith can make it. */
   canCreate: boolean
-  /** Why the path is not usable or cannot be made. */
   reason?: string
 }
 
@@ -140,17 +163,11 @@ async function realHome() {
   return { home, real: await realpath(home).catch(() => home) }
 }
 
-/**
- * Finds the folder that `candidate` would be, when it does not exist: the
- * real path of its closest existing ancestor and the missing names under it.
- * Returns a reason when Smith must not make it.
- */
 async function plannedDirectory(
   candidate: string,
   trimmed: string
 ): Promise<{ target: string } | { reason: string }> {
   const { home, real } = await realHome()
-  // Normalized (`resolve` removes `..`), so a `..` that leaves home fails.
   if (
     (!isInside(home, candidate) && !isInside(real, candidate)) ||
     candidate === home ||
@@ -190,7 +207,6 @@ function directoryCandidate(input: string, baseCwd: string) {
   return { trimmed, candidate: resolve(baseCwd, expandHome(trimmed)) }
 }
 
-/** Tells whether a typed folder exists, or whether Smith can create it. */
 export async function checkDirectory(
   input: string,
   baseCwd: string
@@ -212,10 +228,6 @@ export async function checkDirectory(
     : { exists: false, canCreate: true }
 }
 
-/**
- * Resolves a typed folder to its real path. With `create`, a missing folder
- * inside the home folder is made first (`mkdir -p`).
- */
 export async function resolveDirectory(
   input: string,
   baseCwd: string,
@@ -307,23 +319,32 @@ export async function pathCompletions(
   return results
 }
 
-async function walk(root: string, limit: number, includeDirectories: boolean) {
+async function walk(
+  root: string,
+  limit: number,
+  includeDirectories: boolean,
+  onEmptyFolder?: (path: string) => void
+) {
   const queue = [root]
   const output: Array<{ path: string; isDirectory: boolean }> = []
   while (queue.length > 0) {
     const directory = queue.shift()!
+    let isEmpty = true
     for (const entry of await entriesOf(directory)) {
       if (output.length >= limit) return output
       if (entry.isSymbolicLink()) continue
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
         if (IGNORE_DIRECTORIES.has(entry.name)) continue
+        isEmpty = false
         queue.push(path)
         if (includeDirectories) output.push({ path, isDirectory: true })
       } else if (entry.isFile()) {
+        isEmpty = false
         output.push({ path, isDirectory: false })
       }
     }
+    if (isEmpty && directory !== root) onEmptyFolder?.(directory)
   }
   return output
 }
@@ -399,40 +420,34 @@ export async function fileCompletions(
 
 export async function projectTree(cwd: string) {
   const root = await realpath(cwd)
-  return (await walk(root, TREE_LIMIT, false))
-    .filter((entry) => !entry.isDirectory)
-    .map((entry) => display(relative(root, entry.path)))
-    .sort()
+  const emptyFolders: string[] = []
+  const entries = await walk(root, TREE_LIMIT, false, (folder) =>
+    emptyFolders.push(`${display(relative(root, folder))}/`)
+  )
+  return {
+    paths: entries.map((entry) => display(relative(root, entry.path))).sort(),
+    emptyFolders: emptyFolders.sort(),
+  }
 }
 
-/** The most entries that one `listDirectory` call returns. */
 export const LIST_LIMIT = 2000
 
 export type DirectoryEntry = {
   name: string
-  /** The kind of the entry, after symbolic links. */
   kind: "file" | "directory" | "other"
-  /** The size in bytes, for files. */
   size?: number
-  /** The time of the last change, in milliseconds. */
   mtime?: number
-  /** The entry is a symbolic link. */
   symlink?: true
-  /** A symbolic link whose target does not exist. */
   broken?: true
 }
 
 export type DirectoryListing = {
-  /** The absolute path of the folder, as asked (links not resolved). */
   dir: string
   entries: DirectoryEntry[]
-  /** The number of entries in the folder. */
   total: number
-  /** The number of entries that are not in `entries` (over the limit). */
   truncated: number
 }
 
-/** A short message for a file system error, for one folder of the tree. */
 function listError(error: unknown, shown: string) {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === "EACCES" || code === "EPERM")
@@ -446,13 +461,6 @@ function listError(error: unknown, shown: string) {
 
 const isHidden = (name: string) => name.startsWith(".")
 
-/**
- * The entries of one folder, for the file viewer's tree outside the agent's
- * folder. `dir` is an absolute path or a path from `~`; relative paths are
- * refused, as files are. It reads one level only: the tree asks for each
- * folder when the user opens it. Hidden entries come after the others, and
- * at most `limit` entries return.
- */
 export async function listDirectory(
   dir: string,
   limit = LIST_LIMIT
@@ -520,21 +528,15 @@ export async function listDirectory(
   }
 }
 
-/** A version of the file content, so a save can see changes from others. */
 const fileVersion = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex")
 
-/** Why `info` is not a file that the viewer can open, or undefined. */
 function notRegularFile(info: Stats, path: string) {
   if (info.isFile()) return undefined
   if (info.isDirectory()) return `${path} is a folder, not a file`
   return `${path} is not a regular file (a device, socket, or pipe)`
 }
 
-/**
- * Read a regular file. It opens without blocking and checks the open file,
- * so a pipe (FIFO) that takes the place of the file cannot stop the read.
- */
 async function readRegularFile(resolved: string) {
   const handle = await open(
     resolved,
@@ -550,21 +552,12 @@ async function readRegularFile(resolved: string) {
 }
 
 export type ProjectFile = {
-  /** The path as the client sent it, with `./` removed. */
   normalized: string
-  /** The real path of the file. */
   resolved: string
   info: Stats
-  /** The file is not inside `cwd`. */
   outside: boolean
 }
 
-/**
- * A file from its path. A relative path is from `cwd` and must stay inside
- * it (also after symbolic links). An absolute path (or a path from `~`) can
- * name any file of this machine, for example the global AGENTS.md that an
- * agent loads. Folders, devices, sockets, and pipes are refused.
- */
 async function resolveProjectFile(
   cwd: string,
   path: string
@@ -593,33 +586,19 @@ async function resolveProjectFile(
   return { normalized, resolved, info, outside: !inside }
 }
 
-/** The most paths that one `projectFilesExist` call checks. */
 export const EXISTS_LIMIT = 200
 
-/**
- * The file that `path` names, for links and `open_file`: its path from
- * `cwd` when it is inside `cwd`, else its absolute path. Undefined when it
- * is not a regular file. A relative path cannot leave `cwd`; an absolute
- * path (or one from `~`) can name any file of this machine. Symbolic links
- * resolve first, so a link out of the project counts as outside.
- */
 export async function projectFileTarget(cwd: string, path: string) {
   try {
     const file = await resolveProjectFile(cwd, path)
     if (!file.outside)
       return display(relative(await realpath(cwd), file.resolved))
-    // The path as written (without `~`), not the target of its links.
     return display(resolve(expandHome(file.normalized)))
   } catch {
     return undefined
   }
 }
 
-/**
- * Which of `paths` are files, for links in the conversation: each path maps
- * to its path from `cwd` (inside), its absolute path (outside), or null. At
- * most `EXISTS_LIMIT` paths.
- */
 export async function projectFilesExist(cwd: string, paths: string[]) {
   if (paths.length > EXISTS_LIMIT)
     throw badRequest(`At most ${EXISTS_LIMIT} paths in one request`)
@@ -633,7 +612,6 @@ export async function projectFilesExist(cwd: string, paths: string[]) {
   return files
 }
 
-/** The fields that tell where a file is, for the answers of the file API. */
 function placeOf(file: ProjectFile) {
   return {
     resolved: display(file.resolved),
@@ -641,17 +619,19 @@ function placeOf(file: ProjectFile) {
   }
 }
 
+function statVersion({ size, mtimeMs }: Stats) {
+  return `${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}`
+}
+
 export type ProjectFileRead = {
   path: string
-  /** The real absolute path of the file. */
   resolved: string
-  /** The file is outside `cwd`. */
   outside?: true
   content: string
   version: string
   image?: { mimeType: string; size: number }
-  /** A video or audio file: the viewer plays it from /api/files/raw. */
   media?: { mimeType: string; size: number; kind: "video" | "audio" }
+  model?: { size: number; format: ModelFormat }
 }
 
 export async function readProjectFile(
@@ -666,20 +646,27 @@ export async function readProjectFile(
       path: display(normalized),
       ...placeOf(file),
       content: "",
-      version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
+      version: statVersion(info),
       media: { ...media, size: info.size },
+    }
+  const format = await modelFormat(normalized, resolved)
+  if (format)
+    return {
+      path: display(normalized),
+      ...placeOf(file),
+      content: "",
+      version: statVersion(info),
+      model: { format, size: info.size },
     }
   const mimeType = imageType(normalized)
   if (mimeType && mimeType !== "image/svg+xml") {
-    // The viewer loads the bytes from /api/files/raw; the version (from
-    // the size and the time of change) makes its URL change with the file.
     if (info.size > IMAGE_LIMIT)
       throw badRequest("Image is too large to preview")
     return {
       path: display(normalized),
       ...placeOf(file),
       content: "",
-      version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
+      version: statVersion(info),
       image: { mimeType, size: info.size },
     }
   }
@@ -701,19 +688,23 @@ export async function readProjectFile(
   }
 }
 
-/** An image, video or audio file of the project, for /api/files/raw. */
-export async function projectImageFile(cwd: string, path: string) {
+export async function projectRawFile(cwd: string, path: string) {
   const { resolved, info } = await resolveProjectFile(cwd, path)
   const media = mediaType(resolved)
   if (media) return { resolved, size: info.size, mimeType: media.mimeType }
   const mimeType = imageType(resolved)
-  if (!mimeType) throw badRequest("Only images, video and audio can be shown")
+  if (
+    !mimeType &&
+    (MODEL_PART_EXTENSIONS.has(extname(resolved).toLowerCase()) ||
+      (await modelFormat(resolved, resolved)))
+  )
+    return { resolved, size: info.size, mimeType: "application/octet-stream" }
+  if (!mimeType)
+    throw badRequest("Only images, video, audio and 3D models can be shown")
   if (info.size > IMAGE_LIMIT) throw badRequest("Image is too large to preview")
   return { resolved, size: info.size, mimeType }
 }
 
-// Where a project keeps its favicon, in the order to look. Web apps keep it
-// in their public folder; Next.js apps keep it in their app folder.
 const FAVICON_DIRECTORIES = [
   "",
   "public",
@@ -735,13 +726,18 @@ const FAVICON_NAMES = [
   "apple-touch-icon.png",
   "apple-icon.png",
 ]
-// The folders of the apps and packages in a monorepo.
+const FAVICON_EXTRA_DIRECTORIES = ["public/assets"]
+const FAVICON_THEME_NAMES = {
+  light: ["favicon-light.svg", "favicon-light.png"],
+  dark: ["favicon-dark.svg", "favicon-dark.png"],
+}
 const FAVICON_WORKSPACE_DIRECTORIES = ["apps", "packages"]
 const FAVICON_WORKSPACE_LIMIT = 20
 const FAVICON_SIZE_LIMIT = 1_000_000
 const FAVICON_CACHE_MS = 60_000
 
-type ProjectFavicon = { path: string; version: string } | null
+type FaviconFile = { path: string; version: string }
+type ProjectFavicon = (FaviconFile & { dark?: FaviconFile }) | null
 
 const faviconCache = new Map<
   string,
@@ -756,49 +752,74 @@ async function directoryNames(directory: string) {
   }
 }
 
-async function faviconIn(root: string, base: string): Promise<ProjectFavicon> {
-  for (const directory of FAVICON_DIRECTORIES) {
-    const relativeDirectory = join(base, directory)
-    const entries = await directoryNames(join(root, relativeDirectory))
-    const files = new Set(
-      entries.filter((entry) => entry.isFile()).map((entry) => entry.name)
-    )
-    for (const name of FAVICON_NAMES) {
-      if (!files.has(name)) continue
-      const path = join(relativeDirectory, name)
-      const info = await stat(join(root, path)).catch(() => null)
-      if (!info?.isFile() || info.size > FAVICON_SIZE_LIMIT) continue
-      return {
-        path: path.split(sep).join("/"),
-        version: `${Math.round(info.mtimeMs)}-${info.size}`,
-      }
+async function faviconFile(
+  root: string,
+  directory: string,
+  names: string[]
+): Promise<FaviconFile | null> {
+  const entries = await directoryNames(join(root, directory))
+  const files = new Set(
+    entries.filter((entry) => entry.isFile()).map((entry) => entry.name)
+  )
+  for (const name of names) {
+    if (!files.has(name)) continue
+    const path = join(directory, name)
+    const info = await stat(join(root, path)).catch(() => null)
+    if (!info?.isFile() || info.size > FAVICON_SIZE_LIMIT) continue
+    return {
+      path: path.split(sep).join("/"),
+      version: `${Math.round(info.mtimeMs)}-${info.size}`,
     }
   }
   return null
 }
 
-async function findProjectFavicon(root: string): Promise<ProjectFavicon> {
-  const own = await faviconIn(root, "")
-  if (own) return own
+async function themeFavicon(
+  root: string,
+  directory: string
+): Promise<ProjectFavicon> {
+  const light = await faviconFile(root, directory, FAVICON_THEME_NAMES.light)
+  const dark = await faviconFile(root, directory, FAVICON_THEME_NAMES.dark)
+  return light && dark ? { ...light, dark } : (light ?? dark)
+}
+
+async function faviconBases(root: string) {
+  const bases = [""]
   for (const workspace of FAVICON_WORKSPACE_DIRECTORIES) {
     const children = (await directoryNames(join(root, workspace)))
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-      .map((entry) => entry.name)
+      .map((entry) => join(workspace, entry.name))
       .sort()
-      .slice(0, FAVICON_WORKSPACE_LIMIT)
-    for (const child of children) {
-      const favicon = await faviconIn(root, join(workspace, child))
-      if (favicon) return favicon
-    }
+    bases.push(...children.slice(0, FAVICON_WORKSPACE_LIMIT))
   }
-  return null
+  return bases
 }
 
-/**
- * The favicon of a project, for its row in the sidebar: the path from the
- * project folder and a version that changes with the file. Null when the
- * project has none. The result stays for a minute.
- */
+async function findProjectFavicon(root: string): Promise<ProjectFavicon> {
+  const bases = await faviconBases(root)
+  const search = async (
+    directories: string[],
+    find: (directory: string) => Promise<ProjectFavicon>
+  ) => {
+    for (const base of bases)
+      for (const directory of directories) {
+        const favicon = await find(join(base, directory))
+        if (favicon) return favicon
+      }
+    return null
+  }
+  const exact = (directory: string) =>
+    faviconFile(root, directory, FAVICON_NAMES)
+  return (
+    (await search(FAVICON_DIRECTORIES, exact)) ??
+    (await search(FAVICON_EXTRA_DIRECTORIES, exact)) ??
+    (await search(
+      [...FAVICON_DIRECTORIES, ...FAVICON_EXTRA_DIRECTORIES],
+      (directory) => themeFavicon(root, directory)
+    ))
+  )
+}
+
 export async function projectFavicon(cwd: string) {
   const root = await realpath(cwd)
   const now = Date.now()
@@ -809,12 +830,6 @@ export async function projectFavicon(cwd: string) {
   return favicon
 }
 
-/**
- * Save a text file in the project. `version` is the version that the client
- * read. When the file changed after that read, the save stops with a conflict,
- * unless `version` is undefined (overwrite). The write goes to a temporary
- * file first and then replaces the file, so a failure cannot leave half a file.
- */
 export async function writeProjectFile(
   cwd: string,
   path: string,
@@ -849,7 +864,6 @@ export async function writeProjectFile(
   }
 }
 
-/** Lower case, and each run of other characters as one space. */
 function searchText(value: string) {
   return value
     .toLowerCase()
@@ -857,12 +871,6 @@ function searchText(value: string) {
     .trim()
 }
 
-/**
- * Folders under the home folder (and the base folder) for the query. The
- * words of the query match without their separators, so "pi trader" finds
- * `pi-trader`. All words must be in the path, and the folder's own name must
- * have the last word: the subfolders of a match do not all match too.
- */
 export async function searchDirectories(
   query: string,
   baseCwd: string

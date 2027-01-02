@@ -1,8 +1,3 @@
-/**
- * The machine setup that `smith machine add` and the web dialog share
- * (`machines/setup.ts`), the web jobs (`machines/setup-jobs.ts`), and
- * their routes. A fake transport stands in for SSH.
- */
 import assert from "node:assert/strict"
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"
 import { Agent, createServer, type Server } from "node:http"
@@ -50,7 +45,6 @@ const KEY: HostKey = {
   fingerprint: "SHA256:abcDEF123+/xyz",
 }
 
-/** A small HTTP server that answers the manifest of a remote Smith. */
 async function manifestServer(features = ["machine-hub"]) {
   const server = createServer((_request, response) => {
     response.setHeader("content-type", "application/json")
@@ -67,11 +61,8 @@ async function manifestServer(features = ["machine-hub"]) {
 }
 
 type FakeOptions = {
-  /** Errors of the first `connect` calls, in order. */
   connectErrors?: Error[]
-  /** The host key that SSH does not know yet. */
   unknownKey?: HostKey
-  /** Smith is installed on the machine. */
   installed?: boolean
   running?: boolean
 }
@@ -124,7 +115,7 @@ class FakeSetupTransport implements SetupTransport {
         stdout: [
           "path=/usr/bin",
           "os=Linux",
-          "node=/n/bin v22.20.0",
+          "node=/n/bin v26.2.0",
           ...(this.installed ? ["smith=/home/ali/.local/bin/smith"] : []),
         ].join("\n"),
         stderr: "",
@@ -227,11 +218,10 @@ void test("setup asks about an unknown host key, trusts it, and connects", async
     )
     assert.deepEqual(transport.trusted, [KEY])
     assert.equal(transport.connects, 2)
-    // The terminal lines stay those of `smith machine add`.
     assert.deepEqual(record.lines, [
       "Connecting to ali@box.example with SSH…",
       "Connected.",
-      "Node.js v22.20.0 in /n/bin",
+      "Node.js v26.2.0 in /n/bin",
       "smith 3.2.0 at /home/ali/.local/bin/smith",
       "Smith 3.2.0 runs on box (port 4141).",
     ])
@@ -250,7 +240,6 @@ void test("setup asks about an unknown host key, trusts it, and connects", async
       ]
     )
 
-    // No: nothing is trusted, and the setup stops.
     const refused = new FakeSetupTransport(server, {
       connectErrors: [HOST_KEY_ERROR],
       unknownKey: KEY,
@@ -306,7 +295,6 @@ void test("setup installs a missing Smith only after a yes, and starts it", asyn
       record.steps.some(([id, state]) => id === "install" && state === "done")
     )
 
-    // A no installs nothing.
     const refused = new FakeSetupTransport(server, { installed: false })
     await assert.rejects(
       runSetup({
@@ -323,7 +311,6 @@ void test("setup installs a missing Smith only after a yes, and starts it", asyn
       !refused.commands.some((argv) => argv.join(" ").includes("npm install"))
     )
 
-    // Without `install` (`smith machine reconnect`), it does not ask.
     const record2 = recorder([true])
     await assert.rejects(
       runSetup({
@@ -444,14 +431,12 @@ void test("the SSH transport reads and trusts an unknown host key", async () => 
   assert.match(calls, /ssh-keyscan -T 10 -p 22 -t ed25519 box\.example/)
   assert.match(calls, /StrictHostKeyChecking=accept-new/)
 
-  // ssh-keyscan finds another key: nothing is trusted.
   await assert.rejects(
     transport.trustHostKey({ ...KEY, fingerprint: "SHA256:other" }, signal),
     /not the key that you saw/
   )
 })
 
-/** A machine manager for the jobs: the connection goes online at once. */
 function fakeHost(state: MachineInfo["state"] = "online") {
   const listeners = new Set<() => void>()
   const calls: string[] = []
@@ -513,7 +498,6 @@ async function jobsWith(
   return { jobs, machinesFile, dir, spawned, transports }
 }
 
-/** Wait until a job is in a state, or has a prompt. */
 async function until(
   jobs: SetupJobs,
   id: string,
@@ -574,12 +558,10 @@ void test("an add job asks with prompts, writes the profile, and waits for the h
     assert.equal(profiles[0]!.target, "ali@box.example")
     assert.ok(transports[0]!.closed)
 
-    // The same label again is refused before any SSH work.
     assert.throws(
       () => jobs.start({ kind: "add", target: "ali@other", label: "box" }),
       /exists/
     )
-    // A target that would be an ssh option is refused.
     assert.throws(
       () => jobs.start({ kind: "add", target: "-oProxyCommand=touch /tmp/x" }),
       /Invalid SSH target/
@@ -625,13 +607,11 @@ void test("a password failure offers a terminal with a command the hub builds", 
       opened.command,
       `/opt/node/bin/node /opt/smith/server/dist/smith-server.mjs machine add ssh://ali@box.example:2222 --label 'it'"'"'s box' --data-dir '~/smith data' --hub-dir ${dir}`
     )
-    // The terminal shows the command, then runs it.
     assert.equal(spawned.length, 1)
     assert.equal(spawned[0]!.jobId, opened.jobId)
     assert.ok(spawned[0]!.command.startsWith("printf '%s\\n' '$ /opt/node"))
     assert.ok(spawned[0]!.command.endsWith(`; ${opened.command}`))
 
-    // A repair runs `machine reconnect` with the machine ID.
     writeProfiles(machinesFile, [PROFILE])
     const repair = jobs.start({ kind: "repair", id: PROFILE.id })
     await until(jobs, repair.id, (job) => Boolean(job.endedAt))
@@ -722,7 +702,6 @@ void test("the setup routes start, stream, answer, and open a terminal", async (
     assert.equal(started.status, 200)
     const id = started.data.job!.id
 
-    // The stream sends the job, then each change.
     const abort = new AbortController()
     const events = await fetch(`${base}/api/machines/setup/${id}/events`, {
       signal: abort.signal,
@@ -754,7 +733,6 @@ void test("the setup routes start, stream, answer, and open a terminal", async (
     assert.equal(answered.status, 200)
     const done = await until(jobs, id, (entry) => Boolean(entry.endedAt))
     assert.equal(done.state, "done")
-    // Only a failed setup opens a terminal.
     assert.equal((await post(`/api/machines/setup/${id}/terminal`)).status, 409)
     assert.equal((await fetch(`${base}/api/machines/setup/s_nope`)).status, 404)
     assert.equal((await post(`/api/machines/setup/s_nope/cancel`)).status, 404)

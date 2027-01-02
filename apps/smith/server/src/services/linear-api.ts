@@ -1,23 +1,10 @@
-/**
- * Linear's OAuth and GraphQL API, for the app user of Smith (`actor=app`).
- *
- * The tokens live in `LinearStore` on the hub. An access token lasts a day:
- * `LinearClient` refreshes it a few minutes before it ends, and one time
- * more when Linear says that it is not valid. One refresh runs at a time,
- * because each refresh replaces the refresh token.
- *
- * `SMITH_LINEAR_API_URL` and `SMITH_LINEAR_APP_URL` point Smith at a fake
- * Linear for tests.
- */
 import { randomBytes } from "node:crypto"
 
 import { badRequest } from "../http.ts"
 import type { LinearStore, LinearTokens } from "./linear-store.ts"
 
 const REQUEST_TIMEOUT_MS = 20_000
-/** Refresh this long before the access token ends. */
 const REFRESH_MARGIN_MS = 5 * 60_000
-/** The scopes of the app user: read and write, and delegation and mentions. */
 export const LINEAR_SCOPES = [
   "read",
   "write",
@@ -41,7 +28,6 @@ export function linearEndpoints() {
 }
 
 export class LinearError extends Error {
-  /** True when the token is not valid: the user must connect again. */
   readonly auth: boolean
   readonly status: number
   constructor(
@@ -54,7 +40,6 @@ export class LinearError extends Error {
   }
 }
 
-/** A Linear failure as a request error. */
 export function linearRequestError(error: unknown) {
   if (error instanceof LinearError && error.auth)
     return badRequest(
@@ -63,7 +48,6 @@ export function linearRequestError(error: unknown) {
   return badRequest(error instanceof Error ? error.message : String(error))
 }
 
-/** The URL that installs the app in a workspace, as the app user. */
 export function authorizeUrl(input: {
   clientId: string
   redirectUrl: string
@@ -110,9 +94,7 @@ async function postForm(url: string, form: Record<string, string>) {
   let answer: TokenAnswer = {}
   try {
     answer = text ? (JSON.parse(text) as TokenAnswer) : {}
-  } catch {
-    // Not JSON: the status tells the rest.
-  }
+  } catch {}
   return { response, answer, text }
 }
 
@@ -133,7 +115,6 @@ function tokensOf(answer: TokenAnswer, now = Date.now()): LinearTokens {
   }
 }
 
-/** Exchange the code of the redirect for tokens. */
 export async function exchangeCode(input: {
   clientId: string
   clientSecret: string
@@ -162,7 +143,6 @@ export type GraphqlFetch = (
   variables?: Record<string, unknown>
 ) => Promise<unknown>
 
-/** GraphQL requests as the app user, with refreshed tokens. */
 export class LinearClient {
   readonly #store: LinearStore
   #refreshing: Promise<string> | undefined
@@ -175,7 +155,6 @@ export class LinearClient {
     return this.#store.connected
   }
 
-  /** A valid access token; refreshes it when it ends soon. */
   async token(force = false) {
     const tokens = this.#store.data.tokens
     if (!tokens)
@@ -191,7 +170,6 @@ export class LinearClient {
   async #refresh(tokens: LinearTokens) {
     const { clientId, clientSecret } = this.#store.data
     if (!tokens.refreshToken || !clientId || !clientSecret) {
-      // An old token without a refresh token: use it until Linear refuses.
       if (tokens.expiresAt > Date.now()) return tokens.accessToken
       throw new LinearError("The Linear token ended. Connect again.", {
         auth: true,
@@ -220,7 +198,6 @@ export class LinearClient {
     return next.accessToken
   }
 
-  /** Revoke the token at Linear; errors do not matter (it may be gone). */
   async revoke() {
     const token = this.#store.data.tokens?.accessToken
     if (!token) return
@@ -230,13 +207,11 @@ export class LinearClient {
     }).catch(() => undefined)
   }
 
-  /** One GraphQL request; the `data` of the answer. */
   async graphql<T>(query: string, variables: Record<string, unknown> = {}) {
     try {
       return await this.#graphql<T>(await this.token(), query, variables)
     } catch (error) {
       if (!(error instanceof LinearError && error.auth)) throw error
-      // The token may have ended early: refresh one time and try again.
       return this.#graphql<T>(await this.token(true), query, variables)
     }
   }

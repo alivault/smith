@@ -2,11 +2,10 @@ import { describe, expect, test } from "vite-plus/test"
 
 import {
   applyTabRowChange,
-  commitDiffKeyOfTabRowItem,
-  commitDiffTabRowItem,
+  documentIdOfTabRowItem,
+  documentTabRowItem,
   filePathOfTabRowItem,
   fileTabRowItem,
-  mobileSidebarTab,
   selectedSidebarItem,
   selectedTabRowItem,
   selectTabRowItem,
@@ -15,15 +14,18 @@ import {
   type MobileView,
   type TabRowItem,
 } from "@/features/smith/tab-row"
+import {
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
 import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
 
 const sidebar = {
-  sidebarTab: "review" as RightSidebarTabValue,
+  sidebarTab: GIT_CHANGES_TAB as RightSidebarTabValue,
   activeFilePath: "",
-  activeCommitDiffKey: "",
+  activeDocumentId: "",
 }
 
-/** The two states of the mobile layout, with the actions that write them. */
 function stores(initial: Partial<typeof sidebar & { view: MobileView }> = {}) {
   const state = { view: "conversation" as MobileView, ...sidebar, ...initial }
   return {
@@ -38,8 +40,8 @@ function stores(initial: Partial<typeof sidebar & { view: MobileView }> = {}) {
       setActiveFile: (path: string) => {
         state.activeFilePath = path
       },
-      setActiveCommitDiff: (key: string) => {
-        state.activeCommitDiffKey = key
+      setActiveDocument: (id: string) => {
+        state.activeDocumentId = id
       },
     },
   }
@@ -51,19 +53,19 @@ describe("tab row items", () => {
       "src/a:b.ts"
     )
     expect(filePathOfTabRowItem("files")).toBe("")
-    expect(filePathOfTabRowItem(commitDiffTabRowItem("k"))).toBe("")
+    expect(filePathOfTabRowItem(documentTabRowItem("k"))).toBe("")
   })
 
-  test("a commit diff item keeps its key", () => {
-    const key = "commit-diff:head:abc:src/a.ts"
-    expect(commitDiffKeyOfTabRowItem(commitDiffTabRowItem(key))).toBe(key)
-    expect(commitDiffKeyOfTabRowItem(fileTabRowItem("a"))).toBe("")
+  test("a document item keeps its ID", () => {
+    const id = "commit-diff:head:abc:src/a.ts"
+    expect(documentIdOfTabRowItem(documentTabRowItem(id))).toBe(id)
+    expect(documentIdOfTabRowItem(fileTabRowItem("a"))).toBe("")
   })
 })
 
 describe("selectedSidebarItem", () => {
   test("a pane is its own item", () => {
-    for (const tab of ["review", "agent", "browser", "issues", "history"]) {
+    for (const tab of [GIT_CHANGES_TAB, "browser", "issues", GIT_HISTORY_TAB]) {
       expect(
         selectedSidebarItem({
           ...sidebar,
@@ -89,23 +91,23 @@ describe("selectedSidebarItem", () => {
   test("an active file does not select a file tab under another pane", () => {
     expect(
       selectedSidebarItem({ ...sidebar, activeFilePath: "src/a.ts" })
-    ).toBe("review")
+    ).toBe(GIT_CHANGES_TAB)
   })
 
-  test("the commit diff tab is the active commit diff", () => {
+  test("the document tab is the active document", () => {
     expect(
       selectedSidebarItem({
         ...sidebar,
-        sidebarTab: "commit-diff",
-        activeCommitDiffKey: "k1",
+        sidebarTab: "document",
+        activeDocumentId: "k1",
       })
-    ).toBe("commit-diff:k1")
+    ).toBe("document:k1")
   })
 })
 
 describe("selectedTabRowItem", () => {
   test("a view that is not the sidebar is its own item", () => {
-    for (const view of ["conversation", "agent", "browser", "terminal"]) {
+    for (const view of ["conversation", "browser", "terminal"]) {
       expect(
         selectedTabRowItem({
           ...sidebar,
@@ -118,7 +120,9 @@ describe("selectedTabRowItem", () => {
   })
 
   test("the git view shows the item of the sidebar", () => {
-    expect(selectedTabRowItem({ ...sidebar, view: "git" })).toBe("review")
+    expect(selectedTabRowItem({ ...sidebar, view: "git" })).toBe(
+      GIT_CHANGES_TAB
+    )
     expect(
       selectedTabRowItem({ ...sidebar, view: "git", sidebarTab: "issues" })
     ).toBe("issues")
@@ -134,22 +138,10 @@ describe("selectedTabRowItem", () => {
       selectedTabRowItem({
         ...sidebar,
         view: "git",
-        sidebarTab: "commit-diff",
-        activeCommitDiffKey: "k1",
+        sidebarTab: "document",
+        activeDocumentId: "k1",
       })
-    ).toBe("commit-diff:k1")
-  })
-
-  test("a stored Agent or Browser sidebar tab shows Changes", () => {
-    expect(mobileSidebarTab("agent")).toBe("review")
-    expect(mobileSidebarTab("browser")).toBe("review")
-    expect(mobileSidebarTab("issues")).toBe("issues")
-    expect(
-      selectedTabRowItem({ ...sidebar, view: "git", sidebarTab: "agent" })
-    ).toBe("review")
-    expect(
-      selectedTabRowItem({ ...sidebar, view: "git", sidebarTab: "browser" })
-    ).toBe("review")
+    ).toBe("document:k1")
   })
 
   test("an unknown view is the conversation", () => {
@@ -159,15 +151,15 @@ describe("selectedTabRowItem", () => {
 
 describe("tabRowItemChange", () => {
   test("the views of the page do not change the sidebar", () => {
-    for (const item of ["conversation", "agent", "browser", "terminal"]) {
+    for (const item of ["conversation", "browser", "terminal"]) {
       expect(tabRowItemChange(item as TabRowItem)).toEqual({ view: item })
     }
   })
 
   test("a pane of the sidebar shows the git view", () => {
-    expect(tabRowItemChange("review")).toEqual({
+    expect(tabRowItemChange(GIT_CHANGES_TAB)).toEqual({
       view: "git",
-      sidebarTab: "review",
+      sidebarTab: GIT_CHANGES_TAB,
     })
     expect(tabRowItemChange("issues")).toEqual({
       view: "git",
@@ -183,16 +175,16 @@ describe("tabRowItemChange", () => {
     })
   })
 
-  test("a file tab and a commit diff tab", () => {
+  test("a file tab and a document tab", () => {
     expect(tabRowItemChange(fileTabRowItem("src/a.ts"))).toEqual({
       view: "git",
       sidebarTab: "files",
       activeFilePath: "src/a.ts",
     })
-    expect(tabRowItemChange(commitDiffTabRowItem("k1"))).toEqual({
+    expect(tabRowItemChange(documentTabRowItem("k1"))).toEqual({
       view: "git",
-      sidebarTab: "commit-diff",
-      activeCommitDiffKey: "k1",
+      sidebarTab: "document",
+      activeDocumentId: "k1",
     })
   })
 })
@@ -200,17 +192,15 @@ describe("tabRowItemChange", () => {
 describe("sidebarItemChange", () => {
   test("the desktop strip never changes the view", () => {
     const items: Array<TabRowItem> = [
-      "agent",
       "browser",
-      "review",
+      GIT_CHANGES_TAB,
       "files",
       fileTabRowItem("a"),
-      commitDiffTabRowItem("k"),
+      documentTabRowItem("k"),
     ]
     for (const item of items) {
       expect(sidebarItemChange(item).view).toBeUndefined()
     }
-    expect(sidebarItemChange("agent")).toEqual({ sidebarTab: "agent" })
     expect(sidebarItemChange("browser")).toEqual({ sidebarTab: "browser" })
   })
 })
@@ -219,15 +209,14 @@ describe("selectTabRowItem", () => {
   test("a tap on each item selects that item", () => {
     const items: Array<TabRowItem> = [
       "conversation",
-      "review",
-      "agent",
+      GIT_CHANGES_TAB,
       "browser",
       "terminal",
       "files",
       "issues",
-      "history",
+      GIT_HISTORY_TAB,
       fileTabRowItem("src/a.ts"),
-      commitDiffTabRowItem("k1"),
+      documentTabRowItem("k1"),
     ]
     const { state, actions } = stores()
     for (const item of items) {
@@ -236,16 +225,14 @@ describe("selectTabRowItem", () => {
     }
   })
 
-  test("Agent, Browser and Terminal keep the tab of the sidebar", () => {
+  test("Browser and Terminal keep the tab of the sidebar", () => {
     const { state, actions } = stores({
       sidebarTab: "files",
       activeFilePath: "src/a.ts",
     })
-    selectTabRowItem("agent", actions)
     selectTabRowItem("terminal", actions)
     expect(state.sidebarTab).toBe("files")
     expect(state.activeFilePath).toBe("src/a.ts")
-    // Back in the git view, the file is still the selected tab.
     actions.setView("git")
     expect(selectedTabRowItem(state)).toBe("file:src/a.ts")
   })
@@ -269,7 +256,7 @@ describe("selectTabRowItem", () => {
         setView: (view) => calls.push(`view:${view}`),
         setSidebarTab: (tab) => calls.push(`tab:${tab}`),
         setActiveFile: (path) => calls.push(`file:${path}`),
-        setActiveCommitDiff: (key) => calls.push(`diff:${key}`),
+        setActiveDocument: (id) => calls.push(`document:${id}`),
       }
     )
     expect(calls).toEqual(["view:terminal"])
@@ -277,10 +264,10 @@ describe("selectTabRowItem", () => {
 
   test("the row has no commit diff action: the other fields still apply", () => {
     const { state, actions } = stores()
-    selectTabRowItem(commitDiffTabRowItem("k1"), {
+    selectTabRowItem(documentTabRowItem("k1"), {
       setView: actions.setView,
       setSidebarTab: actions.setSidebarTab,
     })
-    expect(state).toMatchObject({ view: "git", sidebarTab: "commit-diff" })
+    expect(state).toMatchObject({ view: "git", sidebarTab: "document" })
   })
 })

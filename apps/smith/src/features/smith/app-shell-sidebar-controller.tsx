@@ -1,3 +1,5 @@
+import { withPinBefore } from "@/features/smith/agent-rows"
+import { forgetPinPlace } from "@/features/smith/sidebar-view-state"
 import * as React from "react"
 import { toast } from "@/lib/smith/toast"
 
@@ -15,10 +17,12 @@ import {
   mergeSidebarAgentStatusMap,
   sameProjectIndexDataRecord,
   sameAgentEntryRecord,
+  trackProjectIndexes,
   updateProjectIndexLoadingState,
   useAppShellSidebarValue,
   type AppShellSidebarStore,
   type ProjectAgentsIndexData,
+  type TrackedProjectAgents,
 } from "@/features/smith/app-shell-sidebar-store"
 import type { AppShellAgentWorkspaceHandle } from "@/features/smith/app-shell-types"
 import {
@@ -27,10 +31,6 @@ import {
   summaryAgentsByProject,
 } from "@/features/smith/sidebar"
 import { useActiveMachine } from "@/features/smith/machine-store"
-import {
-  buildAgentTree,
-  pinnedAgentTreeKeys,
-} from "@/features/smith/pinned-agent-tree"
 import {
   normalizeAgentSelectionKeys,
   normalizeStoredProjectList,
@@ -47,14 +47,6 @@ import {
 import { useSmithEvent } from "@/features/smith/agent/events"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { onServerReconnect } from "@/lib/smith/server-connection"
-import {
-  filterProjectAgentsByStatus,
-  agentMatchesStatusFilter,
-  useAgentStatusFilter,
-} from "@/features/smith/agent-status-filter"
-
-// Stored name: do not change.
-const PINNED_AGENT_STORE_PROJECT = "__smith_pinned_sessions__"
 
 function findSidebarAgentSelectionKey(
   entriesByKey: Map<string, AgentListEntry>,
@@ -117,9 +109,7 @@ function useAppShellSidebarControllerView({
   useSmithEvent("smith:open-archived-agents", (detail) =>
     openArchivedAgents(detail)
   )
-  const [projectAgentsStore] = React.useState(() =>
-    createProjectAgentsStore({}, {})
-  )
+  const [projectAgentsStore] = React.useState(() => createProjectAgentsStore())
   const baseSidebarProjects = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) => snapshot.derived.baseSidebarProjects,
@@ -130,35 +120,25 @@ function useAppShellSidebarControllerView({
     (snapshot) => snapshot.derived.projectStateByPath,
     sameMapEntries
   )
-  const archivedJobAgents: Record<string, number> = {}
-  for (const [path, state] of projectStateByPath)
-    if (state.archivedJobAgents)
-      archivedJobAgents[path] = state.archivedJobAgents
-  const emptySidebarStateText = useAppShellSidebarValue(
-    sidebarStore,
-    (snapshot) => snapshot.derived.emptySidebarStateText
-  )
+  let archivedJobAgents = 0
+  for (const state of projectStateByPath.values())
+    archivedJobAgents += state.archivedJobAgents ?? 0
   const loadedProjectAgents = useAppShellSidebarValue(
     sidebarStore,
-    (snapshot) => snapshot.derived.filteredProjectAgents,
+    (snapshot) => snapshot.derived.sidebarProjectIndexes,
     sameAgentEntryRecord
   )
   const loadedPinnedSidebarAgents = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) => snapshot.derived.pinnedSidebarAgents
   )
-  // Until the agent list of a project loads, the project shows the agents
-  // of the machine's hub summary: the rows that the window showed while
-  // another machine showed. So the rows stay when the machine opens.
   const machineSummary = useActiveMachine()?.summary
   const unloadedProjects = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) =>
-      snapshot.state.agentSearch.trim()
-        ? []
-        : snapshot.derived.baseSidebarProjects.filter(
-            (project) => !snapshot.state.projectIndexDataByPath[project]
-          ),
+      snapshot.derived.baseSidebarProjects.filter(
+        (project) => !snapshot.state.projectIndexDataByPath[project]
+      ),
     sameStringArray
   )
   const storedPinnedAgentKeys = useAppShellSidebarValue(
@@ -166,22 +146,22 @@ function useAppShellSidebarControllerView({
     (snapshot) => snapshot.state.pinnedSidebarAgentKeys,
     sameStringArray
   )
-  let searchedProjectAgents = loadedProjectAgents
-  let allPinnedSidebarAgents = loadedPinnedSidebarAgents
+  let projectAgents = loadedProjectAgents
+  let pinnedSidebarAgents = loadedPinnedSidebarAgents
   if (machineSummary && unloadedProjects.length > 0) {
     const summaryAgents = summaryAgentsByProject(machineSummary)
-    searchedProjectAgents = { ...loadedProjectAgents }
+    projectAgents = { ...loadedProjectAgents }
     const seeded = new Map<string, AgentListEntry>()
     for (const project of unloadedProjects) {
       const agents = summaryAgents[project]
       if (!agents?.length || loadedProjectAgents[project]?.length) continue
-      searchedProjectAgents[project] = agents
+      projectAgents[project] = agents
       for (const entry of agents) seeded.set(agentListEntryKey(entry), entry)
     }
     const loadedPinnedKeys = new Set(
       loadedPinnedSidebarAgents.map((entry) => agentListEntryKey(entry))
     )
-    allPinnedSidebarAgents = storedPinnedAgentKeys.flatMap((key) => {
+    pinnedSidebarAgents = storedPinnedAgentKeys.flatMap((key) => {
       if (loadedPinnedKeys.has(key))
         return loadedPinnedSidebarAgents.filter(
           (entry) => agentListEntryKey(entry) === key
@@ -189,36 +169,6 @@ function useAppShellSidebarControllerView({
       const entry = seeded.get(key)
       return entry ? [entry] : []
     })
-  }
-  const searchedProjects = useAppShellSidebarValue(
-    sidebarStore,
-    (snapshot) => snapshot.derived.visibleProjects,
-    sameStringArray
-  )
-  // A click on a count in the machine heading shows only the agents with
-  // that state.
-  const statusFilter = useAgentStatusFilter(machineId)
-  const pinnedSidebarAgents = statusFilter
-    ? allPinnedSidebarAgents.filter((entry) =>
-        agentMatchesStatusFilter(entry, statusFilter)
-      )
-    : allPinnedSidebarAgents
-  let visibleProjects = searchedProjects
-  let filteredProjectAgents = searchedProjectAgents
-  if (statusFilter) {
-    // The subagents of a pinned agent show in the Pinned group too.
-    const pinnedKeys = pinnedAgentTreeKeys(
-      buildAgentTree(Object.values(searchedProjectAgents).flat()),
-      allPinnedSidebarAgents.map((entry) => agentListEntryKey(entry))
-    )
-    const filtered = filterProjectAgentsByStatus(
-      searchedProjects,
-      searchedProjectAgents,
-      statusFilter,
-      (entry) => pinnedKeys.has(agentListEntryKey(entry))
-    )
-    visibleProjects = filtered.visibleProjects
-    filteredProjectAgents = filtered.filteredAgents
   }
   const pinnedSidebarAgentKeys = pinnedSidebarAgents.flatMap((entry) => {
     const key = agentListEntryKey(entry)
@@ -277,18 +227,9 @@ function useAppShellSidebarControllerView({
     sidebarStore,
     (snapshot) => snapshot.state.agentsEvent
   )
-  const activeSidebarAgentId = sidebarAgentsEventSnapshot.activeAgentId
-  const activeSidebarAgentKey = sidebarAgentsEventSnapshot.activeAgentKey
-  const activeSidebarAgentPath = sidebarAgentsEventSnapshot.activeAgentPath
+  const { activeAgentId, activeAgentKey, activeAgentPath } =
+    sidebarAgentsEventSnapshot
   const activeSidebarAgentStreaming = sidebarAgentsEventSnapshot.activeStreaming
-  const matchingAgentCount = visibleProjects.reduce(
-    (total, project) => total + (filteredProjectAgents[project]?.length ?? 0),
-    0
-  )
-  const agentSearch = useAppShellSidebarValue(
-    sidebarStore,
-    (snapshot) => snapshot.state.agentSearch
-  )
   const sidebarDeferredProjectLoadingReady = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) => snapshot.state.sidebarDeferredProjectLoadingReady
@@ -305,9 +246,9 @@ function useAppShellSidebarControllerView({
   const projectIndexRequestIdsByPathRef = React.useRef<Record<string, number>>(
     {}
   )
-  // Projects whose first load failed. The load effect skips them, else
-  // each failure starts the next request at once, in a loop. They load again
-  // when the server answers again after a failure.
+  const [trackedProjectAgents] = React.useState<TrackedProjectAgents>(
+    () => new Map()
+  )
   const failedProjectIndexesRef = React.useRef(new Set<string>())
   const [projectIndexRetryNonce, setProjectIndexRetryNonce] = React.useState(0)
   React.useEffect(
@@ -360,20 +301,10 @@ function useAppShellSidebarControllerView({
 
   React.useLayoutEffect(() => {
     projectAgentsStore.setData(
-      pinnedSidebarAgents.length > 0
-        ? {
-            ...filteredProjectAgents,
-            [PINNED_AGENT_STORE_PROJECT]: pinnedSidebarAgents,
-          }
-        : filteredProjectAgents,
-      projectIndexLoading
+      projectAgents,
+      Object.values(projectIndexLoading).some(Boolean)
     )
-  }, [
-    projectIndexLoading,
-    projectAgentsStore,
-    filteredProjectAgents,
-    pinnedSidebarAgents,
-  ])
+  }, [projectIndexLoading, projectAgentsStore, projectAgents])
 
   React.useEffect(() => {
     let timeoutId = 0
@@ -395,14 +326,13 @@ function useAppShellSidebarControllerView({
     const sidebarProjectSet = new Set(baseSidebarProjects)
 
     sidebarStore.setProjectIndexDataByPath((current) => {
-      const next: Record<string, ProjectAgentsIndexData> = {}
-
-      for (const [project, payload] of Object.entries(current)) {
-        if (!sidebarProjectSet.has(project)) continue
-        next[project] = payload
-      }
-
-      return JSON.stringify(next) === JSON.stringify(current) ? current : next
+      const projects = Object.entries(current)
+      const next: Array<[string, ProjectAgentsIndexData]> = projects.filter(
+        ([project]) => sidebarProjectSet.has(project)
+      )
+      return next.length === projects.length
+        ? current
+        : Object.fromEntries(next)
     })
 
     sidebarStore.setProjectIndexLoading((current) => {
@@ -432,6 +362,7 @@ function useAppShellSidebarControllerView({
     const payloadProjectIndexes = agentsEvent.projectIndexes || {}
     const payloadProjects = Object.keys(payloadProjectIndexes)
     const payloadProjectSet = new Set(payloadProjects)
+    trackProjectIndexes(trackedProjectAgents, payloadProjectIndexes)
 
     sidebarStore.setSidebarState((current) => {
       const merged = payloadProjects.length
@@ -443,8 +374,8 @@ function useAppShellSidebarControllerView({
       const nextProjectIndexDataByPath = clearUnreadForActiveSidebarAgent(
         merged,
         {
-          agentId: activeSidebarAgentId,
-          agentPath: activeSidebarAgentPath,
+          agentId: activeAgentId,
+          agentPath: activeAgentPath,
         }
       )
       const nextProjectIndexLoading = payloadProjects.length
@@ -503,8 +434,6 @@ function useAppShellSidebarControllerView({
         projectIndexLoading[project] ||
         projectIndexRequestIdsByPathRef.current[project]
       ) {
-        // The load can be older than the change. Look at the count again
-        // when the load ends.
         nextCounts[project] = previousCount
         continue
       }
@@ -513,10 +442,7 @@ function useAppShellSidebarControllerView({
         continue
       }
 
-      // A new or removed agent (for example a subagent that the streaming
-      // agent spawned) shows at once. Other changes wait for the stream.
       if (activeSidebarAgentStreaming && previousCount === nextCount) {
-        // Keep the old revision, so the index refreshes when streaming stops.
         nextRevisions[project] = previousRevision
         continue
       }
@@ -525,9 +451,9 @@ function useAppShellSidebarControllerView({
     }
 
     sidebarProjectAgentsSnapshotRef.current = {
-      activeAgentId: activeSidebarAgentId,
-      activeAgentKey: activeSidebarAgentKey,
-      activeAgentPath: activeSidebarAgentPath,
+      activeAgentId,
+      activeAgentKey,
+      activeAgentPath,
       revisions: nextRevisions,
       counts: nextCounts,
     }
@@ -542,8 +468,9 @@ function useAppShellSidebarControllerView({
       machineId,
       viewerContextId,
       projects: projectsToRefresh,
+      tracked: trackedProjectAgents,
     })
-      .then((response) => {
+      .then((projectIndexes) => {
         const activeProjects = getActiveProjectIndexRequestProjects(
           projectsToRefresh,
           requestId
@@ -553,7 +480,7 @@ function useAppShellSidebarControllerView({
 
         const activeProjectIndexes = Object.fromEntries(
           activeProjects.flatMap((project) => {
-            const indexData = response.projectIndexes[project]
+            const indexData = projectIndexes[project]
             return indexData ? [[project, indexData]] : []
           })
         )
@@ -606,9 +533,9 @@ function useAppShellSidebarControllerView({
     baseSidebarProjects,
     projectIndexDataByPath,
     projectIndexLoading,
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
+    activeAgentId,
+    activeAgentKey,
+    activeAgentPath,
     activeSidebarAgentStreaming,
     projectStateByPath,
     agentsEvent,
@@ -617,47 +544,38 @@ function useAppShellSidebarControllerView({
   ])
 
   React.useEffect(() => {
-    if (
-      !activeSidebarAgentId &&
-      !activeSidebarAgentKey &&
-      !activeSidebarAgentPath
-    ) {
+    if (!activeAgentId && !activeAgentKey && !activeAgentPath) {
       return
     }
 
     sidebarStore.setSidebarAgentStatusByKey((current) =>
       mergeSidebarAgentStatusMap(current, {
         type: "agent_status",
-        agentKey: activeSidebarAgentKey,
-        agentId: activeSidebarAgentId,
-        agentPath: activeSidebarAgentPath,
+        agentKey: activeAgentKey,
+        agentId: activeAgentId,
+        agentPath: activeAgentPath,
         unread: false,
       })
     )
-  }, [
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
-    sidebarStore,
-  ])
+  }, [activeAgentId, activeAgentKey, activeAgentPath, sidebarStore])
 
   React.useEffect(() => {
     const activeSignature = [
-      activeSidebarAgentId,
-      activeSidebarAgentPath,
-      activeSidebarAgentKey,
+      activeAgentId,
+      activeAgentPath,
+      activeAgentKey,
     ].join("\0")
     let nextKey = findSidebarAgentSelectionKey(sidebarAgentEntriesByKey, {
-      agentId: activeSidebarAgentId,
-      agentPath: activeSidebarAgentPath,
+      agentId: activeAgentId,
+      agentPath: activeAgentPath,
     })
 
     if (
       !nextKey &&
-      activeSidebarAgentKey &&
-      sidebarAgentEntriesByKey.has(activeSidebarAgentKey)
+      activeAgentKey &&
+      sidebarAgentEntriesByKey.has(activeAgentKey)
     ) {
-      nextKey = activeSidebarAgentKey
+      nextKey = activeAgentKey
     }
 
     const previous = lastActiveSidebarSelectionSyncRef.current
@@ -677,9 +595,9 @@ function useAppShellSidebarControllerView({
       current === nextKey ? current : nextKey
     )
   }, [
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
+    activeAgentId,
+    activeAgentKey,
+    activeAgentPath,
     sidebarAgentEntriesByKey,
     sidebarStore,
   ])
@@ -711,8 +629,9 @@ function useAppShellSidebarControllerView({
       machineId,
       viewerContextId,
       projects: missingProjects,
+      tracked: trackedProjectAgents,
     })
-      .then((response) => {
+      .then((projectIndexes) => {
         const activeProjects = getActiveProjectIndexRequestProjects(
           missingProjects,
           requestId
@@ -722,7 +641,7 @@ function useAppShellSidebarControllerView({
 
         const activeProjectIndexes = Object.fromEntries(
           activeProjects.flatMap((project) => {
-            const indexData = response.projectIndexes[project]
+            const indexData = projectIndexes[project]
             return indexData ? [[project, indexData]] : []
           })
         )
@@ -797,35 +716,27 @@ function useAppShellSidebarControllerView({
     )
   }, [sidebarAgentEntriesByKey, sidebarStore])
 
-  const reorderSidebarProjects = (nextProjects: Array<string>) => {
-    const normalizedNext = normalizeStoredProjectList(nextProjects)
-    if (normalizedNext.length === 0) return
-
+  const updateSidebarProjects = (
+    action: (current: Array<string>) => Array<string>
+  ) => {
     sidebarStore.setSidebarProjects((current) => {
-      const previous = normalizeStoredProjectList(current)
-      if (JSON.stringify(previous) === JSON.stringify(normalizedNext)) {
+      const next = normalizeStoredProjectList(action(current))
+      if (sameStringArray(next, normalizeStoredProjectList(current)))
         return current
-      }
-
       machineLocalStorageSetItem(
         machineId,
         SIDEBAR_PROJECTS_STORAGE_KEY,
-        JSON.stringify(normalizedNext)
+        JSON.stringify(next)
       )
-      return normalizedNext
+      return next
     })
   }
 
-  const togglePinnedAgent = (entry: AgentListEntry) => {
-    const key = agentListEntryKey(entry)
-    if (!key) return
-
+  const changePinnedKeys = (
+    update: (current: Array<string>) => Array<string>
+  ) => {
     sidebarStore.setPinnedSidebarAgentKeys((current) => {
-      const currentKeys = normalizeAgentSelectionKeys(current)
-      const nextKeys = currentKeys.includes(key)
-        ? currentKeys.filter((currentKey) => currentKey !== key)
-        : [key, ...currentKeys]
-
+      const nextKeys = update(normalizeAgentSelectionKeys(current))
       machineLocalStorageSetItem(
         machineId,
         PINNED_AGENTS_STORAGE_KEY,
@@ -834,6 +745,33 @@ function useAppShellSidebarControllerView({
       return nextKeys
     })
   }
+
+  const togglePinnedAgent = (entry: AgentListEntry) => {
+    const key = agentListEntryKey(entry)
+    if (!key) return
+    forgetPinPlace(machineId, key)
+    changePinnedKeys((current) =>
+      current.includes(key)
+        ? current.filter((currentKey) => currentKey !== key)
+        : [key, ...current]
+    )
+  }
+
+  const pinAgentBefore = (entry: AgentListEntry, before?: string) => {
+    const key = agentListEntryKey(entry)
+    if (key) changePinnedKeys((current) => withPinBefore(current, key, before))
+  }
+
+  useSmithEvent("smith:agent-menu", ({ action, entry, machineId: machine }) => {
+    const workspace = agentWorkspaceRef.current
+    if (machine !== machineId || !workspace) return
+    if (action === "pin") togglePinnedAgent(entry)
+    else if (action === "rename") workspace.openRenameDialogForEntry(entry)
+    else if (action === "archive") workspace.archiveAgents([entry])
+    else if (action === "removeWorktree")
+      workspace.archiveAgents([entry], { removeWorktree: true })
+    else void workspace.setAgentUnread(entry, action === "unread")
+  })
 
   const setSidebarSelection = (nextKeys: Array<string>, anchorKey = "") => {
     const normalizedKeys = normalizeAgentSelectionKeys(nextKeys)
@@ -856,8 +794,7 @@ function useAppShellSidebarControllerView({
     const normalizedTargetKey = targetKey.trim()
     if (!normalizedTargetKey) return
 
-    // A parent can show in more than one state group; keep its first row.
-    const orderedKeys = [...new Set(getRenderedSidebarAgentKeys())]
+    const orderedKeys = getRenderedSidebarAgentKeys(machineId)
     const targetIndex = orderedKeys.indexOf(normalizedTargetKey)
     if (targetIndex < 0) {
       setSidebarSelection([normalizedTargetKey], normalizedTargetKey)
@@ -917,41 +854,18 @@ function useAppShellSidebarControllerView({
     }
   }
 
-  const showRestoredAgentProject = (project: string) => {
-    sidebarStore.setSidebarProjects((current) => {
-      const normalizedCurrent = normalizeStoredProjectList(current)
-      if (normalizedCurrent.includes(project)) return current
-      const next = normalizeStoredProjectList([...normalizedCurrent, project])
-      machineLocalStorageSetItem(
-        machineId,
-        SIDEBAR_PROJECTS_STORAGE_KEY,
-        JSON.stringify(next)
-      )
-      return next
-    })
-  }
-
   return (
     <>
       <AppSidebar
-        agentSearch={agentSearch}
         onOpenAgentsDialog={() => {
           agentWorkspaceRef.current?.openAgentsDialog()
         }}
-        visibleProjects={visibleProjects}
+        projects={baseSidebarProjects}
         projectAgentsStore={projectAgentsStore}
-        matchingAgentCount={matchingAgentCount}
         selectedAgentKeys={selectedSidebarAgentKeys}
-        activeAgentId={activeSidebarAgentId || undefined}
-        activeAgentKey={activeSidebarAgentKey || undefined}
+        activeAgentId={activeAgentId || undefined}
+        activeAgentKey={activeAgentKey || undefined}
         pinnedAgentKeys={pinnedSidebarAgentKeys}
-        emptyStateText={
-          statusFilter ? "No agents with these states." : emptySidebarStateText
-        }
-        statusFilterActive={Boolean(statusFilter)}
-        onOpenAddProjectDialog={() => {
-          agentWorkspaceRef.current?.openAddProjectDialog()
-        }}
         onAgentClick={handleSidebarAgentClick}
         onRenameAgent={(entry) => {
           agentWorkspaceRef.current?.openRenameDialogForEntry(entry)
@@ -979,41 +893,38 @@ function useAppShellSidebarControllerView({
           agentWorkspaceRef.current?.openMoveAgentProjectDialogForEntry(entry)
         }}
         onTogglePinnedAgent={togglePinnedAgent}
-        onCreateAgentInProject={(project) => {
-          void agentWorkspaceRef.current?.createAgent(project, {
+        onPinAgentBefore={pinAgentBefore}
+        onCreateAgent={() => {
+          void agentWorkspaceRef.current?.createAgent(undefined, {
             closeMobileSidebar: true,
           })
         }}
-        onDeleteOldAgentsInProject={(project) => {
-          agentWorkspaceRef.current?.openDeleteOldProjectAgentsDialog(project)
+        projectActions={{
+          onMarkAgentsRead: async (entries, options) =>
+            (await agentWorkspaceRef.current?.markAgentsRead(
+              entries,
+              options
+            )) ?? false,
+          onAddProject: (project) =>
+            updateSidebarProjects((current) => [project, ...current]),
+          onRemoveProject: (project) =>
+            updateSidebarProjects((current) =>
+              current.filter((entry) => entry !== project)
+            ),
         }}
-        onMarkAgentsRead={(entries) => {
-          void agentWorkspaceRef.current?.markAgentsRead(entries)
+        archived={{
+          jobAgents: archivedJobAgents,
+          open: () => openArchivedAgents(),
         }}
-        onRemoveProject={(project) => {
-          sidebarStore.setSidebarProjects((current) => {
-            const next = current.filter((entry) => entry !== project)
-            machineLocalStorageSetItem(
-              machineId,
-              SIDEBAR_PROJECTS_STORAGE_KEY,
-              JSON.stringify(next)
-            )
-            return next
-          })
-        }}
-        onReorderProjects={reorderSidebarProjects}
-        onOpenArchivedAgents={() => openArchivedAgents()}
-        archivedJobAgents={archivedJobAgents}
-        onOpenArchivedJobs={(project) =>
-          openArchivedAgents({ project, jobs: true })
-        }
       />
       <ArchivedAgentsDialog
         open={archivedAgentsOpen}
         onOpenChange={setArchivedAgentsOpen}
         viewerContextId={viewerContextId}
         initialView={archivedAgentsView}
-        onRestored={(result) => showRestoredAgentProject(result.project)}
+        onRestored={(result) =>
+          updateSidebarProjects((current) => [...current, result.project])
+        }
       />
     </>
   )

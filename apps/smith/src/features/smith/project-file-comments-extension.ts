@@ -1,14 +1,3 @@
-/**
- * CodeMirror support for comments on lines of a project file:
- * - a "+" in a gutter beside the line under the pointer starts a comment on
- *   that line;
- * - a "Comment" button beside a selection starts a comment on its lines;
- * - commented lines get a background, and block widgets under them hold the
- *   saved notes and the open form.
- * React owns the content of the widgets: it gives each widget a container
- * element and draws into it with a portal. React gives the layout with
- * `setFileCommentLayout`.
- */
 import {
   StateEffect,
   StateField,
@@ -30,9 +19,7 @@ import {
 export type FileCommentRange = { startLine: number; endLine: number }
 
 export type FileCommentLayout = {
-  /** False hides the "+" and disables the selection button. */
   canComment: boolean
-  /** Why comments are off, shown on the disabled selection button. */
   disabledReason?: string
   notes: Array<FileCommentRange & { container: HTMLElement }>
   pending: (FileCommentRange & { container: HTMLElement }) | null
@@ -59,7 +46,6 @@ const layoutField = StateField.define<FileCommentLayout>({
   },
 })
 
-/** A block widget that shows an element that React draws into. */
 class ContainerWidget extends WidgetType {
   constructor(readonly container: HTMLElement) {
     super()
@@ -70,7 +56,6 @@ class ContainerWidget extends WidgetType {
   toDOM() {
     return this.container
   }
-  // The form and the notes handle their own pointer and key events.
   ignoreEvent() {
     return true
   }
@@ -108,7 +93,6 @@ const commentDecorations = EditorView.decorations.compute(
   }
 )
 
-/** The lines of a selection. A selection that ends at a line start leaves that line out. */
 export function selectionLines(
   state: EditorState,
   range: SelectionRange
@@ -122,7 +106,6 @@ export function selectionLines(
   return { startLine, endLine }
 }
 
-// The line under the pointer, for the "+" in the gutter.
 const setHoverLine = StateEffect.define<number | null>()
 const hoverLineField = StateField.define<number | null>({
   create: () => null,
@@ -133,8 +116,6 @@ const hoverLineField = StateField.define<number | null>({
   },
 })
 
-// Listen on the whole editor, not only on the content: the pointer must be
-// able to move from the text into the gutter to click the "+".
 const hoverTracking = ViewPlugin.define((view) => {
   const setLine = (line: number | null) => {
     if (line !== view.state.field(hoverLineField))
@@ -234,7 +215,6 @@ function selectionTooltip(
           button.disabled = true
           button.title = layout.disabledReason ?? ""
         }
-        // Keep the selection when the button takes the pointer.
         button.addEventListener("mousedown", (event) => event.preventDefault())
         button.addEventListener("click", () => {
           handlers.current.start(
@@ -256,6 +236,7 @@ function selectionTooltipField(handlers: { current: FileCommentHandlers }) {
       )
       if (!transaction.docChanged && !transaction.selection && !layoutChanged)
         return tooltips
+      if (transaction.isUserEvent("select.search")) return []
       return selectionTooltip(transaction.state, handlers)
     },
     provide: (field) =>
@@ -264,8 +245,9 @@ function selectionTooltipField(handlers: { current: FileCommentHandlers }) {
 }
 
 const commentTheme = EditorView.theme({
-  ".cm-smith-commented-line": {
+  ".cm-line.cm-smith-commented-line": {
     backgroundColor: "color-mix(in oklab, var(--warning) 12%, transparent)",
+    boxShadow: "inset 3px 0 var(--warning)",
   },
   ".cm-smith-comment-gutter .cm-gutterElement": {
     display: "flex",

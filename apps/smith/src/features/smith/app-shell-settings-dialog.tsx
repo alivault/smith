@@ -1,5 +1,6 @@
 import * as React from "react"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { openMachinesPalette } from "@/features/smith/machines"
 import { useMachineFeatureCheck } from "@/features/smith/machine-store"
 import {
   SERVER_RESTART_FEATURE,
@@ -10,13 +11,13 @@ import {
   SettingsItemTrailing,
   SettingsPageHost,
   settingsPageEntries,
-  settingsSearchFilter,
   type SettingsPageRef,
 } from "@/features/smith/settings-pages"
 import { ArrowLeftIcon } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
+import { searchGroups } from "@/features/smith/search-rank"
 import type { AppCommand } from "@/features/smith/app-shell-command-palette"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
@@ -29,13 +30,11 @@ import {
 } from "@/features/smith/agent-file-settings"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
-  SIDEBAR_VIEWS,
+  setCollapsedSidebar,
   setShowAgentPreviews,
-  setSidebarView,
-  sidebarViewLabel,
+  useCollapsedSidebar,
   useShowAgentPreviews,
-  useSidebarView,
-  type SidebarView,
+  type CollapsedSidebar,
 } from "@/features/smith/sidebar-display-settings"
 import type { DesktopNotificationPermission } from "@/features/smith/agent-done-notifications"
 import type {
@@ -45,6 +44,7 @@ import type {
 } from "@/lib/smith/api"
 import {
   THEME_FAMILIES,
+  normalizeThemeFamily,
   themeColorModeLabel,
   themeFamilyDescription,
   themeFamilyFixedMode,
@@ -77,8 +77,10 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile"
 import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { faintThemeText, type CustomTheme } from "@/lib/smith/theme-colors"
+import { customThemeFamily } from "@/lib/smith/themes"
+import { useCustomThemes } from "@/features/smith/use-smith-theme"
 
-const THEME_OPTIONS: Array<ThemeFamily> = [...THEME_FAMILIES]
 const PI_TRANSPORT_OPTIONS: Array<PiTransport> = [
   "auto",
   "websocket-cached",
@@ -93,14 +95,19 @@ const THEME_SELECTION_SECTION_CONFIGS = [
   heading: string
   colorMode: ThemeColorMode
 }>
-const THEME_SELECTION_SECTIONS = THEME_SELECTION_SECTION_CONFIGS.map(
-  (section) => ({
+
+function themeSelectionSections(own: ReadonlyArray<CustomTheme>) {
+  const themes: Array<ThemeFamily> = [
+    ...own.map((theme) => customThemeFamily(theme.id)),
+    ...THEME_FAMILIES,
+  ]
+  return THEME_SELECTION_SECTION_CONFIGS.map((section) => ({
     ...section,
-    themes: THEME_OPTIONS.filter((theme) =>
+    themes: themes.filter((theme) =>
       themeFamilySupportsColorMode(theme, section.colorMode)
     ),
-  })
-)
+  }))
+}
 
 type ThemeSelection = {
   theme: ThemeFamily
@@ -128,9 +135,8 @@ function themeSelectionFromKey(value: string): ThemeSelection | undefined {
   const theme = value.slice(separatorIndex + 1)
 
   if (!isThemeColorMode(colorMode)) return undefined
-  if (!THEME_OPTIONS.includes(theme as ThemeFamily)) return undefined
-
-  const normalizedTheme = theme as ThemeFamily
+  const normalizedTheme = normalizeThemeFamily(theme)
+  if (normalizedTheme !== theme) return undefined
   if (!themeFamilySupportsColorMode(normalizedTheme, colorMode)) {
     return undefined
   }
@@ -184,12 +190,15 @@ function themeSelectionDescription(selection: ThemeSelection) {
   return themeFamilyDescription(selection.theme)
 }
 
-function themeSelectionKeywords(selection: ThemeSelection) {
-  return [
-    selection.colorMode,
-    themeSelectionModeLabel(selection),
-    ...themeFamilyKeywords(selection.theme),
-  ]
+function themeSelectionText(selection: ThemeSelection) {
+  return {
+    title: themeFamilyLabel(selection.theme),
+    keywords: [
+      selection.colorMode,
+      themeSelectionModeLabel(selection),
+      ...themeFamilyKeywords(selection.theme),
+    ],
+  }
 }
 
 type SettingsDialogStage = "browse" | "theme"
@@ -200,7 +209,6 @@ type SettingsDialogState = {
   stage: SettingsDialogStage
   selectedCommandId: string
   selectedTheme: ThemeSelection
-  /** The theme to go back to when the theme stage closes without a choice. */
   themePreviewInitial: ThemeSelection
 }
 
@@ -287,9 +295,7 @@ type SettingsCommand = {
   description: string
   valueLabel: string
   shortcut?: string
-  /** The current state of an on/off setting. Not set for other settings. */
   toggled?: boolean
-  /** The key of the settings page that the command opens. */
   page?: string
   keywords: Array<string>
   onSelect: () => void | Promise<void>
@@ -322,24 +328,20 @@ function formatToggleValue(enabled: boolean) {
   return enabled ? "On" : "Off"
 }
 
-function settingsCommandKeywords(command: SettingsCommand) {
-  return [
-    command.title,
-    command.description,
-    command.valueLabel,
-    ...command.keywords,
-  ]
+function settingsCommandText(command: SettingsCommand) {
+  return {
+    title: command.title,
+    description: command.description,
+    keywords: [command.valueLabel, ...command.keywords],
+  }
 }
 
 export type AppShellSettingsDialogHandle = {
   open: () => void
   close: () => void
   isOpen: () => boolean
-  /** Open the dialog on the theme picker. */
   openTheme: () => void
-  /** Open the dialog on a settings page, for example "agent-context". */
   openPage: (page: string) => void
-  /** The settings as command palette commands, with their current values. */
   getPaletteCommands: () => Array<AppCommand>
 }
 
@@ -349,11 +351,10 @@ type SettingsDialogCommandsHandle = {
   openPage: (page: string) => void
 }
 
-// The command palette has its own login and logout commands. The settings
-// versions return to the settings dialog when the auth dialog closes.
 const PALETTE_EXCLUDED_SETTING_IDS = new Set([
   "login-providers",
   "logout-providers",
+  "machines",
 ])
 
 function settingsPaletteCommands(
@@ -433,22 +434,18 @@ type SettingsCommandGroupsOptions = Pick<
   | "onLogoutProviders"
 > & {
   onThemeCommand: () => void
-  /** Open a settings page, such as the agent notifications. */
   onOpenPage: (page: string) => void
-  /** Whether the server of the machine has a feature. */
+  onClose: () => void
   hasFeature: (feature: string | undefined) => boolean
   showAgentPreviews: boolean
   openAgentFiles: boolean
-  /** How the sidebar shows the agents of this machine. */
-  sidebarView: SidebarView
-  onSidebarViewChange: (view: SidebarView) => void
+  collapsedSidebar: CollapsedSidebar
   piTransport: PiTransport
   piCacheRetention: PiCacheRetention
   onPiTransportChange: (transport: PiTransport) => void | Promise<void>
   onPiCacheRetentionChange: (
     retention: PiCacheRetention
   ) => void | Promise<void>
-  /** The version of the machine's server, or a newer build to restart into. */
   serverStatus: string
 }
 
@@ -486,11 +483,11 @@ function getSettingsCommandGroups({
   onLogoutProviders,
   onThemeCommand,
   onOpenPage,
+  onClose,
   hasFeature,
   showAgentPreviews,
   openAgentFiles,
-  sidebarView,
-  onSidebarViewChange,
+  collapsedSidebar,
   piTransport,
   piCacheRetention,
   onPiTransportChange,
@@ -521,7 +518,7 @@ function getSettingsCommandGroups({
             "color",
             "mode",
             "palette",
-            ...THEME_OPTIONS.flatMap((theme) => themeFamilyKeywords(theme)),
+            ...THEME_FAMILIES.flatMap((theme) => themeFamilyKeywords(theme)),
           ],
           onSelect: onThemeCommand,
         },
@@ -545,10 +542,10 @@ function getSettingsCommandGroups({
           id: "hide-tool-calls",
           title: "Hide tool calls",
           description:
-            "Hide assistant tool execution cards in the conversation view.",
+            "Hide the tool calls in the conversation. Questions for you still show.",
           valueLabel: formatToggleValue(hideToolBlocks),
           toggled: hideToolBlocks,
-          shortcut: formatShortcutLabel(appShortcut("O")),
+          shortcut: formatShortcutLabel(appShortcut("H")),
           keywords: ["tools", "calls", "display", "cards"],
           onSelect: () => onHideToolBlocksChange(!hideToolBlocks),
         },
@@ -605,27 +602,16 @@ function getSettingsCommandGroups({
           onSelect: () => setShowAgentPreviews(!showAgentPreviews),
         },
         {
-          id: "sidebar-view",
-          title: "Sidebar view",
+          id: "collapsed-sidebar",
+          title: "Collapsed sidebar",
           description:
-            "Show the agents in their projects, in groups by state, or in one list under the projects.",
-          valueLabel: sidebarViewLabel(sidebarView),
-          keywords: [
-            "sidebar",
-            "group",
-            "status",
-            "state",
-            "project",
-            "split",
-            "layout",
-            "herdr",
-          ],
-          onSelect: () => {
-            const index = SIDEBAR_VIEWS.indexOf(sidebarView)
-            onSidebarViewChange(
-              SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length]
-            )
-          },
+            "On a computer, keep a strip with your agents, or hide the sidebar completely.",
+          valueLabel: collapsedSidebar === "icons" ? "Icons" : "Hidden",
+          keywords: ["sidebar", "collapse", "strip", "icons", "hide", "rail"],
+          onSelect: () =>
+            setCollapsedSidebar(
+              collapsedSidebar === "icons" ? "hidden" : "icons"
+            ),
         },
       ],
     },
@@ -680,7 +666,7 @@ function getSettingsCommandGroups({
           id: "machines",
           title: "Machines",
           description:
-            "Show the agents of other computers over SSH, and manage them.",
+            "How your computers do, and their connections and updates.",
           valueLabel: "Open",
           keywords: [
             "machines",
@@ -691,7 +677,10 @@ function getSettingsCommandGroups({
             "hub",
             "host",
           ],
-          onSelect: () => emitSmithEvent("smith:open-machines", {}),
+          onSelect: () => {
+            onClose()
+            openMachinesPalette()
+          },
         },
         ...(hasFeature(SERVER_RESTART_FEATURE)
           ? [
@@ -751,7 +740,7 @@ function getSettingsCommandGroups({
       ],
     },
     {
-      heading: "Turn completion notifications",
+      heading: "Notifications in this browser",
       commands: [
         {
           id: "desktop-notifications",
@@ -773,9 +762,9 @@ function getSettingsCommandGroups({
         },
         {
           id: "completion-sound",
-          title: "Completion sound",
+          title: "Sounds",
           description:
-            "Play a short confirmation sound when an agent finishes its turn.",
+            "Play a short sound when an agent finishes, asks a question, or stops on an error. Each has its own.",
           valueLabel: formatToggleValue(agentDoneSoundEnabled),
           toggled: agentDoneSoundEnabled,
           keywords: ["sound", "audio", "completion", "notifications"],
@@ -786,7 +775,6 @@ function getSettingsCommandGroups({
   ]
 }
 
-/** Whether a command opens a page or a dialog: it shows a chevron. */
 function opensPage(command: SettingsCommand) {
   return (
     Boolean(command.page) ||
@@ -822,8 +810,7 @@ function SettingsBrowseBody({
 
   return (
     <Command
-      shouldFilter
-      filter={settingsSearchFilter}
+      shouldFilter={false}
       loop
       value={selectedCommandId}
       onValueChange={onSelectedCommandIdChange}
@@ -836,15 +823,19 @@ function SettingsBrowseBody({
         placeholder="Search settings"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>No settings found.</CommandEmpty>
-        {settingGroups.map((group) => (
+        {searchGroups(
+          settingGroups,
+          query,
+          (group) => group.commands,
+          settingsCommandText
+        ).map(({ group, items }) => (
           <CommandGroup key={group.heading} heading={group.heading}>
-            {group.commands.map((command) => (
+            {items.map((command) => (
               <CommandItem
                 key={command.id}
                 value={command.id}
-                keywords={settingsCommandKeywords(command)}
                 onSelect={() => onSelectCommand(command)}
                 className="items-start py-2"
               >
@@ -911,6 +902,12 @@ function SettingsThemeBody({
   onCancelThemePreview,
 }: SettingsThemeBodyProps) {
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const customThemes = useCustomThemes()
+  const faintThemes = new Set<ThemeFamily>(
+    customThemes.themes
+      .filter((theme) => faintThemeText(theme).length > 0)
+      .map((theme) => customThemeFamily(theme.id))
+  )
 
   React.useEffect(() => {
     if (!shouldAutoFocusSettingsDialogInput()) return
@@ -951,8 +948,7 @@ function SettingsThemeBody({
         </div>
       </div>
       <Command
-        shouldFilter
-        filter={settingsSearchFilter}
+        shouldFilter={false}
         loop
         value={themeSelectionKey(selectedTheme)}
         onValueChange={(value) => {
@@ -968,15 +964,21 @@ function SettingsThemeBody({
           placeholder="Search themes"
           className="text-base md:text-sm"
         />
-        <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,28rem)]">
+        <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_9rem),28rem)] md:flex-none">
           <CommandEmpty>No themes found.</CommandEmpty>
-          {THEME_SELECTION_SECTIONS.map((section) => (
+          {searchGroups(
+            themeSelectionSections(customThemes.themes),
+            themeQuery,
+            (section) => section.themes,
+            (theme, section) =>
+              themeSelectionText({ theme, colorMode: section.colorMode })
+          ).map(({ group: section, items }) => (
             <CommandGroup
               key={section.colorMode}
               heading={section.heading}
               className="**:[[cmdk-group-heading]]:sticky **:[[cmdk-group-heading]]:top-0 **:[[cmdk-group-heading]]:z-10 **:[[cmdk-group-heading]]:bg-popover"
             >
-              {section.themes.map((theme) => {
+              {items.map((theme) => {
                 const selection = { theme, colorMode: section.colorMode }
                 const selectionKey = themeSelectionKey(selection)
                 const currentSelection = themeSelectionForCurrent(
@@ -988,7 +990,6 @@ function SettingsThemeBody({
                   <CommandItem
                     key={selectionKey}
                     value={selectionKey}
-                    keywords={themeSelectionKeywords(selection)}
                     onSelect={() => onThemeSelect(selection)}
                     data-checked={
                       selectionKey === themeSelectionKey(currentSelection)
@@ -1003,6 +1004,9 @@ function SettingsThemeBody({
                       </span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">
                         {themeSelectionDescription(selection)}
+                        {faintThemes.has(theme)
+                          ? " Some text is hard to read."
+                          : null}
                       </span>
                     </div>
                   </CommandItem>
@@ -1010,9 +1014,18 @@ function SettingsThemeBody({
               })}
             </CommandGroup>
           ))}
+          {customThemes.broken.length > 0 && !themeQuery.trim() ? (
+            <div className="px-3 py-2 text-xs text-muted-foreground">
+              {customThemes.broken.map(({ file, error }) => (
+                <p key={file} className="wrap-anywhere">
+                  <span className="text-destructive">{file}</span>: {error}
+                </p>
+              ))}
+            </div>
+          ) : null}
         </CommandList>
-        <div className="hidden border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:block">
-          Use ↑/↓ to select, Enter to choose, and Esc to go back.
+        <div className="border-t border-border/70 px-3 py-2 text-xs text-muted-foreground">
+          Ask an agent for a theme of your own, for example from a screenshot.
         </div>
       </Command>
     </div>
@@ -1028,7 +1041,6 @@ function SettingsDialogBody({
   stage: SettingsDialogStage
   browseBodyProps: SettingsBrowseBodyProps
   themeBodyProps: SettingsThemeBodyProps
-  /** The open settings page, over the settings list. */
   pageBody?: React.ReactNode
 }) {
   if (stage === "theme") {
@@ -1071,7 +1083,7 @@ function AppShellSettingsDialog({
   const queryClient = useQueryClient()
   const showAgentPreviews = useShowAgentPreviews()
   const openAgentFiles = useOpenAgentFiles()
-  const sidebarView = useSidebarView()
+  const collapsedSidebar = useCollapsedSidebar()
   const performanceQuery = useQuery({
     queryKey: smithQueryKeys.piPerformance(viewerContextId),
     queryFn: () =>
@@ -1081,7 +1093,6 @@ function AppShellSettingsDialog({
           contextId: viewerContextId,
         })
       ),
-    // The command palette shows these values too, so load them when closed.
     enabled: Boolean(viewerContextId),
     staleTime: 30_000,
   })
@@ -1131,10 +1142,8 @@ function AppShellSettingsDialog({
   const isMobile = useIsMobile()
   const hasFeature = useMachineFeatureCheck()
   const serverHealth = useServerHealth(machineId)
-  // The open settings pages. The last one shows; Escape goes back one.
   const [pages, setPages] = React.useState<Array<SettingsPageRef>>([])
   const topPage = pages.at(-1)
-  // Primitive values, so that the effect below does not run for a new object.
   const themePreviewInitialTheme = state.themePreviewInitial.theme
   const themePreviewInitialColorMode = state.themePreviewInitial.colorMode
 
@@ -1173,7 +1182,6 @@ function AppShellSettingsDialog({
   }
 
   const handleThemePreview = (selection: ThemeSelection) => {
-    if (!THEME_OPTIONS.includes(selection.theme)) return
     if (!themeFamilySupportsColorMode(selection.theme, selection.colorMode))
       return
 
@@ -1215,8 +1223,7 @@ function AppShellSettingsDialog({
     onLogoutProviders,
     showAgentPreviews,
     openAgentFiles,
-    sidebarView,
-    onSidebarViewChange: (view) => setSidebarView(view),
+    collapsedSidebar,
     piTransport: performance?.transport ?? "auto",
     piCacheRetention: performance?.cacheRetention ?? "standard",
     onPiTransportChange: async (transport) => {
@@ -1233,6 +1240,7 @@ function AppShellSettingsDialog({
     },
     onThemeCommand: openThemeStage,
     onOpenPage: openPage,
+    onClose: () => onOpenChange(false),
     hasFeature,
     serverStatus: serverStatusLabel(serverHealth),
   })
@@ -1354,7 +1362,6 @@ export function AppShellSettingsDialogController({
       },
       isOpen: () => openRef.current,
       openTheme: () => {
-        // Open first. The dialog resets to the settings list while closed.
         setOpenState(true)
         commandsRef.current?.openTheme()
       },

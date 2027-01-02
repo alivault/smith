@@ -1,25 +1,3 @@
-/**
- * Data that names old paths, and the one-time move from Pico to Smith.
- *
- * Smith was called Pico. Its data directory was `~/.pico`, its database
- * `pico.sqlite`, and its durable kinds `pico.*`. On the first start of a
- * server that owns the default data directory (`~/.smith`), when only
- * `~/.pico` exists:
- *
- *   1. With the lock of `~/.pico` (no old Pico runs), stop its pty-host,
- *      write `.migrating-from-pico`, and rename `~/.pico` to `~/.smith`.
- *      A rename across file systems fails with a message: the data can be
- *      large, so Smith does not copy it.
- *   2. With the lock of `~/.smith`: rename `pico.*` and `pico-*` files,
- *      rename the `pico.*` kinds in the database, rewrite stored paths
- *      under `~/.pico` (database documents, open tasks, JSON files), and
- *      run `git worktree repair` in each worktree under `worktrees/`.
- *   3. Replace `.migrating-from-pico` with `.migrated-from-pico`.
- *
- * Each step can run again, so a start after an interrupted move finishes
- * it. `smith move-project` uses the same path rewrite (see
- * `moveProjectPaths`) when the user moves a project folder.
- */
 import { spawnSync } from "node:child_process"
 import {
   existsSync,
@@ -37,7 +15,6 @@ import { DatabaseSync } from "node:sqlite"
 
 import { stopPtyHost } from "../pty-host/client.ts"
 
-/** The old product name, as it appears in old data. */
 const LEGACY_NAME = "pico"
 const LEGACY_DIR_NAME = `.${LEGACY_NAME}`
 const DATA_DIR_NAME = ".smith"
@@ -49,18 +26,12 @@ type Log = (message: string) => void
 
 type InProgress = { from: string; to: string; startedAt: string }
 
-/** What a path rewrite changed. */
 export type PathRewriteResult = {
   documents: number
   tasks: number
   files: string[]
 }
 
-/**
- * The old data directory to move into `dataDir`, or undefined. Only the
- * default data directory (`~/.smith`) moves, only when it does not exist
- * yet, and only when `~/.pico` exists.
- */
 export function legacyDataDirFor(dataDir: string, home = homedir()) {
   if (resolve(dataDir) !== join(home, DATA_DIR_NAME)) return undefined
   const legacy = join(home, LEGACY_DIR_NAME)
@@ -68,22 +39,15 @@ export function legacyDataDirFor(dataDir: string, home = homedir()) {
   return legacy
 }
 
-/** Whether a move into `dataDir` started and did not finish. */
 export function legacyMigrationInProgress(dataDir: string) {
   return existsSync(join(dataDir, IN_PROGRESS_FILE))
 }
 
-/**
- * Step 1: rename the old data directory. The caller holds the lock of
- * `legacy`; the lock file moves with the directory.
- */
 export async function moveLegacyDataDir(
   legacy: string,
   dataDir: string,
   log: Log
 ) {
-  // The old pty-host writes job logs into its data directory, and would
-  // make `~/.pico` again. Its terminals and jobs end.
   const ptyHost = await stopPtyHost(legacy).catch(() => undefined)
   if (ptyHost)
     log(`stopped the old pty-host (pid ${ptyHost}); its terminals ended`)
@@ -101,9 +65,7 @@ export async function moveLegacyDataDir(
   } catch (error) {
     try {
       unlinkSync(marker)
-    } catch {
-      // Keep the error below.
-    }
+    } catch {}
     if ((error as NodeJS.ErrnoException).code === "EXDEV")
       throw new Error(
         `Cannot move ${legacy} to ${dataDir}: they are on different file systems, and Smith does not copy the data. Move the folder yourself (mv ${legacy} ${dataDir}), then start Smith again.`
@@ -113,10 +75,6 @@ export async function moveLegacyDataDir(
   log(`moved ${legacy} to ${dataDir}`)
 }
 
-/**
- * Steps 2 and 3: finish a move into `dataDir`. The caller holds the lock
- * of `dataDir`, and no database connection is open. It can run again.
- */
 export function finishLegacyMigration(dataDir: string, log: Log) {
   const markerFile = join(dataDir, IN_PROGRESS_FILE)
   const marker = JSON.parse(readFileSync(markerFile, "utf8")) as InProgress
@@ -152,10 +110,6 @@ export function finishLegacyMigration(dataDir: string, log: Log) {
   log(`the move from ${from} is done`)
 }
 
-/**
- * Rename `pico.*` and `pico-*` entries at the top of the data directory
- * (`pico.sqlite`, `-wal`, `-shm`) to `smith.*` and `smith-*`.
- */
 function renameLegacyFiles(dataDir: string) {
   const renamed: Array<[string, string]> = []
   for (const name of readdirSync(dataDir)) {
@@ -172,20 +126,13 @@ function renameLegacyFiles(dataDir: string) {
   return renamed
 }
 
-/**
- * `pico.x` → `smith.x` in an indexed `kind` column. Pi Durable 1.8 stores it
- * as plain text; older versions stored a JSON string (`"pico.x"`), which a
- * database keeps until Pi Durable opens it.
- */
 const KIND_COLUMN = `CASE WHEN substr(kind, 1, 1) = '"'
   THEN '"smith.' || substr(kind, ${LEGACY_NAME.length + 3})
   ELSE 'smith.' || substr(kind, ${LEGACY_NAME.length + 2}) END`
 const KIND_COLUMN_MATCH = `(substr(kind, 1, ${LEGACY_NAME.length + 2}) = '"${LEGACY_NAME}.' OR substr(kind, 1, ${LEGACY_NAME.length + 1}) = '${LEGACY_NAME}.')`
-/** `pico.x` → `smith.x` in the `kind` field of a JSON record. */
 const KIND_FIELD = `json_set(record, '$.kind', 'smith.' || substr(json_extract(record, '$.kind'), ${LEGACY_NAME.length + 2}))`
 const KIND_FIELD_MATCH = `substr(json_extract(record, '$.kind'), 1, ${LEGACY_NAME.length + 1}) = '${LEGACY_NAME}.'`
 
-/** Rename the durable kinds `pico.*` to `smith.*` in one transaction. */
 function renameLegacyKinds(database: string) {
   return withDatabase(database, (db) => {
     const documents = db
@@ -198,7 +145,6 @@ function renameLegacyKinds(database: string) {
         `UPDATE tasks SET kind = ${KIND_COLUMN}, record = ${KIND_FIELD} WHERE ${KIND_COLUMN_MATCH}`
       )
       .run().changes
-    // Imported Pi sessions have `pico.legacy.*` entries.
     const entries = db
       .prepare(
         `UPDATE entries SET record = ${KIND_FIELD} WHERE ${KIND_FIELD_MATCH}`
@@ -234,11 +180,6 @@ function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
-/**
- * Replace the path `from` with `to` in a text where it is a whole path or
- * the start of one: `/a/pico` and `/a/pico/x` change; `/a/pico-x` and
- * `/b/a/pico` do not. Paths are JSON-escaped, for JSON text.
- */
 export function replacePathPrefix(text: string, from: string, to: string) {
   const fromJson = JSON.stringify(from).slice(1, -1)
   const toJson = JSON.stringify(to).slice(1, -1)
@@ -250,14 +191,6 @@ export function replacePathPrefix(text: string, from: string, to: string) {
   return text.replace(pattern, () => toJson)
 }
 
-/**
- * Rewrite stored paths that start with `from` to start with `to`: the
- * state documents in the database (agent and conversation cwd, sidebar
- * groups, worktrees, jobs), the tasks that did not end, and the JSON files
- * of the data directory (settings, sidebar, viewers, browser state). The
- * conversation history keeps the old text. No server may have the
- * database open.
- */
 export function rewriteStoredPaths(
   dataDir: string,
   from: string,
@@ -317,10 +250,6 @@ export function rewriteStoredPaths(
   return result
 }
 
-/**
- * The JSON files with state: at the top of the data directory, the agent
- * browser state, and the machine caches.
- */
 function stateJsonFiles(dataDir: string) {
   const files: string[] = []
   const add = (dir: string) => {
@@ -328,9 +257,7 @@ function stateJsonFiles(dataDir: string) {
       for (const entry of readdirSync(dir, { withFileTypes: true }))
         if (entry.isFile() && entry.name.endsWith(".json"))
           files.push(join(dir, entry.name))
-    } catch {
-      // No such folder.
-    }
+    } catch {}
   }
   add(dataDir)
   add(join(dataDir, "browser"))
@@ -339,13 +266,10 @@ function stateJsonFiles(dataDir: string) {
       withFileTypes: true,
     }))
       if (entry.isDirectory()) add(join(dataDir, "machines", entry.name))
-  } catch {
-    // No machines.
-  }
+  } catch {}
   return files
 }
 
-/** The linked git worktrees under `<data>/worktrees/<repo>/<name>`. */
 export function dataDirWorktrees(dataDir: string) {
   const root = join(dataDir, "worktrees")
   const found: Array<{ path: string; gitdir: string }> = []
@@ -368,9 +292,7 @@ export function dataDirWorktrees(dataDir: string) {
         const text = readFileSync(join(path, ".git"), "utf8")
         const match = /^gitdir:\s*(.+)$/m.exec(text)
         if (match) found.push({ path, gitdir: resolve(path, match[1]!.trim()) })
-      } catch {
-        // Not a linked worktree.
-      }
+      } catch {}
     }
   }
   return found
@@ -393,10 +315,6 @@ function git(cwd: string, args: string[]) {
   return { ok: true }
 }
 
-/**
- * After the data directory moved: in each worktree, `git worktree repair`
- * points the repository's back-link to the new worktree path.
- */
 export function repairDataDirWorktrees(dataDir: string): RepairResult[] {
   return dataDirWorktrees(dataDir).map(({ path }) => ({
     path,
@@ -404,36 +322,25 @@ export function repairDataDirWorktrees(dataDir: string): RepairResult[] {
   }))
 }
 
-/** The repository root of a linked worktree's `gitdir`. */
 function repoOfGitdir(gitdir: string) {
   const marker = `${join("/", ".git", "worktrees")}/`
   const index = gitdir.lastIndexOf(marker)
   if (index >= 0) return gitdir.slice(0, index)
-  // A bare repository: <repo>/worktrees/<name>.
   return dirname(dirname(gitdir))
 }
 
-/** What `smith move-project` changed. */
 export type MoveProjectResult = PathRewriteResult & {
   from: string
   to: string
   worktrees: RepairResult[]
 }
 
-/**
- * `smith move-project`: after the user moved a project folder from `from`
- * to `to`, rewrite the stored paths, and repair the repository's
- * worktrees under the data directory (from the moved repository, `git
- * worktree repair <worktree>` points each worktree to it). No server may
- * have the database open.
- */
 export function moveProjectPaths(
   dataDir: string,
   from: string,
   to: string
 ): MoveProjectResult {
   const paths = rewriteStoredPaths(dataDir, from, to)
-  // Git can store the real path (without symbolic links) of the folder.
   const real = (path: string) => {
     try {
       return join(realpathSync(dirname(path)), basename(path))
@@ -471,10 +378,6 @@ function readJsonFile<T>(file: string, fallback: T): T {
   }
 }
 
-/**
- * Ask the next server start to move a project (a running server cannot
- * rewrite its open database). Returns the ID of the move.
- */
 export function queueProjectMove(dataDir: string, from: string, to: string) {
   const file = join(dataDir, PENDING_MOVES_FILE)
   const pending = readJsonFile<PendingMove[]>(file, [])
@@ -484,7 +387,6 @@ export function queueProjectMove(dataDir: string, from: string, to: string) {
   return id
 }
 
-/** The result of a queued move, after a server start applied it. */
 export function projectMoveResult(dataDir: string, id: string) {
   return readJsonFile<Record<string, MoveProjectResult>>(
     join(dataDir, MOVE_RESULTS_FILE),
@@ -492,7 +394,6 @@ export function projectMoveResult(dataDir: string, id: string) {
   )[id]
 }
 
-/** Apply the queued moves. The caller holds the lock; no database is open. */
 export function applyQueuedProjectMoves(dataDir: string, log: Log) {
   const file = join(dataDir, PENDING_MOVES_FILE)
   const pending = readJsonFile<PendingMove[]>(file, [])
@@ -501,7 +402,6 @@ export function applyQueuedProjectMoves(dataDir: string, log: Log) {
   for (const move of pending) {
     const result = moveProjectPaths(dataDir, move.from, move.to)
     logMoveResult(result, log)
-    // Keep the last few results for `smith move-project`.
     const results = Object.entries(
       readJsonFile<Record<string, MoveProjectResult>>(resultsFile, {})
     ).slice(-9)

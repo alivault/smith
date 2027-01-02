@@ -1,36 +1,21 @@
-/**
- * The folder that the file viewer's tree shows, and its history, like the
- * Back and Forward buttons of Finder. The tree starts at the agent's folder
- * (`cwd`). Folders are absolute paths without a trailing slash ("/" is the
- * root folder).
- */
 import { isOutsideFilePath } from "@/lib/smith/file-paths"
 
-/** The folders that the tree showed; `entries[index]` is the current one. */
 export type FileTreeHistory = {
   entries: Array<string>
   index: number
 }
 
-/** The most folders that the history keeps. */
 export const FILE_TREE_HISTORY_LIMIT = 50
 
-/** A folder path without a trailing slash; "/" stays "/". */
 export function trimFolder(path: string) {
   const trimmed = path.trim().replace(/\/+$/, "")
   return trimmed || (path.trim().startsWith("/") ? "/" : "")
 }
 
-/** The folder that the tree shows: the current history entry, or `cwd`. */
 export function fileTreeRoot(history: FileTreeHistory | null, cwd: string) {
   return history?.entries[history.index] ?? trimFolder(cwd)
 }
 
-/**
- * Go to `folder`: it becomes the current entry, after the current one. The
- * folders after the current one (the Forward list) are gone, as in a
- * browser. The oldest folders go when there are more than `limit`.
- */
 export function pushFileTreeRoot(
   history: FileTreeHistory | null,
   cwd: string,
@@ -63,16 +48,6 @@ export function goForward(history: FileTreeHistory | null) {
   return { ...history, index: history.index + 1 }
 }
 
-/** The parent of a folder, or null for "/". */
-export function parentFolder(folder: string) {
-  const trimmed = trimFolder(folder)
-  if (!trimmed || trimmed === "/") return null
-  const slash = trimmed.lastIndexOf("/")
-  if (slash < 0) return null
-  return slash === 0 ? "/" : trimmed.slice(0, slash)
-}
-
-/** Whether `path` is inside `folder` (not the folder itself). */
 export function isInsideFolder(path: string, folder: string) {
   const parent = trimFolder(folder)
   if (!parent) return false
@@ -80,10 +55,6 @@ export function isInsideFolder(path: string, folder: string) {
   return path.startsWith(`${parent}/`) && path.length > parent.length + 1
 }
 
-/**
- * The path of `folder` from `cwd`, with a trailing slash ("src/lib/"), ""
- * for `cwd` itself, or null when `folder` is not in `cwd`.
- */
 export function folderInCwd(folder: string, cwd: string) {
   const root = trimFolder(folder)
   const base = trimFolder(cwd)
@@ -93,10 +64,6 @@ export function folderInCwd(folder: string, cwd: string) {
   return `${root.slice(base === "/" ? 1 : base.length + 1)}/`
 }
 
-/**
- * The absolute path of a file tab: a path from `cwd` gets `cwd` before it.
- * An outside file has its absolute path already.
- */
 export function absoluteFilePath(tabPath: string, cwd: string) {
   if (!tabPath) return ""
   if (isOutsideFilePath(tabPath)) return tabPath
@@ -105,19 +72,12 @@ export function absoluteFilePath(tabPath: string, cwd: string) {
   return base === "/" ? `/${tabPath}` : `${base}/${tabPath}`
 }
 
-/** The folder of a file path, or "" for a path without a folder. */
 export function fileFolder(path: string) {
   const slash = path.lastIndexOf("/")
   if (slash < 0) return ""
   return slash === 0 ? "/" : path.slice(0, slash)
 }
 
-/**
- * The history after a file opens. A file inside the tree's folder keeps
- * the history (the tree expands to it). A file outside it moves the tree
- * to the file's folder and adds it to the history. Reveal in Tree uses it
- * too.
- */
 export function followFile(
   history: FileTreeHistory | null,
   cwd: string,
@@ -132,7 +92,6 @@ export function followFile(
   return pushFileTreeRoot(history, cwd, folder)
 }
 
-/** A history from storage, or null when it is not valid. */
 export function cleanFileTreeHistory(value: unknown): FileTreeHistory | null {
   if (!value || typeof value !== "object") return null
   const entry = value as Partial<FileTreeHistory>
@@ -152,22 +111,14 @@ export function cleanFileTreeHistory(value: unknown): FileTreeHistory | null {
 }
 
 export type TreeBreadcrumb = {
-  /** The text: a folder name, "~" for home, or "/" for the root folder. */
   label: string
-  /** The absolute path of the folder. */
   path: string
 }
 
-/** The home folder of a path: `/Users/<name>` or `/home/<name>`. */
 function guessHome(path: string) {
   return path.match(/^\/(?:Users|home)\/[^/]+(?=\/|$)/)?.[0]
 }
 
-/**
- * The parts of the path bar for `folder`: "~" for the home folder (or "/"
- * outside it), then one part for each folder name. Without `home`, a path
- * in `/Users/<name>` or `/home/<name>` is in a home folder.
- */
 export function treeBreadcrumbs(
   folder: string,
   home?: string
@@ -193,11 +144,6 @@ export function treeBreadcrumbs(
   return crumbs
 }
 
-/**
- * Fit the path bar into `max` parts: the first part, an ellipsis menu with
- * the hidden middle parts, and the last parts. `hidden` is empty when all
- * parts fit.
- */
 export function collapseBreadcrumbs<T>(crumbs: Array<T>, max = 4) {
   const limit = Math.max(3, max)
   if (crumbs.length <= limit)

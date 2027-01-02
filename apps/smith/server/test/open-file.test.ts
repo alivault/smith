@@ -42,7 +42,6 @@ void test("open_file checks the path and the lines", async () => {
     }),
     { path: "src/app.ts", line: 10, endLine: 12, note: "the fix" }
   )
-  // An absolute path inside the folder becomes relative.
   assert.deepEqual(
     await resolveOpenFile(cwd, { path: join(cwd, "src", "app.ts") }),
     { path: "src/app.ts" }
@@ -59,7 +58,6 @@ void test("open_file checks the path and the lines", async () => {
     resolveOpenFile(cwd, { path: "src" }),
     /Not a file: src is a folder/
   )
-  // A file outside the folder goes as its absolute path.
   assert.deepEqual(
     await resolveOpenFile(cwd, { path: join(root, "outside.txt"), line: 1 }),
     { path: join(root, "outside.txt"), line: 1 }

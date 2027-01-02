@@ -1,7 +1,6 @@
 import * as React from "react"
 import embed from "vega-embed"
 
-/** A Vega-Lite (or Vega) chart. */
 export default function VegaView({ spec }: { spec: unknown }) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [error, setError] = React.useState("")

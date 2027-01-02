@@ -1,8 +1,3 @@
-/**
- * Where pseudo-terminals run: in the server process (`LocalPtyBackend`, for
- * tests and `--no-pty-host`), or in the pty-host process (`HostPtyBackend`),
- * so they survive a server restart. `Terminals` uses either one.
- */
 import * as pty from "@lydell/node-pty"
 
 import { PtyHostClient } from "../pty-host/client.ts"
@@ -16,7 +11,6 @@ import type {
 import { JobLogWriter } from "./job-log.ts"
 
 export type PtyEnd = PtyExit & {
-  /** The pty-host went away: the process is gone, its exit is unknown. */
   lost?: boolean
 }
 
@@ -30,19 +24,12 @@ export type PtyHandle = {
   readonly device?: string
   write(data: string, viewer?: string, inputSeq?: number): void
   resize(cols: number, rows: number): void
-  /** Send a signal, to the whole process group with `group`. */
   kill(signal?: string, group?: boolean): void
-  /** The server has what it needs: drop the pty and its exit record. */
   forget(): void
 }
 
-/** A pty that a pty-host kept while the server was down. */
 export type RecoveredPty = {
   info: PtyInfo
-  /**
-   * Attach: the output the host keeps goes to `sink` (with its sequence
-   * numbers), then the later events.
-   */
   attach(sink: PtySink): Promise<{ gap: boolean }>
   handle: PtyHandle
 }
@@ -50,10 +37,8 @@ export type RecoveredPty = {
 export interface PtyBackend {
   readonly kind: "local" | "host"
   spawn(request: SpawnRequest, sink: PtySink): Promise<PtyHandle>
-  /** The ptys that run (or ended) without a server. */
   recover(): Promise<RecoveredPty[]>
   stats(): Promise<{ pid: number; rss: number } | undefined>
-  /** Stop using the backend: a local one ends its ptys, a host keeps them. */
   close(): void
 }
 
@@ -119,35 +104,24 @@ export class LocalPtyBackend implements PtyBackend {
     for (const child of this.#handles)
       try {
         child.kill()
-      } catch {
-        // Gone.
-      }
+      } catch {}
     this.#handles.clear()
   }
 }
 
 type Entry = {
   sink: PtySink
-  /** The last output sequence that the sink got. */
   lastSeq: number
-  /** Events that wait while the backlog of an attach is on its way. */
   held?: HostEvent[]
 }
 
-/** How long events for a pty that no sink knows yet wait for it. */
 const ORPHAN_MS = 30_000
 
 export class HostPtyBackend implements PtyBackend {
   readonly kind = "host" as const
   readonly #client: PtyHostClient
   readonly #entries = new Map<string, Entry>()
-  /**
-   * Events for ptys without a sink yet: the output and exit lines of a new
-   * pty can come in the same chunk as the spawn reply, before `spawn` sets
-   * its sink.
-   */
   readonly #orphans = new Map<string, { events: HostEvent[]; at: number }>()
-  /** Forgets that wait for the connection to come back. */
   readonly #pendingForgets = new Set<string>()
   #closed = false
 
@@ -185,7 +159,6 @@ export class HostPtyBackend implements PtyBackend {
     entry.sink.exit(event.exit)
   }
 
-  /** Give a pty its sink, with the events that came before it. */
   #register(ptyId: string, sink: PtySink) {
     const entry: Entry = { sink, lastSeq: 0 }
     this.#entries.set(ptyId, entry)
@@ -194,10 +167,6 @@ export class HostPtyBackend implements PtyBackend {
     for (const event of orphan?.events ?? []) this.#deliver(ptyId, entry, event)
   }
 
-  /**
-   * Attach to a pty: its backlog first, then the live events that came in
-   * the meantime, without the ones the backlog has.
-   */
   async #attach(ptyId: string, entry: Entry) {
     entry.held = []
     this.#entries.set(ptyId, entry)
@@ -224,10 +193,6 @@ export class HostPtyBackend implements PtyBackend {
     return attached
   }
 
-  /**
-   * The connection closed. When the same host answers again, attach again
-   * and go on; when the host is gone, its ptys are gone too.
-   */
   async #reconnect() {
     if (this.#closed) return
     const before = this.#client.hostPid
@@ -258,7 +223,6 @@ export class HostPtyBackend implements PtyBackend {
     }
   }
 
-  /** The host went away: its ptys are gone, and their ends are unknown. */
   #lostAll() {
     if (this.#closed) return
     console.warn("[smith] the pty-host went away: its terminals are lost")
@@ -320,7 +284,6 @@ export class HostPtyBackend implements PtyBackend {
         if (info.journal) return { gap: false }
         const entry: Entry = { sink, lastSeq: 0 }
         const attached = await this.#attach(info.ptyId, entry)
-        // It may have exited between the list and the attach.
         if (attached.info.exited) {
           this.#entries.delete(info.ptyId)
           info.exited = attached.info.exited

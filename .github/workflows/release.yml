@@ -25,7 +25,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           registry-url: https://registry.npmjs.org
           cache: pnpm
 
@@ -52,7 +52,6 @@ jobs:
 
       - name: Pack
         working-directory: apps/smith
-        # pnpm replaces catalog: versions; npm publishes with trusted publishing.
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
 
       - name: Publish to npm
@@ -78,4 +77,6 @@ jobs:
           fi
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then flags+=(--notes-file "$notes"); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}"

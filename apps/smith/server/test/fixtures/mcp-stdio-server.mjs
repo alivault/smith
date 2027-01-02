@@ -1,7 +1,3 @@
-// A tiny MCP server on stdio for tests. Usage:
-//   node mcp-stdio-server.mjs <pid log file> <tool name>...
-// It appends its process ID to the log file, gives `pid <id>` as its
-// instructions, and has one tool for each name, which answers with the name.
 import { appendFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 

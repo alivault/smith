@@ -1,7 +1,3 @@
-/**
- * Smith notes when each part of an answer streamed and when each compaction
- * ran, saves the times in a sidecar file, and puts them on the blocks.
- */
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
@@ -72,7 +68,6 @@ void test("parts get a start at their first delta and end when the next starts",
     1: { startedAt: 3_000, endedAt: 9_000 },
     2: { startedAt: 9_000 },
   })
-  // The partial leaves pi.live when the message ends.
   times.observe("s1", { run: {} } as never, 9_400)
   assert.equal(times.streaming("s1"), undefined)
   assert.deepEqual(times.takeAssistant("s1", [thinking, call, text], 9_500), {
@@ -80,7 +75,6 @@ void test("parts get a start at their first delta and end when the next starts",
     1: { startedAt: 3_000, endedAt: 9_000 },
     2: { startedAt: 9_000, endedAt: 9_400 },
   })
-  // Taken: the next entry gets nothing.
   assert.equal(times.takeAssistant("s1", [text]), undefined)
 })
 
@@ -201,7 +195,6 @@ void test("blocks carry the saved times: thinking, the whole tool call, and comp
   )
   assert.equal(tool?.type, "tool")
   if (tool?.type !== "tool") return
-  // Writing from 3s, running from 10s (result − durationMs), ended at 10.1s.
   assert.equal(tool.callStartedAt, 3_000)
   assert.equal(tool.startedAt, 10_000)
   assert.equal(tool.endedAt, 10_100)
@@ -260,16 +253,12 @@ void test("streaming parts count up, and a thinking part's end comes as one bloc
   )
 })
 
-// ---------------------------------------------------------------------------
-// A real durable turn with a streamed answer.
-
 const PAUSE_MS = 250
 
 function pause() {
   return new Promise((done) => setTimeout(done, PAUSE_MS))
 }
 
-/** A model that streams thinking, then a write call; then a text answer. */
 function streamingModels() {
   const model: Model<"openai-completions"> = {
     id: "test",
@@ -435,7 +424,6 @@ void test("a streamed turn saves its part times, and a reload reads them", async
     await conversation.waitForIdle(ctx)
     await new Promise((done) => setTimeout(done, 50))
     stopWatching()
-    // Live: the thinking and the call went out with a start and no end.
     const streamedBlocks = sent.flatMap((payload) => {
       const value = JSON.parse(payload) as {
         operations?: Array<{
@@ -477,21 +465,17 @@ void test("a streamed turn saves its part times, and a reload reads them", async
       assert.ok(tool?.type === "tool")
       assert.ok(think.startedAt !== undefined && think.startedAt >= before)
       assert.ok(think.endedAt !== undefined)
-      // The thinking streamed for about two pauses, until the call started.
       assert.ok(think.endedAt - think.startedAt >= PAUSE_MS)
       assert.equal(tool.callStartedAt, think.endedAt)
-      // The call's arguments streamed for about two pauses before it ran.
       assert.ok(tool.startedAt !== undefined && tool.endedAt !== undefined)
       assert.ok(tool.startedAt - tool.callStartedAt >= PAUSE_MS)
     }
     check((await agents.items(id)).committed)
 
-    // A clone shares the entries, so it reads their times from this file.
     const cloned = await agents.clone(id, "context")
     assert.notEqual(cloned, id)
     check((await agents.items(cloned)).committed)
 
-    // A new process reads the times from the sidecar.
     const reloaded = new Agents(
       runtime,
       new EventHub(),

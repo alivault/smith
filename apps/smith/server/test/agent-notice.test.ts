@@ -3,10 +3,12 @@ import { test } from "node:test"
 
 import { stallMessage } from "../src/core/bash-calls.ts"
 import { reportMessage, STOPPED_ANSWER } from "../src/extensions/agents.ts"
-import { timerMessage } from "../src/extensions/schedule.ts"
-import { watchMessage } from "../src/extensions/watch.ts"
+import { timerMessage } from "../src/plugins/builtin/time/schedule.ts"
+import { watchMessage } from "../src/plugins/builtin/time/watch.ts"
+import { inferQueueOrigin } from "../src/core/queue.ts"
 import {
   isLocalAgentId,
+  NO_REPLY_NOTE,
   parseAgentNotice,
 } from "../../src/lib/smith/agent-notice.ts"
 
@@ -61,8 +63,6 @@ void test("the client reads the reports of agents as notices", () => {
     assert.match(question?.hint ?? "", /agents send \(id s7\)/)
   }
 
-  // The report of an ask_user question: the question is the body, and the
-  // guidance is the hint.
   const asked = parseAgentNotice(
     reportMessage({
       name: "s7",
@@ -91,6 +91,17 @@ void test("the client reads messages and stalls of agents as notices", () => {
     parseAgentNotice("[Message from agent s3 on the hub] Hi")?.state,
     "message, on the hub"
   )
+  for (const [place, state] of [
+    ["", "notice"],
+    [" on the hub", "notice, on the hub"],
+  ]) {
+    const text = `[Message from agent s3${place}${NO_REPLY_NOTE}] Hi`
+    const notice = parseAgentNotice(text)
+    assert.equal(notice?.agentId, "s3")
+    assert.equal(notice?.state, state)
+    assert.equal(notice?.body, "Hi")
+    assert.equal(inferQueueOrigin(undefined, text), "s3")
+  }
 
   const stall = parseAgentNotice(
     stallMessage({
@@ -118,10 +129,8 @@ void test("the client reads job notices", () => {
   assert.equal(failed?.tone, "error")
   assert.equal(failed?.jobId, "j1")
   assert.equal(failed?.command, "pnpm build\n--watch")
-  assert.equal(
-    failed?.summary,
-    "build · exit 2 · 1 h 3 min, during a server restart"
-  )
+  assert.equal(failed?.summary, "build · exit 2 · during a server restart")
+  assert.equal(failed?.duration, "1 h 3 min")
   assert.equal(failed?.output, "error: x")
 
   const waits = parseAgentNotice(

@@ -1,13 +1,3 @@
-/**
- * Updates of Smith itself: find the newest release on the chosen channel,
- * and install it the way this copy was installed. The running server keeps
- * its code until a restart loads the new files (see build-info.ts).
- *
- * Channels are npm dist-tags: `stable` is `latest`, and `preview` is the
- * newer of `next` and `latest`. The channel and the background check are
- * in `<data>/update.json`, which the CLI and the server both read fresh, so
- * neither one writes over a change of the other.
- */
 import { spawn } from "node:child_process"
 import {
   existsSync,
@@ -30,9 +20,6 @@ export function isUpdateChannel(value: unknown): value is UpdateChannel {
   return UPDATE_CHANNELS.includes(value as UpdateChannel)
 }
 
-// ---------------------------------------------------------------------------
-// Versions
-
 type ParsedVersion = { numbers: number[]; pre: string[] }
 
 function parse(value: string): ParsedVersion | undefined {
@@ -46,10 +33,6 @@ function parse(value: string): ParsedVersion | undefined {
   }
 }
 
-/**
- * Semver order: negative when `left` is older. A prerelease is older than
- * its release. Versions that do not parse sort first.
- */
 export function compareVersions(left: string, right: string) {
   const a = parse(left)
   const b = parse(right)
@@ -74,7 +57,6 @@ export function compareVersions(left: string, right: string) {
   return 0
 }
 
-/** A release version such as `3.1.3` or `3.2.0-beta.1`. */
 export function isVersion(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -82,23 +64,11 @@ export function isVersion(value: unknown): value is string {
   )
 }
 
-// ---------------------------------------------------------------------------
-// The install of this copy
-
-/**
- * How this copy of Smith was installed:
- * - `npm`: `npm install --global` (with or without `--prefix`); an update
- *   installs into the same prefix.
- * - `source`: a checkout of the repository; update it with git.
- * - `other`: anything else, such as pnpm, npx, or a project dependency;
- *   Smith does not know how to update it, and shows a command instead.
- */
 export type Install =
   | { kind: "npm"; root: string; prefix: string }
   | { kind: "source"; root: string }
   | { kind: "other"; root: string }
 
-/** The package root: `apps/smith` in the repository, the package in an install. */
 export function packageRoot() {
   const script = fileURLToPath(import.meta.url)
   return resolve(dirname(script), "..", "..")
@@ -111,9 +81,7 @@ export function detectInstall(
   let real = root
   try {
     real = realpathSync(root)
-  } catch {
-    // Use the path as it is.
-  }
+  } catch {}
   if (existsSync(join(real, "server", "src", "main.ts")))
     return { kind: "source", root: real }
   const scope = dirname(real)
@@ -125,8 +93,6 @@ export function detectInstall(
     real.split(/[\\/]/).some((part) => part === ".pnpm" || part === "_npx")
   )
     return { kind: "other", root: real }
-  // npm puts global packages in <prefix>/lib/node_modules, and on Windows
-  // in <prefix>/node_modules.
   const above = dirname(modules)
   if (platform === "win32") return { kind: "npm", root: real, prefix: above }
   if (basename(above) === "lib")
@@ -134,7 +100,6 @@ export function detectInstall(
   return { kind: "other", root: real }
 }
 
-/** The command that installs a version, for a person to run. */
 export function installCommand(install: Install, version: string) {
   const spec = `${PACKAGE_NAME}@${version}`
   if (install.kind === "npm")
@@ -149,7 +114,6 @@ function quote(path: string) {
     : `'${path.replace(/'/g, `'\\''`)}'`
 }
 
-/** The npm next to this Node.js, so the install uses the same Node. */
 function npmCommand(platform = process.platform) {
   const dir = dirname(process.execPath)
   if (platform === "win32") {
@@ -160,10 +124,6 @@ function npmCommand(platform = process.platform) {
   return existsSync(local) ? local : "npm"
 }
 
-/**
- * Install a version into the prefix of this copy. `onOutput` gets npm's
- * output; the error has its last lines.
- */
 export async function installVersion(
   install: Install,
   version: string,
@@ -187,9 +147,7 @@ export async function installVersion(
   await new Promise<void>((done, fail) => {
     const child = spawn(npm, args, {
       stdio: ["ignore", "pipe", "pipe"],
-      // npm.cmd needs a shell on Windows.
       shell: process.platform === "win32",
-      // npm finds its own node next to it; keep the one that runs Smith first.
       env: {
         ...process.env,
         PATH: `${dirname(process.execPath)}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
@@ -221,7 +179,6 @@ export async function installVersion(
     )
 }
 
-/** The version of the package files on disk, which a restart runs. */
 export function diskVersion(root = packageRoot()) {
   try {
     const { version } = JSON.parse(
@@ -233,12 +190,8 @@ export function diskVersion(root = packageRoot()) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Settings: <data>/update.json
-
 export type UpdateConfig = {
   channel: UpdateChannel
-  /** Look for a new release in the background. */
   check: boolean
 }
 
@@ -277,9 +230,6 @@ export function writeUpdateConfig(
   return next
 }
 
-// ---------------------------------------------------------------------------
-// The registry
-
 function registry() {
   const value =
     process.env.SMITH_NPM_REGISTRY ??
@@ -288,7 +238,6 @@ function registry() {
   return value.replace(/\/+$/, "")
 }
 
-/** The newest version on a channel, from the npm dist-tags. */
 export async function fetchLatest(
   channel: UpdateChannel,
   options: { signal?: AbortSignal; fetch?: typeof fetch } = {}
@@ -325,27 +274,18 @@ export function latestOnChannel(
   )
 }
 
-// ---------------------------------------------------------------------------
-// The server's updater: a check in the background, and an install on request
-
 export type UpdateStatus = {
-  /** The version that runs now. */
   current: string
-  /** The version on disk, which a restart runs. */
   installed: string
   channel: UpdateChannel
   check: boolean
   install: Install["kind"]
-  /** The newest version on the channel, after a check. */
   latest?: string
-  /** `latest` is newer than the installed version. */
   available: boolean
-  /** A command that installs `latest`, for installs Smith cannot update. */
   command?: string
   checkedAt?: string
   checking: boolean
   installing: boolean
-  /** The last check or install failed. */
   error?: string
 }
 
@@ -368,11 +308,6 @@ export class Updater {
     this.#install = install
   }
 
-  /**
-   * Check in the background: soon after the start, then every six hours.
-   * A source checkout does not check (development and tests); neither does
-   * `SMITH_UPDATE_CHECK=0`.
-   */
   start() {
     if (this.#install.kind === "source") return
     if (process.env.SMITH_UPDATE_CHECK === "0") return
@@ -399,7 +334,6 @@ export class Updater {
     const before = this.config()
     const next = writeUpdateConfig(this.#dataDir, change)
     if (next.channel !== before.channel) {
-      // The last result is for the other channel.
       this.#latest = undefined
       this.#latestChannel = undefined
       this.#checkedAt = undefined
@@ -433,7 +367,6 @@ export class Updater {
     }
   }
 
-  /** Ask the registry for the newest version on the channel. */
   check() {
     this.#checking ??= (async () => {
       const { channel } = this.config()
@@ -452,12 +385,6 @@ export class Updater {
     return this.#checking
   }
 
-  /**
-   * Install the newest version (or `version`, also an older one) in the
-   * background; `status().installing` shows the progress. A restart then
-   * runs it. A hub gives `version` to update its machines to its own
-   * version (`machines/update.ts`).
-   */
   install(version?: string) {
     if (version !== undefined && !isVersion(version))
       throw new Error(`Not a version: ${String(version)}`)

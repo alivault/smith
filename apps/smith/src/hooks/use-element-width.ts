@@ -1,6 +1,5 @@
 import * as React from "react"
 
-/** The width of an element, kept current. */
 export function useElementWidth() {
   const [element, setElement] = React.useState<HTMLElement | null>(null)
   const [width, setWidth] = React.useState(0)

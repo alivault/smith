@@ -24,7 +24,6 @@ import {
   ServerUnreachableError,
 } from "@/lib/smith/server-connection"
 
-/** The hub's answer when a machine is not online and has no offline copy. */
 function offlineMachineLabel(status: number, data: unknown) {
   if (status !== 503 || !data || typeof data !== "object") return undefined
   const { state, machine } = data as { state?: unknown; machine?: unknown }
@@ -70,7 +69,7 @@ function sameModel(left: AgentState["model"], right: AgentState["model"]) {
   )
 }
 
-function sameModelArray(
+export function sameModelArray(
   left: AgentState["availableModels"],
   right: AgentState["availableModels"]
 ) {
@@ -185,14 +184,12 @@ function withRequestParams(
   return url.toString()
 }
 
-/** The URL of a request to a machine; see `useMachineId()`. */
 export function buildRequestUrl(
   path: string,
   {
     machineId,
     ...options
   }: {
-    /** The machine that gets the request. */
     machineId: string
     contextId: string
     agentId?: string
@@ -202,7 +199,6 @@ export function buildRequestUrl(
   return withRequestParams(machineApiUrl(machineId, path), options)
 }
 
-/** The URL of a request for global hub data, such as Web Push. */
 export function buildHubRequestUrl(
   path: string,
   options: {
@@ -227,7 +223,6 @@ export async function fetchJson<T>(
   try {
     response = await fetch(input, init)
   } catch (error) {
-    // fetch throws a TypeError when it gets no response at all.
     if (!(error instanceof TypeError)) throw error
     checkServerConnection()
     throw new ServerUnreachableError()
@@ -256,12 +251,10 @@ export async function fetchJson<T>(
   return data
 }
 
-/** Whether a drag can carry files of any type. */
 export function hasDraggedFiles(data: DataTransfer) {
   return data.types.includes("Files")
 }
 
-/** All files of a paste or a drop. */
 export function getDataTransferFiles(data: DataTransfer) {
   const itemFiles = Array.from(data.items).flatMap((item) => {
     if (item.kind !== "file") return []
@@ -271,7 +264,6 @@ export function getDataTransferFiles(data: DataTransfer) {
   return itemFiles.length > 0 ? itemFiles : Array.from(data.files)
 }
 
-/** The image types that the model reads inline. Other files are uploaded. */
 const INLINE_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -283,7 +275,6 @@ export function isInlineImageFile(file: File) {
   return INLINE_IMAGE_TYPES.has(file.type)
 }
 
-/** The image files of a paste or a drop. */
 export function getClipboardImageFiles(data: DataTransfer) {
   const itemFiles = Array.from(data.items).flatMap((item) => {
     if (item.kind !== "file" || !item.type.startsWith("image/")) return []
@@ -317,12 +308,16 @@ export async function readFileAsPromptImage(file: File) {
   } satisfies PromptImage
 }
 
-function isLocalOnlyConversationItem(item: ConversationItem) {
+export function isLocalOnlyConversationItem(item: ConversationItem) {
   if (item.kind === "user") {
     return Boolean(item.pendingId) || Boolean(item.queued)
   }
 
-  return item.kind === "assistant" && item.streaming && item.blocks.length === 0
+  return (
+    item.kind === "assistant" &&
+    Boolean(item.streaming) &&
+    item.blocks.length === 0
+  )
 }
 
 function conversationPatchPrefixLength(
@@ -399,8 +394,6 @@ export function updateStateFromSync(
   const nextDraftOwnerKey = promptDraftKey({
     cwd: typeof sync.cwd === "string" ? sync.cwd : previous.cwd,
   })
-  // The tab keyed its optimistic draft by the path that it sent, which
-  // can differ from the server's real path (requestedCwd).
   const requestedDraftOwnerKey =
     typeof sync.requestedCwd === "string"
       ? promptDraftKey({ cwd: sync.requestedCwd })
@@ -437,7 +430,6 @@ export function updateStateFromSync(
     typeof sync.streaming === "boolean" ? sync.streaming : base.streaming
   const compacting =
     typeof sync.compacting === "boolean" ? sync.compacting : base.compacting
-  // A sync that says whether it compacts also says when it started.
   const compactionStartedAt =
     typeof sync.compacting === "boolean"
       ? sync.compacting && typeof sync.compactionStartedAt === "number"
@@ -458,8 +450,6 @@ export function updateStateFromSync(
         streaming,
       }
   const messages = Array.isArray(sync.messages) ? sync.messages : base.messages
-  // Display-only patches must not synthesize a streaming update from the
-  // retained streaming flag or rebuild the current conversation.
   const hasConversationUpdate =
     Array.isArray(sync.items) ||
     Boolean(sync.itemsPatch) ||
@@ -494,8 +484,6 @@ export function updateStateFromSync(
   const agentName = Object.prototype.hasOwnProperty.call(sync, "agentName")
     ? sync.agentName
     : base.agentName
-  // A full sync of an agent (it has `agentKey`) leaves out `archived` when
-  // the agent is not archived. A partial sync keeps the old value.
   const archived =
     typeof sync.agentKey === "string"
       ? sync.archived === true || undefined

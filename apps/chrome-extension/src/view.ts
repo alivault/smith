@@ -1,4 +1,3 @@
-/** Helpers for the popup and the options page. */
 import type { ClientStatus } from "./hub-client.ts"
 
 export function stateText(status: ClientStatus) {
@@ -23,7 +22,6 @@ export function showState(status: ClientStatus) {
   if (state) state.textContent = stateText(status)
 }
 
-/** Make an element with a class and text. */
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   options: { className?: string; text?: string } = {},

@@ -1,24 +1,12 @@
-/**
- * Ordered server events with a bounded replay window, so a reconnecting
- * EventSource gets what it missed. Event IDs grow across restarts: they start
- * from the clock, so a client never mistakes an old ID for a newer one.
- */
-
 const MAX_REPLAY_EVENTS = 512
 
 export type ServerEventPayload = { type: string; [key: string]: unknown }
 
-/**
- * The server sends this event just before it exits for a restart, so that
- * the page shows "Restarting" instead of a lost connection.
- */
 export const SERVER_RESTARTING_EVENT = "server_restarting"
 
 export type ServerEvent = {
   readonly sequence: number
-  /** Only for this viewer context; absent goes to every context. */
   readonly contextId?: string
-  /** The public agent the event is about. */
   readonly agentId?: string
   readonly payload: ServerEventPayload
 }
@@ -52,7 +40,6 @@ export class EventHub {
       payload,
     }
     if (payload.type === "state_sync") {
-      // Only the newest state of an agent matters for replay.
       for (let index = this.#events.length - 1; index >= 0; index -= 1) {
         const old = this.#events[index]!
         if (
@@ -85,11 +72,6 @@ export class EventHub {
     }
   }
 
-  /**
-   * Events after `sequence`, or undefined when the replay window no longer
-   * covers it. IDs from before this process started return an empty list:
-   * the bootstrap state sync covers them.
-   */
   eventsAfter(sequence: number): ServerEvent[] | undefined {
     if (sequence < this.firstSequence) return []
     const first = this.#events[0]?.sequence
@@ -98,7 +80,6 @@ export class EventHub {
   }
 }
 
-/** Events that belong to the selected agent only. */
 const SELECTED_AGENT_EVENTS = new Set([
   "state_sync",
   "conversation_delta",

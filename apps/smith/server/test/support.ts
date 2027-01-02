@@ -1,9 +1,3 @@
-/**
- * Test support: a scripted model and a Harness on a temporary SQLite file.
- *
- * The script receives the request's messages and returns the next answer:
- * text, or tool calls. Extension tests use it to run real durable turns.
- */
 import { rmSync } from "node:fs"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -22,8 +16,19 @@ import {
   createRegistry,
   Harness,
   type Extension,
+  type Registry,
+  type TaskId,
 } from "@earendil-works/pi-durable"
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
+
+import { subagentCommandRefusal } from "../src/core/coding-tools.ts"
+import {
+  agentIdOf,
+  conversationOf,
+  type HostBridge,
+} from "../src/extensions/host.ts"
+import { deniedAction } from "../src/extensions/util.ts"
+import type { TimeHost } from "../src/plugins/builtin/time/host.ts"
 
 export type ScriptStep =
   | { text: string }
@@ -104,7 +109,6 @@ export function scriptedModels(script: Script) {
   return models
 }
 
-/** The text of the newest tool result message, for scripts. */
 export function lastToolResult(messages: readonly Message[]) {
   const last = messages.at(-1)
   if (!last || last.role !== "toolResult") return undefined
@@ -114,7 +118,6 @@ export function lastToolResult(messages: readonly Message[]) {
 }
 
 const tempDirs: string[] = []
-// The tests remove their temp directories when they end.
 process.on("exit", () => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true })
 })
@@ -125,11 +128,6 @@ export async function tempDir(prefix = "smith-ext-test-") {
   return dir
 }
 
-/**
- * A test clock for the Harness: real time plus an offset that `advance`
- * moves. Its timers fire at least every 25 ms, so a Harness sees the clock
- * jump soon (callers check the clock again when a timer fires).
- */
 export class TestClock {
   offset = 0
   now = () => Date.now() + this.offset
@@ -143,15 +141,14 @@ export class TestClock {
   }
 }
 
-/** Open a Harness with `extensions` on `database`; reopen it with the same arguments. */
 export async function openHarness(
   database: string,
   extensions: Extension[],
   script: Script,
   cwd?: string,
-  clock?: TestClock
+  clock?: TestClock,
+  registry: Registry = createRegistry()
 ) {
-  const registry = createRegistry()
   for (const extension of extensions) registry.install(extension)
   const { NodeExecutionEnv } =
     await import("@earendil-works/pi-durable/env/node")
@@ -169,3 +166,34 @@ export async function openHarness(
 }
 
 export { ctx }
+
+export function timeHostForTest(host: HostBridge): TimeHost {
+  return {
+    notify: async (conversationId, text, requestId, context) => {
+      const services = await host.ready(context.abortSignal)
+      const current =
+        services.agents.current(agentIdOf(conversationId)) ??
+        agentIdOf(conversationId)
+      const target = await services.harness.conversation(
+        conversationOf(current),
+        context
+      )
+      if (!target) return
+      await target.submit(
+        { type: "input", content: text, requestId, whenBusy: "steer" },
+        context
+      )
+    },
+    cancelTask: async (taskId, context) => {
+      const services = await host.ready(context.abortSignal)
+      await services.harness.abortTask(
+        Number(taskId) as unknown as TaskId,
+        context
+      )
+    },
+    actionDenied: async (conversationId, action) =>
+      deniedAction(host, conversationId, action),
+    commandRefusal: (conversationId, command, cwd) =>
+      subagentCommandRefusal(host, conversationId, command, cwd),
+  }
+}

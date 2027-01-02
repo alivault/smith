@@ -1,11 +1,3 @@
-/**
- * The agent operations of a Smith server through its routes, for the
- * `smith agent` command, the MCP server, and the hub: `RouteAgentBackend`,
- * and `waitUntilSettled`, which waits on any backend until a run settles.
- *
- * It has no server code, so that the CLI loads fast (see build.mjs).
- * `agent-ops.ts` exports it all again, with `LocalAgentOps`.
- */
 import type {
   AgentSearchInput,
   AgentSearchResult,
@@ -13,14 +5,6 @@ import type {
 } from "../core/agent-search.ts"
 import type { QuestionView } from "../core/question-text.ts"
 
-/**
- * The state of a run:
- * - `working`: the agent works.
- * - `waiting`: its turn ended on a job, and it goes on when the job ends.
- * - `needs_input`: it waits for the user (`ask_user`, or a job that needs
- *   input).
- * - `done`, `stopped`, `failed`: the run ended.
- */
 export type RunState =
   | "working"
   | "waiting"
@@ -35,7 +19,6 @@ export type AgentInfo = {
   cwd: string
   busy: boolean
   needsInput: boolean
-  /** The tool calls that run now. */
   running?: string[]
   worktree?: { path: string; branch: string }
 }
@@ -54,7 +37,6 @@ export type AgentListItem = {
   running?: string[]
 }
 
-/** The Linear issue of an agent; the agent header links to it. */
 export type LinearIssueLink = {
   id: string
   identifier: string
@@ -79,29 +61,21 @@ export type PromptInput = {
   message: string
   requestId: string
   mode?: "followUp" | "steer"
-  /** From an agent (`agents send`): it answers an open question. */
   fromAgent?: boolean
+  answersAs?: string[]
 }
 
-/**
- * A started run: the agent, and the request ID of its message. `answered`:
- * the message answered an open `ask_user` question.
- */
 export type RunInfo = AgentInfo & { request?: string; answered?: boolean }
 
-/** The open `ask_user` question of an agent that needs input. */
 export type OpenQuestion = {
   id: string
   prompt: string
-  /** The labels of the options, or of the form fields. */
   options?: string[]
-  /** All of the question, for another agent (see `core/question-text.ts`). */
   view?: QuestionView
 }
 
 export type WaitResult = AgentInfo & {
   idle: boolean
-  /** With state `needs_input`: the question, when the agent asks one. */
   question?: OpenQuestion
   state?: RunState
   answer?: string
@@ -109,7 +83,6 @@ export type WaitResult = AgentInfo & {
   waiting?: string
 }
 
-/** The operations; `RouteAgentBackend` and `LocalAgentOps` have them. */
 export interface AgentBackend {
   list(filter: { project?: string }): Promise<AgentListItem[]>
   spawn(input: SpawnInput): Promise<RunInfo>
@@ -119,10 +92,6 @@ export interface AgentBackend {
     last?: number
     includeTools?: boolean
   }): Promise<AgentInfo & { text: string; question?: OpenQuestion }>
-  /**
-   * One wait of at most `timeoutMs` (a long poll). With `request`, the run
-   * of that message; else the agent's newest run.
-   */
   wait(input: {
     id: string
     timeoutMs: number
@@ -130,22 +99,14 @@ export interface AgentBackend {
     signal?: AbortSignal
   }): Promise<WaitResult>
   stop(id: string): Promise<AgentInfo>
-  /** Search the messages of all agents; the best agents first. */
   search(input: AgentSearchInput): Promise<AgentSearchResult>
-  /** The messages around an entry of a search hit. */
   around(input: { entry: number; count?: number }): Promise<AroundResult>
 }
 
-/** The answer of a turn that was stopped before it answered. */
 export const STOPPED_ANSWER = "(stopped before it answered)"
 
-/** The text that `lastAnswerEntry` gives for a turn that failed. */
 const FAILED_PREFIX = "(the turn failed"
 
-/**
- * The state of a wait result. Older servers send no `state`: then it comes
- * from the other fields.
- */
 export function stateOf(result: WaitResult): RunState {
   if (result.state) return result.state
   if (result.needsInput) return "needs_input"
@@ -156,7 +117,6 @@ export function stateOf(result: WaitResult): RunState {
   return "done"
 }
 
-/** True when the run settled: it will not go on without a new message. */
 export function settled(state: RunState) {
   return state !== "working" && state !== "waiting"
 }
@@ -173,10 +133,6 @@ export function sleep(ms: number, signal?: AbortSignal) {
   })
 }
 
-/**
- * Wait until a run settles or `timeoutMs` passes (no limit without it).
- * Returns the last result; its state tells which one happened.
- */
 export async function waitUntilSettled(
   backend: AgentBackend,
   input: {
@@ -184,7 +140,6 @@ export async function waitUntilSettled(
     request?: string
     timeoutMs?: number
     signal?: AbortSignal
-    /** The longest single wait; long polls over HTTP stay below proxy limits. */
     pollMs?: number
   }
 ): Promise<WaitResult & { state: RunState }> {
@@ -206,19 +161,16 @@ export async function waitUntilSettled(
       (deadline !== undefined && Date.now() >= deadline)
     )
       return { ...result, state }
-    // An older server answers at once for an agent that waits on a job.
     if (state === "waiting" && !result.state) await sleep(3000, input.signal)
   }
 }
 
-/** The options of a JSON request to a Smith server. */
 export type RouteRequest = (
   method: "GET" | "POST",
   path: string,
   options?: { body?: unknown; timeoutMs?: number; signal?: AbortSignal }
 ) => Promise<unknown>
 
-/** The operations of another Smith server, through its routes. */
 export class RouteAgentBackend implements AgentBackend {
   readonly #request: RouteRequest
 

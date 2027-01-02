@@ -17,16 +17,16 @@ import type { Conversation, Harness } from "@earendil-works/pi-durable"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
-  createJobsExtension,
   deleteOldJobLogs,
   jobNeedingUser,
   JobsDoc,
   plainText,
-} from "../src/extensions/jobs.ts"
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import {
   createScratchpadExtension,
+  Scratchpad,
   spillName,
-} from "../src/extensions/scratchpad.ts"
+} from "../src/plugins/builtin/scratchpad.ts"
 import { parseAgentNotice } from "../../src/lib/smith/agent-notice.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import {
@@ -37,6 +37,7 @@ import {
   TEST_MODEL,
   type Script,
 } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
 function userTexts(messages: readonly Message[]) {
   return messages
@@ -70,12 +71,10 @@ async function userEntries(conversation: Conversation) {
     .map((entry) => JSON.stringify(entry.model))
 }
 
-/** The text of an entry of `userEntries`. */
 function entryText(entry: string) {
   return userTexts(JSON.parse(entry) as Message[]).join("\n")
 }
 
-/** Bind a host with stub agents and real terminals. */
 function bindHost(host: HostBridge, harness: Harness, dataDir: string) {
   const terminals = new Terminals({ dataDir })
   host.bind({
@@ -102,7 +101,7 @@ void test("a background job runs, logs, and reports its exit", async () => {
   assert.equal(plainText("$ vite\n\n\n\n\n  ready  \n"), "$ vite\n\n  ready\n")
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -144,7 +143,6 @@ void test("a background job runs, logs, and reports its exit", async () => {
     assert.match(entries.join("\n"), /second/)
     const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
     const job = Object.values(state!.items)[0]!
-    // The web client shows the notice as a job card.
     const notice = parseAgentNotice(
       entryText(entries.find((entry) => entry.includes("[Job finished]"))!)
     )
@@ -152,7 +150,8 @@ void test("a background job runs, logs, and reports its exit", async () => {
     assert.equal(notice?.state, "finished")
     assert.equal(notice?.jobId, job.id)
     assert.equal(notice?.command, job.command)
-    assert.match(notice?.summary ?? "", / · exit 0 · /)
+    assert.match(notice?.summary ?? "", / · exit 0$/)
+    assert.match(notice?.duration ?? "", /^\d/)
     assert.match(notice?.output ?? "", /first\s+second/)
     assert.equal(job.status, "exited")
     assert.equal(job.exitCode, 0)
@@ -166,7 +165,7 @@ void test("a background job runs, logs, and reports its exit", async () => {
 void test("a job that exits during job_start's wait gets no exit message", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let result = ""
   const harness = await openHarness(
     join(dir, "db.sqlite"),
@@ -206,7 +205,6 @@ void test("a job that exits during job_start's wait gets no exit message", async
       return job?.status === "exited" ? value : undefined
     })
     assert.ok(state)
-    // Give a wrong exit message time to come.
     await new Promise((resolve) => setTimeout(resolve, 500))
     const users = await userEntries(conversation)
     assert.ok(!users.some((entry) => entry.includes("[Job finished]")))
@@ -219,7 +217,7 @@ void test("a job that exits during job_start's wait gets no exit message", async
 void test("a job keeps the address of its dev server in its record", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const server = [
     "const s = require('node:http').createServer((q, r) => r.end('ok'))",
     "s.listen(0, '127.0.0.1', () => console.log('Local: http://localhost:' + s.address().port + '/app/'))",
@@ -263,7 +261,7 @@ void test("a job keeps the address of its dev server in its record", async () =>
     assert.equal(job.devServer!.path, "/app/")
     assert.ok(job.devServer!.port > 0)
     assert.match(await jobs.runner.log(job.id), /Local: http:\/\/localhost:/)
-    jobs.runner.stop(host.current as Pick<HostServices, "terminals">, job.id)
+    jobs.runner.stop(job.id)
     await eventually(async () => {
       const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
       return state?.items[job.id]?.status === "stopped" ? true : undefined
@@ -277,7 +275,7 @@ void test("a job keeps the address of its dev server in its record", async () =>
 void test("a job that asks for a password waits, takes focus, and goes on after input", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let terminals: Terminals | undefined
   const results: string[] = []
   let jobId = ""
@@ -287,7 +285,6 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
     join(dir, "db.sqlite"),
     [jobs.extension],
     (messages) => {
-      // A steer can come after a tool result: read the newest result.
       const toolResults = messages.filter(
         (message) => message.role === "toolResult"
       )
@@ -336,7 +333,6 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
           ],
         }
       if (result.startsWith("Asked the user")) {
-        // The user types the password into the job's tab.
         setTimeout(() => {
           void harness
             .snapshot(JobsDoc, conversationId!, ctx)
@@ -395,10 +391,8 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
     })
     assert.equal(state.items[jobId]?.focus, undefined)
     assert.equal(state.items[jobId]?.waiting, undefined)
-    // The steer about the wait did not come: job_wait reported it.
     const users = await userEntries(conversation)
     assert.ok(!users.some((entry) => entry.includes("[Job waits for input]")))
-    // job_wait saw the exit right after the match: no exit message either.
     assert.ok(results.some((result) => /exited with code 0/.test(result)))
     assert.ok(!users.some((entry) => entry.includes("[Job finished]")))
   } finally {
@@ -410,7 +404,7 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
 void test("the terminal tool opens, reads, types, refuses secrets, and closes", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const results: string[] = []
   const ids: Record<string, string> = {}
   const idOf = (text: string) => /^Job (\S+)/.exec(text)?.[1] ?? ""
@@ -533,7 +527,6 @@ void test("the terminal tool opens, reads, types, refuses secrets, and closes", 
     assert.ok(list!.includes(ids.secret!))
     assert.match(unknown!, /Unknown keys: hyper\+q/)
     assert.equal(existsSync(join(dir, "jobs", `${ids.cat}.log`)), false)
-    // The ctrl+c result showed the exit: no exit message follows.
     const users = await userEntries(conversation)
     assert.ok(
       !users.some((entry) => entry.includes("[Job finished] echo back"))
@@ -572,7 +565,7 @@ void test("an interactive job_start ends with its job, also across a restart and
   }
   const open = async () => {
     const host = new HostBridge()
-    const jobs = createJobsExtension(host, dir)
+    const jobs = jobsForTest(host, dir)
     const harness = await openHarness(database, [jobs.extension], script, dir)
     const terminals = bindHost(host, harness, dir)
     return { host, harness, terminals }
@@ -585,7 +578,6 @@ void test("an interactive job_start ends with its job, also across a restart and
       )
     })
 
-  // A restart while the call waits: the call ends, and the job is lost.
   let server = await open()
   const conversation = await server.harness.createConversation(
     {
@@ -606,14 +598,12 @@ void test("an interactive job_start ends with its job, also across a restart and
     await server.host.started()
     server.harness.resume()
     await eventually(async () => (results.length > 0 ? true : undefined))
-    // The harness ends the call; it does not run it again.
     assert.match(results[0]!, /interrupted|does not start the command again/)
     const state = await server.harness.snapshot(JobsDoc, id, ctx)
     assert.equal(Object.keys(state?.items ?? {}).length, 1)
     assert.equal(state?.items[first.id]?.status, "lost")
     assert.equal(state?.items[first.id]?.focus, undefined)
 
-    // An abort ends the wait; the job goes on as a normal job.
     const again = (await server.harness.conversation(id, ctx))!
     await again.waitForIdle(ctx)
     await again.submit({ type: "input", content: "run" }, ctx)
@@ -678,7 +668,6 @@ void test("a running job that waits or has a focus request needs the user", () =
     })?.prompt,
     "Type your password"
   )
-  // A prompt-like line with echo on is only a guess: the user is not called.
   assert.equal(
     jobNeedingUser({
       items: {
@@ -696,13 +685,13 @@ void test("a running job that waits or has a focus request needs the user", () =
 
 void test("the scratchpad stores entries and spills large output", async () => {
   const dir = await tempDir()
-  const host = new HostBridge()
-  const scratchpad = createScratchpadExtension(host, dir)
-  const entry = await scratchpad.scratch.put(7, "a\nb\nc", { name: "abc" })
+  const scratchpad = new Scratchpad(dir)
+  const extension = createScratchpadExtension(scratchpad, () => 1)
+  const entry = await scratchpad.put(7, "a\nb\nc", { name: "abc" })
   assert.equal(entry.lines, 3)
-  assert.equal(await scratchpad.scratch.get(99, entry.id), "a\nb\nc")
+  assert.equal(await scratchpad.get(99, entry.id), "a\nb\nc")
   assert.deepEqual(
-    (await scratchpad.scratch.list(7)).map((item) => item.name),
+    (await scratchpad.list(7)).map((item) => item.name),
     ["abc"]
   )
   const big = "line\n".repeat(600)
@@ -722,13 +711,12 @@ void test("the scratchpad stores entries and spills large output", async () => {
   })
   const harness = await openHarness(
     join(dir, "db.sqlite"),
-    [noisy, scratchpad.extension],
+    [noisy, extension],
     (messages) =>
       lastToolResult(messages)
         ? { text: lastToolResult(messages)! }
         : { tools: [{ name: "noisy", arguments: {} }] }
   )
-  bindHost(host, harness, dir)
   try {
     const conversation = await harness.createConversation(
       { ownership: { kind: "ownerless" }, agent: { model: TEST_MODEL } },
@@ -742,7 +730,6 @@ void test("the scratchpad stores entries and spills large output", async () => {
       context.entries.find((item) => item.kind === "pi.tool-result")?.model
     )
     assert.match(result, /The full output \(601 lines/)
-    // The note names the file, for read.
     const path = /in the file (\S+\.txt)\./.exec(result)?.[1]
     assert.ok(path)
     assert.equal(await readFile(path, "utf8"), big)
@@ -778,8 +765,8 @@ void test("a spilled output is named after its call", () => {
 void test("running jobs of an earlier process become lost at startup", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
-  const { JobIndexDoc } = await import("../src/extensions/jobs.ts")
+  const jobs = jobsForTest(host, dir)
+  const { JobIndexDoc } = await import("../src/plugins/builtin/jobs/plugin.ts")
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -828,8 +815,8 @@ void test("running jobs of an earlier process become lost at startup", async () 
 void test("a pruned job record takes its log file with it", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
-  const { JobIndexDoc } = await import("../src/extensions/jobs.ts")
+  const jobs = jobsForTest(host, dir)
+  const { JobIndexDoc } = await import("../src/plugins/builtin/jobs/plugin.ts")
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -875,7 +862,6 @@ void test("a pruned job record takes its log file with it", async () => {
       await writeFile(join(dir, "jobs", `${id}.log`), "output\n")
     const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
     await utimes(join(dir, "jobs", "jlive.log"), old, old)
-    // The restart makes jlive lost: 31 finished jobs, so the oldest goes.
     await host.started()
     const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
     assert.equal(state?.items.jdone0, undefined)
@@ -883,7 +869,6 @@ void test("a pruned job record takes its log file with it", async () => {
     assert.equal(existsSync(join(dir, "jobs", "jdone0.log")), false)
     assert.equal(existsSync(join(dir, "jobs", "jdone1.log")), true)
     assert.equal(existsSync(join(dir, "jobs", "jlive.log")), true)
-    // The end of the job set the time of its log: the age rule keeps it.
     assert.ok(
       (await stat(join(dir, "jobs", "jlive.log"))).mtimeMs > Date.now() - 60_000
     )
@@ -919,7 +904,7 @@ void test("old job logs go, except the logs of running jobs", async () => {
 void test("a job that the server stops at shutdown is reported as lost, not finished", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],

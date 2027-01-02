@@ -7,15 +7,20 @@ import { test } from "node:test"
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context"
 import { AgentMetaDoc, publicId } from "../src/core/agents.ts"
 import { HostBridge } from "../src/extensions/host.ts"
-import { createScheduleExtension } from "../src/extensions/schedule.ts"
-import { lastToolResult, openHarness, tempDir, TEST_MODEL } from "./support.ts"
+import { createScheduleExtension } from "../src/plugins/builtin/time/schedule.ts"
+import {
+  lastToolResult,
+  openHarness,
+  tempDir,
+  TEST_MODEL,
+  timeHostForTest,
+} from "./support.ts"
 
 void test("an archived agent is listed and can be restored", async () => {
   const data = await tempDir("smith-archive-test-")
-  // The agent sets a timer, so archiving it can cancel the timer.
   const harness = await openHarness(
     join(data, "smith.sqlite"),
-    [createScheduleExtension(new HostBridge())],
+    [createScheduleExtension(timeHostForTest(new HostBridge()))],
     (messages) =>
       lastToolResult(messages)
         ? { text: "set" }
@@ -85,9 +90,7 @@ void test("an archived agent is listed and can be restored", async () => {
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -139,7 +142,6 @@ void test("an archived agent is listed and can be restored", async () => {
     assert.equal(list[0]!.id, id)
     assert.equal(list[0]!.project, data)
     assert.ok(list[0]!.archivedAt)
-    // Archiving cancels the agent's timers and watches.
     for (let i = 0; i < 50 && (await timers())?.[0] !== "cancelled"; i++)
       await new Promise((done) => setTimeout(done, 50))
     assert.deepEqual(await timers(), ["cancelled"])

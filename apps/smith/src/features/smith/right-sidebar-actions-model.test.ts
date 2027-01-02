@@ -58,7 +58,6 @@ describe("runState", () => {
     expect(runState({ status: "completed", conclusion: "neutral" })).toBe(
       "skipped"
     )
-    // gh shows the GraphQL casing for steps of some runs.
     expect(runState({ status: "COMPLETED", conclusion: "FAILURE" })).toBe(
       "failure"
     )
@@ -82,7 +81,6 @@ describe("sortRuns", () => {
       run(4, "2025-12-01T00:00:00Z", "queued", ""),
     ]
     expect(sortRuns(runs).map((item) => item.databaseId)).toEqual([3, 4, 2, 1])
-    // The input does not change.
     expect(runs.map((item) => item.databaseId)).toEqual([1, 2, 3, 4])
   })
 })

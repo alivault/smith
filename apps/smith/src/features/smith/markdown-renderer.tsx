@@ -47,8 +47,6 @@ const highlightCache = new Map<
 
 const MemoizedReactMarkdown = React.memo(ReactMarkdown)
 type ReactMarkdownProps = React.ComponentProps<typeof ReactMarkdown>
-// Links that open a desktop app, for example a note in Obsidian. The default
-// schema removes them. Unsafe schemes such as javascript: stay blocked.
 const APP_LINK_PROTOCOLS = ["obsidian", "vscode", "cursor", "zed", "file"]
 const MARKDOWN_SANITIZE_SCHEMA = {
   ...defaultSchema,
@@ -71,7 +69,6 @@ const MARKDOWN_REHYPE_PLUGINS = [
   [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA],
 ] satisfies NonNullable<ReactMarkdownProps["rehypePlugins"]>
 const MARKDOWN_REMARK_PLUGINS = [remarkGfm]
-// User text keeps each line break, as typed in the prompt box.
 const MARKDOWN_REMARK_PLUGINS_WITH_BREAKS = [remarkGfm, remarkBreaks]
 
 type MarkdownFenceRange = {
@@ -121,10 +118,6 @@ function ScopedAnchor(props: MarkdownAnchorProps) {
   )
 }
 
-/**
- * A link to a path, as `[app](src/app.ts#L10)`. It opens the file viewer
- * when the file exists, else it is a plain link.
- */
 function FileAnchor({
   reference,
   ...props
@@ -152,8 +145,6 @@ function PlainAnchor({
   node: _node,
   ...props
 }: MarkdownAnchorProps) {
-  // Web links open in a new tab, so the user does not leave Smith. App links
-  // (as obsidian:) and footnote links stay in the page.
   const external = href ? WEB_LINK_PATTERN.test(href) : false
   return (
     <a
@@ -174,10 +165,6 @@ type MarkdownCodeProps = React.ComponentProps<"code"> & {
 const INLINE_CODE_CLASS =
   "rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] text-[var(--inline-code-foreground)] before:content-none after:content-none"
 
-/**
- * Inline code. Code that is a path to a file of the agent, as
- * `src/app.ts:10`, becomes a link to the file viewer when the file exists.
- */
 function MarkdownCode(props: MarkdownCodeProps) {
   const scope = useFileLinkScope()
   const text = typeof props.children === "string" ? props.children : undefined
@@ -199,7 +186,6 @@ function FileCode({
   const { streaming } = React.use(MarkdownRenderingContext)
   const link = useFileLinkProps(reference, { enabled: !streaming })
   const { className, ...rest } = props
-  // The same element before and after the check, so the text does not move.
   return (
     <PlainCode
       {...rest}
@@ -253,11 +239,6 @@ const MermaidView = React.lazy(
   () => import("@/features/smith/tool-renderers/mermaid-view")
 )
 
-/**
- * A complete ```mermaid block, drawn as a diagram, with a switch to its
- * code. While the reply streams, the block shows as code. When Mermaid
- * cannot read it, it shows the code with the error.
- */
 function MermaidCodeBlock({ code }: { code: string }) {
   const [view, setView] = React.useState<"diagram" | "code">("diagram")
   const [error, setError] = React.useState("")
@@ -481,7 +462,6 @@ async function getHighlightedCode(code: string, language?: string) {
     return await cached
   }
 
-  // Highlighting is global data: it always goes to the hub.
   const promise = fetch(hubUrl("/api/highlight"), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -649,15 +629,6 @@ const HTML_VOID_TAGS = new Set([
   "wbr",
 ])
 
-/**
- * Split streaming markdown into chunks that each parse alone. A chunk ends
- * before a line that starts a new top-level block after a blank line, outside
- * code fences and HTML blocks. Lines that can continue a block (indented
- * lines and list items) do not start a chunk, so lists and code stay whole.
- * Only complete lines start a chunk, so the start of a chunk does not move
- * when more text arrives. The finished chunks keep the same text, so only the
- * last chunk parses again on each update.
- */
 export function splitStreamingMarkdown(markdown: string) {
   const chunks: Array<string> = []
   const lines = markdown.split("\n")
@@ -738,7 +709,6 @@ const MarkdownChunk = React.memo(function MarkdownChunk({
   streaming: boolean
   text: string
 }) {
-  // Issue IDs such as ABC-123 of the connected Linear workspace become links.
   const linearKeys = useLinearLinkKeys()
   const remarkPlugins = React.useMemo(() => {
     const base = breaks
@@ -785,9 +755,6 @@ export const MarkdownBlock = React.memo(function MarkdownBlock({
   streaming?: boolean
   text: string
 }) {
-  // While text streams, parse only the last chunk again. When the stream
-  // ends, parse the full text one time, so references and footnotes that
-  // cross chunks resolve.
   const chunks = streaming ? splitStreamingMarkdown(text) : [text]
 
   return (

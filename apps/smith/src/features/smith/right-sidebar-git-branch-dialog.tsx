@@ -175,7 +175,7 @@ function GitBranchBrowse({
         placeholder="Search branches"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,28rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,28rem)] md:flex-none">
         <CommandEmpty>
           {branchesPending ? "Loading branches…" : "No branches found."}
         </CommandEmpty>
@@ -668,6 +668,7 @@ export function GitBranchDialog({
   return (
     <CommandDialog
       open={open}
+      loading={branchesQuery.isPending}
       onOpenChange={onOpenChange}
       title="Branches"
       description="Switch branches or create a new branch."

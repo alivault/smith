@@ -1,312 +1,122 @@
-/**
- * The view state of the sidebar of each machine. The sidebar draws a
- * machine in two ways: the shell of the shown machine draws its live rows,
- * and the window draws the other machines from their hub summaries (see
- * `window-sidebar.tsx`). When the page shows another machine, one way
- * replaces the other. Both read the state here, one copy for each machine,
- * so a machine looks the same in both ways, and a change in one way stays
- * in the other.
- *
- * - The collapsed projects (and the Pinned group) are in local storage
- *   under the key that the sidebar sync sends to the machine's server
- *   (`sidebar-sync.ts`), so they are the same in all browsers.
- * - "Show N more" and the state filters of the project headings are page
- *   state, like the state filter of the machine heading
- *   (`agent-status-filter.ts`). They stay while the page is open.
- */
-import * as React from "react"
-
-import {
-  toggleStatusFilter,
-  type AgentStatusFilter,
-  type AgentStatusFilters,
-} from "@/features/smith/agent-status-filter"
+import { pinId } from "@/features/smith/agent-rows"
+import type { SidebarSyncField } from "@/features/smith/sidebar-sync"
 import {
   createSmithStore,
   setStoreState,
-  useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import {
   COLLAPSED_PROJECTS_STORAGE_KEY,
-  INITIAL_PROJECT_AGENT_RENDER_COUNT,
-  PROJECT_AGENT_LOAD_MORE_COUNT,
-  machineLocalStorageGetItem,
+  PIN_ORDER_STORAGE_KEY,
   machineLocalStorageSetItem,
   readStoredCollapsedProjects,
+  readStoredPinOrder,
 } from "@/lib/smith"
-import { storageKeyMachine } from "@/lib/smith/machine"
+import { LOCAL_MACHINE_ID, storageKeyMachine } from "@/lib/smith/machine"
 
-export type CollapsedProjectState = Record<string, boolean>
+type CollapsedSections = Record<string, boolean>
 
-export type CollapsedProjectStore = SmithStore<CollapsedProjectState> & {
-  loadStored: () => void
-  toggle: (project: string) => void
-  setCollapsed: (project: string, collapsed: boolean) => void
-  setAll: (projects: Array<string>, collapsed: boolean) => void
-  remove: (project: string) => void
+export type CollapsedSectionStore = SmithStore<CollapsedSections> & {
+  setCollapsed: (section: string, collapsed: boolean) => void
 }
 
-export function sameCollapsedProjectState(
-  left: CollapsedProjectState,
-  right: CollapsedProjectState
+function sameCollapsedSections(
+  left: CollapsedSections,
+  right: CollapsedSections
 ) {
   const leftKeys = Object.keys(left).filter((key) => left[key])
   const rightKeys = Object.keys(right).filter((key) => right[key])
-  if (leftKeys.length !== rightKeys.length) return false
-  return leftKeys.every((key) => Boolean(right[key]))
-}
-
-/**
- * The state with each of `projects` collapsed or open. Returns `current`
- * when nothing changes. An open project has no entry.
- */
-export function setProjectsCollapsed(
-  current: CollapsedProjectState,
-  projects: Array<string>,
-  collapsed: boolean
-): CollapsedProjectState {
-  let next: CollapsedProjectState | undefined
-  for (const project of projects) {
-    if (Boolean((next ?? current)[project]) === collapsed) continue
-    next ??= { ...current }
-    if (collapsed) next[project] = true
-    else delete next[project]
-  }
-  return next ?? current
-}
-
-/**
- * Before this store, the window kept the collapsed projects of a machine
- * that did not show under its own key, which the sidebar sync did not send.
- * Stored name: do not change.
- */
-export function legacyCollapsedProjectsKey(machineId: string) {
-  return `smith-machine-collapsed-directories:${machineId}`
-}
-
-/**
- * Move the old window copy of a machine's collapsed projects to the shared
- * key one time. The shared key wins: it is the copy that the shown machine
- * used and that the sidebar sync keeps.
- */
-export function migrateLegacyCollapsedProjects(machineId: string) {
-  const legacyKey = legacyCollapsedProjectsKey(machineId)
-  let legacy: string | null
-  try {
-    legacy = window.localStorage.getItem(legacyKey)
-  } catch {
-    return
-  }
-  if (legacy === null) return
-  if (
-    machineLocalStorageGetItem(machineId, COLLAPSED_PROJECTS_STORAGE_KEY) ===
-    null
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key) => Boolean(right[key]))
   )
-    machineLocalStorageSetItem(
-      machineId,
-      COLLAPSED_PROJECTS_STORAGE_KEY,
-      legacy
-    )
-  try {
-    window.localStorage.removeItem(legacyKey)
-  } catch {
-    // Ignore storage failures.
-  }
 }
 
-export function createCollapsedProjectStore(
-  machineId: string
-): CollapsedProjectStore {
-  const store = createSmithStore<CollapsedProjectState>(
-    readStoredCollapsedProjects(machineId),
-    sameCollapsedProjectState
-  ) as CollapsedProjectStore
-
-  const update = (
-    action: (current: CollapsedProjectState) => CollapsedProjectState
-  ) => {
-    const before = store.state
-    setStoreState(store, action)
-    if (store.state === before) return
-    machineLocalStorageSetItem(
-      machineId,
-      COLLAPSED_PROJECTS_STORAGE_KEY,
-      JSON.stringify(store.state)
-    )
-  }
-
-  Object.assign(store, {
-    loadStored() {
-      setStoreState(store, readStoredCollapsedProjects(machineId))
-    },
-    toggle(project) {
-      store.setCollapsed(project, !store.state[project])
-    },
-    setCollapsed(project, collapsed) {
-      update((current) => setProjectsCollapsed(current, [project], collapsed))
-    },
-    setAll(projects, collapsed) {
-      update((current) => setProjectsCollapsed(current, projects, collapsed))
-    },
-    remove(project) {
-      update((current) => setProjectsCollapsed(current, [project], false))
-    },
-  } satisfies Omit<
-    CollapsedProjectStore,
-    keyof SmithStore<CollapsedProjectState>
-  >)
-
-  return store
-}
-
-const collapsedStores = new Map<string, CollapsedProjectStore>()
-let listening = false
-
-function listenForStoredChanges() {
-  if (listening || typeof window === "undefined") return
-  listening = true
-  // Another device changed the shared state (see `sidebar-sync.ts`).
+function onStoredChange(
+  field: SidebarSyncField,
+  storageKey: string,
+  load: () => void
+) {
   window.addEventListener("smith:sidebar-state", (event) => {
     const { machineId, changed } = (
       event as CustomEvent<{ machineId: string; changed: Array<string> }>
     ).detail
-    if (changed.includes("collapsedProjects"))
-      collapsedStores.get(machineId)?.loadStored()
+    if (machineId === LOCAL_MACHINE_ID && changed.includes(field)) load()
   })
-  // Another tab of this browser changed it.
   window.addEventListener("storage", (event) => {
-    if (!event.key) return
-    const scoped = storageKeyMachine(event.key)
-    if (scoped?.key !== COLLAPSED_PROJECTS_STORAGE_KEY) return
-    collapsedStores.get(scoped.machineId)?.loadStored()
+    const scoped = event.key ? storageKeyMachine(event.key) : undefined
+    if (scoped?.key === storageKey && scoped.machineId === LOCAL_MACHINE_ID)
+      load()
   })
 }
 
-/**
- * The one collapsed-projects store of a machine, for its live rows and its
- * summary rows.
- */
-export function collapsedProjectStoreFor(machineId: string) {
-  let store = collapsedStores.get(machineId)
-  if (!store) {
-    if (typeof window !== "undefined") migrateLegacyCollapsedProjects(machineId)
-    store = createCollapsedProjectStore(machineId)
-    collapsedStores.set(machineId, store)
-    listenForStoredChanges()
-  }
-  return store
-}
-
-/** Forget the stores, for tests. */
-export function resetSidebarViewStateForTests() {
-  collapsedStores.clear()
-  listening = false
-  setStoreState(groupViewStore, {})
-}
-
-/**
- * The page state of the agent groups of all machines. A group key is
- * `<machine>\0<group>`; see `groupViewKey`.
- */
-type GroupViewState = {
-  /** The agents that a group shows before "Show N more". */
-  renderCount?: number
-  /** The states that the counts in the group heading turned on. */
-  statusFilter?: AgentStatusFilters
-}
-
-const groupViewStore = createSmithStore<Record<string, GroupViewState>>({})
-
-/** A group: `project:<path>`, `pinned`, or `status:<state>`. */
-export type SidebarGroupId = `project:${string}` | "pinned" | `status:${string}`
-
-export function groupViewKey(machineId: string, group: SidebarGroupId) {
-  return `${machineId}\0${group}`
-}
-
-function updateGroupView(
-  key: string,
-  action: (current: GroupViewState) => GroupViewState
-) {
-  setStoreState(groupViewStore, (state) => {
-    const current = state[key] ?? {}
-    const next = action(current)
-    if (
-      next.renderCount === current.renderCount &&
-      next.statusFilter === current.statusFilter
-    )
-      return state
-    return { ...state, [key]: next }
+export function createCollapsedSectionStore(): CollapsedSectionStore {
+  const stored = () => readStoredCollapsedProjects(LOCAL_MACHINE_ID)
+  const store = createSmithStore<CollapsedSections>(
+    stored(),
+    sameCollapsedSections
+  )
+  onStoredChange("collapsedProjects", COLLAPSED_PROJECTS_STORAGE_KEY, () =>
+    setStoreState(store, stored())
+  )
+  return Object.assign(store, {
+    setCollapsed(section: string, collapsed: boolean) {
+      if (Boolean(store.state[section]) === collapsed) return
+      const next = { ...store.state }
+      if (collapsed) next[section] = true
+      else delete next[section]
+      setStoreState(store, next)
+      machineLocalStorageSetItem(
+        LOCAL_MACHINE_ID,
+        COLLAPSED_PROJECTS_STORAGE_KEY,
+        JSON.stringify(next)
+      )
+    },
   })
 }
 
-/**
- * The next count of shown agents after a click on "Show N more" (or "Show
- * less", with `less`).
- */
-export function nextRenderCount(current: number, total: number, less = false) {
-  if (less) return INITIAL_PROJECT_AGENT_RENDER_COUNT
-  return Math.max(
-    INITIAL_PROJECT_AGENT_RENDER_COUNT,
-    Math.min(total, current + PROJECT_AGENT_LOAD_MORE_COUNT)
-  )
+let shared: CollapsedSectionStore | undefined
+
+export function collapsedSectionStore() {
+  shared ??= createCollapsedSectionStore()
+  return shared
 }
 
-export function groupRenderCount(machineId: string, group: SidebarGroupId) {
-  return (
-    groupViewStore.state[groupViewKey(machineId, group)]?.renderCount ??
-    INITIAL_PROJECT_AGENT_RENDER_COUNT
-  )
+export type PinOrderStore = SmithStore<Array<string>> & {
+  change: (update: (order: Array<string>) => Array<string>) => void
 }
 
-/** "Show N more" of a group: how many agents it shows, and a setter. */
-export function useGroupRenderCount(machineId: string, group: SidebarGroupId) {
-  const key = groupViewKey(machineId, group)
-  const renderCount = useSelector(
-    groupViewStore,
-    (state) => state[key]?.renderCount ?? INITIAL_PROJECT_AGENT_RENDER_COUNT
+export function createPinOrderStore(): PinOrderStore {
+  const stored = () => readStoredPinOrder(LOCAL_MACHINE_ID)
+  const store = createSmithStore<Array<string>>(
+    stored(),
+    (left, right) => JSON.stringify(left) === JSON.stringify(right)
   )
-  const setRenderCount = React.useCallback(
-    (next: number) =>
-      updateGroupView(key, (current) => ({
-        ...current,
-        renderCount:
-          next === INITIAL_PROJECT_AGENT_RENDER_COUNT ? undefined : next,
-      })),
-    [key]
+  onStoredChange("pinOrder", PIN_ORDER_STORAGE_KEY, () =>
+    setStoreState(store, stored())
   )
-  return [renderCount, setRenderCount] as const
-}
-
-export function groupStatusFilter(machineId: string, group: SidebarGroupId) {
-  return (
-    groupViewStore.state[groupViewKey(machineId, group)]?.statusFilter ?? null
-  )
-}
-
-export function toggleGroupStatusFilter(
-  machineId: string,
-  group: SidebarGroupId,
-  filter: AgentStatusFilter
-) {
-  updateGroupView(groupViewKey(machineId, group), (current) => {
-    const next = toggleStatusFilter(current.statusFilter ?? null, filter)
-    return { ...current, statusFilter: next ?? undefined }
+  return Object.assign(store, {
+    change(update: (order: Array<string>) => Array<string>) {
+      const next = update(store.state)
+      if (JSON.stringify(next) === JSON.stringify(store.state)) return
+      setStoreState(store, next)
+      machineLocalStorageSetItem(
+        LOCAL_MACHINE_ID,
+        PIN_ORDER_STORAGE_KEY,
+        JSON.stringify(next)
+      )
+    },
   })
 }
 
-/** The state filter of a group heading, and its toggle. */
-export function useGroupStatusFilter(machineId: string, group: SidebarGroupId) {
-  const key = groupViewKey(machineId, group)
-  const statusFilter = useSelector(
-    groupViewStore,
-    (state) => state[key]?.statusFilter ?? null
-  )
-  const toggle = React.useCallback(
-    (filter: AgentStatusFilter) =>
-      toggleGroupStatusFilter(machineId, group, filter),
-    [machineId, group]
-  )
-  return [statusFilter, toggle] as const
+let sharedPinOrder: PinOrderStore | undefined
+
+export function pinOrderStore() {
+  sharedPinOrder ??= createPinOrderStore()
+  return sharedPinOrder
+}
+
+export function forgetPinPlace(machineId: string, key: string) {
+  const id = pinId({ machineId, key })
+  pinOrderStore().change((order) => order.filter((other) => other !== id))
 }

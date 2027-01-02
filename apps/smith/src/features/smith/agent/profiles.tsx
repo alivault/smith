@@ -1,13 +1,13 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  BotIcon,
   CheckIcon,
   EyeIcon,
   HammerIcon,
   ScanSearchIcon,
   SlidersHorizontalIcon,
   TelescopeIcon,
-  WrenchIcon,
   type LucideIcon,
 } from "lucide-react"
 import { toast } from "@/lib/smith/toast"
@@ -42,20 +42,18 @@ type Profile = {
   bash?: "sandbox" | "sandbox-net"
 }
 
-/** A profile name for display: "read-only" shows as "Read-only". */
 export function profileLabel(name: string) {
   return name ? name[0]!.toUpperCase() + name.slice(1) : name
 }
 
 const PROFILE_ICONS: Record<string, LucideIcon> = {
-  full: WrenchIcon,
+  full: BotIcon,
   builder: HammerIcon,
   researcher: TelescopeIcon,
   reviewer: ScanSearchIcon,
   "read-only": EyeIcon,
 }
 
-/** The icon of a profile. The user's own profiles get the sliders icon. */
 function ProfileIcon({
   name,
   className,
@@ -76,7 +74,6 @@ type ProfilesResponse = {
   custom?: Record<string, Omit<Profile, "name">>
 }
 
-/** The profiles, and the current one of the agent or of the draft. */
 export function useProfiles(
   viewerContextId: string,
   agentId?: string,
@@ -103,7 +100,6 @@ type ProfileTarget = {
   viewerContextId: string
 }
 
-/** The profiles, and a mutation that sets the profile of an agent or of the draft. */
 function useProfileSelection({ cwd, agentId, viewerContextId }: ProfileTarget) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -138,7 +134,6 @@ function useProfileSelection({ cwd, agentId, viewerContextId }: ProfileTarget) {
   return { data: query.data, mutation }
 }
 
-/** The menu items of the profiles, with a check on the current one. */
 function ProfileMenuItems({
   data,
   onSelect,
@@ -165,7 +160,6 @@ function ProfileMenuItems({
   ))
 }
 
-/** A submenu that sets the tool profile, for a menu such as the agent menu. */
 function ProfileMenuSubView({
   className,
   ...target
@@ -201,7 +195,6 @@ const EXAMPLE = `{
   }
 }`
 
-/** The profiles that the user made or changed, as the JSON to edit. */
 function customProfiles(profiles: Array<Profile>) {
   const builtIn = new Set(Object.keys(PROFILE_ICONS))
   return Object.fromEntries(
@@ -322,7 +315,6 @@ registerSettingsPage({
   Component: EditProfilesPage,
 })
 
-/** Hidden when the server of the page does not have the feature. */
 export function ProfileMenuSub(
   props: React.ComponentProps<typeof ProfileMenuSubView>
 ) {

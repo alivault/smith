@@ -9,10 +9,6 @@ import {
 } from "@/features/smith/git-author"
 import { cn } from "@/lib/utils"
 
-/**
- * The round avatar of a commit author: the GitHub image of the email, or the
- * initials on a color of the author when there is no image.
- */
 export function GitAuthorAvatar({
   name,
   email,
@@ -22,7 +18,6 @@ export function GitAuthorAvatar({
 }: {
   name: string
   email: string
-  /** The diameter in pixels. */
   size: number
   className?: string
   style?: React.CSSProperties

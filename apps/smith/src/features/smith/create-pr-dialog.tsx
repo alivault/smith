@@ -1,9 +1,3 @@
-/**
- * Create a pull request from the Changes tab: a button when the branch is
- * pushed, has no open pull request, and is not the default branch; and a
- * dialog with the base branch, a title and description that the model
- * writes from the commits, and a Draft option.
- */
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckIcon, GitPullRequestIcon, SparklesIcon } from "lucide-react"
@@ -33,7 +27,7 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import {
-  openGitHubPullRequest,
+  openGitHubItem,
   useBranchPrs,
 } from "@/features/smith/right-sidebar-prs-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
@@ -98,7 +92,6 @@ function CreatePrDialog({
     onError: (error) =>
       toast.error(getErrorMessage(error, "Could not write the text")),
   })
-  // Write the text when the dialog opens and the branch can have a PR.
   const requestText = React.useEffectEvent((forBase: string) => {
     textMutation.mutate(forBase)
   })
@@ -133,14 +126,20 @@ function CreatePrDialog({
       await queryClient.invalidateQueries({
         queryKey: ["smith", "gh-prs", viewerContextId],
       })
-      if (data.number) openGitHubPullRequest(machineId, data.number)
+      if (data.number)
+        openGitHubItem(machineId, { kind: "pr", number: data.number })
     },
     onError: (error) =>
       toast.error(getErrorMessage(error, "Could not create the pull request")),
   })
 
   return (
-    <Dialog open={open} focusPromptOnClose={false} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      loading={infoQuery.isPending}
+      focusPromptOnClose={false}
+      onOpenChange={onOpenChange}
+    >
       <DialogContent className="sm:max-w-lg">
         <form
           className="grid gap-4"
@@ -275,13 +274,6 @@ function CreatePrDialog({
   )
 }
 
-/**
- * The Create PR button of the Changes tab. It shows when the branch is
- * pushed (nothing ahead), is not the default branch, and has no open pull
- * request. `layout`: "row" is a small card with a note (the place of the
- * pull request card when the branch has none); "inline" is a small button
- * (in the card of a closed pull request).
- */
 export function CreatePrButton({
   viewerContextId,
   cwd,

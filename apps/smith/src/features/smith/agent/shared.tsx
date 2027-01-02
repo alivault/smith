@@ -30,35 +30,44 @@ import {
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/**
- * An icon-only action with a tooltip and an accessible name. The default size
- * gives a 28 px hit target, the smallest that the Apple HIG suggests for
- * controls on a Mac.
- */
+export const REVEAL_ON_HOVER =
+  "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+
+export const FLOATING_BUTTON_CLASS =
+  "bg-secondary text-secondary-foreground hover:bg-accent dark:bg-secondary dark:hover:bg-accent"
+
+export const FADE_UNDER_ACTIONS =
+  "group-focus-within/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] group-hover/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] [@media(hover:none)]:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))]"
+
 export function IconAction({
   className,
   disabled,
   icon,
   label,
   onClick,
+  pressed,
   size = "icon-sm",
   tone = "default",
+  tooltipSide,
 }: {
   className?: string
   disabled?: boolean
   icon: React.ReactNode
   label: string
   onClick: () => void
+  pressed?: boolean
   size?: "icon-xs" | "icon-sm"
   tone?: "default" | "destructive"
+  tooltipSide?: "top" | "right" | "bottom" | "left"
 }) {
   return (
-    <TitleTooltip title={label}>
+    <TitleTooltip title={label} side={tooltipSide}>
       <Button
         type="button"
         size={size}
         variant="ghost"
         aria-label={label}
+        aria-pressed={pressed}
         disabled={disabled}
         className={cn(
           "text-muted-foreground hover:text-foreground",
@@ -73,7 +82,6 @@ export function IconAction({
   )
 }
 
-/** A short hint that clarifies a control, with a tooltip on hover. */
 export function HintText({
   children,
   hint,
@@ -89,23 +97,8 @@ export function HintText({
   return hint ? <TitleTooltip title={hint}>{text}</TitleTooltip> : text
 }
 
-/** "in 5m", "3h ago": a short time relative to now. */
-export function relativeTime(time: number | undefined, now = Date.now()) {
-  if (!time) return ""
-  const delta = time - now
-  const abs = Math.abs(delta)
-  const unit =
-    abs < 60_000
-      ? `${Math.max(1, Math.round(abs / 1000))}s`
-      : abs < 3_600_000
-        ? `${Math.round(abs / 60_000)}m`
-        : abs < 172_800_000
-          ? `${Math.round(abs / 3_600_000)}h`
-          : `${Math.round(abs / 86_400_000)}d`
-  return delta >= 0 ? `in ${unit}` : `${unit} ago`
-}
+export { relativeTime, timeAgo } from "@/features/smith/agent/relative-time"
 
-/** Re-render every `ms`, for times relative to now. */
 export function useNow(ms = 15_000) {
   const [now, setNow] = React.useState(() => Date.now())
   React.useEffect(() => {
@@ -119,7 +112,6 @@ export function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** A dialog that shows text from an agent route, with a refresh button. */
 export function TextDialog({
   open,
   onOpenChange,
@@ -143,15 +135,10 @@ export function TextDialog({
   agentId: string
   viewerContextId: string
   refreshMs?: number
-  /** Show the end of the text first, as for a log. */
   scrollToEnd?: boolean
-  /** Render the text as Markdown, with a switch to the raw text. */
   markdown?: boolean
-  /** Change the text before it renders as Markdown (not the raw view). */
   prepareMarkdown?: (text: string) => string
-  /** Show a button that copies the text. */
   copy?: boolean
-  /** Lines under the title, such as what the text is and where it comes from. */
   details?: React.ReactNode
 }) {
   const machineId = useMachineId()
@@ -176,12 +163,13 @@ export function TextDialog({
     enabled: open,
     refetchInterval: open ? refreshMs : false,
   })
-  const preRef = React.useRef<HTMLPreElement>(null)
+  const textRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
-    const element = preRef.current
+    const element = textRef.current
     if (element && scrollToEnd) element.scrollTop = element.scrollHeight
   }, [query.data?.text, scrollToEnd])
   const [raw, setRaw] = React.useState(false)
+  const formatted = markdown && !raw ? query.data?.text : undefined
   const [copied, setCopied] = React.useState(false)
   React.useEffect(() => {
     if (!copied) return
@@ -189,11 +177,11 @@ export function TextDialog({
     return () => window.clearTimeout(timer)
   }, [copied])
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+    <Dialog open={open} loading={query.isPending} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-3xl" initialFocus={textRef}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <span className="truncate">{title}</span>
+            <span className="truncate leading-normal">{title}</span>
             <IconAction
               label="Refresh"
               icon={
@@ -231,35 +219,33 @@ export function TextDialog({
             <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
-        {markdown && !raw && query.data?.text ? (
-          <div className="max-h-[60vh] min-h-24 overflow-auto rounded-md border p-4">
+        <div
+          ref={textRef}
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          className={cn(
+            "max-h-[60vh] min-h-24 overflow-auto rounded-md border outline-none",
+            formatted ? "p-4" : "bg-muted/30 p-3"
+          )}
+        >
+          {formatted ? (
             <MarkdownBlock
-              text={
-                prepareMarkdown
-                  ? prepareMarkdown(query.data.text)
-                  : query.data.text
-              }
+              text={prepareMarkdown ? prepareMarkdown(formatted) : formatted}
             />
-          </div>
-        ) : (
-          <pre
-            ref={preRef}
-            className="max-h-[60vh] min-h-24 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-          >
-            {query.isError
-              ? errorText(query.error)
-              : (query.data?.text ?? "Loading…") || "(empty)"}
-          </pre>
-        )}
+          ) : (
+            <pre className="font-mono text-xs leading-5 whitespace-pre-wrap">
+              {query.isError
+                ? errorText(query.error)
+                : (query.data?.text ?? "Loading…") || "(empty)"}
+            </pre>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )
 }
 
-/**
- * Finished items under a "Show N finished" line, closed at first, so active
- * items stay at the top of a section.
- */
 export function FinishedGroup({
   children,
   count,
@@ -268,7 +254,6 @@ export function FinishedGroup({
 }: {
   children: React.ReactNode
   count: number
-  /** Controls the group, for example to show a row in it. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {

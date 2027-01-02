@@ -16,13 +16,14 @@ function PopoverContent({
   className,
   align = "center",
   alignOffset = 0,
+  collisionAvoidance,
   side = "bottom",
   sideOffset = 4,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "collisionAvoidance" | "side" | "sideOffset"
   >) {
   const portalContainer = usePortalContainer()
   return (
@@ -30,6 +31,7 @@ function PopoverContent({
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
+        collisionAvoidance={collisionAvoidance}
         side={side}
         sideOffset={sideOffset}
         className="isolate z-50"

@@ -228,7 +228,7 @@ function GitCommitBrowse({
         addedLines={addedLines}
         removedLines={removedLines}
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(50vh,24rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(50vh,24rem)] md:flex-none">
         <CommandEmpty>No commit actions found.</CommandEmpty>
         {commandGroups.map((group) => (
           <GitCommitCommandGroupView

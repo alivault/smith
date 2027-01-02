@@ -1,10 +1,3 @@
-/**
- * Search across agents: the hits of the search index, grouped by agent.
- *
- * A hit in a conversation that tree navigation replaced counts for the
- * agent that replaced it. Conversations that are not agents (for example
- * of tasks) and deleted agents drop out. Archived agents stay, marked.
- */
 import type { Agents } from "./agents.ts"
 import {
   matchQuery,
@@ -15,13 +8,9 @@ import {
 
 export type AgentSearchInput = {
   query: string
-  /** Only agents of this sidebar project. */
   project?: string
-  /** Leave out this agent, for example the one that searches. */
   exclude?: string
-  /** The most agents (default 10, at most 50). */
   limit?: number
-  /** The last word may be the start of a word, for search as you type. */
   prefix?: boolean
 }
 
@@ -44,7 +33,6 @@ export type AgentSearchMatch = {
 
 export type AgentSearchResult = {
   agents: AgentSearchMatch[]
-  /** Present while the index is not complete. */
   indexing?: { lastEntry: number; newestEntry: number }
 }
 
@@ -54,17 +42,13 @@ export type AroundResult = {
   entries: IndexedEntry[]
 }
 
-/** How much a match in a tool result counts, against one in a message. */
 const TOOL_WEIGHT = 0.4
 
-/** The rank of a hit, lower is better (bm25 ranks are negative). */
 function weighted(hit: { rank: number; kind: IndexedKind }) {
   return hit.kind === "tool" ? hit.rank * TOOL_WEIGHT : hit.rank
 }
 
-/** The most hits for one agent. */
 const HITS_PER_AGENT = 3
-/** The hits that one search looks at. */
 const MAX_HITS = 400
 
 export class AgentSearch {
@@ -76,7 +60,6 @@ export class AgentSearch {
     this.#agents = agents
   }
 
-  /** The agent of a conversation, or undefined when it is not an agent. */
   #agentOf(conversation: number) {
     const id = this.#agents.current(`s${conversation}`)
     return id && this.#agents.has(id) ? id : undefined
@@ -84,18 +67,15 @@ export class AgentSearch {
 
   async search(input: AgentSearchInput): Promise<AgentSearchResult> {
     if (this.#index.error) throw new Error(this.#index.error)
-    // Take the newest entries first, but do not make the search slow.
     await this.#index.catchUp(300)
     const limit = Math.min(50, Math.max(1, input.limit ?? 10))
     const prefix = Boolean(input.prefix)
     const all = matchQuery(input.query, { prefix })
     if (!all) return { agents: [] }
     let hits = this.#index.search(all, MAX_HITS)
-    // With no hit for all words, one word is enough.
     const any = matchQuery(input.query, { prefix, any: true })
     if (hits.length === 0 && any && any !== all)
       hits = this.#index.search(any, MAX_HITS)
-    // Tool output is noisy: a match in a message counts more.
     hits = hits.toSorted((left, right) => weighted(left) - weighted(right))
     const groups = new Map<string, AgentSearchMatch>()
     for (const hit of hits) {
@@ -121,7 +101,6 @@ export class AgentSearch {
         }
         groups.set(agentId, group)
       }
-      // A conversation and its tree navigation copy can have the same text.
       if (
         group.hits.length < HITS_PER_AGENT &&
         !group.hits.some((item) => item.snippet === hit.snippet)
@@ -147,11 +126,6 @@ export class AgentSearch {
     }
   }
 
-  /**
-   * The messages around entry `entryId`: `count` entries, with the entry
-   * near the middle. The entry names its conversation, so this also works
-   * for entries before a compaction or a tree navigation.
-   */
   around(entryId: number, count: number): AroundResult {
     const entry = this.#index.entry(entryId)
     if (!entry) throw new Error(`Unknown entry: ${entryId}`)
@@ -172,7 +146,6 @@ export class AgentSearch {
   }
 }
 
-/** The text of `around` entries, like the transcript of `agents read`. */
 export function aroundText(entries: IndexedEntry[], focus: number) {
   const heading: Record<IndexedKind, string> = {
     user: "User",
@@ -188,7 +161,6 @@ export function aroundText(entries: IndexedEntry[], focus: number) {
     .join("\n\n")
 }
 
-/** A snippet with its match in `**`, for text output. */
 export function plainSnippet(snippet: string) {
   return snippet
     .replace(/\uE000/g, "**")
@@ -197,10 +169,6 @@ export function plainSnippet(snippet: string) {
     .trim()
 }
 
-/**
- * A search result as text, for agents and the command line. `name` gives
- * the ID that other calls take, for example `workbox:s12`.
- */
 export function formatSearchResult(
   query: string,
   result: AgentSearchResult,

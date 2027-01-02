@@ -27,7 +27,6 @@ import {
 
 const tempDir = () => mkdtemp(join(tmpdir(), "smith-cookie-import-"))
 
-/** A Chromium `v10` value, as Chrome writes it. */
 function encryptV10(
   text: string,
   password: string,
@@ -61,7 +60,6 @@ function cookie(fields: Partial<ImportedCookie>): ImportedCookie {
   }
 }
 
-/** Chromium expires_utc for a time: microseconds since 1601. */
 const chromiumTime = (seconds: number) =>
   (BigInt(seconds) + 11_644_473_600n) * 1_000_000n
 
@@ -79,7 +77,6 @@ void test("a v10 value decrypts with and without the host hash", () => {
     ),
     "héllo wörld"
   )
-  // A wrong key or an unknown prefix gives nothing.
   assert.equal(
     decryptChromiumValue(
       encryptV10("hello", "secret", 1003),
@@ -92,7 +89,6 @@ void test("a v10 value decrypts with and without the host hash", () => {
     decryptChromiumValue(Buffer.from("plain"), key, false),
     undefined
   )
-  // Linux v10: the password "peanuts" with one iteration.
   assert.equal(
     decryptChromiumValue(
       encryptV10("linux", "peanuts", 1),
@@ -120,7 +116,6 @@ void test("SameSite maps to values that Playwright takes", () => {
   assert.equal(mapSameSite(2n, false), "Strict")
   assert.equal(mapSameSite(1n, true), "Lax")
   assert.equal(mapSameSite(0n, true), "None")
-  // None needs Secure.
   assert.equal(mapSameSite(0n, false), "Lax")
   assert.equal(mapSameSite(-1n, true), "Lax")
   assert.equal(mapSameSite(256, true), "Lax")
@@ -166,7 +161,6 @@ void test("the conversation's cookies win over imported cookies", () => {
     merged.map((item) => `${item.name}${item.path}=${item.value}`),
     ["b/=imported", "a/app=imported", "a/=own"]
   )
-  // A save keeps only the cookies that differ from the imported ones.
   const saved = withoutImported(
     [
       cookie({ name: "a", value: "own" }),
@@ -199,7 +193,6 @@ void test("profiles.ini sections give Firefox profile names", () => {
 const future = Math.floor(Date.now() / 1000) + 86_400
 const past = Math.floor(Date.now() / 1000) - 86_400
 
-/** A fake home folder with a Firefox and a Chrome profile, as on macOS. */
 async function fakeHome() {
   const home = await tempDir()
   const support = join(home, "Library", "Application Support")
@@ -321,7 +314,6 @@ void test("the importer lists sites and reads chosen cookies from fixtures", asy
     { domain: "github.com", count: 1, tag: "Sign-in provider" },
     { domain: "example.com", count: 1 },
   ])
-  // No values in the list.
   assert.doesNotMatch(JSON.stringify(firefox), /ff-1|ff-2/)
   const read = await importer.cookies("firefox:abc.default-release", [
     "example.com",
@@ -347,7 +339,6 @@ void test("the importer lists sites and reads chosen cookies from fixtures", asy
     { domain: "paypal.com", count: 1, tag: "Bank or payments" },
     { domain: "example.com", count: 1 },
   ])
-  // The import uses the listed cookies: no second Keychain prompt.
   const chosen = await importer.cookies("chrome:Default", [
     "paypal.com",
     "example.com",
@@ -387,7 +378,6 @@ void test(
     })
     const port = await listen(site)
     const url = `http://127.0.0.1:${port}/`
-    // Conversation 2 has its own cookie "shared".
     await mkdir(join(dir, "browser"), { recursive: true })
     await writeFile(
       join(dir, "browser", "2.json"),
@@ -425,17 +415,14 @@ void test(
         source,
         importedAt: (await browser.importStatus()).importedAt,
       })
-      // An open context gets them now.
       const open = await text(1)
       assert.match(open, /shared=imported/)
       assert.match(open, /extra=x/)
-      // A new context: the conversation's own cookie wins.
       const own = await text(2)
       assert.match(own, /shared=own/)
       assert.match(own, /extra=x/)
       assert.doesNotMatch(own, /shared=imported/)
 
-      // The conversation file keeps only its own cookies.
       await browser.persist(2)
       const saved = JSON.parse(
         await readFile(join(dir, "browser", "2.json"), "utf8")

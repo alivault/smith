@@ -22,6 +22,30 @@ agent controls the tab, and Chrome shows its debugging bar. **Stop sharing**
 in the popup, **Stop** in Smith, closing the tab, or closing Chrome's bar
 ends it; the agent gets the reason.
 
+## Remote tab sharing
+
+Off by default. Use HTTPS for the hub (HTTP only on loopback).
+
+1. In the desktop extension's **Options → Remote tab sharing**, click
+   **Turn on**, then **Generate pairing code**. Enter the eight digits in
+   Smith on your phone, not in chat. Each code works once for two minutes
+   and allows five attempts. Pair each app or browser separately.
+2. When an agent asks for a tab, select this Chrome on the phone. Check
+   the agent, title and site origin before you confirm. Refresh if the tab
+   changed or the list is more than a minute old. You can always use the
+   desktop toolbar instead.
+3. Stop as above. To revoke every device and stop current remote shares,
+   click **Turn off and revoke all**. Pairing Chrome with another hub also
+   resets access. Forgetting a device on the phone only clears its local key.
+
+Trust the hub and each paired device: they can see titles and origins of
+eligible tabs during a request, and can grant access to your logged-in tab.
+The agent can read the shared page, navigate and open tabs until stopped.
+The list excludes incognito, internal pages, the hub origin and loading tabs.
+It uses `tabs` for metadata and `webNavigation` to verify the top document,
+including same-URL reloads. No host permissions or injected scripts are needed.
+Chrome stores hashes of device tokens locally, not codes or tab lists.
+
 ## How it works
 
 - `src/tab-session.ts`: a CDP endpoint for one tab and the tabs it opens,

@@ -56,7 +56,6 @@ void test("the plan skips disabled, current, and newer machines", () => {
   assert.equal(plan[0]!.target, "3.2.0")
   assert.equal(plan[0]!.from, "3.1.0")
 
-  // An explicit version also goes back; only the same version skips.
   const pinned = planUpdates(
     MACHINES,
     { ids: ["lab", "GPU", "m_lab"].slice(0, 2), version: "3.2.0" },
@@ -70,12 +69,10 @@ void test("the plan skips disabled, current, and newer machines", () => {
     ]
   )
 
-  // `latest` has no target: each machine finds its own.
   const latest = planUpdates(MACHINES, { ids: ["gpu"], latest: true }, "3.2.0")
   assert.equal(latest[0]!.action, "update")
   assert.equal(latest[0]!.target, undefined)
 
-  // A machine that updates now is skipped.
   assert.equal(
     planUpdates(MACHINES, { ids: ["workbox"] }, "3.2.0", () => true)[0]!.reason,
     "already updating"
@@ -135,11 +132,6 @@ void test("update requests and CLI arguments are checked", () => {
   assert.ok(!isVersion("3.1.3 && rm"))
 })
 
-/**
- * A remote Smith behind a hub connection: its update routes, its restart,
- * and its SSH update, all in memory. `tick` runs at each sleep of the
- * updater, like time that passes.
- */
 class FakeMachine implements UpdatableMachine {
   state: MachineInfo["state"] = "online"
   running: string
@@ -147,7 +139,6 @@ class FakeMachine implements UpdatableMachine {
   features = ["machine-hub", "self-update", "self-update-version"]
   install: "npm" | "source" = "npm"
   latest = "3.3.0"
-  /** Sleeps before an install ends, and before a restart ends. */
   installTicks = 2
   restartTicks = 2
   installError: string | undefined
@@ -301,7 +292,6 @@ void test("latest asks the machine; a machine at the newest version stays", asyn
 })
 
 void test("offline, old, or failing machines update over SSH", async () => {
-  // Offline: SSH at once.
   const offline = new FakeMachine("3.1.0")
   offline.state = "offline"
   const first = await updateMachine(offline, plan("3.2.0"), {
@@ -312,7 +302,6 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(first.version, "3.2.0")
   assert.deepEqual(offline.calls.slice(0, 1), ["ssh 3.2.0"])
 
-  // An old server that installs only its newest version: SSH.
   const old = new FakeMachine("3.1.0")
   old.features = ["machine-hub", "self-update"]
   const second = await updateMachine(old, plan("3.2.0"), {
@@ -321,7 +310,6 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(second.via, "ssh")
   assert.ok(!old.calls.some((call) => call.includes("install")))
 
-  // The same server installs its newest version itself.
   const oldLatest = new FakeMachine("3.1.0")
   oldLatest.features = ["machine-hub", "self-update"]
   const third = await updateMachine(oldLatest, plan("3.3.0"), {
@@ -330,7 +318,6 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(third.via, "route")
   assert.ok(oldLatest.calls.includes("POST /api/system/update/install"))
 
-  // npm fails in the route: SSH tries again.
   const failing = new FakeMachine("3.1.0")
   failing.installError = "npm failed"
   const fourth = await updateMachine(failing, plan("3.2.0"), {
@@ -339,7 +326,6 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(fourth.state, "done")
   assert.equal(fourth.via, "ssh")
 
-  // Both fail: the error names both.
   const broken = new FakeMachine("3.1.0")
   broken.installError = "npm failed"
   broken.sshError = "ssh: connect to host fake: timed out"
@@ -349,7 +335,23 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(fifth.state, "failed")
   assert.match(fifth.message ?? "", /timed out.*npm failed/)
 
-  // A source checkout cannot update with npm: no SSH try.
+  const log = (time: string) =>
+    `npm error A complete log of this run can be found in: /l/${time}.log`
+  const full = `npm failed with exit code 1:\nnpm error code ENOSPC\nnpm error no space left on device\n${log("1")}`
+  for (const [routeError, sshError, shown] of [
+    ["npm: no space left", "npm: no space left", "npm: no space left"],
+    [full, `npm error no space left on device\n${log("2")}`, full],
+  ] as const) {
+    const same = new FakeMachine("3.1.0")
+    same.installError = routeError
+    same.sshError = sshError
+    const result = await updateMachine(same, plan("3.2.0"), {
+      timing: timingFor(same),
+    })
+    assert.equal(result.state, "failed")
+    assert.equal(result.message, shown)
+  }
+
   const source = new FakeMachine("3.1.0")
   source.install = "source"
   const sixth = await updateMachine(source, plan("3.2.0"), {
@@ -392,7 +394,6 @@ void test("the hub route starts the updates and the list shows them", async () =
       hubVersion: "3.2.0",
       timing: {
         ...timing,
-        // Hold the update until the test has sent its second request.
         sleep: async (ms) => {
           await gate
           await timing.sleep(ms)
@@ -443,7 +444,6 @@ void test("the hub route starts the updates and the list shows them", async () =
       ]
     )
     assert.equal(started.data.machines?.[0]?.update?.state, "updating")
-    // A second request while it runs skips the machine.
     const again = await post({ ids: ["fake"] })
     assert.equal(again.data.plan?.[0]?.reason, "already updating")
     release()
@@ -490,7 +490,7 @@ class RecordingTransport implements MachineTransport {
 
 const CACHE = {
   nodeDir: "/n/bin",
-  nodeVersion: "v22.19.0",
+  nodeVersion: "v26.2.0",
   smithPath: "/home/ali/.local/bin/smith",
   shellPath: "/usr/bin",
 }
@@ -525,10 +525,8 @@ void test("the SSH update runs smith update there, with its data directory", asy
     "~/smith-data",
   ])
   assert.ok(update[1]!.startsWith("PATH=/n/bin:/usr/bin"))
-  // It runs: no start.
   assert.ok(!transport.commands.some((argv) => argv.includes("serve")))
 
-  // A failing update names the output.
   const failing = new RecordingTransport((argv) =>
     argv.join(" ").includes("--help")
       ? { code: 0, stdout: "smith update", stderr: "" }
@@ -559,7 +557,7 @@ void test("an old smith over SSH gets the install of machine add", async () => {
       return {
         code: 0,
         stdout:
-          "path=/usr/bin\nnode=/n/bin v22.19.0\nsmith=/home/ali/.local/bin/smith\n",
+          "path=/usr/bin\nnode=/n/bin v26.2.0\nsmith=/home/ali/.local/bin/smith\n",
         stderr: "",
       }
     return { code: 0, stdout: "", stderr: "" }
@@ -567,7 +565,6 @@ void test("an old smith over SSH gets the install of machine add", async () => {
   await updateOverSsh(transport, CACHE, { dataDir: null, label: "w" }, "3.2.0")
   const flat = transport.commands.map((argv) => argv.join(" "))
   assert.ok(flat.some((command) => command.includes("@alivault/smith@3.2.0")))
-  // It did not run, so it starts.
   assert.ok(flat.some((command) => command.includes("serve --detach")))
   await assert.rejects(
     updateOverSsh(transport, CACHE, { dataDir: null, label: "w" }, undefined),

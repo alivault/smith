@@ -1,15 +1,7 @@
-/**
- * Machine routes.
- *
- * Every Smith server has the `/api/machine/*` routes. A hub uses them on a
- * remote server through SSH: a summary of the agents, a stream of summary
- * events, and the agent operations of the agent tools.
- *
- * The `/api/machines*` routes are the hub's own: the list of machines and
- * their states for the client, and changes to the profiles.
- */
 import { hostname } from "node:os"
 
+import { isLocalAgentId } from "../../../src/lib/smith/agent-notice.ts"
+import { serverFeatures } from "../core/server-features.ts"
 import { VERSION } from "../config.ts"
 import type { LocalAgentOps } from "../control/agent-ops.ts"
 import type { Runtime } from "../core/runtime.ts"
@@ -24,6 +16,7 @@ import {
   stringField,
   type Router,
 } from "../http.ts"
+import type { AgentMessages } from "../services/agent-messages.ts"
 import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { UserTabs } from "../services/user-tab.ts"
@@ -38,7 +31,6 @@ import {
   type MachineSummary,
 } from "./manager.ts"
 
-/** The events after which a summary can change. */
 const SUMMARY_EVENTS = new Set([
   "agents",
   "agent_status",
@@ -46,7 +38,6 @@ const SUMMARY_EVENTS = new Set([
   "sidebar_state",
 ])
 
-/** The events that a hub sends a push notification for. */
 function isNotifyEvent(payload: { type: string; [key: string]: unknown }) {
   return (
     (payload.type === "agent_done" &&
@@ -70,13 +61,16 @@ export function localSummary(
       .slice(0, 200)
       .map((agent) => {
         const meta = agents.meta(agent.id)
+        const question = agents.question(agent.id)
         return {
           id: agent.id,
+          ...(meta.family ? { family: meta.family } : {}),
           title: agent.title,
           cwd: agent.cwd,
           project: meta.group ?? agent.cwd,
           busy: agent.busy,
           needsInput: agent.needsInput,
+          ...(question ? { question } : {}),
           ...(agent.waiting ? { waiting: agent.waiting } : {}),
           ...(agent.jobs ? { jobs: agent.jobs } : {}),
           ...(viewers.isUnread(agent.id) ? { unread: true } : {}),
@@ -87,8 +81,6 @@ export function localSummary(
           ...(meta.lastUserMessageAt
             ? { lastUserMessageAt: meta.lastUserMessageAt }
             : {}),
-          // The details of a live sidebar row, so that another machine's
-          // rows look the same as when it is the open machine.
           ...(agent.worktreeBranch
             ? { worktreeBranch: agent.worktreeBranch }
             : {}),
@@ -103,7 +95,6 @@ export function localSummary(
   }
 }
 
-/** Call `listener` (at most every 250 ms) when the summary can change. */
 function onSummaryChange(
   hub: EventHub,
   viewers: Viewers,
@@ -120,7 +111,6 @@ function onSummaryChange(
   const unsubscribeHub = hub.subscribe((event) => {
     if (SUMMARY_EVENTS.has(event.payload.type)) schedule()
   })
-  // Read states change the unread agents of a summary.
   const unsubscribeViewers = viewers.subscribe(schedule)
   return () => {
     unsubscribeHub()
@@ -129,7 +119,12 @@ function onSummaryChange(
   }
 }
 
-/** The routes that a hub calls on this server. */
+function agentIds(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((id) => typeof id === "string" && isLocalAgentId(id))
+    : []
+}
+
 export function addMachineServerRoutes(
   router: Router,
   context: {
@@ -138,11 +133,11 @@ export function addMachineServerRoutes(
     hub: EventHub
     viewers: Viewers
     ops: LocalAgentOps
-    /** The agents that wait for a tab of the user, for the hub. */
     userTabs?: UserTabs
+    messages?: Pick<AgentMessages, "subscribe">
   }
 ) {
-  const { agents, runtime, hub, viewers, ops, userTabs } = context
+  const { agents, runtime, hub, viewers, ops, userTabs, messages } = context
 
   router.get("/api/machine/summary", () => ({
     ok: true,
@@ -161,11 +156,17 @@ export function addMachineServerRoutes(
     const stopNotify = hub.subscribe((event) => {
       if (isNotifyEvent(event.payload)) stream.send(event.payload)
     })
-    // The hub lists these agents in the Chrome extension.
     const stopTabs = userTabs?.onRequests(() =>
       stream.send({ type: "user_tab_requests", requests: userTabs.requests() })
     )
+    const stopMessages = messages?.subscribe(
+      ({ machineId, from, to, text }) => {
+        if (machineId === LOCAL_MACHINE_ID)
+          stream.send({ type: "agent_message", from, to, text })
+      }
+    )
     void stream.closed.then(() => {
+      stopMessages?.()
       stopSummary()
       stopNotify()
       stopTabs?.()
@@ -239,6 +240,7 @@ export function addMachineServerRoutes(
       mode?: unknown
       requestId?: unknown
       fromAgent?: unknown
+      answersAs?: unknown
     }>()
     const message = stringField(body.message)
     const requestId = stringField(body.requestId)
@@ -251,23 +253,27 @@ export function addMachineServerRoutes(
         message,
         requestId,
         mode: body.mode === "steer" ? "steer" : "followUp",
-        ...(body.fromAgent === true ? { fromAgent: true } : {}),
+        ...(body.fromAgent === true
+          ? { fromAgent: true, answersAs: agentIds(body.answersAs) }
+          : {}),
       })),
     }
   })
 
-  router.get("/api/machine/agent/read", async (request) => ({
-    ok: true,
-    ...(await ops.read({
+  router.get("/api/machine/agent/read", async (request) => {
+    const result = await ops.read({
       id: request.query.get("id") ?? "",
       last: Number(request.query.get("last") ?? 6) || 6,
       includeTools: request.query.get("includeTools") === "1",
-    })),
-  }))
+    })
+    const readers = agentIds(request.query.get("reader")?.split(","))
+    return {
+      ok: true,
+      ...result,
+      canAnswer: ops.wasStartedBy(result.agentId, readers),
+    }
+  })
 
-  // Wait (up to `timeoutMs`) until the agent is idle; then its answer. With
-  // `settle=1`, until the run settles (see `control/agent-ops.ts`), for the
-  // run of the message with request ID `request` when it is given.
   router.get("/api/machine/agent/wait", async (request, response) => {
     const id = request.query.get("id") ?? ""
     const timeoutMs = Math.min(
@@ -276,7 +282,6 @@ export function addMachineServerRoutes(
     )
     if (request.query.get("settle") !== "1")
       return { ok: true, ...(await ops.waitIdle({ id, timeoutMs })) }
-    // Stop waiting when the client goes away.
     const closed = new AbortController()
     response.once("close", () => closed.abort())
     const wanted = stringField(request.query.get("request"))
@@ -299,7 +304,6 @@ export function addMachineServerRoutes(
     }
   })
 
-  // Search the messages of all agents (see `core/agent-search.ts`).
   router.get("/api/machine/agent/search", async (request) => {
     const query = stringField(request.query.get("q")) ?? ""
     const project = stringField(request.query.get("project"))
@@ -317,7 +321,6 @@ export function addMachineServerRoutes(
     }
   })
 
-  // The messages around an entry of a search hit.
   router.get("/api/machine/agent/around", async (request) => {
     const entry = Number(request.query.get("entry"))
     if (!Number.isInteger(entry) || entry <= 0)
@@ -329,7 +332,6 @@ export function addMachineServerRoutes(
     }
   })
 
-  // Read state is global, so a hub agent changes it for every client.
   router.post("/api/machine/agent/read-state", async (request) => {
     const body = await request.body<{ id?: unknown; unread?: unknown }>()
     const id = ops.requireAgent(body.id)
@@ -351,7 +353,6 @@ export function addMachineServerRoutes(
   }))
 }
 
-/** The hub's view of its own runtime, as a machine. */
 export function localMachine(
   agents: Agents,
   runtime: Runtime,
@@ -362,7 +363,6 @@ export function localMachine(
   return {
     id: LOCAL_MACHINE_ID,
     label: label.label(),
-    // The label after a reset: the Machines dialog shows it in the field.
     defaultLabel: label.defaultLabel(),
     target: "",
     dataDir: null,
@@ -370,6 +370,7 @@ export function localMachine(
     state: "online",
     since: startedAt,
     version: VERSION,
+    features: serverFeatures(runtime.plugins),
     summary: localSummary(agents, runtime, viewers),
   }
 }
@@ -380,11 +381,6 @@ function machineError(error: unknown): never {
   throw error
 }
 
-/**
- * `POST /api/machines/update` `{ ids?, all?, version?, latest? }`: start
- * the updates (`update.ts`) and answer at once with the plan. The machine
- * list (`update` of each machine) shows the progress and the results.
- */
 export function addMachineUpdateRoute(
   router: Router,
   updater: MachineUpdater,
@@ -406,17 +402,6 @@ export function addMachineUpdateRoute(
   })
 }
 
-/**
- * The setup of machines from the web (`setup-jobs.ts`):
- *
- *   POST /api/machines/setup                  { target, label?, dataDir? }
- *   POST /api/machines/:id/repair
- *   GET  /api/machines/setup/:job             the job
- *   GET  /api/machines/setup/:job/events      the job after each change (SSE)
- *   POST /api/machines/setup/:job/answer      { prompt, yes }
- *   POST /api/machines/setup/:job/cancel
- *   POST /api/machines/setup/:job/terminal    run it in a terminal of the hub
- */
 export function addMachineSetupRoutes(router: Router, setups: SetupJobs) {
   const run = <T>(action: () => T): T => {
     try {
@@ -497,7 +482,6 @@ export function addMachineSetupRoutes(router: Router, setups: SetupJobs) {
   })
 }
 
-/** The hub routes for the client. */
 export function addHubRoutes(
   router: Router,
   context: {
@@ -507,27 +491,14 @@ export function addHubRoutes(
     viewers: Viewers
     machines: MachineManager
     startedAt: number
-    /** The hub's own label (`local-label.ts`); it can be renamed. */
     localLabel: LocalMachineLabel
-    /** Tests give their own updater. */
     updater?: MachineUpdater
-    /** The setup jobs of the web dialog. */
     setups?: SetupJobs
-    /**
-     * The machine setting "Open dev servers at localhost on this computer"
-     * (services/preview-reverse.ts).
-     */
     localhostForward?: LocalhostForwardSetting
-    /**
-     * The `ui_show` events of the sidebar tool and `smith open`: the open
-     * pages and apps follow them (see `services/sidebar.ts`).
-     */
     sidebar?: Pick<SidebarService, "onShow">
-    /**
-     * The forwarded ports (services/preview-forwards.ts): a change sends
-     * `preview_forwards`, and the page loads the list again.
-     */
     previewForwards?: { subscribe(listener: () => void): () => void }
+    themes?: { subscribe(listener: () => void): () => void }
+    messages?: Pick<AgentMessages, "subscribe">
   }
 ) {
   const { agents, runtime, hub, viewers, machines, localhostForward } = context
@@ -568,8 +539,6 @@ export function addHubRoutes(
     const stopUpdates = updater.subscribe(send)
     const stopSetting = localhostForward?.subscribe(send)
     const stopLabel = context.localLabel.subscribe(send)
-    // The page also learns of a restart here: the event stream of a hidden
-    // machine shell is closed.
     const stopRestart = hub.subscribe((event) => {
       if (event.payload.type === SERVER_RESTARTING_EVENT)
         stream.send(event.payload)
@@ -578,9 +547,17 @@ export function addHubRoutes(
     const stopForwards = context.previewForwards?.subscribe(() =>
       stream.send({ type: "preview_forwards" })
     )
+    const stopThemes = context.themes?.subscribe(() =>
+      stream.send({ type: "themes" })
+    )
+    const stopMessages = context.messages?.subscribe((message) =>
+      stream.send({ type: "agent_message", ...message })
+    )
     void stream.closed.then(() => {
+      stopMessages?.()
       stopShow?.()
       stopForwards?.()
+      stopThemes?.()
       stopLocal()
       stopRemote()
       stopUpdates()
@@ -619,7 +596,6 @@ export function addHubRoutes(
   addMachineUpdateRoute(router, updater, snapshot)
   if (context.setups) addMachineSetupRoutes(router, context.setups)
 
-  // `{ enabled }`: also for the hub's own machine.
   router.post("/api/machines/:id/localhost-forward", async (request) => {
     if (!localhostForward) throw new ApiError(404, "Not found")
     const id = request.params.id ?? ""
@@ -639,7 +615,6 @@ export function addHubRoutes(
     const id = request.params.id ?? ""
     if (id !== LOCAL_MACHINE_ID) return rename(request)
     const body = await request.body<{ label?: unknown }>()
-    // An empty label goes back to the default.
     const label = typeof body.label === "string" ? body.label.trim() : ""
     if (label && machines.find(label))
       throw badRequest(`A machine with the label ${label} exists.`)

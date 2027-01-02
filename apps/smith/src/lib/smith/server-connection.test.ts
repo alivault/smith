@@ -5,7 +5,6 @@ import {
   DOWN_AFTER_MS,
 } from "@/lib/smith/server-connection"
 
-/** A connection whose health checks answer `healthy` at once. */
 function setup() {
   let healthy = false
   const checks: Array<number> = []
@@ -39,7 +38,6 @@ describe("server connection", () => {
     connection.markOnline()
     connection.markRestarting()
     expect(connection.state()).toBe("restarting")
-    // The first check waits: the old server still answers for a moment.
     expect(checks).toEqual([])
     await vi.advanceTimersByTimeAsync(500)
     expect(checks).toEqual([500])
@@ -81,7 +79,6 @@ describe("server connection", () => {
     expect(checks).toHaveLength(30)
     expect(checks.every((time, index) => time === (index + 1) * 500)).toBe(true)
     await vi.advanceTimersByTimeAsync(15_000)
-    // 15 s, then 2 s, 3 s, 5 s, 5 s, ...
     expect(checks.slice(30)).toEqual([17_000, 20_000, 25_000, 30_000])
   })
 
@@ -93,7 +90,6 @@ describe("server connection", () => {
     expect(connection.state()).toBe("reconnecting")
     await vi.advanceTimersByTimeAsync(1)
     expect(connection.state()).toBe("down")
-    // A later failure does not leave "down".
     connection.check()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(connection.state()).toBe("down")
@@ -109,7 +105,6 @@ describe("server connection", () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(connection.state()).toBe("online")
     expect(reconnects).toHaveBeenCalledTimes(1)
-    // No more checks or a "down" later.
     await vi.advanceTimersByTimeAsync(DOWN_AFTER_MS)
     expect(connection.state()).toBe("online")
   })

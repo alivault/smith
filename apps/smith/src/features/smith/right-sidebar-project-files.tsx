@@ -1,53 +1,25 @@
 import * as React from "react"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
-import { createPortal } from "react-dom"
 import {
   type FileTreeDirectoryHandle,
   type FileTreeItemHandle,
-  type FileTreeSortEntry,
   type GitStatusEntry,
 } from "@pierre/trees"
 import { FileTree as PierreFileTree, useFileTree } from "@pierre/trees/react"
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent,
-  type Modifier,
-} from "@dnd-kit/core"
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  useSortable,
-} from "@dnd-kit/sortable"
-import { CSS } from "@dnd-kit/utilities"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { copyMarkdownToClipboard } from "@/lib/markdown-clipboard"
 import { toast } from "@/lib/smith/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeftIcon,
   CheckIcon,
   CopyIcon,
-  FileDiffIcon,
-  FileIcon,
   FolderOutputIcon,
-  FolderTreeIcon,
-  BotIcon,
-  DiffIcon,
-  HistoryIcon,
-  GlobeIcon,
-  SquareTerminalIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   PencilIcon,
-  XIcon,
+  RotateCcwIcon,
+  SearchIcon,
 } from "lucide-react"
 
 import {
@@ -74,19 +46,6 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -98,6 +57,8 @@ import {
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import { MarkdownBlock } from "@/features/smith/markdown-renderer"
+import { FIND_SHORTCUT } from "@/features/smith/conversation-search"
+import { useFindShortcut } from "@/features/smith/use-find-shortcut"
 import { useFileLineComments } from "@/features/smith/file-line-comments"
 import { takeFileReveal, useFileReveal } from "@/features/smith/file-reveal"
 import { useProjectFileEditing } from "@/features/smith/project-file-editing"
@@ -105,28 +66,17 @@ import {
   ProjectFileImage,
   isSvgFilePath,
 } from "@/features/smith/project-file-image"
+import type { ProjectFileModelHandle } from "@/features/smith/project-file-model"
 import { formatBytes } from "@/features/smith/resources-dialog"
-import { useDirtyProjectFilePaths } from "@/features/smith/project-file-edits"
 import { smithQueryKeys } from "@/features/smith/query-keys"
-import {
-  BrowserTabIcon,
-  PaneTab,
-  TAB_CLOSE_BUTTON_CLASS,
-  TAB_TOUCH_CLOSE_CLASS,
-  TAB_TOUCH_SELECT_CLASS,
-  useRevealTabInRow,
-} from "@/features/smith/pane-tab"
-import {
-  commitDiffKeyOfTabRowItem,
-  commitDiffTabRowItem,
-  filePathOfTabRowItem,
-  fileTabRowItem,
-  type TabRowItem,
-} from "@/features/smith/tab-row"
 import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
+import {
+  useGitAvailable,
+  useMachineFeature,
+} from "@/features/smith/machine-store"
 import { gitChangesQueryOptions } from "@/features/smith/right-sidebar-git-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
@@ -134,10 +84,8 @@ import {
   normalizeCwd,
 } from "@/features/smith/right-sidebar-shared"
 import type {
-  GitCommitDiffTab,
   GitScopedProps,
   OpenProjectFileOptions,
-  RightSidebarTabValue,
 } from "@/features/smith/right-sidebar-types"
 import {
   RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY,
@@ -171,12 +119,19 @@ import {
   trimFolder,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
-import { browseTreeRank } from "@/features/smith/file-tree-browse"
+import {
+  useFileChangeDialogs,
+  type FileChangeRequest,
+} from "@/features/smith/file-change-dialogs"
+import {
+  FILE_TREE_MENU_ROW_CSS,
+  FileTreeMenu,
+} from "@/features/smith/file-tree-menu"
+import { compareBrowseTreeRows } from "@/features/smith/file-tree-browse"
 import {
   FILE_TREE_BACK_SHORTCUT,
   FILE_TREE_FORWARD_SHORTCUT,
   FileTreePathBar,
-  folderListQueryOptions,
   joinTreeFolder,
   useBrowseTree,
 } from "@/features/smith/right-sidebar-file-tree-nav"
@@ -187,8 +142,6 @@ type ProjectFileReadData = Extract<ProjectFileReadResponse, { ok: true }>
 const EMPTY_PROJECT_FILE_PATHS: Array<string> = []
 const EMPTY_GIT_CHANGE_FILES: Array<GitChangeFile> = []
 const EMPTY_GIT_STATUS: Array<GitStatusEntry> = []
-const EMPTY_RIGHT_SIDEBAR_FILE_TABS: Array<string> = []
-const EMPTY_COMMIT_DIFF_TABS: Array<GitCommitDiffTab> = []
 
 const projectFileEditor = preloadableLazy(async () => {
   const module = await import("@/features/smith/project-file-editor")
@@ -196,10 +149,15 @@ const projectFileEditor = preloadableLazy(async () => {
 })
 const ProjectFileEditor = projectFileEditor.Component
 
-/** Load the file editor's code (CodeMirror) before the first file opens. */
 export function preloadProjectFileEditor() {
   return projectFileEditor.preload()
 }
+const FIND_SHORTCUT_LABEL = formatShortcutLabel(FIND_SHORTCUT)
+const ProjectFileModel = preloadableLazy(async () => {
+  const module = await import("@/features/smith/project-file-model")
+  return module.default
+}).Component
+
 const SAVE_SHORTCUT_LABEL = formatShortcutLabel("Mod+S")
 
 const PROJECT_FILE_QUERY_STALE_TIME_MS = 1000 * 30
@@ -207,16 +165,7 @@ const PROJECT_FILE_QUERY_GC_TIME_MS = 1000 * 60 * 10
 const PROJECT_FILE_TREE_DEFAULT_WIDTH = 320
 const PROJECT_FILE_TREE_MIN_WIDTH = 220
 const PROJECT_FILE_TREE_MAX_WIDTH = 720
-
-const restrictFileTabDragOverlayToHorizontalAxis: Modifier = ({
-  transform,
-}) => ({
-  ...transform,
-  y: 0,
-})
-const FILE_TAB_DRAG_OVERLAY_MODIFIERS = [
-  restrictFileTabDragOverlayToHorizontalAxis,
-]
+const PROJECT_FILE_TREE_MAX_PART = "70%"
 
 type MarkdownFileViewMode = "preview" | "source"
 
@@ -280,15 +229,6 @@ function projectFileReadQueryOptions({
 
 const FOLLOW_FILE_INTERVAL_MS = 2000
 
-/**
- * Keep an open file current while an agent (or anything else) changes it.
- * The git events do not cover it: they fire only when `git status` changes,
- * so a second edit of a changed file, or an ignored file, sends nothing.
- * Every two seconds while the page shows, ask the server with the version
- * that the viewer has; the answer has the content only when it changed. A
- * draft with unsaved changes keeps its own text: the editor shows that the
- * file changed on disk.
- */
 function useFollowProjectFile({
   machineId,
   viewerContextId,
@@ -329,7 +269,6 @@ function useFollowProjectFile({
           data
         )
       } catch {
-        // A deleted or unreadable file: the next open shows the error.
       } finally {
         busy = false
       }
@@ -347,6 +286,10 @@ function useFollowProjectFile({
 
 const GIT_FILE_TREE_UNSAFE_CSS = `
   :host {
+    /* The tree follows the system by itself, but the theme of Smith can be
+       dark on a light system. */
+    color-scheme: inherit;
+    --trees-search-bg-override: transparent;
     --trees-bg-override: var(--background);
     --trees-fg-override: var(--foreground);
     --trees-border-color-override: var(--border);
@@ -377,6 +320,7 @@ const GIT_FILE_TREE_UNSAFE_CSS = `
   [data-file-tree-search-container] {
     padding: 3px;
   }
+  ${FILE_TREE_MENU_ROW_CSS}
 `
 
 function isFileTreeDirectoryHandle(
@@ -418,7 +362,6 @@ function getProjectFileTreeGitStatus(
   }))
 }
 
-// The path of the tree row that an event came from, or null.
 function projectFileTreeItemPath(event: React.SyntheticEvent) {
   for (const target of event.nativeEvent.composedPath()) {
     if (!(target instanceof Element)) continue
@@ -456,7 +399,6 @@ function getProjectFileDirectoryPaths(paths: Array<string>) {
   const directoryPaths = new Set<string>()
 
   for (const path of paths) {
-    // A path with a trailing slash is an empty folder.
     if (path.endsWith("/")) directoryPaths.add(path)
     const parts = path.split("/").filter(Boolean)
     for (let index = 1; index < parts.length; index += 1) {
@@ -472,8 +414,6 @@ function getProjectFileDirectoryPaths(paths: Array<string>) {
   )
 }
 
-// The directories to expand so that the row of `path` shows, from the
-// top level down. Only directories that are in `paths` are returned.
 function getProjectFileAncestorDirectoryPaths(
   paths: Array<string>,
   path: string
@@ -503,9 +443,6 @@ function getProjectFileExpandedDirectoryPaths(
   })
 }
 
-// Scroll the tree to `path` and give it keyboard focus. The tree only
-// scrolls to the focused row when it has DOM focus, so focus a row first,
-// then move the tree focus to `path` on the next frame.
 function revealProjectFileTreePath(
   model: ReturnType<typeof useFileTree>["model"],
   path: string
@@ -525,57 +462,49 @@ function revealProjectFileTreePath(
   }
 }
 
-// The order of the rows outside the agent's folder: folders, files, then
-// hidden entries, then the rows that tell the state of a folder.
-function browseTreeSort(left: FileTreeSortEntry, right: FileTreeSortEntry) {
-  return (
-    browseTreeRank(left.basename, left.isDirectory) -
-      browseTreeRank(right.basename, right.isDirectory) ||
-    left.basename.localeCompare(right.basename, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    })
-  )
-}
-
 function ProjectFileTree({
   browse = false,
+  cwd,
   gitStatus,
+  onAskFileChange,
+  onCollapseAllChange,
   onOpenFolders,
+  onShowFolder,
   paths,
   revealNonce = 0,
   revealSelectedPathOnMount = false,
+  root,
   selectablePaths,
   selectedPath,
   unloadedFolders,
   onSelectFile,
 }: {
-  /** A folder outside the agent's folder: hidden entries last, no flattening. */
   browse?: boolean
+  cwd: string
   gitStatus: Array<GitStatusEntry>
-  /** Folders in `unloadedFolders` that the user opened. */
+  onAskFileChange?: (request: FileChangeRequest) => void
+  onCollapseAllChange: (collapseAll: (() => void) | null) => void
   onOpenFolders?: (folders: Array<string>) => void
+  onShowFolder?: (folder: string) => void
   paths: Array<string>
-  /** Goes up by one to scroll to the selected file. */
   revealNonce?: number
   revealSelectedPathOnMount?: boolean
-  /** The paths that open a file; all of `paths` when not given. */
+  root: string
   selectablePaths?: Set<string>
   selectedPath: string
-  /** Folders that load when they open. */
   unloadedFolders?: Array<string>
   onSelectFile: (path: string, options?: OpenProjectFileOptions) => void
 }) {
-  const validPathsRef = useLatestRef(selectablePaths ?? new Set(paths))
+  const isFile = (path: string) =>
+    !path.endsWith("/") && (selectablePaths?.has(path) ?? true)
+  const isFileRef = useLatestRef(isFile)
   const onSelectFileRef = useLatestRef(onSelectFile)
   const onOpenFoldersRef = useLatestRef(onOpenFolders)
   const unloadedFoldersRef = useLatestRef(unloadedFolders)
   const pathsRef = React.useRef(paths)
-  // The file to scroll to when its row exists.
   const revealPathRef = React.useRef(
     revealSelectedPathOnMount ? selectedPath : ""
   )
-  // The selected file that the tree shows (expanded to and selected).
   const shownPathRef = React.useRef("")
   const revealNonceRef = React.useRef(revealNonce)
   const [initialExpandedPaths] = React.useState(() =>
@@ -591,11 +520,12 @@ function ProjectFileTree({
     initialSelectedPaths: selectedPath ? [selectedPath] : [],
     onSelectionChange: (selectedPaths) => {
       const [path] = selectedPaths
-      if (!path || !validPathsRef.current.has(path)) return
+      if (!path || !isFileRef.current(path)) return
+      if (path === shownPathRef.current) return
       onSelectFileRef.current(path)
     },
     search: true,
-    ...(browse ? { sort: browseTreeSort } : {}),
+    ...(browse ? { sort: compareBrowseTreeRows } : {}),
     unsafeCSS: GIT_FILE_TREE_UNSAFE_CSS,
   })
 
@@ -604,16 +534,19 @@ function ProjectFileTree({
     if (previousPaths === paths) return
 
     pathsRef.current = paths
-    model.resetPaths(paths, {
-      initialExpandedPaths: getProjectFileExpandedDirectoryPaths(
-        model,
-        previousPaths,
-        paths
-      ),
-    })
+    const expandedPaths = getProjectFileExpandedDirectoryPaths(
+      model,
+      previousPaths,
+      paths
+    )
+    model.resetPaths(paths, { initialExpandedPaths: expandedPaths })
+    for (const directoryPath of expandedPaths) {
+      const directory = model.getItem(directoryPath)
+      if (isFileTreeDirectoryHandle(directory) && !directory.isExpanded())
+        directory.expand()
+    }
   }, [model, paths])
 
-  // A folder that has not loaded loads when the user opens it.
   React.useEffect(() => {
     const check = () => {
       const opened = (unloadedFoldersRef.current ?? []).filter((folder) => {
@@ -626,13 +559,47 @@ function ProjectFileTree({
     return model.subscribe(check)
   }, [model, onOpenFoldersRef, unloadedFoldersRef])
 
+  const collapseAllFolders = React.useCallback(() => {
+    for (const directoryPath of getProjectFileDirectoryPaths(
+      pathsRef.current
+    )) {
+      const directory = model.getItem(directoryPath)
+      if (isFileTreeDirectoryHandle(directory) && directory.isExpanded())
+        directory.collapse()
+    }
+  }, [model])
+
+  React.useEffect(() => {
+    const directories = getProjectFileDirectoryPaths(paths)
+    const check = () => {
+      const anyOpen = directories.some((directoryPath) => {
+        const directory = model.getItem(directoryPath)
+        return isFileTreeDirectoryHandle(directory) && directory.isExpanded()
+      })
+      onCollapseAllChange(anyOpen ? collapseAllFolders : null)
+    }
+    check()
+    let queued = false
+    let stopped = false
+    const unsubscribe = model.subscribe(() => {
+      if (queued) return
+      queued = true
+      queueMicrotask(() => {
+        queued = false
+        if (!stopped) check()
+      })
+    })
+    return () => {
+      stopped = true
+      unsubscribe()
+      onCollapseAllChange(null)
+    }
+  }, [collapseAllFolders, model, onCollapseAllChange, paths])
+
   React.useEffect(() => {
     model.setGitStatus(gitStatus)
   }, [gitStatus, model])
 
-  // Show the selected file: open its folders and select it. Outside the
-  // agent's folder, its folders load first, so this runs again when the
-  // rows change. Reveal in Tree (`revealNonce`) also scrolls to it.
   React.useEffect(() => {
     if (revealNonceRef.current !== revealNonce) {
       revealNonceRef.current = revealNonce
@@ -669,68 +636,71 @@ function ProjectFileTree({
     }
   }, [model, paths, revealNonce, selectedPath])
 
-  // An Option-click on a folder that it opens also opens all its
-  // subfolders. An Option-click on a folder that it closes closes all
-  // folders.
   const toggleAllFolders = (path: string) => {
     window.requestAnimationFrame(() => {
       const item = model.getItem(path)
       if (!isFileTreeDirectoryHandle(item)) return
       const open = item.isExpanded()
-      const directories = getProjectFileDirectoryPaths(paths)
       if (open) {
-        // Parents first, so that each folder has a row when it opens.
-        for (const directoryPath of directories.toReversed()) {
+        for (const directoryPath of getProjectFileDirectoryPaths(
+          paths
+        ).toReversed()) {
           if (!directoryPath.startsWith(path)) continue
           const directory = model.getItem(directoryPath)
           if (isFileTreeDirectoryHandle(directory)) directory.expand()
         }
         return
       }
-      for (const directoryPath of directories) {
-        const directory = model.getItem(directoryPath)
-        if (!isFileTreeDirectoryHandle(directory) || !directory.isExpanded())
-          continue
-        directory.collapse()
-      }
+      collapseAllFolders()
       model.focusNearestPath(path)
     })
   }
 
-  // A single click opens a preview tab. A double-click pins it.
   const openFocusedFile = (options?: OpenProjectFileOptions) => {
     window.requestAnimationFrame(() => {
       const path = model.getFocusedPath()
-      if (!path || !validPathsRef.current.has(path)) return
+      if (!path || !isFileRef.current(path)) return
       onSelectFileRef.current(path, options)
     })
   }
 
   return (
-    <PierreFileTree
-      model={model}
-      className="block h-full min-h-0 w-full overflow-hidden"
-      onClick={(event) => {
-        if (!isProjectFileTreeItemEvent(event)) return
-        const path = event.altKey ? projectFileTreeItemPath(event) : null
-        if (path) toggleAllFolders(path)
-        openFocusedFile(event.detail >= 2 ? { pin: true } : undefined)
+    <FileTreeMenu
+      root={root}
+      cwd={cwd}
+      statusOf={(path) =>
+        gitStatus.find((entry) => entry.path === path)?.status
+      }
+      isEntry={(path) => path.endsWith("/") || isFile(path)}
+      onAskFileChange={onAskFileChange}
+      onExpandFolder={(path) => {
+        const directory = model.getItem(path)
+        if (isFileTreeDirectoryHandle(directory)) directory.expand()
       }}
-      onKeyUp={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return
-        if (!isProjectFileTreeItemEvent(event)) return
-        openFocusedFile()
-      }}
-    />
+      onOpenInNewTab={(path) => onSelectFile(path, { pin: true })}
+      onShowFolder={onShowFolder}
+    >
+      <PierreFileTree
+        model={model}
+        className="block h-full min-h-0 w-full overflow-hidden"
+        onClick={(event) => {
+          if (!isProjectFileTreeItemEvent(event)) return
+          const path = event.altKey ? projectFileTreeItemPath(event) : null
+          if (path) toggleAllFolders(path)
+          openFocusedFile(event.detail >= 2 ? { pin: true } : undefined)
+        }}
+        onKeyUp={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return
+          if (!isProjectFileTreeItemEvent(event)) return
+          openFocusedFile()
+        }}
+      />
+    </FileTreeMenu>
   )
 }
 
 export type ProjectFilesPreviewMode = "external" | "inline"
 
-/**
- * The tree of a folder outside the agent's folder. Each folder loads when
- * it opens. Paths in the tree are from `root`; the viewer gets tab paths.
- */
 function BrowseFolderTree({
   viewerContextId,
   cwd,
@@ -739,7 +709,10 @@ function BrowseFolderTree({
   activeFilePath,
   revealNonce,
   revealSelectedPathOnMount,
+  onCollapseAllChange,
+  onAskFileChange,
   onOpenFile,
+  onShowFolder,
 }: {
   viewerContextId: string
   cwd: string
@@ -748,7 +721,10 @@ function BrowseFolderTree({
   activeFilePath: string
   revealNonce: number
   revealSelectedPathOnMount: boolean
+  onCollapseAllChange: (collapseAll: (() => void) | null) => void
+  onAskFileChange?: (request: FileChangeRequest) => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  onShowFolder?: (folder: string) => void
 }) {
   const machineId = useMachineId()
   const absolute = absoluteFilePath(activeFilePath, cwd)
@@ -780,10 +756,15 @@ function BrowseFolderTree({
   return (
     <ProjectFileTree
       browse
+      root={root}
+      cwd={cwd}
+      onAskFileChange={onAskFileChange}
+      onShowFolder={onShowFolder}
       gitStatus={EMPTY_GIT_STATUS}
       paths={tree.paths}
       selectablePaths={tree.files}
       unloadedFolders={tree.unloaded}
+      onCollapseAllChange={onCollapseAllChange}
       onOpenFolders={tree.openFolders}
       revealNonce={revealNonce}
       revealSelectedPathOnMount={revealSelectedPathOnMount}
@@ -811,25 +792,19 @@ export function ProjectFilesWorkspace({
   activeFilePath: string
   onCloseFile?: () => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
-  /** Move the tree to another folder, or through its history. */
   onTreeHistoryChange?: (history: FileTreeHistory | null) => void
   previewMode?: ProjectFilesPreviewMode
   revealActiveFileOnMount?: boolean
-  /** Goes up by one to scroll the tree to the open file. */
   revealNonce?: number
-  /** The folders of the tree; null shows the agent's folder. */
   treeHistory?: FileTreeHistory | null
 }) {
   const machineId = useMachineId()
   const isMobile = useIsMobile()
   const normalizedCwd = normalizeCwd(cwd)
-  const [openFileDialogOpen, setOpenFileDialogOpen] = React.useState(false)
   const inlinePreview = previewMode === "inline"
   const showInlinePreview = inlinePreview && Boolean(activeFilePath)
   const cwdFolder = trimFolder(normalizedCwd)
   const root = fileTreeRoot(treeHistory, cwdFolder)
-  // A folder in the agent's folder uses the project's file list (with git
-  // status); another folder loads one folder at a time.
   const projectPrefix = folderInCwd(root, cwdFolder)
   const browsing = projectPrefix === null
   const fileTreeQuery = useQuery({
@@ -839,9 +814,10 @@ export function ProjectFilesWorkspace({
       cwd: normalizedCwd,
     }),
     enabled: Boolean(active && viewerContextId && normalizedCwd),
-    select: (data) => data.paths,
+    select: (data) => [...data.paths, ...(data.emptyFolders ?? [])],
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
+  const gitAvailable = useGitAvailable()
   const gitFilesQuery = useQuery({
     ...gitChangesQueryOptions({
       machineId,
@@ -849,17 +825,15 @@ export function ProjectFilesWorkspace({
       cwd: normalizedCwd,
       scope: "files",
     }),
-    enabled: Boolean(active && viewerContextId && normalizedCwd && !browsing),
+    enabled: Boolean(
+      gitAvailable && active && viewerContextId && normalizedCwd && !browsing
+    ),
     select: (data) => data.files ?? [],
     notifyOnChangeProps: ["data"],
   })
-  const rootListQuery = useQuery({
-    ...folderListQueryOptions({ machineId, viewerContextId, dir: root }),
-    enabled: Boolean(active && viewerContextId && browsing),
-    notifyOnChangeProps: ["data"],
-  })
   const projectPaths = fileTreeQuery.data ?? EMPTY_PROJECT_FILE_PATHS
-  const gitFiles = gitFilesQuery.data ?? EMPTY_GIT_CHANGE_FILES
+  const gitFiles =
+    (gitAvailable && gitFilesQuery.data) || EMPTY_GIT_CHANGE_FILES
   const paths = React.useMemo(
     () => getProjectFileTreePaths(projectPaths, gitFiles),
     [projectPaths, gitFiles]
@@ -869,7 +843,7 @@ export function ProjectFilesWorkspace({
     () =>
       prefix
         ? paths
-            .filter((path) => path.startsWith(prefix))
+            .filter((path) => path.startsWith(prefix) && path !== prefix)
             .map((path) => path.slice(prefix.length))
         : paths,
     [paths, prefix]
@@ -891,27 +865,34 @@ export function ProjectFilesWorkspace({
     activeFilePath.startsWith(prefix)
       ? activeFilePath.slice(prefix.length)
       : ""
-  // Only the first tree reveals the file when it shows; a tree of another
-  // folder does not take the focus.
   const treeKey = `${browsing ? "browse" : "project"}:${root}`
   const [firstTreeKey] = React.useState(treeKey)
   const revealOnMount = revealActiveFileOnMount && treeKey === firstTreeKey
 
+  const [collapseAll, setCollapseAll] = React.useState<(() => void) | null>(
+    null
+  )
+  const changeCollapseAll = React.useCallback(
+    (next: (() => void) | null) => setCollapseAll(() => next),
+    []
+  )
+
   const navigate = (folder: string) => {
     onTreeHistoryChange?.(pushFileTreeRoot(treeHistory, cwdFolder, folder))
   }
+  const showFolder = onTreeHistoryChange ? navigate : undefined
+  const canChangeFiles = useMachineFeature("project-file-changes")
+  const { askFileChange, dialogs } = useFileChangeDialogs({
+    viewerContextId,
+    cwd: cwdFolder,
+    onOpenFile: (path) => onOpenFile(path, { pin: true }),
+  })
   const back = () => {
     if (canGoBack(treeHistory)) onTreeHistoryChange?.(goBack(treeHistory))
   }
   const forward = () => {
     if (canGoForward(treeHistory)) onTreeHistoryChange?.(goForward(treeHistory))
   }
-
-  const headerCount = browsing
-    ? typeof rootListQuery.data?.total === "number"
-      ? `${rootListQuery.data.total.toLocaleString()} items`
-      : ""
-    : `${treePaths.length.toLocaleString()} files`
 
   return (
     <div
@@ -920,7 +901,6 @@ export function ProjectFilesWorkspace({
         inlinePreview ? "relative flex flex-col" : "flex flex-col"
       )}
       onKeyDown={(event) => {
-        // Back and Forward only while the Files tab has the focus.
         if (!onTreeHistoryChange) return
         const native = event.nativeEvent
         if (matchesShortcutEvent(native, FILE_TREE_BACK_SHORTCUT)) {
@@ -935,28 +915,13 @@ export function ProjectFilesWorkspace({
       }}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 p-2">
-          <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            {headerCount}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setOpenFileDialogOpen(true)
-              }}
-            >
-              Open File
-            </Button>
-          </div>
-        </div>
         {onTreeHistoryChange && cwdFolder ? (
           <FileTreePathBar
             root={root}
             cwd={cwdFolder}
             history={treeHistory}
             compact={isMobile}
+            onCollapseAll={collapseAll}
             onNavigate={navigate}
             onBack={back}
             onForward={forward}
@@ -977,7 +942,10 @@ export function ProjectFilesWorkspace({
               activeFilePath={activeFilePath}
               revealNonce={revealNonce}
               revealSelectedPathOnMount={revealOnMount}
+              onCollapseAllChange={changeCollapseAll}
+              onAskFileChange={canChangeFiles ? askFileChange : undefined}
               onOpenFile={onOpenFile}
+              onShowFolder={showFolder}
             />
           ) : fileTreeQuery.isPending &&
             typeof fileTreeQuery.data === "undefined" ? (
@@ -991,7 +959,12 @@ export function ProjectFilesWorkspace({
           ) : treePaths.length > 0 ? (
             <ProjectFileTree
               key={treeKey}
+              root={root}
+              cwd={cwdFolder}
+              onAskFileChange={canChangeFiles ? askFileChange : undefined}
+              onShowFolder={showFolder}
               gitStatus={gitStatus}
+              onCollapseAllChange={changeCollapseAll}
               paths={treePaths}
               revealNonce={revealNonce}
               revealSelectedPathOnMount={revealOnMount}
@@ -1005,6 +978,7 @@ export function ProjectFilesWorkspace({
           )}
         </div>
       </div>
+      {dialogs}
       {inlinePreview ? (
         <div
           aria-hidden={!showInlinePreview}
@@ -1046,12 +1020,6 @@ export function ProjectFilesWorkspace({
           </div>
         </div>
       ) : null}
-      <ProjectOpenFileDialog
-        open={openFileDialogOpen}
-        onOpenChange={setOpenFileDialogOpen}
-        paths={paths}
-        onOpenFile={onOpenFile}
-      />
     </div>
   )
 }
@@ -1180,14 +1148,14 @@ export function ProjectFileContent({
     fileComments?.comments.filter(
       (comment) => comment.cwd === normalizedCwd && comment.path === path
     ) ?? []
-  // Line numbers of a draft with unsaved changes may not match the file on
-  // disk, so comments wait for a save.
   const commentsBlocked = Boolean(edit && editing.dirty)
+  const [findAsked, setFindAsked] = React.useState(false)
   const content = fileQuery.data?.content ?? ""
-  // A raster image has no text; an SVG is text and also an image.
   const image = fileQuery.data?.image
-  // A video or audio file plays in the viewer.
   const media = fileQuery.data?.media
+  const model = fileQuery.data?.model
+  const isPlayedOrDrawn = Boolean(image || media || model)
+  const modelRef = React.useRef<ProjectFileModelHandle>(null)
   const isMarkdownFile = isMarkdownFilePath(path)
   const isSvgFile = isSvgFilePath(path)
   const hasPreview = isMarkdownFile || isSvgFile
@@ -1197,7 +1165,6 @@ export function ProjectFileContent({
   const [imageSize, setImageSize] = React.useState<
     { width: number; height: number } | undefined
   >()
-  // Lines to show need the source view of a Markdown or SVG file.
   React.useEffect(() => {
     if (!reveal || !hasPreview) return
     setMarkdownViewModes((current) =>
@@ -1213,13 +1180,25 @@ export function ProjectFileContent({
     !edit &&
     Boolean(fileQuery.data) &&
     (Boolean(image) || (isSvgFile && markdownViewMode === "preview"))
+  const rawFileUrl = (rawPath: string, version?: string) =>
+    buildRequestUrl("/api/files/raw", {
+      machineId,
+      contextId: viewerContextId,
+      searchParams: { cwd: normalizedCwd, path: rawPath, v: version },
+    })
   const imageSrc =
-    fileQuery.data && (image || isSvgFile || media)
-      ? buildRequestUrl(
-          `/api/files/raw?cwd=${encodeURIComponent(normalizedCwd)}&path=${encodeURIComponent(path)}&v=${encodeURIComponent(fileQuery.data.version)}`,
-          { machineId, contextId: viewerContextId }
-        )
+    fileQuery.data && (isPlayedOrDrawn || isSvgFile)
+      ? rawFileUrl(path, fileQuery.data.version)
       : undefined
+  const canEdit =
+    Boolean(fileQuery.data) && !fileQuery.error && !isPlayedOrDrawn
+  const canFind = Boolean(edit) || canEdit
+  const findInFile = () => {
+    if (hasPreview && !edit)
+      setMarkdownViewModes((current) => ({ ...current, [path]: "source" }))
+    setFindAsked(true)
+  }
+  const placeRef = useFindShortcut(active && canFind, findInFile)
   if (!path) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
@@ -1228,17 +1207,16 @@ export function ProjectFileContent({
     )
   }
 
-  const canEdit =
-    Boolean(fileQuery.data) && !fileQuery.error && !image && !media
-
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div ref={placeRef} className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3">
         <div className="flex min-w-0 items-center gap-2 truncate text-xs font-medium text-muted-foreground">
           {edit ? (
             <span>{editing.dirty ? "Unsaved changes" : "Editing"}</span>
-          ) : media ? (
-            <span className="truncate">{formatBytes(media.size)}</span>
+          ) : media || model ? (
+            <span className="truncate">
+              {formatBytes((media ?? model)?.size ?? 0)}
+            </span>
           ) : image ? (
             <span className="truncate">
               {[
@@ -1271,6 +1249,33 @@ export function ProjectFileContent({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {model ? (
+            <TitleTooltip title="Reset view">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Reset view"
+                onClick={() => modelRef.current?.resetView()}
+              >
+                <RotateCcwIcon />
+              </Button>
+            </TitleTooltip>
+          ) : null}
+          {isPlayedOrDrawn ? null : (
+            <TitleTooltip title="Find" kbd={FIND_SHORTCUT_LABEL}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Find in this file"
+                disabled={!canFind}
+                onClick={findInFile}
+              >
+                <SearchIcon />
+              </Button>
+            </TitleTooltip>
+          )}
           {edit ? (
             <>
               <Button
@@ -1295,13 +1300,9 @@ export function ProjectFileContent({
                 </Button>
               </TitleTooltip>
             </>
-          ) : image || media ? null : (
+          ) : isPlayedOrDrawn ? null : (
             <>
-              <CopyFileButton
-                text={content}
-                markdown={isMarkdownFile}
-                disabled={!canEdit}
-              />
+              <CopyFileButton text={content} disabled={!canEdit} />
               <Button
                 type="button"
                 variant="outline"
@@ -1366,6 +1367,32 @@ export function ProjectFileContent({
               {getErrorMessage(fileQuery.error, "Failed to load file")}
             </GitSectionNote>
           </div>
+        ) : !edit && model && imageSrc ? (
+          <React.Suspense
+            fallback={
+              <div className="p-4">
+                <GitSectionNote>
+                  <Spinner /> Loading model…
+                </GitSectionNote>
+              </div>
+            }
+          >
+            <ProjectFileModel
+              ref={modelRef}
+              key={path}
+              active={active}
+              name={fileNameFromPath(path)}
+              source={{
+                format: model.format,
+                url: imageSrc,
+                folder: absoluteFilePath(path, normalizedCwd).replace(
+                  /[^/]+$/,
+                  ""
+                ),
+                rawUrl: rawFileUrl,
+              }}
+            />
+          </React.Suspense>
         ) : !edit && media && imageSrc ? (
           <ProjectFileMedia src={imageSrc} kind={media.kind} path={path} />
         ) : showImage && imageSrc ? (
@@ -1382,8 +1409,6 @@ export function ProjectFileContent({
               </pre>
             }
           >
-            {/* One view for read mode and edit mode, so the colors match
-                and Edit keeps the scroll position. */}
             <ProjectFileEditor
               key={`${normalizedCwd}\u0000${path}`}
               path={path}
@@ -1414,6 +1439,8 @@ export function ProjectFileContent({
               onRevealShown={(nonce) =>
                 takeFileReveal(machineId, normalizedCwd, path, nonce)
               }
+              findAsked={findAsked}
+              onFindShown={() => setFindAsked(false)}
               onChange={editing.setDraft}
               onSave={() => {
                 void editing.save()
@@ -1426,990 +1453,6 @@ export function ProjectFileContent({
   )
 }
 
-function FileViewerTabContent({
-  active,
-  dirty = false,
-  dragging = false,
-  dragListeners,
-  dragAttributes,
-  index,
-  onCloseAllFiles,
-  onCloseFile,
-  onCloseFilesToRight,
-  onCloseOtherFiles,
-  onPinFile,
-  onRevealFile,
-  onSelect,
-  path,
-  preview,
-  tabCount,
-  touch = false,
-}: {
-  active: boolean
-  /** The file has unsaved changes. */
-  dirty?: boolean
-  dragging?: boolean
-  dragListeners?: ReturnType<typeof useSortable>["listeners"]
-  dragAttributes?: ReturnType<typeof useSortable>["attributes"]
-  index: number
-  onCloseAllFiles?: () => void
-  onCloseFile?: (path: string) => void
-  onCloseFilesToRight?: (path: string) => void
-  onCloseOtherFiles?: (path: string) => void
-  /** Make a preview tab a pinned tab. */
-  onPinFile?: (path: string) => void
-  /** Show the file in the file tree. */
-  onRevealFile?: (path: string) => void
-  onSelect?: () => void
-  path: string
-  preview: boolean
-  tabCount: number
-  /** The tab is in the mobile row (see `PaneTab`). */
-  touch?: boolean
-}) {
-  const revealRef = useRevealTabInRow(active, touch)
-  const tab = (
-    <div
-      ref={revealRef as React.Ref<HTMLDivElement>}
-      className={cn(
-        "group/file-tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
-        dragging && "border-transparent shadow-none ring-0",
-        touch && "select-none"
-      )}
-      {...dragAttributes}
-      {...dragListeners}
-    >
-      <button
-        type="button"
-        aria-pressed={active}
-        title={displayFilePath(path)}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left",
-          touch && TAB_TOUCH_SELECT_CLASS
-        )}
-        onClick={onSelect}
-        onDoubleClick={() => {
-          if (preview) onPinFile?.(path)
-        }}
-      >
-        <ProjectFileTypeIcon path={path} />
-        <span
-          className={cn("block min-w-0 truncate", preview && "pr-0.5 italic")}
-        >
-          {fileNameFromPath(path)}
-        </span>
-      </button>
-      {touch && !active ? (
-        // No hover on a touch screen: only the selected tab has the close
-        // button. A dot still marks unsaved changes.
-        dirty ? (
-          <span
-            role="img"
-            aria-label="Unsaved changes"
-            className="mr-2 -ml-1 size-2 shrink-0 rounded-full bg-foreground/70"
-          />
-        ) : null
-      ) : (
-        <button
-          type="button"
-          aria-label={
-            dirty ? `Close ${path} (unsaved changes)` : `Close ${path}`
-          }
-          className={cn(
-            TAB_CLOSE_BUTTON_CLASS,
-            dirty && "opacity-100",
-            touch && TAB_TOUCH_CLOSE_CLASS
-          )}
-          onClick={() => {
-            onCloseFile?.(path)
-          }}
-        >
-          {dirty && !touch ? (
-            <>
-              <span className="size-2 rounded-full bg-foreground/70 group-hover/file-tab:hidden" />
-              <XIcon className="hidden size-3 group-hover/file-tab:block" />
-            </>
-          ) : (
-            <XIcon className="size-3" />
-          )}
-        </button>
-      )}
-    </div>
-  )
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={tab} />
-      <ContextMenuContent className="w-44">
-        <ContextMenuItem onClick={() => onCloseFile?.(path)}>
-          Close
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={tabCount <= 1}
-          onClick={() => onCloseOtherFiles?.(path)}
-        >
-          Close others
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={index >= tabCount - 1}
-          onClick={() => onCloseFilesToRight?.(path)}
-        >
-          Close to the right
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => onCloseAllFiles?.()}>
-          Close all
-        </ContextMenuItem>
-        {onRevealFile ? (
-          <>
-            <ContextMenuSeparator />
-            <ContextMenuItem onClick={() => onRevealFile(path)}>
-              Reveal in Tree
-            </ContextMenuItem>
-          </>
-        ) : null}
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-function SortableFileViewerTab(props: {
-  active: boolean
-  dirty: boolean
-  index: number
-  onCloseAllFiles?: () => void
-  onCloseFile?: (path: string) => void
-  onCloseFilesToRight?: (path: string) => void
-  onCloseOtherFiles?: (path: string) => void
-  onPinFile?: (path: string) => void
-  onRevealFile?: (path: string) => void
-  onSelect?: () => void
-  path: string
-  preview: boolean
-  tabCount: number
-}) {
-  const {
-    attributes,
-    isDragging,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-  } = useSortable({ id: fileTabRowItem(props.path) })
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  } satisfies React.CSSProperties
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn("shrink-0", isDragging && "opacity-0")}
-    >
-      <FileViewerTabContent
-        {...props}
-        dragAttributes={attributes}
-        dragListeners={listeners}
-      />
-    </div>
-  )
-}
-
-function CommitDiffViewerTab({
-  active,
-  dragging = false,
-  dragListeners,
-  dragAttributes,
-  index,
-  onCloseAllCommitDiffs,
-  onCloseCommitDiff,
-  onCloseCommitDiffsToRight,
-  onCloseOtherCommitDiffs,
-  onSelect,
-  tab,
-  tabCount,
-  touch = false,
-}: {
-  active: boolean
-  dragging?: boolean
-  dragListeners?: ReturnType<typeof useSortable>["listeners"]
-  dragAttributes?: ReturnType<typeof useSortable>["attributes"]
-  index: number
-  onCloseAllCommitDiffs?: () => void
-  onCloseCommitDiff?: (key: string) => void
-  onCloseCommitDiffsToRight?: (key: string) => void
-  onCloseOtherCommitDiffs?: (key: string) => void
-  onSelect?: () => void
-  tab: GitCommitDiffTab
-  tabCount: number
-  /** The tab is in the mobile row (see `PaneTab`). */
-  touch?: boolean
-}) {
-  const revealRef = useRevealTabInRow(active, touch)
-  const tabNode = (
-    <div
-      ref={revealRef as React.Ref<HTMLDivElement>}
-      className={cn(
-        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
-        dragging && "border-transparent shadow-none ring-0"
-      )}
-      {...dragAttributes}
-      {...dragListeners}
-    >
-      <button
-        type="button"
-        aria-pressed={active}
-        title={tab.title}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left",
-          touch && TAB_TOUCH_SELECT_CLASS
-        )}
-        onClick={onSelect}
-      >
-        {tab.path ? (
-          <ProjectFileTypeIcon path={tab.path} />
-        ) : (
-          <FileDiffIcon className="size-4 shrink-0 text-muted-foreground" />
-        )}
-        <span className="block min-w-0 truncate">{tab.title}</span>
-      </button>
-      {touch && !active ? null : (
-        <button
-          type="button"
-          aria-label={`Close ${tab.title}`}
-          className={cn(TAB_CLOSE_BUTTON_CLASS, touch && TAB_TOUCH_CLOSE_CLASS)}
-          onClick={() => {
-            onCloseCommitDiff?.(tab.key)
-          }}
-        >
-          <XIcon className="size-3" />
-        </button>
-      )}
-    </div>
-  )
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={tabNode} />
-      <ContextMenuContent className="w-44">
-        <ContextMenuItem onClick={() => onCloseCommitDiff?.(tab.key)}>
-          Close
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={tabCount <= 1}
-          onClick={() => onCloseOtherCommitDiffs?.(tab.key)}
-        >
-          Close others
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={index >= tabCount - 1}
-          onClick={() => onCloseCommitDiffsToRight?.(tab.key)}
-        >
-          Close to the right
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => onCloseAllCommitDiffs?.()}>
-          Close all
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-function SortableCommitDiffViewerTab(props: {
-  active: boolean
-  index: number
-  onCloseAllCommitDiffs?: () => void
-  onCloseCommitDiff?: (key: string) => void
-  onCloseCommitDiffsToRight?: (key: string) => void
-  onCloseOtherCommitDiffs?: (key: string) => void
-  onSelect?: () => void
-  tab: GitCommitDiffTab
-  tabCount: number
-}) {
-  const {
-    attributes,
-    isDragging,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-  } = useSortable({ id: commitDiffTabRowItem(props.tab.key) })
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  } satisfies React.CSSProperties
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn("shrink-0", isDragging && "opacity-0")}
-    >
-      <CommitDiffViewerTab
-        {...props}
-        dragAttributes={attributes}
-        dragListeners={listeners}
-      />
-    </div>
-  )
-}
-
-function FileViewerTabOverlay({
-  active,
-  activePath,
-  dirty,
-  filePreviewPath,
-  fileTabs,
-}: {
-  active: boolean
-  activePath: string
-  dirty: boolean
-  filePreviewPath: string
-  fileTabs: Array<string>
-}) {
-  const index = fileTabs.indexOf(activePath)
-  if (index < 0) return null
-
-  return (
-    <FileViewerTabContent
-      active={active}
-      dirty={dirty}
-      dragging
-      index={index}
-      path={activePath}
-      preview={filePreviewPath === activePath}
-      tabCount={fileTabs.length}
-    />
-  )
-}
-
-function CommitDiffViewerTabOverlay({
-  active,
-  tab,
-}: {
-  active: boolean
-  tab: GitCommitDiffTab
-}) {
-  return (
-    <CommitDiffViewerTab
-      active={active}
-      dragging
-      index={0}
-      tab={tab}
-      tabCount={1}
-    />
-  )
-}
-
-export function RightSidebarTabStrip({
-  commitDiffTabs = EMPTY_COMMIT_DIFF_TABS,
-  cwd = "",
-  filePreviewPath = "",
-  fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
-  onCloseAllCommitDiffs,
-  onCloseAllFiles,
-  onCloseCommitDiff,
-  onCloseCommitDiffsToRight,
-  onCloseFile,
-  onCloseFilesToRight,
-  onCloseOtherCommitDiffs,
-  onCloseOtherFiles,
-  onCloseBrowser,
-  onOpenBrowser,
-  onCloseTerminal,
-  onOpenTerminal,
-  onCloseIssues,
-  onOpenIssues,
-  onCloseLinear,
-  onOpenLinear,
-  linearIcon,
-  onCloseFiles,
-  onOpenFiles,
-  onOpenFileDialog,
-  onPinFile,
-  onRevealFile,
-  onReorderCommitDiffs,
-  onReorderFiles,
-  onSelect,
-  agentBusy = false,
-  reviewTabExtra,
-  rowSlot,
-  selected,
-  showAgent = false,
-  showBrowser = false,
-  browserFavicon,
-  browserIndicator,
-  showFiles = false,
-  showHistory = false,
-  showIssues = false,
-  showLinear = false,
-  showReview = false,
-  showTerminal = false,
-}: {
-  commitDiffTabs?: Array<GitCommitDiffTab>
-  /** The directory of the file tabs. It finds files with unsaved changes. */
-  cwd?: string
-  filePreviewPath?: string
-  fileTabs?: Array<string>
-  onCloseAllCommitDiffs?: () => void
-  onCloseAllFiles?: () => void
-  onCloseCommitDiff?: (key: string) => void
-  onCloseCommitDiffsToRight?: (key: string) => void
-  onCloseFile?: (path: string) => void
-  onCloseFilesToRight?: (path: string) => void
-  onCloseOtherCommitDiffs?: (key: string) => void
-  onCloseOtherFiles?: (path: string) => void
-  /** Close the Browser tab. The agent's browser keeps running. */
-  onCloseBrowser?: () => void
-  /** Add the Browser tab again; set while it is not shown. */
-  onOpenBrowser?: () => void
-  /** Close the Terminal tab. The terminals keep running. */
-  onCloseTerminal?: () => void
-  /** Add the Terminal tab again; set while it is not shown. */
-  onOpenTerminal?: () => void
-  onCloseIssues?: () => void
-  /** Add the GitHub tab; set while it is not shown. */
-  onOpenIssues?: () => void
-  onCloseLinear?: () => void
-  /** Add the Linear tab; set while it is not shown. */
-  onOpenLinear?: () => void
-  /** The icon of the Linear tab (its module loads with the sidebar). */
-  linearIcon?: React.ReactNode
-  onCloseFiles?: () => void
-  /** Add the Files tab; set while it is not shown. */
-  onOpenFiles?: () => void
-  onOpenFileDialog?: () => void
-  /** Make a preview file tab a pinned tab. */
-  onPinFile?: (path: string) => void
-  /** Show a file of a tab in the file tree. */
-  onRevealFile?: (path: string) => void
-  onReorderCommitDiffs?: (keys: Array<string>) => void
-  onReorderFiles?: (paths: Array<string>) => void
-  /** The user chose a tab. */
-  onSelect: (item: TabRowItem) => void
-  /** Show a dot on the Agent tab while the agent has live work there. */
-  agentBusy?: boolean
-  /** Shown after the Changes tab label, for example the changed file count. */
-  reviewTabExtra?: React.ReactNode
-  /**
-   * The mobile layout has one tab row for the page. There the strip draws
-   * its tabs into this element of the row (null: the row is not there yet),
-   * for a touch screen: no drag to reorder, and the close button shows on
-   * the selected tab only.
-   */
-  rowSlot?: HTMLElement | null
-  /** The selected tab, or null when none of the strip's tabs is. */
-  selected: TabRowItem | null
-  showAgent?: boolean
-  /** The Browser tab: the live view of the agent's browser. */
-  showBrowser?: boolean
-  /** The icon of the page in the agent's browser, as a data URL. */
-  browserFavicon?: string
-  /** A dot on the Browser tab, for example while the agent needs the user. */
-  browserIndicator?: string
-  showFiles?: boolean
-  showHistory?: boolean
-  /** The GitHub tab: the issues and pull requests of the project. */
-  showIssues?: boolean
-  /** The Linear tab: the user's Linear issues. */
-  showLinear?: boolean
-  showReview?: boolean
-  /** The Terminal tab. Only the mobile row has one. */
-  showTerminal?: boolean
-}) {
-  const inRow = rowSlot !== undefined
-  const renderTab = ({
-    extra,
-    icon,
-    indicator,
-    label,
-    onClose,
-    value,
-  }: {
-    extra?: React.ReactNode
-    icon?: React.ReactNode
-    indicator?: string
-    label: string
-    /** A close button, as on file tabs. */
-    onClose?: () => void
-    value: ClosablePaneValue
-  }) => {
-    const tab = (
-      <PaneTab
-        key={value}
-        active={selected === value}
-        extra={extra}
-        icon={icon}
-        indicator={indicator}
-        label={label}
-        onClose={onClose}
-        onSelect={() => onSelect(value)}
-        touch={inRow}
-      />
-    )
-    if (!onClose) return tab
-    const closeOthers = (keep: ClosablePaneValue | null) => {
-      if (keep !== "issues" && showIssues) onCloseIssues?.()
-      if (keep !== "linear" && showLinear) onCloseLinear?.()
-      if (keep !== "browser" && showBrowser) onCloseBrowser?.()
-      if (keep !== "terminal" && showTerminal) onCloseTerminal?.()
-      if (keep !== "files" && showFiles) onCloseFiles?.()
-      if (hasOpenFiles) onCloseAllFiles?.()
-      if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
-      if (keep) onSelect(keep)
-    }
-    // The same menu as on file tabs. "Others" are the other tabs that
-    // close: GitHub, Browser, Terminal, Files, and the file and diff tabs.
-    return (
-      <ContextMenu key={value}>
-        <ContextMenuTrigger render={tab} />
-        <ContextMenuContent className="w-44">
-          <ContextMenuItem onClick={onClose}>Close</ContextMenuItem>
-          <ContextMenuItem onClick={() => closeOthers(value)}>
-            Close others
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onClick={() => closeOthers(null)}>
-            Close all
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    )
-  }
-
-  const fileTabIds = fileTabs.map(fileTabRowItem)
-  const commitDiffTabIds = commitDiffTabs.map((tab) =>
-    commitDiffTabRowItem(tab.key)
-  )
-  const availableMixedTabIds = [...fileTabIds, ...commitDiffTabIds]
-  const availableMixedTabIdSet = new Set<string>(availableMixedTabIds)
-  const [mixedTabOrder, setMixedTabOrder] = React.useState<Array<string>>([])
-  const [activeDragTabId, setActiveDragTabId] = React.useState("")
-  const mixedTabIds = [
-    ...mixedTabOrder.filter((id) => availableMixedTabIdSet.has(id)),
-    ...availableMixedTabIds.filter((id) => !mixedTabOrder.includes(id)),
-  ]
-  const machineId = useMachineId()
-  const dirtyFilePaths = useDirtyProjectFilePaths(machineId, cwd)
-  const hasOpenFiles = fileTabs.length > 0
-  const hasOpenCommitDiffs = commitDiffTabs.length > 0
-  const hasFileTypeIconTabs =
-    hasOpenFiles || commitDiffTabs.some((tab) => Boolean(tab.path))
-  const hasMixedTabs = mixedTabIds.length > 0
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    })
-  )
-
-  React.useEffect(() => {
-    setMixedTabOrder((current) => {
-      const next = [
-        ...current.filter((id) => availableMixedTabIdSet.has(id)),
-        ...availableMixedTabIds.filter((id) => !current.includes(id)),
-      ]
-      return next.length === current.length &&
-        next.every((id, index) => id === current[index])
-        ? current
-        : next
-    })
-  }, [availableMixedTabIds.join("\0")])
-
-  // The pane tabs (Agent, Changes, GitHub, …). The user can drag them into
-  // another order; the order is for the window.
-  const [paneTabOrder, setPaneTabOrder] = React.useState(readStoredPaneTabOrder)
-  const paneTabNodes: Partial<Record<PaneTabValue, React.ReactNode>> = {
-    agent: showAgent
-      ? renderTab({
-          icon: <BotIcon />,
-          indicator: agentBusy ? "The agent has live work" : undefined,
-          label: "Agent",
-          value: "agent",
-        })
-      : null,
-    review: showReview
-      ? renderTab({
-          extra: reviewTabExtra,
-          icon: <DiffIcon />,
-          label: "Changes",
-          value: "review",
-        })
-      : null,
-    history: showHistory
-      ? renderTab({
-          icon: <HistoryIcon />,
-          label: "History",
-          value: "history",
-        })
-      : null,
-    issues: showIssues
-      ? renderTab({
-          icon: <GitHubMarkIcon />,
-          label: "GitHub",
-          onClose: onCloseIssues,
-          value: "issues",
-        })
-      : null,
-    linear: showLinear
-      ? renderTab({
-          icon: linearIcon,
-          label: "Linear",
-          onClose: onCloseLinear,
-          value: "linear",
-        })
-      : null,
-    browser: showBrowser
-      ? renderTab({
-          icon: <BrowserTabIcon favicon={browserFavicon} />,
-          indicator: browserIndicator,
-          label: "Browser",
-          onClose: onCloseBrowser,
-          value: "browser",
-        })
-      : null,
-    files: showFiles
-      ? renderTab({
-          icon: <FolderTreeIcon />,
-          label: "Files",
-          onClose: onCloseFiles,
-          value: "files",
-        })
-      : null,
-  }
-  const paneTabs = paneTabOrder.flatMap((value) => {
-    const node = paneTabNodes[value]
-    return node ? [{ value, node }] : []
-  })
-  // The mobile row has no stored order. Browser and Terminal are views of
-  // the page there, so they come first, after the row's fixed tabs.
-  const rowTabNodes = [
-    paneTabNodes.browser,
-    showTerminal
-      ? renderTab({
-          icon: <SquareTerminalIcon />,
-          label: "Terminal",
-          onClose: onCloseTerminal,
-          value: "terminal",
-        })
-      : null,
-    ...paneTabs.flatMap((tab) => (tab.value === "browser" ? [] : [tab.node])),
-  ]
-  const handlePaneTabDragEnd = (event: DragEndEvent) => {
-    const activeId = String(event.active.id) as PaneTabValue
-    const overId = event.over ? (String(event.over.id) as PaneTabValue) : null
-    if (!overId || activeId === overId) return
-    const next = arrayMove(
-      paneTabOrder,
-      paneTabOrder.indexOf(activeId),
-      paneTabOrder.indexOf(overId)
-    )
-    setPaneTabOrder(next)
-    storePaneTabOrder(next)
-  }
-
-  const handleDragStart = (event: DragStartEvent) => {
-    setActiveDragTabId(String(event.active.id))
-  }
-  const handleDragEnd = (event: DragEndEvent) => {
-    const activeId = String(event.active.id)
-    const overId = event.over ? String(event.over.id) : ""
-    if (!activeId || !overId || activeId === overId) {
-      setActiveDragTabId("")
-      return
-    }
-
-    const oldIndex = mixedTabIds.indexOf(activeId)
-    const newIndex = mixedTabIds.indexOf(overId)
-    if (oldIndex === -1 || newIndex === -1) {
-      setActiveDragTabId("")
-      return
-    }
-
-    const nextMixedTabIds = arrayMove(mixedTabIds, oldIndex, newIndex)
-    setMixedTabOrder(nextMixedTabIds)
-    onReorderFiles?.(
-      nextMixedTabIds.flatMap((id) => {
-        const path = filePathOfTabRowItem(id)
-        return path ? [path] : []
-      })
-    )
-    onReorderCommitDiffs?.(
-      nextMixedTabIds.flatMap((id) => {
-        const key = commitDiffKeyOfTabRowItem(id)
-        return key ? [key] : []
-      })
-    )
-    setActiveDragTabId("")
-  }
-  const handleDragCancel = () => {
-    setActiveDragTabId("")
-  }
-
-  // A file tab or a commit diff tab: a sortable tab on desktop, a plain
-  // tab in the mobile row.
-  const renderMixedTab = (id: string) => {
-    const path = filePathOfTabRowItem(id)
-    if (path) {
-      const props = {
-        active: selected === id,
-        dirty: dirtyFilePaths.includes(path),
-        index: fileTabs.indexOf(path),
-        onCloseAllFiles,
-        onCloseFile,
-        onCloseFilesToRight,
-        onCloseOtherFiles,
-        onPinFile,
-        onRevealFile,
-        onSelect: () => onSelect(fileTabRowItem(path)),
-        path,
-        preview: filePreviewPath === path,
-        tabCount: fileTabs.length,
-      }
-      return inRow ? (
-        <FileViewerTabContent key={id} {...props} touch />
-      ) : (
-        <SortableFileViewerTab key={id} {...props} />
-      )
-    }
-
-    const commitDiffKey = commitDiffKeyOfTabRowItem(id)
-    const tab = commitDiffTabs.find(
-      (candidate) => candidate.key === commitDiffKey
-    )
-    if (!tab) return null
-
-    const props = {
-      active: selected === id,
-      index: commitDiffTabs.findIndex((candidate) => candidate.key === tab.key),
-      onCloseAllCommitDiffs,
-      onCloseCommitDiff,
-      onCloseCommitDiffsToRight,
-      onCloseOtherCommitDiffs,
-      onSelect: () => onSelect(commitDiffTabRowItem(tab.key)),
-      tab,
-      tabCount: commitDiffTabs.length,
-    }
-    return inRow ? (
-      <CommitDiffViewerTab key={id} {...props} touch />
-    ) : (
-      <SortableCommitDiffViewerTab key={id} {...props} />
-    )
-  }
-
-  // The fade at the left of the "+" shows only while tabs hide under it.
-  const { ref: stripRef, hidesEnd: stripHidesTabs } = useScrollEndHidden()
-  const addTabButtonClass = cn(
-    ADD_TAB_BUTTON_CLASS,
-    inRow && ADD_TAB_BUTTON_TOUCH_CLASS
-  )
-  const addTabButton =
-    onOpenBrowser ||
-    onOpenTerminal ||
-    onOpenFiles ||
-    onOpenIssues ||
-    onOpenLinear ? (
-      <DropdownMenu>
-        <TitleTooltip title="Add a tab">
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                aria-label="Add a tab"
-                className={addTabButtonClass}
-              />
-            }
-          >
-            +
-          </DropdownMenuTrigger>
-        </TitleTooltip>
-        <DropdownMenuContent align="end" className="w-44">
-          {onOpenIssues ? (
-            <DropdownMenuItem onClick={onOpenIssues}>
-              <GitHubMarkIcon />
-              GitHub
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenLinear ? (
-            <DropdownMenuItem onClick={onOpenLinear}>
-              {linearIcon}
-              Linear
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenBrowser ? (
-            <DropdownMenuItem onClick={onOpenBrowser}>
-              <GlobeIcon />
-              Browser
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenTerminal ? (
-            <DropdownMenuItem onClick={onOpenTerminal}>
-              <SquareTerminalIcon />
-              Terminal
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenFiles ? (
-            <DropdownMenuItem onClick={onOpenFiles}>
-              <FolderTreeIcon />
-              Files
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenFileDialog ? (
-            <DropdownMenuItem onClick={onOpenFileDialog}>
-              <FileIcon />
-              Open File…
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    ) : onOpenFileDialog ? (
-      <TitleTooltip title="Open a file">
-        <button
-          type="button"
-          aria-label="Open a file"
-          className={addTabButtonClass}
-          onClick={onOpenFileDialog}
-        >
-          +
-        </button>
-      </TitleTooltip>
-    ) : null
-  const tabs = (
-    <>
-      {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
-      {inRow ? (
-        rowTabNodes
-      ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
-          onDragEnd={handlePaneTabDragEnd}
-        >
-          <SortableContext
-            items={paneTabs.map((tab) => tab.value)}
-            strategy={horizontalListSortingStrategy}
-          >
-            {paneTabs.map((tab) => (
-              <SortablePaneTab key={tab.value} id={tab.value}>
-                {tab.node}
-              </SortablePaneTab>
-            ))}
-          </SortableContext>
-        </DndContext>
-      )}
-      {hasOpenFiles || hasOpenCommitDiffs ? (
-        <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
-          |
-        </span>
-      ) : null}
-      {!hasMixedTabs ? null : inRow ? (
-        mixedTabIds.map(renderMixedTab)
-      ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
-          <SortableContext
-            items={mixedTabIds}
-            strategy={horizontalListSortingStrategy}
-          >
-            {mixedTabIds.map(renderMixedTab)}
-          </SortableContext>
-          <DragOverlay
-            dropAnimation={null}
-            modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
-          >
-            {filePathOfTabRowItem(activeDragTabId) ? (
-              <FileViewerTabOverlay
-                active={selected === activeDragTabId}
-                activePath={filePathOfTabRowItem(activeDragTabId)}
-                dirty={dirtyFilePaths.includes(
-                  filePathOfTabRowItem(activeDragTabId)
-                )}
-                filePreviewPath={filePreviewPath}
-                fileTabs={fileTabs}
-              />
-            ) : commitDiffKeyOfTabRowItem(activeDragTabId) ? (
-              <CommitDiffViewerTabOverlay
-                active={selected === activeDragTabId}
-                tab={
-                  commitDiffTabs.find(
-                    (candidate) =>
-                      candidate.key ===
-                      commitDiffKeyOfTabRowItem(activeDragTabId)
-                  ) || commitDiffTabs[0]
-                }
-              />
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      )}
-      {/* The "+" sticks to the right end. On desktop it sits in a backing
-          that reaches the strip's edge, and the tabs fade out under a
-          gradient at its left, so no tab shows beside or behind it. A
-          sticky inset counts from inside the strip's padding, so the
-          backing sticks at -right-2 to cover the padding too. */}
-      {inRow ? (
-        addTabButton
-      ) : addTabButton ? (
-        <div
-          data-fade={stripHidesTabs ? "" : undefined}
-          className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
-        >
-          {addTabButton}
-        </div>
-      ) : null}
-    </>
-  )
-
-  if (inRow) return rowSlot ? createPortal(tabs, rowSlot) : null
-
-  return (
-    <div
-      ref={stripRef}
-      className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2"
-    >
-      {tabs}
-    </div>
-  )
-}
-
-/**
- * Whether a sideways scroller hides content past its right end: it
- * overflows and is not scrolled to the end.
- */
-function useScrollEndHidden() {
-  const [element, setElement] = React.useState<HTMLElement | null>(null)
-  const [hidesEnd, setHidesEnd] = React.useState(false)
-  React.useLayoutEffect(() => {
-    if (!element) return
-    const update = () =>
-      setHidesEnd(
-        element.scrollLeft + element.clientWidth < element.scrollWidth - 1
-      )
-    update()
-    const resize = new ResizeObserver(update)
-    resize.observe(element)
-    // The tabs change without a size change of the strip.
-    const mutation = new MutationObserver(update)
-    mutation.observe(element, { childList: true, subtree: true })
-    element.addEventListener("scroll", update, { passive: true })
-    return () => {
-      resize.disconnect()
-      mutation.disconnect()
-      element.removeEventListener("scroll", update)
-    }
-  }, [element])
-  return { ref: setElement, hidesEnd }
-}
-
-/** A video or audio file, played with the browser's own controls. */
 function ProjectFileMedia({
   kind,
   path,
@@ -2455,97 +1498,6 @@ function ProjectFileMedia({
     </div>
   )
 }
-
-/** The GitHub mark (Lucide has no brand icons). */
-function GitHubMarkIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" />
-    </svg>
-  )
-}
-
-const PANE_TAB_VALUES = [
-  "agent",
-  "review",
-  "history",
-  "issues",
-  "linear",
-  "browser",
-  "files",
-] as const satisfies ReadonlyArray<RightSidebarTabValue>
-
-type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
-// The tabs that `renderTab` draws: the panes, and Terminal in the mobile row.
-type ClosablePaneValue = PaneTabValue | "terminal"
-
-const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
-
-/** The stored order, with new tabs added at the end. Agent is first by default. */
-function readStoredPaneTabOrder(): Array<PaneTabValue> {
-  let stored: unknown = null
-  try {
-    stored = JSON.parse(
-      safeLocalStorageGetItem(PANE_TAB_ORDER_STORAGE_KEY) || "null"
-    )
-  } catch {
-    stored = null
-  }
-  const known = new Set<string>(PANE_TAB_VALUES)
-  const order = Array.isArray(stored)
-    ? stored.filter(
-        (value, index): value is PaneTabValue =>
-          typeof value === "string" &&
-          known.has(value) &&
-          stored.indexOf(value) === index
-      )
-    : []
-  return [
-    ...order,
-    ...PANE_TAB_VALUES.filter((value) => !order.includes(value)),
-  ]
-}
-
-function storePaneTabOrder(order: Array<PaneTabValue>) {
-  safeLocalStorageSetItem(PANE_TAB_ORDER_STORAGE_KEY, JSON.stringify(order))
-}
-
-/** A pane tab that the user can drag. A short move (6 px) still clicks. */
-function SortablePaneTab({
-  children,
-  id,
-}: {
-  children: React.ReactNode
-  id: PaneTabValue
-}) {
-  const { isDragging, listeners, setNodeRef, transform, transition } =
-    useSortable({ id })
-  return (
-    <div
-      ref={setNodeRef}
-      style={{
-        transform: CSS.Transform.toString(
-          transform && { ...transform, scaleX: 1, scaleY: 1 }
-        ),
-        transition,
-      }}
-      className={cn("shrink-0", isDragging && "z-10 opacity-80")}
-      {...listeners}
-    >
-      {children}
-    </div>
-  )
-}
-
-// It sticks to the right edge when the tabs scroll, so it is always there.
-const ADD_TAB_BUTTON_CLASS =
-  "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-
-// In the mobile row, it reaches the right edge of the screen (the row has
-// no padding there), the tabs fade out under its left edge, and its tap
-// area is 44 px high.
-const ADD_TAB_BUTTON_TOUCH_CLASS =
-  "sticky right-0 w-10 rounded-none bg-background shadow-[-8px_0_8px_-2px_var(--background)] before:absolute before:inset-x-0 before:-inset-y-2.5"
 
 function clampProjectFileTreeWidth(width: number) {
   if (!Number.isFinite(width)) return PROJECT_FILE_TREE_DEFAULT_WIDTH
@@ -2607,14 +1559,13 @@ function FileTreeResizeHandle({
       aria-orientation="vertical"
       tabIndex={0}
       className={cn(
-        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
+        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass
       )}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         event.preventDefault()
         const delta = event.shiftKey ? 48 : 16
-        // The tree is at the right, so its handle is on its left edge.
         resizeTo(width + (event.key === "ArrowLeft" ? delta : -delta))
       }}
       onPointerDown={(event) => {
@@ -2655,6 +1606,15 @@ function FileTreeResizeHandle({
   )
 }
 
+export function useProjectFileTreePaneWidth() {
+  const width = React.useSyncExternalStore(
+    subscribeProjectFileTreeWidth,
+    readStoredProjectFileTreeWidth,
+    readServerProjectFileTreeWidth
+  )
+  return `min(${width}px, ${PROJECT_FILE_TREE_MAX_PART})`
+}
+
 export function ProjectFileTreePane({
   viewerContextId,
   cwd,
@@ -2685,10 +1645,10 @@ export function ProjectFileTreePane({
 
   return (
     <div
-      className="relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
+      className="pointer-events-auto relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
       style={{
         width: `${fileTreeWidth}px`,
-        maxWidth: "70%",
+        maxWidth: PROJECT_FILE_TREE_MAX_PART,
       }}
     >
       <div className="h-full min-h-0 overflow-hidden">
@@ -2724,11 +1684,9 @@ export function FilePathBreadcrumb({
 }: {
   fileTreeCollapsed?: boolean
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
-  /** Show the file in the tree: its folder, opened, and scrolled to. */
   onRevealInTree?: (path: string) => void
   path: string
 }) {
-  // A file outside the project shows its full path, with `~` for home.
   const outside = isOutsideFilePath(path)
   const shown = displayFilePath(path)
   const parts = shown.split("/").filter(Boolean)
@@ -2810,7 +1768,6 @@ export function FilePathBreadcrumb({
   )
 }
 
-/** Tells that the open file is not in the agent's folder. */
 function OutsideProjectMarker() {
   return (
     <TitleTooltip title="This file is not in the agent's folder">
@@ -2822,15 +1779,11 @@ function OutsideProjectMarker() {
   )
 }
 
-/** Copy the whole file as text (the Markdown source of a Markdown file). */
 function CopyFileButton({
   text,
-  markdown = false,
   disabled,
 }: {
   text: string
-  /** A Markdown file: copy it rendered too, for rich text apps. */
-  markdown?: boolean
   disabled?: boolean
 }) {
   const [copied, setCopied] = React.useState(false)
@@ -2848,9 +1801,7 @@ function CopyFileButton({
         aria-label={copied ? "Copied" : "Copy file"}
         disabled={disabled}
         onClick={() => {
-          void (
-            markdown ? copyMarkdownToClipboard(text) : copyTextToClipboard(text)
-          ).then(
+          void copyTextToClipboard(text).then(
             () => setCopied(true),
             (error: unknown) =>
               toast.error(

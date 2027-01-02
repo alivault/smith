@@ -17,11 +17,19 @@ import { SearchIcon, CheckIcon } from "lucide-react"
 
 function Command({
   className,
+  onPointerMoveCapture,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive>) {
+  const pointerRef = React.useRef("")
   return (
     <CommandPrimitive
       data-slot="command"
+      onPointerMoveCapture={(event) => {
+        onPointerMoveCapture?.(event)
+        const before = pointerRef.current
+        pointerRef.current = `${event.screenX},${event.screenY}`
+        if (!before || before === pointerRef.current) event.stopPropagation()
+      }}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
         className
@@ -54,7 +62,10 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn("overflow-hidden rounded-xl! p-0", className)}
+        className={cn(
+          "overflow-hidden rounded-xl! p-0 in-data-drawer:h-[70svh] in-data-drawer:pt-2 md:top-[calc(50vh-min(35vh,16rem)-2.5rem)] md:translate-y-0",
+          className
+        )}
         showCloseButton={showCloseButton}
         initialFocus={initialFocus}
       >
@@ -95,7 +106,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none in-data-drawer:max-h-none in-data-drawer:min-h-0 in-data-drawer:flex-1",
         className
       )}
       {...props}
@@ -139,7 +150,7 @@ export function CommandSeparator({
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-border", className)}
+      className={cn("-mx-1 h-(--line-width) bg-border", className)}
       {...props}
     />
   )
@@ -184,7 +195,16 @@ function CommandShortcut({
   )
 }
 
+function showCommandItem(inside: Element | null, value: string) {
+  if (!value) return
+  inside
+    ?.closest("[cmdk-root]")
+    ?.querySelector(`[cmdk-item][data-value="${CSS.escape(value)}"]`)
+    ?.scrollIntoView({ block: "nearest" })
+}
+
 export {
+  showCommandItem,
   Command,
   CommandDialog,
   CommandInput,

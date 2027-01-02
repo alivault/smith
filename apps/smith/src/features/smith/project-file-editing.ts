@@ -1,7 +1,3 @@
-/**
- * Edit mode for a project file in the right sidebar: start and end an edit,
- * save it, and follow changes on disk.
- */
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
 
@@ -43,7 +39,6 @@ export function useProjectFileEditing({
   viewerContextId: string
   cwd: string
   path: string
-  /** The file as the server last read it. */
   file: ProjectFileReadData | undefined
   refetch: () => Promise<{ data?: ProjectFileReadData }>
 }) {
@@ -53,10 +48,8 @@ export function useProjectFileEditing({
   const [starting, setStarting] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const savingRef = React.useRef(false)
-  /** The file changed on disk after the edit started or was last saved. */
   const diskChanged = Boolean(edit && file && file.version !== edit.baseVersion)
 
-  // Without local changes, the editor follows the file on disk.
   React.useEffect(() => {
     if (!edit || !file || file.version === edit.baseVersion || dirty) return
     rebaseProjectFileEdit(
@@ -69,7 +62,6 @@ export function useProjectFileEditing({
   const startEdit = async () => {
     if (edit || starting) return
     setStarting(true)
-    // Start from the newest content, so a save does not see a conflict.
     const refetched = await refetch().finally(() => {
       setStarting(false)
     })
@@ -83,7 +75,6 @@ export function useProjectFileEditing({
     })
   }
 
-  /** End edit mode. Ask first when there are unsaved changes. */
   const endEdit = () => {
     const current = getProjectFileEdit(machineId, cwd, path)
     if (
@@ -96,7 +87,6 @@ export function useProjectFileEditing({
     endProjectFileEdit(machineId, cwd, path)
   }
 
-  /** Save the draft. With `overwrite`, replace changes on disk. */
   const save = async ({ overwrite = false }: { overwrite?: boolean } = {}) => {
     const current = getProjectFileEdit(machineId, cwd, path)
     if (!current || savingRef.current) return
@@ -127,13 +117,10 @@ export function useProjectFileEditing({
     if (!settled.ok) {
       const error = settled.error
       toast.error(getErrorMessage(error, "Failed to save the file"))
-      // A conflict shows after the refetch, with a choice to reload or
-      // overwrite.
       void refetch()
       return
     }
     const result = settled.value
-    // The user can type during the save, so keep the draft as it is now.
     rebaseProjectFileEdit(
       machineId,
       { cwd, path, content, version: result.version },
@@ -145,7 +132,6 @@ export function useProjectFileEditing({
     )
   }
 
-  /** Replace the draft with the file on disk. */
   const reload = () => {
     if (!file) return
     rebaseProjectFileEdit(

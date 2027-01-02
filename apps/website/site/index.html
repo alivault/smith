@@ -3,30 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Smith — a web workspace for Pi coding agents</title>
+    <title>Smith — make the thing you never had time for</title>
     <meta
       name="description"
-      content="Smith is a local web workspace for durable Pi coding agents. Turns survive restarts. Git, files, terminals, and agent tools in one app."
+      content="Smith puts a team of coding agents on your idea. They split the work, test it and merge it, on your own machine and with the models you choose."
     />
-    <meta property="og:title" content="Smith" />
+    <meta
+      property="og:title"
+      content="Smith: make the thing you never had time for"
+    />
     <meta
       property="og:description"
-      content="A local web workspace for durable Pi coding agents."
+      content="Smith puts a team of coding agents on it, on your own machine."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://smith.aliabbas.net/" />
-    <meta property="og:image" content="https://smith.aliabbas.net/og.png" />
+    <meta property="og:image" content="https://smith.aliabbas.net/og.png?v=4" />
     <meta property="og:image:width" content="2400" />
     <meta property="og:image:height" content="1260" />
     <meta
       property="og:image:alt"
-      content="Smith: a web workspace for your Pi coding agents, next to a screenshot of an agent with two subagents"
+      content="Smith: make the thing you never had time for. Below it, an agent, its commits and the app that it built"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://smith.aliabbas.net/og.png" />
-    <meta name="theme-color" content="#0a0a0a" />
-    <!-- A black mark on a light tab strip, a white one on a dark strip. The
-         browser checks media itself, also when the system scheme changes. -->
+    <meta name="twitter:image" content="https://smith.aliabbas.net/og.png?v=4" />
+    <meta name="theme-color" content="#0a3fae" />
     <link
       rel="icon"
       href="/favicon-light.svg"
@@ -40,270 +41,628 @@
       media="(prefers-color-scheme: dark)"
     />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/fonts/inter-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/home.css" />
+    <script type="module" src="/home.js"></script>
   </head>
   <body>
-    <header class="nav">
-      <a class="brand" href="/">
-        <svg
-          class="mark"
-          width="20"
-          height="11"
-          viewBox="0 0 20 11"
-          fill="none"
-          aria-hidden="true"
-        >
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 20 11">
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          clip-rule="evenodd"
+          d="M7.354.854A.5.5 0 0 1 7.707 0h11.086a.5.5 0 0 1 .353.854l-3 3a.5.5 0 0 0-.146.353v4.086a.5.5 0 0 1-.854.353zm5.292 9.292a.5.5 0 0 1-.353.854H1.207a.5.5 0 0 1-.353-.854l3-3A.5.5 0 0 0 4 6.793V2.707a.5.5 0 0 1 .854-.353z"
+        />
+      </symbol>
+      <symbol id="status" viewBox="0 0 78 14">
+        <g fill="currentColor">
+          <rect x="0" y="8" width="3.4" height="5" rx="1" />
+          <rect x="5" y="6" width="3.4" height="7" rx="1" />
+          <rect x="10" y="3.5" width="3.4" height="9.5" rx="1" />
+          <rect x="15" y="1" width="3.4" height="12" rx="1" />
+          <path d="M33.5 13 30.8 10.2a3.9 3.9 0 0 1 5.4 0z" />
+          <rect x="51" y="3" width="19" height="8" rx="2.2" />
+          <path d="M74.5 5v4a2.2 2.2 0 0 0 0-4" opacity="0.5" />
+        </g>
+        <g fill="none" stroke="currentColor">
           <path
-            fill-rule="evenodd"
-            clip-rule="evenodd"
-            d="M7.354.854A.5.5 0 0 1 7.707 0h11.086a.5.5 0 0 1 .353.854l-3 3a.5.5 0 0 0-.146.353v4.086a.5.5 0 0 1-.854.353zm5.292 9.292a.5.5 0 0 1-.353.854H1.207a.5.5 0 0 1-.353-.854l3-3A.5.5 0 0 0 4 6.793V2.707a.5.5 0 0 1 .854-.353z"
-            fill="currentColor"
+            stroke-width="1.9"
+            d="M28.6 7.9a7 7 0 0 1 9.8 0M26 5a10.7 10.7 0 0 1 15 0"
           />
-        </svg>
-        <span>Smith</span>
-      </a>
-      <nav>
-        <a href="#features">Features</a>
-        <a href="#start">Get started</a>
-        <a href="https://github.com/alivault/smith">GitHub</a>
-      </nav>
-    </header>
+          <rect
+            x="49.5"
+            y="1.5"
+            width="22"
+            height="11"
+            rx="3.6"
+            opacity="0.45"
+          />
+        </g>
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24">
+        <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path d="M8 4.8v14.4L19.5 12z" />
+      </symbol>
+      <symbol id="maximize" viewBox="0 0 24 24">
+        <path d="M15 3h6v6M21 3l-7 7M3 21l7-7M9 21H3v-6" />
+      </symbol>
+      <symbol id="copy" viewBox="0 0 24 24">
+        <rect width="14" height="14" x="8" y="8" rx="2" />
+        <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol id="spinner" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+      </symbol>
+      <symbol id="branch" viewBox="0 0 24 24">
+        <circle cx="6" cy="18" r="3" />
+        <circle cx="18" cy="6" r="3" />
+        <path d="M6 15V3" />
+        <path d="M18 9a9 9 0 0 1-9 9" />
+      </symbol>
+      <symbol id="laptop" viewBox="0 0 24 24">
+        <rect width="18" height="12" x="3" y="4" rx="2" />
+        <path d="M2 20h20" />
+      </symbol>
+      <symbol id="diff" viewBox="0 0 24 24">
+        <path d="M12 3v14M5 10h14M5 21h14" />
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 24 24">
+        <path d="m4 17 6-6-6-6" />
+        <path d="M12 19h8" />
+      </symbol>
+      <symbol id="github" viewBox="0 0 16 16">
+        <path
+          d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.55-.17.55-.38 0-.19-.01-.82-.01-1.490-2.010.37-2.530-.49-2.690-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.080.58 1.230.82.72 1.210 1.870.87 2.330.66.070-.52.28-.87.51-1.070-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.590.82-2.150-.08-.2-.36-1.020.08-2.120 0 0 .67-.21 2.200.82.64-.18 1.320-.27 2-.27s1.360.09 2 .27c1.530-1.040 2.200-.82 2.200-.82.44 1.100.16 1.920.08 2.120.51.56.82 1.270.82 2.150 0 3.070-1.870 3.750-3.650 3.950.29.25.54.73.54 1.480 0 1.070-.01 1.930-.01 2.200 0 .21.15.46.55.38A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8"
+        />
+      </symbol>
+    </svg>
 
-    <main>
-      <section class="hero">
-        <p class="eyebrow">Open source · AGPL-3.0</p>
-        <h1>A web workspace for your Pi coding agents.</h1>
-        <p class="lede">
-          Smith runs on your machine and keeps every
-          <a href="https://earendil.com/posts/pi-durable/">Pi</a>
-          agent safe. Turns continue after a crash or restart. Git, files,
-          terminals, and agent tools are all in one app.
+    <div class="bar">
+      <a class="brand" href="/"
+        ><svg class="mark" viewBox="0 0 20 11" aria-hidden="true">
+          <use href="#mark" /></svg
+        >Smith</a
+      >
+      <a class="source" href="https://github.com/alivault/smith">GitHub</a>
+      <button
+        class="command"
+        type="button"
+        data-copy="npm install -g @alivault/smith"
+        aria-label="Copy npm install -g @alivault/smith"
+      >
+        <code>npm install -g @alivault/smith</code
+        ><span class="short">Copy install command</span
+        ><svg class="icon copy" aria-hidden="true"><use href="#copy" /></svg
+        ><svg class="icon check" aria-hidden="true"><use href="#check" /></svg>
+      </button>
+    </div>
+
+    <div class="hero">
+      <canvas class="field" aria-hidden="true"></canvas>
+      <header class="nav">
+        <a class="brand" href="/"
+          ><svg class="mark" viewBox="0 0 20 11" aria-hidden="true">
+            <use href="#mark" /></svg
+          >Smith</a
+        >
+        <nav>
+          <a href="#features">Features</a>
+          <a href="#start">Get started</a
+          ><a href="https://github.com/alivault/smith">GitHub</a>
+        </nav>
+      </header>
+      <div class="intro">
+        <h1>
+          Make the thing you<br />
+          never had time for.
+        </h1>
+        <p>
+          Smith puts a team of coding agents on it. They split the work, test it
+          and merge it, while you decide what comes next.
         </p>
         <div class="actions">
-          <a class="button primary" href="#start">Get started</a>
-          <a class="button" href="https://github.com/alivault/smith"
+          <button
+            class="command"
+            type="button"
+            data-copy="npm install -g @alivault/smith"
+            aria-label="Copy npm install -g @alivault/smith"
+          >
+            <code>npm install -g @alivault/smith</code
+            ><svg class="icon copy" aria-hidden="true"><use href="#copy" /></svg
+            ><svg class="icon check" aria-hidden="true">
+              <use href="#check" />
+            </svg></button
+          ><a class="github" href="https://github.com/alivault/smith"
+            ><svg class="icon filled" aria-hidden="true">
+              <use href="#github" /></svg
             >View on GitHub</a
           >
         </div>
-      </section>
-
-      <figure class="shot">
-        <picture>
-          <source
-            srcset="/screenshots/smith-workspace-alt.png"
-            media="(prefers-color-scheme: light)"
-          />
-          <img
-            src="/screenshots/smith-workspace.png"
-            alt="Smith workspace where an agent runs two subagents, each in its own worktree"
-            width="2898"
-            height="1916"
-          />
-        </picture>
-      </figure>
-
-      <section id="features" class="features">
-        <h2>What Smith does</h2>
-        <div class="grid">
-          <article>
-            <h3>Durable agents</h3>
-            <p>
-              All agents live in one SQLite database. Turns continue after a
-              crash or restart. Tools with side effects do not run twice.
-            </p>
-          </article>
-          <article>
-            <h3>A full workspace</h3>
-            <p>
-              See Git changes and diffs, browse files with syntax highlighting,
-              and open terminals next to the agent.
-            </p>
-          </article>
-          <article>
-            <h3>Rich agent tools</h3>
-            <p>
-              Todo lists, questions, background jobs, terminals, subagents in
-              Git worktrees, browser automation, web access, and MCP.
-            </p>
-          </article>
-          <article>
-            <h3>Tool profiles</h3>
-            <p>
-              Pick <code>full</code>, <code>builder</code>,
-              <code>researcher</code>, <code>reviewer</code>, or
-              <code>read-only</code>, or make your own. Subagents get a profile
-              from their parent and a bash guard.
-            </p>
-          </article>
-          <article>
-            <h3>Many machines</h3>
-            <p>
-              Add other computers over SSH or Tailscale. Their agents show in
-              the same sidebar and keep running on their own machine.
-            </p>
-          </article>
-          <article>
-            <h3>Search past work</h3>
-            <p>
-              Find any message of any agent, also on other machines. Agents can
-              search past work too.
-            </p>
-          </article>
-          <article>
-            <h3>Scripts and the command line</h3>
-            <p>
-              Start, message, and wait for agents with
-              <code>smith agent</code>. Exit codes tell a script if the agent is
-              done, failed, or needs you.
-            </p>
-          </article>
-          <article>
-            <h3>An MCP server</h3>
-            <p>
-              Claude Code, Codex, and other MCP clients can start, message,
-              search, and wait for Smith agents.
-            </p>
-          </article>
-          <article>
-            <h3>Works with Pi</h3>
-            <p>
-              Smith uses your Pi skills, prompt templates, project instructions,
-              and credentials.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="demo">
-        <h2>See it work</h2>
-        <p>
-          One agent starts two subagents, each in its own Git worktree. When
-          both are done, it merges their branches and runs the tests.
-        </p>
-        <!-- A dark and a light video of the same run. The media of a source
-             picks one when the page loads; the script sets the poster and
-             changes both when the system scheme changes. -->
+      </div>
+      <div class="workspace">
         <video
-          id="demo-video"
-          width="1920"
-          height="1200"
-          controls
+          class="tour"
+          width="2304"
+          height="1440"
+          autoplay
           muted
+          loop
           playsinline
-          preload="metadata"
+          preload="auto"
+          aria-label="A tour of Smith: one prompt becomes a finished screen. Three subagents build it, you answer their questions, and the app runs next to the conversation."
         >
           <source
-            src="/videos/smith-child-sessions-demo-dark.mp4"
+            src="/videos/smith-tour-dark.small.mp4"
+            type="video/mp4"
+            media="(max-width: 640px) and (prefers-color-scheme: dark)"
+          />
+          <source
+            src="/videos/smith-tour-dark.hevc.mp4"
+            type="video/mp4; codecs=hvc1.1.6.L150.90"
+            media="(prefers-color-scheme: dark)"
+          />
+          <source
+            src="/videos/smith-tour-dark.mp4"
             type="video/mp4"
             media="(prefers-color-scheme: dark)"
           />
           <source
-            src="/videos/smith-child-sessions-demo-light.mp4"
+            src="/videos/smith-tour-light.small.mp4"
             type="video/mp4"
+            media="(max-width: 640px)"
           />
+          <source
+            src="/videos/smith-tour-light.hevc.mp4"
+            type="video/mp4; codecs=hvc1.1.6.L150.90"
+          />
+          <source src="/videos/smith-tour-light.mp4" type="video/mp4" />
         </video>
-        <script>
-          {
-            const video = document.getElementById("demo-video")
-            const dark = matchMedia("(prefers-color-scheme: dark)")
-            const file = () =>
-              `/videos/smith-child-sessions-demo-${dark.matches ? "dark" : "light"}`
-            video.poster = `${file()}.webp`
-            dark.addEventListener("change", () => {
-              const { currentTime, paused } = video
-              video.poster = `${file()}.webp`
-              video.src = `${file()}.mp4`
-              if (!currentTime) return
-              video.addEventListener(
-                "loadedmetadata",
-                () => {
-                  video.currentTime = Math.min(currentTime, video.duration)
-                  if (!paused) video.play().catch(() => {})
-                },
-                { once: true }
-              )
-            })
-          }
-        </script>
-      </section>
-
-      <section class="split">
-        <div>
-          <h2>On your phone, too</h2>
-          <p>
-            Smith works well on small screens. Connect over
-            <a href="https://tailscale.com">Tailscale</a> and check on your
-            agents from anywhere.
-          </p>
-          <p class="note">
-            Smith has no login. Anyone who can reach it can run commands as your
-            user. Keep it on a private network. Never expose it to the public
-            internet.
-          </p>
+        <div class="chapters" hidden>
+          <button class="play" type="button" aria-label="Pause the tour">
+            <svg class="icon filled" aria-hidden="true">
+              <use class="when-playing" href="#pause" />
+              <use class="when-paused" href="#play" />
+            </svg>
+          </button>
+          <ol>
+            <li><button type="button">Ask</button></li>
+            <li><button type="button">Subagents</button></li>
+            <li><button type="button">Inbox</button></li>
+            <li><button type="button">Questions</button></li>
+            <li><button type="button">Merge</button></li>
+            <li><button type="button">Browser</button></li>
+            <li><button type="button">Splits</button></li>
+            <li><button type="button">Comments</button></li>
+            <li><button type="button">History</button></li>
+            <li><button type="button">Images</button></li>
+            <li><button type="button">Context</button></li>
+          </ol>
+          <button
+            class="expand"
+            type="button"
+            aria-label="Watch it full screen"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#maximize" />
+            </svg>
+          </button>
         </div>
-        <div class="phones">
+      </div>
+    </div>
+
+    <section class="evening" id="features">
+      <canvas class="sky" aria-hidden="true"></canvas>
+      <div class="hours">
+        <h2>Ask once.<br />Then enjoy your evening.</h2>
+        <article class="moment">
+          <time>6:02 PM</time>
+          <div>
+            <h3>You have an idea.</h3>
+            <p>
+              One prompt is enough. Smith reads the project and splits the work.
+            </p>
+          </div>
+          <p class="prompt">
+            Add a Tonight screen: the real sky above me, right now. Split the
+            work, show me a few looks for the sky, and start the app when it’s
+            ready.
+          </p>
+        </article>
+        <article class="moment">
+          <time>6:04 PM</time>
+          <div>
+            <h3>Three agents start to build.</h3>
+            <p>
+              Each has its own branch, so nobody waits and nothing collides.
+            </p>
+          </div>
+          <div class="demo panel" data-steps="3" aria-hidden="true">
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="1"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="1"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Star map</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >star-map</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="1"><small>working</small></span
+                ><span data-from="1"><small>done</small></span></span
+              >
+            </div>
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="3"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="3"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Night sky</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >night-sky</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="3"><small>working</small></span
+                ><span data-from="3"><small>done</small></span></span
+              >
+            </div>
+            <div class="agent">
+              <span class="swap state"
+                ><span data-from="0" data-to="2"
+                  ><svg class="icon spinner" aria-hidden="true">
+                    <use href="#spinner" /></svg></span
+                ><span data-from="2"><span class="dot"></span></span
+              ></span>
+              <div>
+                <b>Moon and planets</b
+                ><small class="place"
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#branch" /></svg
+                  >moon-planets</small
+                >
+              </div>
+              <span class="swap when"
+                ><span data-from="0" data-to="2"><small>working</small></span
+                ><span data-from="2"><small>done</small></span></span
+              >
+            </div>
+          </div>
+        </article>
+        <article class="moment">
+          <time>7:15 PM</time>
+          <div>
+            <h3>At dinner, you choose the sky.</h3>
+            <p>
+              Three ideas arrive on your phone. You pick the one that feels
+              right, and the agents build it your way.
+            </p>
+          </div>
+          <div class="device">
+            <div class="status" aria-hidden="true">
+              <span>7:15</span><i class="island"></i
+              ><svg viewBox="0 0 78 14"><use href="#status" /></svg>
+            </div>
+            <img
+              src="/screenshots/smith-mobile.webp"
+              alt="Smith on a phone. The agent asks which sky you want, with pictures to choose from."
+              width="1206"
+              height="2352"
+              loading="lazy"
+            />
+          </div>
+        </article>
+        <article class="moment">
+          <time>8:30 PM</time>
+          <div>
+            <h3>Something crashes. The work goes on.</h3>
+            <p>Every step is saved. The agents continue where they were.</p>
+          </div>
+          <div class="demo panel" data-steps="4" aria-hidden="true">
+            <div class="step" data-from="0">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge star-map</b><small>0.2s</small>
+            </div>
+            <div class="restart" data-from="1">Smith restarts</div>
+            <div class="step" data-from="2">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge night-sky</b><small>0.2s</small>
+            </div>
+            <div class="step" data-from="3">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>Merge moon-planets</b><small>0.2s</small>
+            </div>
+            <div class="step" data-from="4">
+              <svg class="icon" aria-hidden="true"><use href="#check" /></svg
+              ><b>npm test</b><small>5 passed</small>
+            </div>
+          </div>
+        </article>
+        <article class="moment last">
+          <time>10:40 PM</time>
+          <h3>You look up.</h3>
+          <p>It’s merged, it’s tested, and it’s running.</p>
           <img
-            src="/screenshots/smith-mobile.png"
-            alt="Smith on a phone in dark mode"
-            width="1170"
-            height="2532"
+            src="/screenshots/smith-app.webp"
+            alt="The finished app in Smith: northern lights, Orion and Cassiopeia, and the words Look up at 22:40."
+            width="2000"
+            height="1224"
             loading="lazy"
           />
-          <img
-            src="/screenshots/smith-mobile-alt.png"
-            alt="Smith on a phone in light mode"
-            width="1170"
-            height="2532"
-            loading="lazy"
-          />
+        </article>
+      </div>
+    </section>
+
+    <main>
+      <section class="more">
+        <h2>And so much more<br />within reach.</h2>
+        <div class="wall">
+          <article class="tile wide comment">
+            <h3>Say it on the line</h3>
+            <p>
+              Write what you think right in the code. The agent reads it there
+              and changes it.
+            </p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-comment.webp"
+                alt="A comment on a line of code: Too faint. Make the lights glow! The running app is next to it."
+                width="2400"
+                height="2408"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile slim models">
+            <h3>Any model</h3>
+            <p>
+              Claude, GPT, Gemini, DeepSeek and many more. Change it in the
+              middle of the work.
+            </p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-models.webp"
+                alt="The model menu with Anthropic, DeepSeek, Google and OpenAI, and a slider for the effort."
+                width="864"
+                height="856"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile full themes">
+            <div class="head">
+              <div>
+                <h3>Make it yours</h3>
+                <p>
+                  Put each pane where you want it, and pick your colors. Or ask
+                  an agent to make you a theme.
+                </p>
+              </div>
+              <div class="swatches" role="group" aria-label="Theme">
+                <button
+                  type="button"
+                  style="--color: #0a7aff"
+                  aria-label="Smith"
+                  aria-pressed="true"
+                ></button
+                ><button
+                  type="button"
+                  style="--color: #4fb3c9"
+                  aria-label="Ocean"
+                  aria-pressed="false"
+                ></button
+                ><button
+                  type="button"
+                  style="--color: #a874c9"
+                  aria-label="Rosé Pine"
+                  aria-pressed="false"
+                ></button
+                ><button
+                  type="button"
+                  style="--color: #7a9a3a"
+                  aria-label="Everforest"
+                  aria-pressed="false"
+                ></button
+                ><button
+                  type="button"
+                  style="--color: #5a7ae0"
+                  aria-label="Tokyo Night"
+                  aria-pressed="false"
+                ></button>
+              </div>
+            </div>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-theme-default.webp"
+                alt="Smith with the conversation, the context of the agent and the running app side by side."
+                width="2400"
+                height="1500"
+                loading="lazy"
+                class="shown"
+              /><img
+                src="/screenshots/feature-theme-ocean.webp"
+                alt=""
+                width="2400"
+                height="1500"
+                loading="lazy"
+              /><img
+                src="/screenshots/feature-theme-rose-pine.webp"
+                alt=""
+                width="2400"
+                height="1500"
+                loading="lazy"
+              /><img
+                src="/screenshots/feature-theme-everforest.webp"
+                alt=""
+                width="2400"
+                height="1500"
+                loading="lazy"
+              /><img
+                src="/screenshots/feature-theme-tokyo-night.webp"
+                alt=""
+                width="2400"
+                height="1500"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile half history">
+            <h3>See how it came together</h3>
+            <p>Every branch of every agent, drawn as one picture.</p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-history.webp"
+                alt="The commit history with three branches of agents that join main."
+                width="1317"
+                height="2556"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile half inbox">
+            <h3>One inbox</h3>
+            <p>
+              Who needs you and who is done, from all your computers. Answer,
+              and on to the next.
+            </p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-inbox.webp"
+                alt="The inbox with a question that waits and an agent that is done."
+                width="1728"
+                height="892"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile half context">
+            <h3>No black box</h3>
+            <p>
+              See what an agent has in mind, how much room is left, and set the
+              limit yourself.
+            </p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-context.webp"
+                alt="The context of an agent over time, and what fills it."
+                width="1317"
+                height="2556"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="tile half images">
+            <h3>Every picture, kept</h3>
+            <p>
+              All that you and your agents made or sent, turn by turn, with
+              search.
+            </p>
+            <div class="shot">
+              <img
+                src="/screenshots/feature-images.webp"
+                alt="Three pictures of the sky that an agent made in one turn."
+                width="1317"
+                height="2556"
+                loading="lazy"
+              />
+            </div>
+          </article>
+        </div>
+        <div class="extras">
+          <div>
+            <h3>All your computers</h3>
+            <p>
+              Connect them over SSH or
+              <a href="https://tailscale.com">Tailscale</a>. One list for all
+              agents.
+            </p>
+          </div>
+          <div>
+            <h3>Terminals that survive</h3>
+            <p>Restart Smith, and your terminals and jobs are still there.</p>
+          </div>
+          <div>
+            <h3>GitHub inside</h3>
+            <p>
+              Issues, pull requests and checks, next to the agent that fixes
+              them.
+            </p>
+          </div>
+          <div>
+            <h3>A browser of their own</h3>
+            <p>
+              Agents open your app, click through it and look at the result.
+            </p>
+          </div>
+          <div>
+            <h3>Built to be changed</h3>
+            <p>Turn off the parts you don’t need, or write a plugin.</p>
+          </div>
+          <div>
+            <h3>Yours</h3>
+            <p>
+              Open source and free. It runs on your own machine, with your own
+              accounts.
+            </p>
+          </div>
         </div>
       </section>
 
-      <section id="start" class="start">
-        <h2>Get started</h2>
-        <p>You need Node.js 22.19 or later and Git. Install Smith from npm:</p>
-        <div class="code">
-          <pre><code>npm install -g @alivault/smith
-smith</code></pre>
-        </div>
+      <section class="start" id="start">
+        <h2>What will you make tonight?</h2>
+        <button
+          class="command"
+          type="button"
+          data-copy="npm install -g @alivault/smith"
+          aria-label="Copy npm install -g @alivault/smith"
+        >
+          <code>npm install -g @alivault/smith</code
+          ><svg class="icon copy" aria-hidden="true">
+            <use href="#copy" /></svg
+          ><svg class="icon check" aria-hidden="true">
+            <use href="#check" />
+          </svg>
+        </button>
         <p>
-          Smith starts and opens <code>http://127.0.0.1:3141</code> in your
-          browser. Add provider credentials in Smith, or use the ones in
-          <code>~/.pi/agent/auth.json</code>.
+          Then run <code>smith</code>. You need Node.js 26 or later and Git.
         </p>
-        <p>To try it without a global install:</p>
-        <div class="code">
-          <pre><code>npx @alivault/smith</code></pre>
-        </div>
-        <p>Useful commands:</p>
-        <div class="code">
-          <pre><code>smith serve --detach  # run in the background
-smith status       # is Smith running?
-smith stop --wait  # stop after active turns finish
-smith update       # install the newest version and restart
-smith restart      # restart at once; turns continue
-smith import-pi    # import Pi sessions as agents (stop Smith first)
-smith machine add ali@workbox  # show the agents of another computer
-smith agent start . "Fix the flaky test" --wait  # run an agent from a script
-smith agent search "websocket"  # search the messages of all agents
-smith mcp          # add Smith to Claude Code or Codex
-smith --help</code></pre>
-        </div>
-        <p>
-          Your data is in <code>~/.smith</code>. To build from source, see the
-          <a href="https://github.com/alivault/smith#run-from-source">README</a
-          >.
+        <p class="note">
+          Smith has no login, and its agents run commands as your user. Keep it
+          on a private network. More in the
+          <a href="https://github.com/alivault/smith#readme">README</a>.
         </p>
       </section>
     </main>
 
     <footer>
       <span>Smith · AGPL-3.0</span>
-      <span class="links">
-        <a href="/privacy">Privacy</a>
-        <a href="/support">Support</a>
-        <a href="https://github.com/alivault/smith">GitHub</a>
-      </span>
+      <span class="links"
+        ><a href="/privacy">Privacy</a><a href="/support">Support</a
+        ><a href="https://github.com/alivault/smith">GitHub</a></span
+      >
     </footer>
   </body>
 </html>

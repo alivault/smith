@@ -23,7 +23,6 @@ import {
 const HOST = "box.tail1.ts.net"
 const noMachines = { get: () => undefined } as unknown as MachineManager
 
-/** A fake tailscale CLI with one Serve config, as `serve status --json`. */
 function fakeTailscale(
   initial: Record<number, string> = { 443: "http://127.0.0.1:3141" }
 ) {
@@ -79,7 +78,6 @@ async function listen(server: Server) {
 }
 
 void test("tailscaleHttpsHost finds requests through Tailscale Serve over HTTPS", () => {
-  // The headers that Tailscale Serve 1.104 sends.
   assert.equal(
     tailscaleHttpsHost({
       host: `${HOST}`,
@@ -102,14 +100,12 @@ void test("tailscaleHttpsHost finds requests through Tailscale Serve over HTTPS"
     }),
     "smith.example.com"
   )
-  // Plain HTTP, also on a Tailscale name, keeps the plain listener.
   assert.equal(tailscaleHttpsHost({ host: `${HOST}:3141` }), undefined)
   assert.equal(
     tailscaleHttpsHost({ host: HOST, "x-forwarded-proto": "http" }),
     undefined
   )
   assert.equal(tailscaleHttpsHost({ host: "127.0.0.1:3141" }), undefined)
-  // Another HTTPS proxy is not Tailscale Serve.
   assert.equal(
     tailscaleHttpsHost({
       host: "smith.example.com",
@@ -136,7 +132,6 @@ void test("TailscaleServe adds and removes only its own entries", async () => {
 
   assert.equal(await serve.add(50876, "http://127.0.0.1:50876"), 50876)
   assert.equal(await serve.add(50876, "http://127.0.0.1:50876"), 50876)
-  // The user's entry on the port stays; Smith takes the next free port.
   assert.equal(await serve.add(50000, "http://127.0.0.1:50000"), 50001)
   assert.deepEqual(tailscale.changes(), [
     "serve --bg --https=50876 http://127.0.0.1:50876",
@@ -149,11 +144,9 @@ void test("TailscaleServe adds and removes only its own entries", async () => {
     ],
   })
 
-  // The user changed this entry: it is no longer Smith's.
   tailscale.entries.set(50001, "http://127.0.0.1:7777")
   await serve.remove(50876)
   await serve.remove(50001)
-  // Not an entry of Smith.
   await serve.remove(443)
   assert.deepEqual(tailscale.changes().slice(2), ["serve --https=50876 off"])
   assert.deepEqual([...tailscale.entries.keys()], [443, 50000, 50001])
@@ -172,9 +165,7 @@ void test("TailscaleServe removes the unchanged entries of an earlier run at sta
     JSON.stringify({
       entries: [
         { port: 51000, target: "http://127.0.0.1:51000" },
-        // The user changed it since.
         { port: 51001, target: "http://127.0.0.1:51001" },
-        // Gone already.
         { port: 51002, target: "http://127.0.0.1:51002" },
       ],
     })
@@ -236,13 +227,10 @@ void test("a preview over Tailscale HTTPS gets a Serve entry on its port", async
       tailscale.entries.get(opened.port),
       `http://127.0.0.1:${opened.port}`
     )
-    // The second open uses the same entry.
     await previews.open("local", devPort, HOST)
     assert.equal(tailscale.changes().length, 1)
 
-    // As Tailscale Serve sends it: the MagicDNS host and an HTTPS origin.
     const origin = `https://${HOST}:${opened.port}`
-    // fetch() cannot set the Host header.
     const text = await new Promise<string>((resolve, reject) => {
       const request = httpRequest(
         {
@@ -278,7 +266,6 @@ void test("a preview over Tailscale HTTPS gets a Serve entry on its port", async
     await previews.close()
     dev.close()
   }
-  // Closing removes the entry, and only it.
   assert.deepEqual([...tailscale.entries.keys()], [443])
 })
 
@@ -302,7 +289,6 @@ void test("a preview over Tailscale HTTPS says when tailscale serve fails", asyn
           error.message
         )
     )
-    // It tries again on the next open.
     tailscale.fail(undefined)
     const opened = await previews.open("local", devPort, HOST)
     assert.equal(opened.url, `https://${HOST}:${opened.port}`)

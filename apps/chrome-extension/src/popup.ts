@@ -1,7 +1,3 @@
-/**
- * The popup of the toolbar icon: share this tab with an agent that asked,
- * or with any agent that asks next; stop sharing; who controls the tab.
- */
 import type { ClientStatus } from "./hub-client.ts"
 import { ask, onStatus } from "./messages.ts"
 import { isDebuggableUrl } from "./tab-session.ts"
@@ -151,7 +147,6 @@ document.getElementById("options")?.addEventListener("click", (event) => {
 
 onStatus(render)
 void (async () => {
-  // `?tab=<id>`: the popup for another tab, when it opens as a page (tests).
   const wanted = Number(new URLSearchParams(location.search).get("tab"))
   tab = wanted
     ? await chrome.tabs.get(wanted).catch(() => undefined)

@@ -1,9 +1,3 @@
-/**
- * Compact tool schemas: `StringEnum` renders one `enum`, the validator
- * accepts and rejects the same values as for a union of literals, and no
- * Smith tool sends a union of string literals. `web_search` lists its
- * providers once.
- */
 import assert from "node:assert/strict"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
@@ -19,6 +13,12 @@ import { createSmithCodingTools } from "../src/core/coding-tools.ts"
 import { StringEnum, withDescriptions } from "../src/core/schema.ts"
 import { HostBridge } from "../src/extensions/host.ts"
 import { createSmithExtensions } from "../src/extensions/index.ts"
+import { createBrowserExtension } from "../src/plugins/builtin/browser.ts"
+import type { SmithPluginServices } from "../src/plugins/contract.ts"
+import { createScheduleExtension } from "../src/plugins/builtin/time/schedule.ts"
+import { createWatchExtension } from "../src/plugins/builtin/time/watch.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
+import { jobsForTest } from "./jobs-support.ts"
 import { tempDir } from "./support.ts"
 
 function validate(parameters: TSchema, args: unknown) {
@@ -38,7 +38,6 @@ function validate(parameters: TSchema, args: unknown) {
   }
 }
 
-/** Paths of schemas that are a union of string constants. */
 function literalUnions(schema: unknown, path = ""): string[] {
   if (!schema || typeof schema !== "object") return []
   const found: string[] = []
@@ -127,10 +126,21 @@ void test("Smith tools have no unions of string literals", async () => {
   const dataDir = await tempDir()
   const host = new HostBridge()
   const { extensions } = createSmithExtensions({ host, dataDir })
+  const time = {
+    notify: async () => undefined,
+    cancelTask: async () => undefined,
+    actionDenied: async () => undefined,
+    commandRefusal: async () => undefined,
+  }
   const tools: ToolRegistration[] = [
     ...(createSmithCodingTools({ host, shellPrefix: () => undefined }).tools ??
       []),
     ...extensions.flatMap((extension) => extension.tools ?? []),
+    ...(createTodoExtension().tools ?? []),
+    ...(createScheduleExtension(time).tools ?? []),
+    ...(createWatchExtension(time).tools ?? []),
+    ...(jobsForTest(host, dataDir).extension.tools ?? []),
+    ...(createBrowserExtension({} as SmithPluginServices).tools ?? []),
   ]
   const names = tools.map((tool) => tool.name)
   for (const name of [
@@ -145,7 +155,6 @@ void test("Smith tools have no unions of string literals", async () => {
     assert.ok(names.includes(name), name)
   for (const tool of tools)
     assert.deepEqual(literalUnions(tool.parameters), [], tool.name)
-  // The coding tools keep their schemas with shorter descriptions.
   const edit = tools.find((tool) => tool.name === "edit")!
   assert.equal(
     validate(edit.parameters, {
@@ -155,16 +164,12 @@ void test("Smith tools have no unions of string literals", async () => {
     true
   )
   assert.equal(validate(edit.parameters, { path: "a" }).ok, false)
-  // The enum still rejects unknown actions.
   const todo = tools.find((tool) => tool.name === "todo")!
   assert.equal(validate(todo.parameters, { op: "set", items: [] }).ok, true)
   assert.equal(validate(todo.parameters, { op: "drop" }).ok, false)
 })
 
 void test("web_search lists its providers once, as one enum", async () => {
-  // pi-web-access ships TypeScript in node_modules, which Node does not
-  // strip: bundle the extension as the server build does.
-  // In dist, so its imports resolve from the server's node_modules.
   const root = join(import.meta.dirname, "..")
   const outfile = join(root, "dist", `web-access-test-${process.pid}.mjs`)
   const pkg = (await import("../package.json", { with: { type: "json" } }))
@@ -174,12 +179,12 @@ void test("web_search lists its providers once, as one enum", async () => {
   )
   await esbuild.build({
     absWorkingDir: root,
-    entryPoints: ["src/extensions/web-access.ts"],
+    entryPoints: ["src/plugins/builtin/web-access/extension.ts"],
     outfile,
     bundle: true,
     platform: "node",
     format: "esm",
-    target: "node22",
+    target: "node26",
     logLevel: "error",
     external: [...external, ...external.map((name) => `${name}/*`)],
     banner: {
@@ -195,9 +200,9 @@ void test("web_search lists its providers once, as one enum", async () => {
   }
   const tools = module.createWebAccessExtension().tools ?? []
   const search = tools.find((tool) => tool.name === "web_search")
-  if (!search) return // web access is off in this environment
+  if (!search) return
   assert.deepEqual(literalUnions(search.parameters), [])
-  // TypeBox's marker would go to the model with each property.
+
   for (const tool of tools)
     assert.ok(!JSON.stringify(tool.parameters).includes("~optional"))
   const provider = (
@@ -209,7 +214,6 @@ void test("web_search lists its providers once, as one enum", async () => {
   const providers = module.searchProviders()
   assert.deepEqual(provider.enum, ["auto", "all", ...providers])
   assert.ok(!providers.includes("kimi"))
-  // Each provider name appears once in the whole schema.
   const text = JSON.stringify(search.parameters)
   for (const name of providers.slice(0, 5))
     assert.equal(text.split(`"${name}"`).length - 1, 1, name)

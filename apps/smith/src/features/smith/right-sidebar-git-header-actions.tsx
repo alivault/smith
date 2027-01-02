@@ -1,6 +1,6 @@
+import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { Badge } from "@/components/ui/badge"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatHeaderGitStatusText,
@@ -8,8 +8,21 @@ import {
   gitStatusQueryOptions,
   selectGitStatusSummary,
 } from "@/features/smith/right-sidebar-git-data"
+import {
+  useGitAvailable,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
+import { GIT_HISTORY_TAB } from "@/features/smith/plugins/git-tabs"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
+import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
 import { useMachineId } from "@/lib/smith/machine-context"
+
+const branchDialog = preloadableLazy(async () => {
+  const module =
+    await import("@/features/smith/right-sidebar-git-branch-dialog")
+  return module.GitBranchDialog
+})
 
 function useGitChangedFileCount(viewerContextId: string, cwd?: string) {
   const machineId = useMachineId()
@@ -25,7 +38,6 @@ function useGitChangedFileCount(viewerContextId: string, cwd?: string) {
       data.gitStatus === null ? null : getGitChangedFileCount(data.gitStatus),
     notifyOnChangeProps: ["data"],
   })
-  // null: not a git repository. undefined: the status is not loaded yet.
   return statusQuery.data
 }
 
@@ -48,7 +60,6 @@ function GitChangedFileCountBadge({
   )
 }
 
-/** The number of changed files, shown after the label of the Changes tab. */
 export function GitChangesTabCount({
   viewerContextId,
   cwd,
@@ -67,23 +78,23 @@ function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? "" : "s"}`
 }
 
-/**
- * The branch and the git state of the header, for example
- * "main · 4 changes · ↑2 ↓1". The changes open the Review tab, and the
- * commits ahead and behind open the History tab.
- */
 export function HeaderGitStatusText({
   viewerContextId,
   cwd,
   className,
+  worktreePath,
   onOpenTab,
 }: {
   viewerContextId: string
   cwd?: string
   className?: string
-  onOpenTab: (tab: "review" | "history") => void
+  worktreePath?: string
+  onOpenTab: (tab: RightSidebarPluginTabId) => void
 }) {
   const machineId = useMachineId()
+  const gitAvailable = useGitAvailable()
+  const readOnly = useMachineReadOnly()
+  const [switcher, setSwitcher] = React.useState({ used: false, open: false })
   const normalizedCwd = normalizeCwd(cwd)
   const statusQuery = useQuery({
     ...gitStatusQueryOptions({
@@ -99,8 +110,7 @@ export function HeaderGitStatusText({
   if (!gitStatus) return null
   const label = gitStatus.label || formatHeaderGitStatusText(gitStatus)
   if (!label) return null
-  const changed = gitStatus.changedFileCount
-  const { ahead, behind } = gitStatus
+  const { ahead, behind } = gitAvailable ? gitStatus : { ahead: 0, behind: 0 }
   const commitsTitle = [
     ahead > 0 ? `${plural(ahead, "commit")} ahead` : "",
     behind > 0 ? `${plural(behind, "commit")} behind` : "",
@@ -112,22 +122,45 @@ export function HeaderGitStatusText({
     <span
       className={`inline-flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground ${className ?? ""}`}
     >
-      <span className="min-w-0 truncate">{label}</span>
-      {changed > 0 ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <TitleTooltip
-            title={`${plural(changed, "changed file")}. Open the review.`}
+      {gitAvailable && !readOnly ? (
+        <TitleTooltip
+          title={
+            worktreePath
+              ? `Switch branch. The agent has its own worktree: ${worktreePath}`
+              : "Switch branch"
+          }
+        >
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            data-header-branch
+            className={`min-w-0 truncate ${headerGitLinkClassName}`}
+            onPointerEnter={() => void branchDialog.preload()}
+            onClick={() => setSwitcher({ used: true, open: true })}
           >
-            <button
-              type="button"
-              className={`shrink-0 ${headerGitLinkClassName}`}
-              onClick={() => onOpenTab("review")}
-            >
-              {plural(changed, "change")}
-            </button>
-          </TitleTooltip>
-        </>
+            {label}
+          </button>
+        </TitleTooltip>
+      ) : (
+        <span className="min-w-0 truncate">{label}</span>
+      )}
+      {switcher.used ? (
+        <span
+          className="contents"
+          onPointerDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <React.Suspense>
+            <branchDialog.Component
+              viewerContextId={viewerContextId}
+              cwd={normalizedCwd}
+              active
+              gitStatus={gitStatus}
+              open={switcher.open}
+              onOpenChange={(open) => setSwitcher({ used: true, open })}
+            />
+          </React.Suspense>
+        </span>
       ) : null}
       {commitsTitle ? (
         <>
@@ -136,7 +169,7 @@ export function HeaderGitStatusText({
             <button
               type="button"
               className={`shrink-0 tabular-nums ${headerGitLinkClassName}`}
-              onClick={() => onOpenTab("history")}
+              onClick={() => onOpenTab(GIT_HISTORY_TAB)}
             >
               {[ahead > 0 ? `↑${ahead}` : "", behind > 0 ? `↓${behind}` : ""]
                 .filter(Boolean)
@@ -147,29 +180,4 @@ export function HeaderGitStatusText({
       ) : null}
     </span>
   )
-}
-
-export function DraftGitStatusBadge({
-  viewerContextId,
-  cwd,
-}: {
-  viewerContextId: string
-  cwd?: string
-}) {
-  const machineId = useMachineId()
-  const normalizedCwd = normalizeCwd(cwd)
-  const statusQuery = useQuery({
-    ...gitStatusQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-    }),
-    enabled: Boolean(viewerContextId && normalizedCwd),
-    select: selectGitStatusSummary,
-    notifyOnChangeProps: ["data"],
-  })
-
-  if (!statusQuery.data?.label) return null
-
-  return <Badge variant="outline">{statusQuery.data.label}</Badge>
 }

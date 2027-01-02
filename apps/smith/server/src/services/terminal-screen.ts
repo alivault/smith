@@ -1,11 +1,3 @@
-/**
- * A server-side screen for a terminal: a headless xterm that gets the same
- * output as the viewers, so an agent can read what a person sees (the
- * visible rows of a full-screen program, or the recent lines).
- *
- * A screen exists only for terminals that an agent reads. It keeps
- * `SCROLLBACK` lines, and goes away when the terminal exits.
- */
 import { createRequire } from "node:module"
 
 import type { Terminal as HeadlessTerminal } from "@xterm/headless"
@@ -17,7 +9,6 @@ type HeadlessModule = typeof import("@xterm/headless")
 
 let headless: HeadlessModule | undefined
 
-/** Load xterm only when the first screen is made. */
 function loadHeadless() {
   headless ??= createRequire(import.meta.url)(
     "@xterm/headless"
@@ -40,7 +31,6 @@ export class TerminalScreen {
     })
   }
 
-  /** Resolves the pending writes when the screen goes away. */
   readonly #waiting = new Set<() => void>()
 
   write(data: string) {
@@ -60,7 +50,6 @@ export class TerminalScreen {
     this.#terminal.resize(cols, rows)
   }
 
-  /** Wait until all written output is on the screen (at most 2 s). */
   async flush() {
     let timer: NodeJS.Timeout | undefined
     await Promise.race([
@@ -76,7 +65,6 @@ export class TerminalScreen {
     return { cols: this.#terminal.cols, rows: this.#terminal.rows }
   }
 
-  /** The rows on the screen now, as a person sees them. */
   async visible() {
     await this.flush()
     if (this.#disposed)
@@ -94,7 +82,6 @@ export class TerminalScreen {
     }
   }
 
-  /** The last `count` lines, scrollback included; wrapped lines joined. */
   async recent(count: number) {
     await this.flush()
     if (this.#disposed) return []
@@ -115,12 +102,10 @@ export class TerminalScreen {
     if (this.#disposed) return
     this.#disposed = true
     this.#terminal.dispose()
-    // A write that will not finish now must not hold a read.
     for (const done of this.#waiting) done()
   }
 }
 
-/** Trim the blank rows at the end of a screen. */
 export function trimRows(rows: string[]) {
   const copy = [...rows]
   while (copy.length > 0 && !copy[copy.length - 1]!.trim()) copy.pop()

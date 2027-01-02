@@ -9,20 +9,17 @@ import { fileURLToPath } from "node:url"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
-  createJobsExtension,
   JobIndexDoc,
   JobsDoc,
   type Job,
-} from "../src/extensions/jobs.ts"
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import { lineReader, ptyHostPaths } from "../src/pty-host/protocol.ts"
 import { HostPtyBackend, type PtyEnd } from "../src/services/pty-backend.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
-// Tests start real pty-host processes, one for each temp data directory.
 process.env.SMITH_PTY_HOST_SYSTEMD = "0"
-// A plain shell, not the login shell of the user: fish 4, for example,
-// queries the terminal at start and waits for answers that no test sends.
 process.env.SMITH_TERMINAL_SHELL ??= "/bin/sh"
 const script = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -65,7 +62,6 @@ async function eventually<T>(read: () => T | undefined, ms = 8000) {
   }
 }
 
-/** Stop the host of a data directory, as a user would. */
 async function stopHost(dataDir: string) {
   const pid = hostPid(dataDir)
   if (!pid || !alive(pid)) return
@@ -105,17 +101,14 @@ void test("jobs and shells keep running over a server restart", async () => {
     const pid = hostPid(dataDir)
     assert.ok(pid > 0 && pid !== process.pid)
 
-    // The server stops: the host and its ptys go on.
     terminals.shutdown()
     assert.ok(alive(pid))
     terminals = server(dataDir)
     assert.equal(await terminals.start(), 2)
     assert.equal(hostPid(dataDir), pid)
 
-    // The shell comes back for its tab, with its history and input state.
     const again = await terminals.create("scope", dataDir, "tab-1")
     assert.equal(again.reused, true)
-    // The same ID, so an open tab's socket reconnects to it.
     assert.equal(again.id, shell.id)
     const view = terminals.subscribe(
       "scope",
@@ -133,7 +126,6 @@ void test("jobs and shells keep running over a server restart", async () => {
     )
     view.unsubscribe()
 
-    // The job: the new server takes it over and gets its exit.
     let output = ""
     let end: PtyEnd | undefined
     const adopted = terminals.adoptJob("jkeep", {
@@ -149,7 +141,6 @@ void test("jobs and shells keep running over a server restart", async () => {
     await eventually(() => end)
     assert.equal(end?.exitCode, 3)
     assert.match(output, /got-hello/)
-    // The host wrote the job's log.
     assert.match(
       readFileSync(join(dataDir, "jobs", "jkeep.log"), "utf8"),
       /before[\s\S]*got-hello/
@@ -168,14 +159,11 @@ void test("a job that ends while the server is down, and while the host restarts
     await terminals.spawnJob("jdown", "sleep 0.3; exit 7", dataDir, noHandlers)
     terminals.shutdown()
     await new Promise((resolve) => setTimeout(resolve, 800))
-    // The job ended with no server. Then the host stops too: its exit
-    // journal keeps the end for the next host.
     await stopHost(dataDir)
     terminals = server(dataDir)
     assert.equal(await terminals.start(), 1)
     const adopted = terminals.adoptJob("jdown", noHandlers)
     assert.deepEqual(adopted?.exited, { exitCode: 7 })
-    // The server recorded it: the host forgets it.
     terminals.forgetJob("jdown")
     await new Promise((resolve) => setTimeout(resolve, 200))
     terminals.shutdown()
@@ -205,10 +193,6 @@ void test("a host that crashes makes its jobs lost; a stale lock and socket do n
     assert.equal(end?.lost, true)
     terminals.shutdown()
 
-    // The lost connection started a new host for new terminals. Stop it,
-    // and leave a stale lock and socket: the pid of the lock is a live
-    // process that is not a host (as after a reboot), and the socket is a
-    // file that nothing listens on.
     await stopHost(dataDir)
     const paths = ptyHostPaths(dataDir)
     const other = spawn("sleep", ["30"], { stdio: "ignore" })
@@ -236,7 +220,7 @@ void test("after a restart, the server takes over running jobs and records jobs 
   const database = join(dataDir, "db.sqlite")
   const open = async () => {
     const host = new HostBridge()
-    const jobs = createJobsExtension(host, dataDir)
+    const jobs = jobsForTest(host, dataDir)
     const harness = await openHarness(
       database,
       [jobs.extension],
@@ -276,7 +260,6 @@ void test("after a restart, the server takes over running jobs and records jobs 
     ...(inline ? { focus: { prompt: "Log in", at: 1, inline: true } } : {}),
   })
   try {
-    // Two jobs of the old server: one runs on, one ends while it is down.
     await first.harness.commit(async (tx) => {
       const draft = await tx.doc(JobsDoc, id)
       draft.items.jlong = record("jlong", "sleep 30", true)
@@ -292,7 +275,6 @@ void test("after a restart, the server takes over running jobs and records jobs 
       dataDir,
       noHandlers
     )
-    // A job pty that no record knows (its record was deleted).
     const orphan = await first.terminals.spawnJob(
       "jorphan",
       "sleep 30",
@@ -302,19 +284,16 @@ void test("after a restart, the server takes over running jobs and records jobs 
     first.host.stopping = true
     first.terminals.shutdown()
     await first.harness.close(ctx)
-    // Wait until the short job has ended; a fixed delay is too short on slow CI.
     await eventually(() => !alive(short.pid))
 
     first = await open()
     await first.host.started()
     const state = await first.harness.snapshot(JobsDoc, id, ctx)
     assert.equal(state?.items.jlong?.status, "running")
-    // Its interactive call is gone: no focus request stays behind.
     assert.equal(state?.items.jlong?.focus, undefined)
     assert.equal(state?.items.jshort?.status, "exited")
     assert.equal(state?.items.jshort?.exitCode, 4)
     assert.ok(first.terminals.jobPid("jlong"))
-    // The server stopped the pty that no record took.
     assert.equal(first.terminals.jobPid("jorphan"), undefined)
     await eventually(() => !alive(orphan.pid))
   } finally {
@@ -326,7 +305,6 @@ void test("after a restart, the server takes over running jobs and records jobs 
   }
 })
 
-/** A fake host on the socket of a data directory, for exact message order. */
 async function fakeHost(
   dataDir: string,
   answer: (
@@ -368,7 +346,6 @@ void test("events that come with the spawn reply or before the attach backlog ar
     if (request.type === "hello")
       write(line({ id: request.id, ok: true, result: { protocol: 1, pid: 1 } }))
     if (request.type === "spawn")
-      // The reply, the output, and the exit in one chunk.
       write(
         line({ id: request.id, ok: true, result: info("new") }) +
           line({ type: "output", ptyId: "new", seq: 1, data: "hello" }) +
@@ -377,7 +354,6 @@ void test("events that come with the spawn reply or before the attach backlog ar
     if (request.type === "list")
       write(line({ id: request.id, ok: true, result: [info("old")] }))
     if (request.type === "attach")
-      // A live event comes before the reply with the backlog, and one after.
       write(
         line({ type: "output", ptyId: "old", seq: 3, data: "c" }) +
           line({
@@ -451,7 +427,6 @@ void test("with no server for long, the host ends idle shells, and then itself",
     const pid = hostPid(dataDir)
     assert.ok(alive(pid))
     terminals.shutdown()
-    // No server: the shell ran nothing, so it ends, and the host goes.
     await eventually(() => !alive(pid), 15_000)
   } finally {
     delete process.env.SMITH_PTY_HOST_IDLE_MS

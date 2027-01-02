@@ -1,10 +1,10 @@
 {
   "name": "@smith/server",
-  "version": "3.2.12",
+  "version": "4.0.1",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=26.0.0"
   },
   "scripts": {
     "build": "node ./build.mjs",
@@ -32,7 +32,7 @@
     "ws": "8.21.3"
   },
   "devDependencies": {
-    "@types/node": "^22.19.15",
+    "@types/node": "^26.0.0",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "esbuild": "0.28.2"

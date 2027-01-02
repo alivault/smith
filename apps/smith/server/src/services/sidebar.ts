@@ -1,25 +1,3 @@
-/**
- * Sidebar operations for agents (the `sidebar` tool) and for the shell
- * (`smith project …`, `smith open`): list, add, remove, move, collapse,
- * expand, pin, unpin, and show.
- *
- * Each change is one step on the shared sidebar state (`SidebarState.apply`):
- * it reads the state now and changes only its own entry, so a change that
- * another device made a moment before stays. Each change sends the
- * `sidebar_state` event, as the routes of the web do.
- *
- * `show` changes what the user sees: open Smith pages (and the iOS app)
- * follow a `ui_show` event on the hub's window stream
- * (`/api/machines/events`). It does not go on the event hub of agents, so a
- * page that reconnects does not get an old `show` again.
- *
- * On a hub, `machine` names another machine: the hub sends the operation
- * to that machine (`POST /api/sidebar/action`), and for `show` it also tells
- * its own pages, with that machine's ID.
- *
- * A project is a folder path, as the web stores it. "Remove" is the web's
- * "Remove from List": it hides the project and deletes nothing.
- */
 import { randomUUID } from "node:crypto"
 import { realpath, stat } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -44,41 +22,28 @@ export const SIDEBAR_ACTIONS = [
 
 export type SidebarAction = (typeof SIDEBAR_ACTIONS)[number]
 
-/**
- * The profile action of the sidebar tool that changes the sidebar or the
- * user's view: every action but `list`.
- */
 export const SIDEBAR_CHANGE_ACTION = "sidebar.change"
 
 export type SidebarRequest = {
   action: SidebarAction
-  /** A project: an absolute path, `~/…`, a path from `cwd`, or a listed project's name. */
   path?: string
-  /** An agent ID (`s12`), for pin, unpin, and show. */
   agent?: string
-  /** A place from 1, for add and move. */
   to?: number
-  /** Before or after this listed project, for add and move. */
   before?: string
   after?: string
   top?: boolean
   bottom?: boolean
-  /** show: also open the project's most recent agent. */
   open?: boolean
-  /** The folder of relative paths. */
   cwd?: string
 }
 
 export type SidebarProjectInfo = {
-  /** The place from 1. */
   position: number
   path: string
-  /** The name that the sidebar shows: the folder name. */
   label: string
   collapsed: boolean
   agents: number
   running: number
-  /** Agents that wait for the user. */
   waiting: number
 }
 
@@ -106,7 +71,6 @@ export type SidebarChangeResult = {
 
 export type SidebarShowResult = {
   action: "show"
-  /** The open pages and apps that got the event. */
   clients: number
   project?: string
   agentId?: string
@@ -120,29 +84,22 @@ export type SidebarResult =
 
 export type UiShowEvent = {
   type: "ui_show"
-  /** One ID for each call, so a client follows it one time. */
   id: string
   machineId: string
-  /** The project to expand, scroll to, and highlight. */
   project?: string
-  /** The agent to open. */
   agentId?: string
 }
 
-/** What the service needs to know about agents. */
 export type SidebarAgentInfo = {
   id: string
   title: string
-  /** The sidebar project of the agent. */
   project: string
   busy: boolean
   needsInput: boolean
 }
 
 export type SidebarAgentSource = {
-  /** Visible agents, the most recently active first. */
   list(): SidebarAgentInfo[]
-  /** A visible agent by ID, after tree navigation replacements. */
   find(id: string): SidebarAgentInfo | undefined
 }
 
@@ -169,7 +126,6 @@ export function isSidebarAction(value: unknown): value is SidebarAction {
   )
 }
 
-/** A request from JSON (a route body or tool arguments). */
 export function parseSidebarRequest(
   body: Record<string, unknown>
 ): SidebarRequest {
@@ -205,12 +161,12 @@ function expandHome(path: string) {
     : path
 }
 
-/** The pin keys of the web for an agent (see `agentListEntryKey`). */
+const LOCAL_PIN_PREFIX = `${LOCAL_MACHINE_ID}\n`
+
 export function pinKey(agentId: string) {
   return `path:smith:${agentId}`
 }
 
-/** The agent ID of a pin key: `path:smith:s1`, `id:s1`, or `session:s1`. */
 export function agentOfPinKey(key: string) {
   const value = key.startsWith("path:")
     ? key.slice(5)
@@ -241,7 +197,6 @@ export class SidebarService {
     state: SidebarState
     agents: SidebarAgentSource
     events: { push(payload: { type: string; [key: string]: unknown }): unknown }
-    /** The remote machines of a hub. */
     machines?: () => SidebarMachines | undefined
   }) {
     this.#state = options.state
@@ -250,7 +205,6 @@ export class SidebarService {
     this.#machines = options.machines
   }
 
-  /** Follow `ui_show` events, for the hub's window stream. */
   onShow(listener: (event: UiShowEvent) => void) {
     this.#showListeners.add(listener)
     return () => {
@@ -258,7 +212,6 @@ export class SidebarService {
     }
   }
 
-  /** Send a `ui_show` event to the open pages. Returns how many got it. */
   emitShow(event: Omit<UiShowEvent, "type" | "id">) {
     const payload: UiShowEvent = { type: "ui_show", id: randomUUID(), ...event }
     let count = 0
@@ -273,10 +226,6 @@ export class SidebarService {
     return count
   }
 
-  /**
-   * Run a request on this machine, or on the machine that `machine` (or an
-   * agent ID such as `workbox:s12`) names.
-   */
   async run(request: SidebarRequest, machine?: string): Promise<SidebarResult> {
     const remote = this.#remote(machine, request.agent)
     if (!remote) return this.runLocal(request)
@@ -300,7 +249,6 @@ export class SidebarService {
       )
     }
     if (result.action === "show") {
-      // The pages of this hub show the remote machine.
       const clients = this.emitShow({
         machineId: connection.profile.id,
         ...(result.project ? { project: result.project } : {}),
@@ -328,7 +276,6 @@ export class SidebarService {
         ? prefixed[1]
         : undefined)
     if (!name || name === LOCAL_MACHINE_ID) {
-      // `local:s12` is an agent of this machine.
       return undefined
     }
     const connection = machines?.find(name)
@@ -351,11 +298,6 @@ export class SidebarService {
     return { connection, agent: agentId }
   }
 
-  /**
-   * The listed project of a path argument: the same path, or a listed path
-   * to the same folder after symlinks (`/tmp` and `/private/tmp` on macOS:
-   * a shell's directory is the real path). Else the path itself.
-   */
   async listedMatch(input: string, cwd?: string, listed = true) {
     const path = this.resolvePath(input, cwd, listed)
     const projects = this.#state.snapshot().projects
@@ -367,9 +309,7 @@ export class SidebarService {
     return path
   }
 
-  /** Run a request on this machine. */
   async runLocal(input: SidebarRequest): Promise<SidebarResult> {
-    // Find the listed projects first; each change then is one step.
     const request = { ...input }
     if (request.path)
       request.path = await this.listedMatch(
@@ -457,11 +397,6 @@ export class SidebarService {
     }
   }
 
-  /**
-   * The path of a project argument: a listed project's name (its folder
-   * name, when only one project has it), an absolute path, `~/…`, or a path
-   * from `cwd`.
-   */
   resolvePath(input: string, cwd?: string, listed = true) {
     const text = input.trim()
     if (!text) throw new ApiError(400, "The path is empty")
@@ -485,6 +420,28 @@ export class SidebarService {
     )
   }
 
+  followReplacedAgents(currentId: (id: string) => string | undefined) {
+    const currentKey = (key: string) => {
+      const id = agentOfPinKey(key)
+      const current = id && currentId(id)
+      return current && current !== id ? pinKey(current) : key
+    }
+    const currentKeys = (keys: string[]) => [...new Set(keys.map(currentKey))]
+    const { state, changed } = this.#state.apply((current) => {
+      const pinnedAgentKeys = currentKeys(current.pinnedAgentKeys)
+      if (pinnedAgentKeys.join() === current.pinnedAgentKeys.join())
+        return undefined
+      const pinOrder = current.pinOrder.map((place) =>
+        place.startsWith(LOCAL_PIN_PREFIX)
+          ? `${LOCAL_PIN_PREFIX}${currentKey(place.slice(LOCAL_PIN_PREFIX.length))}`
+          : place
+      )
+      return { ...current, pinnedAgentKeys, pinOrder: [...new Set(pinOrder)] }
+    })
+    if (changed)
+      this.#events.push({ type: "sidebar_state", ...state, clientId: "" })
+  }
+
   #listedPath(input: string, cwd?: string) {
     const path = this.resolvePath(input, cwd)
     if (!this.#state.snapshot().projects.includes(path))
@@ -492,7 +449,6 @@ export class SidebarService {
     return path
   }
 
-  /** Each change: one step on the state, then the event. */
   #change(
     action: SidebarChangeResult["action"],
     change: (current: SidebarStateData) => SidebarStateData | undefined,
@@ -510,7 +466,6 @@ export class SidebarService {
     }
   }
 
-  /** The index (from 0) that a placement names in `list`, which lacks the project. */
   #placeIndex(list: string[], placement: Placement, cwd?: string) {
     const given = [
       placement.to !== undefined,
@@ -668,10 +623,6 @@ export class SidebarService {
     )
   }
 
-  /**
-   * Show a project or an agent in the open pages. A project must be in the
-   * sidebar; with `open`, its most recent agent opens too.
-   */
   show(request: SidebarRequest): SidebarShowResult {
     let project: string | undefined
     let agentId: string | undefined
@@ -707,11 +658,6 @@ export class SidebarService {
   }
 }
 
-/**
- * `POST /api/sidebar/action` `{ action, machine?, path?, agent?, to?,
- * before?, after?, top?, bottom?, open?, cwd? }`: one sidebar operation.
- * The answer is the result (see `SidebarResult`).
- */
 export function addSidebarRoutes(router: Router, service: SidebarService) {
   router.post("/api/sidebar/action", async (request) => {
     const body = await request.body<Record<string, unknown>>()

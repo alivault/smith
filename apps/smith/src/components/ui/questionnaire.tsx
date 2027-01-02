@@ -100,9 +100,10 @@ function QuestionnaireChoice({
   children,
   className,
   hint,
+  media,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Choice> & {
-  /** A key hint at the end of the row, for example a `Kbd`. */
+  media?: React.ReactNode
   hint?: React.ReactNode
 }) {
   return (
@@ -111,10 +112,12 @@ function QuestionnaireChoice({
       className={cn(
         "group/questionnaire-choice relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-transparent px-3 py-2.5 text-start text-sm transition-colors outline-none select-none hover:bg-muted/50 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-3 has-[>input:focus-visible]:ring-ring/50 data-invalid:border-destructive dark:bg-input/20 data-checked:border-primary/40 data-checked:bg-muted dark:data-checked:bg-muted",
         "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        media && "flex-wrap content-start p-2.5",
         className
       )}
       {...props}
     >
+      {media ? <span className="w-full">{media}</span> : null}
       <QuestionnairePrimitive.ChoiceInput
         data-slot="questionnaire-choice-input"
         className="absolute inset-0 z-10 size-full cursor-pointer opacity-0"

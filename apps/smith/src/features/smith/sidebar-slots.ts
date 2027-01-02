@@ -1,21 +1,15 @@
 import * as React from "react"
 
-/**
- * The left sidebar is window UI: the page draws it one time, with a heading
- * for each machine (see `window-sidebar.tsx`). The app shell of the machine
- * that shows puts its own parts into the sidebar through portals: the
- * header ("top") and its projects ("content").
- *
- * The window draws the slots of the shown machine only. The shell of a
- * hidden machine finds no slot and draws nothing, so the sidebar never has
- * the rows of two shells.
- *
- * On mobile, the sidebar is a modal sheet. There the window also draws a
- * "portals" slot in the sheet, for the floating UI of the sidebar rows
- * (menus, tooltips). In the shell's own portal container, a menu shows
- * under the sheet, and a tap on it closes the sheet.
- */
-export type SidebarSlotKind = "top" | "content" | "portals"
+export type SidebarSlotKind =
+  | "top"
+  | "overview"
+  | "inbox"
+  | "bottom"
+  | "portals"
+  | "strip-top"
+  | "strip-overview"
+  | "strip-inbox"
+  | "strip-bottom"
 
 function slotKey(kind: SidebarSlotKind, machineId: string) {
   return `${kind}:${machineId}`
@@ -43,7 +37,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** A stable ref callback for the element of a slot. */
 export function sidebarSlotRef(kind: SidebarSlotKind, machineId: string) {
   const key = slotKey(kind, machineId)
   let callback = refCallbacks.get(key)
@@ -54,7 +47,6 @@ export function sidebarSlotRef(kind: SidebarSlotKind, machineId: string) {
   return callback
 }
 
-/** The element of a slot, or null when the window does not draw it. */
 export function useSidebarSlot(kind: SidebarSlotKind, machineId: string) {
   const key = slotKey(kind, machineId)
   return React.useSyncExternalStore(

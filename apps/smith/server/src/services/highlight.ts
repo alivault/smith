@@ -1,8 +1,3 @@
-/**
- * Syntax highlighting for code blocks and file previews, with Shiki. The
- * output is lines of spans colored with `--sh-token-*` CSS variables, which
- * the client's themes define.
- */
 import {
   bundledLanguages,
   createCssVariablesTheme,
@@ -113,7 +108,6 @@ export class HighlightService {
   }
 }
 
-/** Keep the line spans; drop Shiki's `<pre>` and `<code>` wrapper. */
 function lines(html: string) {
   const start = html.indexOf("<code>")
   const end = html.lastIndexOf("</code>")

@@ -1,8 +1,3 @@
-/**
- * The one-time move of an old Pico data directory (`~/.pico`) to
- * `~/.smith`, and `smith move-project`. Each test builds its own home
- * folder, database, and git worktree in a temporary folder.
- */
 import assert from "node:assert/strict"
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import {
@@ -32,7 +27,6 @@ import {
 } from "../src/services/data-migration.ts"
 import { tempDir } from "./support.ts"
 
-/** The agent document as an old Pico stored it. */
 const LegacyMetaDoc = defineDoc<AgentMeta>({
   kind: "pico.session",
   checkpointWhen: () => false,
@@ -59,7 +53,6 @@ function git(cwd: string, args: string[]) {
   return result.stdout
 }
 
-/** A git repository with one commit, and a worktree of it at `worktree`. */
 function repoWithWorktree(repo: string, worktree: string) {
   mkdirSync(repo, { recursive: true })
   git(repo, ["init", "-q", "-b", "main"])
@@ -70,7 +63,6 @@ function repoWithWorktree(repo: string, worktree: string) {
   git(repo, ["worktree", "add", "-q", "-b", "agent/test", worktree])
 }
 
-/** A database with one agent that works in `cwd`, with the given doc. */
 async function databaseWithAgent(
   database: string,
   doc: typeof AgentMetaDoc,
@@ -105,7 +97,6 @@ async function databaseWithAgent(
   }
 }
 
-/** A home folder with an old `.pico` data directory. */
 async function legacyHome() {
   const home = realpathSync(await tempDir("smith-migrate-test-"))
   const legacy = join(home, ".pico")
@@ -138,7 +129,6 @@ function query<T>(database: string, sql: string) {
   }
 }
 
-/** The document kinds as stored: plain text, or a JSON string before Pi Durable 1.8. */
 function storedDocumentKinds(database: string) {
   return query<{ kind: string }>(
     database,
@@ -161,7 +151,6 @@ function revisionsText(database: string) {
     .join("\n")
 }
 
-/** Whether git knows the worktree at `worktree`, from both sides. */
 function assertWorktreeWorks(repo: string, worktree: string) {
   git(worktree, ["status", "--short"])
   const list = git(repo, ["worktree", "list", "--porcelain"])
@@ -252,7 +241,6 @@ void test("the first start moves ~/.pico to ~/.smith", async () => {
     const newWorktree = join(data, "worktrees", "repo", "test-abc123")
     assertWorktreeWorks(repo, newWorktree)
 
-    // The server reads the renamed agent document with its new cwd.
     const response = (await (
       await fetch(
         `${server.url}/api/project-agents?project=${encodeURIComponent(repo)}`
@@ -285,7 +273,6 @@ void test("the move renames kinds that an older Pi Durable stored as JSON string
   await moveLegacyDataDir(legacy, data, () => undefined)
   renameSync(join(data, "pico.sqlite"), join(data, "smith.sqlite"))
   const database = join(data, "smith.sqlite")
-  // Before Pi Durable 1.8, indexed kinds were JSON string literals.
   const db = new DatabaseSync(database)
   try {
     db.exec(
@@ -308,7 +295,6 @@ void test("an interrupted move finishes, and a second run changes nothing", asyn
   const log = (line: string) => lines.push(line)
   assert.equal(legacyDataDirFor(data, home), legacy)
   await moveLegacyDataDir(legacy, data, log)
-  // Stopped after the folder moved and the database got its new name.
   assert.equal(legacyMigrationInProgress(data), true)
   assert.equal(legacyDataDirFor(data, home), undefined)
   renameSync(join(data, "pico.sqlite"), join(data, "smith.sqlite"))
@@ -334,7 +320,6 @@ void test("no move when ~/.smith exists or another data directory is set", async
   assert.equal(legacyDataDirFor(join(home, "other"), home), undefined)
   assert.equal(legacyDataDirFor(legacy, home), undefined)
 
-  // The server with --data-dir elsewhere leaves ~/.pico alone.
   const other = join(home, "other")
   const server = await startServer(["--data-dir", other], serverEnv(home))
   await stopServer(server)
@@ -349,7 +334,6 @@ void test("no move when ~/.smith exists or another data directory is set", async
   assert.doesNotMatch(second.output(), /\[smith\] data:/)
 })
 
-/** A data directory with an agent in a worktree of `<home>/code/old`. */
 async function projectData() {
   const home = realpathSync(await tempDir("smith-move-test-"))
   const data = join(home, "data")
@@ -404,7 +388,6 @@ void test("move-project rewrites paths and repairs worktrees", async () => {
 
 void test("move-project goes through a running server", async () => {
   const { home, data, from, to, worktree } = await projectData()
-  // A launcher: start the server again when it asks for a restart.
   const env = { ...serverEnv(home), SMITH_SUPERVISED: "1" }
   let server: Server = await startServer(["--data-dir", data], env)
   let restarted: Promise<Server> | undefined
@@ -459,7 +442,6 @@ void test("the web moves a project through its API", async () => {
     }
   }
   try {
-    // The folder must be at its new path first.
     const missing = await post({ from, to: `${to}-nope` })
     assert.equal(missing.status, 400)
     assert.match(missing.data.error ?? "", /does not exist/)

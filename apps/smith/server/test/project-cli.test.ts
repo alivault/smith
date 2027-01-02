@@ -1,7 +1,3 @@
-/**
- * `smith project …` and `smith open`, end to end, against a Smith server on
- * a free port with its own data directory. No model runs.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, realpath } from "node:fs/promises"
@@ -73,7 +69,6 @@ function cli(
   )
 }
 
-/** The hub's window stream, as an open page reads it. */
 async function windowStream(url: string) {
   const controller = new AbortController()
   const response = await fetch(`${url}/api/machines/events`, {
@@ -103,11 +98,8 @@ async function windowStream(url: string) {
           waiter?.()
         }
       }
-    } catch {
-      // Closed.
-    }
+    } catch {}
   })()
-  // The first snapshot shows that the stream is open.
   while (events.length === 0) await new Promise<void>((done) => (waiter = done))
   return {
     events,
@@ -138,7 +130,6 @@ void test("smith project and smith open manage the sidebar of a running Smith", 
   const root = await tempDir("smith-project-cli-folders-")
   for (const name of ["alpha", "beta", "gamma"])
     await mkdir(join(root, name), { recursive: true })
-  // The shell's directory is the real path (/private/var on macOS).
   const realRoot = await realpath(root)
   const smith = await startSmith(data)
   const run = (...args: string[]) => cli(data, smith.env, root, args)
@@ -154,12 +145,10 @@ void test("smith project and smith open manage the sidebar of a running Smith", 
     result = await run("project", "add", join(root, "alpha"))
     assert.equal(result.code, 0, result.stderr)
     assert.match(result.stdout, /Added alpha/)
-    // A relative path is from the shell's directory.
     result = await run("project", "add", "beta", "--top")
     assert.equal(result.code, 0, result.stderr)
     result = await run("project", "add", "gamma", "--to", "2")
     assert.equal(result.code, 0, result.stderr)
-    // The same folder by its real path, from the shell's directory.
     result = await run("project", "add", "./alpha")
     assert.equal(result.code, 0, result.stderr)
     assert.match(result.stdout, /in the sidebar already/)
@@ -208,7 +197,6 @@ void test("smith project and smith open manage the sidebar of a running Smith", 
     ])
     assert.deepEqual(state.collapsedProjects, {})
 
-    // Without an open page, nothing shows.
     result = await run("open", "beta")
     assert.equal(result.code, 0, result.stderr)
     assert.match(result.stdout, /No Smith page is open/)

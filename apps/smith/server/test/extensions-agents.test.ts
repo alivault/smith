@@ -8,7 +8,12 @@ import { test } from "node:test"
 import type { Message } from "@earendil-works/pi-ai"
 import type { Harness } from "@earendil-works/pi-durable"
 
-import { queuedItems, recordQueueOrigin } from "../src/core/queue.ts"
+import {
+  queuedItems,
+  recordQueueOrigin,
+  withdrawInboxReports,
+} from "../src/core/queue.ts"
+import { registerAgentFeature } from "../src/core/agent-features.ts"
 import { sandboxAvailable } from "../src/core/sandbox.ts"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import {
@@ -20,6 +25,7 @@ import {
 } from "../src/extensions/host.ts"
 import {
   createAgentsExtension,
+  DeliveredDoc,
   lastAnswer,
   normalizeAgentId,
   STOPPED_ANSWER,
@@ -32,7 +38,10 @@ import {
   QuestionsDoc,
   type QuestionsState,
 } from "../src/extensions/ask.ts"
-import { JobsDoc } from "../src/extensions/jobs.ts"
+import {
+  jobsAgentFeature,
+  JobsDoc,
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import {
   createWorktree,
   discardWorktree,
@@ -58,13 +67,11 @@ function lastUser(messages: readonly Message[]) {
         .join("")
 }
 
-/** A small agent store on the Harness, in place of Smith's `Agents`. */
 function fakeAgents(harness: Harness) {
   const metas = new Map<string, HostAgentMeta & { createdAt: number }>()
   const unread = new Set<string>()
-  /** The agents that a test marks busy; the others are idle. */
+  const prompts: Array<{ id: string; answersQuestion?: boolean }> = []
   const busy = new Set<string>()
-  /** Submit like `Agents`: a prompt that stays queued records its sender. */
   const submit = async (
     id: string,
     input: {
@@ -154,10 +161,10 @@ function fakeAgents(harness: Harness) {
         streamingBehavior?: "steer" | "followUp"
         from?: string
         fromAgent?: boolean
+        answersQuestion?: boolean
       }
     ) {
-      // Like `Agents.prompt`: a message from an agent answers an open
-      // question.
+      prompts.push({ id, answersQuestion: input.answersQuestion })
       const questions = await harness.snapshot(
         QuestionsDoc,
         conversationOf(id),
@@ -165,6 +172,7 @@ function fakeAgents(harness: Harness) {
       )
       if (
         input.fromAgent &&
+        input.answersQuestion &&
         pendingQuestions(questions as QuestionsState | undefined).length > 0 &&
         (await answerQuestion(
           harness,
@@ -215,19 +223,8 @@ function fakeAgents(harness: Harness) {
         throw new Error("The prompt was already sent")
       return item
     },
-    async withdrawFollowUp(id: string, requestId: string) {
-      const submission = await harness.commit(
-        (tx) => tx.submissionByRequest(conversationOf(id), requestId),
-        ctx
-      )
-      if (submission?.status !== "queued") return false
-      return (
-        (await harness.abortSubmission(
-          submission.id,
-          ctx,
-          conversationOf(id)
-        )) === "aborted"
-      )
+    withdrawReports(id: string, matches: (request: string) => boolean) {
+      return withdrawInboxReports(harness, conversationOf(id), matches)
     },
     async changeLimits(
       id: string,
@@ -260,7 +257,7 @@ function fakeAgents(harness: Harness) {
     extensionStateChanged: () => undefined,
     availableModels: () => [{ id: "test", provider: "test" }],
   }
-  return { agents, metas, unread, busy }
+  return { agents, metas, unread, busy, prompts }
 }
 
 function bind(host: HostBridge, harness: Harness, dataDir: string) {
@@ -416,6 +413,7 @@ void test("a subagent's question goes to the parent's follow-up queue, marked as
 void test("a subagent that waits on a job sends nothing until it is done", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
+  const disposeJobs = registerAgentFeature(jobsAgentFeature)
   const script: Script = (messages) => {
     const user = lastUser(messages)
     if (user.startsWith("Build it")) return { text: "Started the build." }
@@ -497,6 +495,7 @@ void test("a subagent that waits on a job sends nothing until it is done", async
     assert.match(report, /: done\]/)
     assert.match(report, /The build passed\./)
   } finally {
+    disposeJobs()
     await harness.close(ctx)
   }
 })
@@ -562,7 +561,6 @@ void test("each message to a busy subagent gets its own answer back, one time", 
     await conversation.submit({ type: "input", content: "delegate" }, ctx)
     subagent = await eventually(async () => fake.agents.subagents(parent)[0])
     await conversation.waitForIdle(ctx)
-    // The subagent is still busy: both messages wait in its follow-up queue.
     for (const message of ["fyi 1", "fyi 2"]) {
       await conversation.submit({ type: "input", content: message }, ctx)
       await conversation.waitForIdle(ctx)
@@ -574,7 +572,6 @@ void test("each message to a busy subagent gets its own answer back, one time", 
     )
     await new Promise((done) => setTimeout(done, 300))
     await conversation.waitForIdle(ctx)
-    // Each report waits for the subagent to be idle, so their order can vary.
     assert.deepEqual(
       (await reports()).toSorted((a, b) => String(a).localeCompare(String(b))),
       ["Noted FYI 1", "Noted FYI 2", "The work is done"]
@@ -584,7 +581,7 @@ void test("each message to a busy subagent gets its own answer back, one time", 
   }
 })
 
-void test("spawn_subagent with wait returns the answer, and agents read reads it", async () => {
+void test("agents read shows the answer after the report resumes the parent", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
   let subagentId = ""
@@ -592,8 +589,11 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
     const user = lastUser(messages)
     if (user.startsWith("Name a color")) return { text: "Blue." }
     const result = lastToolResult(messages)
-    if (result?.includes("finished")) {
+    if (result?.includes("Started subagent")) {
       subagentId = /[Ss]ubagent (s\d+)/.exec(result)?.[1] ?? ""
+      return { text: "spawned" }
+    }
+    if (!result && user.includes(": done]")) {
       return {
         tools: [
           { name: "agents", arguments: { action: "read", id: subagentId } },
@@ -605,7 +605,7 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
       tools: [
         {
           name: "spawn_subagent",
-          arguments: { goal: "Name a color", wait: true },
+          arguments: { goal: "Name a color" },
         },
       ],
     }
@@ -623,14 +623,15 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
       conversationOf(parent),
       ctx
     ))!
-    await (
-      await conversation.submit({ type: "input", content: "go" }, ctx)
-    ).wait(ctx)
+    await conversation.submit({ type: "input", content: "go" }, ctx)
+    await eventually(async () => (await reportsIn(harness, parent))[0])
+    await conversation.waitForIdle(ctx)
     const view = await conversation.context(ctx)
     const results = view.entries
       .filter((entry) => entry.kind === "pi.tool-result")
       .map((entry) => JSON.stringify(entry.model))
-    assert.match(results[0]!, /finished.*Blue\./s)
+    assert.match(results[0]!, /Started subagent/)
+    assert.doesNotMatch(results[0]!, /Blue\./)
     assert.match(results[1]!, /## User\\nName a color/)
     assert.match(results[1]!, /## Assistant\\nBlue\./)
   } finally {
@@ -638,7 +639,6 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
   }
 })
 
-/** Run spawn_subagent one time with `args`; returns its result text. */
 async function spawnOnce(args: Record<string, unknown>) {
   const dir = await tempDir()
   const host = new HostBridge()
@@ -685,11 +685,9 @@ void test("spawn_subagent refuses a goal that changes files with a profile that 
   assert.match(refused.text, /The goal asks to change files/)
   assert.match(refused.text, /profile: \\"builder\\"/)
   assert.match(refused.text, /force: true/)
-  // A review goal starts, when this machine has the sandbox.
   const review = await spawnOnce({
     goal: "Review the last commit. Do not change files or commit.",
     profile: "read-only",
-    wait: true,
   })
   if (!(await sandboxAvailable())) {
     assert.equal(review.subagents.length, 0)
@@ -765,9 +763,6 @@ void test("a discarded worktree frees its branch for the next try", async () => 
       .trim()
       .split("\n")
   const options = { dataDir: join(dir, "data"), branch: "feature/x" }
-  // A new branch: the agent could not be made, so the worktree and the
-  // branch go. Before, the branch stayed checked out in the left worktree,
-  // and the next try failed with "already used by worktree".
   const first = await createWorktree(repo, options)
   assert.equal(first.createdBranch, true)
   await discardWorktree(first)
@@ -775,7 +770,6 @@ void test("a discarded worktree frees its branch for the next try", async () => 
   assert.deepEqual(branches(), ["main"])
   const second = await createWorktree(repo, options)
   assert.equal(second.branch, "feature/x")
-  // A branch that was there before stays.
   await removeWorktree(second, { force: true })
   const third = await createWorktree(repo, options)
   assert.equal(third.createdBranch, false)
@@ -980,6 +974,52 @@ void test("the builder profile refuses the agents send action", async () => {
   }
 })
 
+void test("agents send answers a question only as the parent, and not with a notice", async () => {
+  const dir = await tempDir()
+  const host = new HostBridge()
+  let targets: string[] = []
+  const script: Script = (messages) =>
+    lastUser(messages) !== "go" || lastToolResult(messages)
+      ? { text: "done" }
+      : {
+          tools: targets.flatMap((id) =>
+            [false, true].map((noReply) => ({
+              name: "agents",
+              arguments: { action: "send", id, message: "Postgres", noReply },
+            }))
+          ),
+        }
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [createAgentsExtension(host)],
+    script,
+    dir
+  )
+  const fake = bind(host, harness, dir)
+  try {
+    const self = await fake.agents.create(dir)
+    const child = await fake.agents.create(dir, { parent: self })
+    const other = await fake.agents.create(dir)
+    targets = [child, other]
+    const conversation = (await harness.conversation(
+      conversationOf(self),
+      ctx
+    ))!
+    await (
+      await conversation.submit({ type: "input", content: "go" }, ctx)
+    ).wait(ctx)
+    const answers = (id: string) =>
+      fake.prompts
+        .filter((prompt) => prompt.id === id)
+        .map(({ answersQuestion }) => answersQuestion)
+        .toSorted()
+    assert.deepEqual(answers(child), [false, true])
+    assert.deepEqual(answers(other), [false, false])
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
 void test("agents send with noReply delivers a notice, and no answer comes back", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
@@ -1042,46 +1082,25 @@ void test("agents send with noReply delivers a notice, and no answer comes back"
   }
 })
 
-/** The user entries of a conversation that are reports of other agents. */
-async function reportsIn(harness: Harness, id: string) {
-  const conversation = (await harness.conversation(conversationOf(id), ctx))!
-  return (await conversation.context(ctx)).entries
-    .filter((entry) => entry.kind === "pi.user")
-    .map((entry) => lastUser(entry.model as Message[]))
-    .filter((text) => /^\[(Subagent|Agent) s\d+: /.test(text))
-}
-
-void test("agents wait and the report give an answer one time", async () => {
+void test("one read consumes all visible replies, not older reports or direct messages", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  let subagent = ""
-  let release = false
+  let child = ""
+  let ready = false
   const script: Script = (messages) => {
     const user = lastUser(messages)
-    if (user.startsWith("Name a color")) {
-      if (!release)
-        return { tools: [{ name: "agents", arguments: { action: "list" } }] }
-      // The subagent is busy until its answer is in its conversation.
-      setTimeout(() => fake.busy.delete(subagent), 100)
-      return { text: "Blue." }
-    }
-    if (user.startsWith("[Subagent")) return { text: "Got a report." }
+    if (user !== "coordinate") return { text: `Reply to ${user}` }
     const result = lastToolResult(messages)
-    if (result?.includes("Started subagent")) {
-      subagent = /[Ss]ubagent (s\d+)/.exec(result)?.[1] ?? ""
-      release = true
-      return {
-        tools: [
-          {
-            name: "agents",
-            arguments: { action: "wait", ids: [subagent], any: true },
-          },
-        ],
-      }
-    }
-    if (result) return { text: "waited" }
+    if (result?.includes("Reply to third")) return { text: "read them" }
     return {
-      tools: [{ name: "spawn_subagent", arguments: { goal: "Name a color" } }],
+      tools: [
+        {
+          name: "agents",
+          arguments: ready
+            ? { action: "read", id: child, last: 4 }
+            : { action: "list" },
+        },
+      ],
     }
   }
   const harness = await openHarness(
@@ -1090,37 +1109,62 @@ void test("agents wait and the report give an answer one time", async () => {
     script,
     dir
   )
-  const fake = bind(host, harness, dir)
-  const create = fake.agents.create.bind(fake.agents)
-  fake.agents.create = async (cwd, options) => {
-    const id = await create(cwd, options)
-    if (options?.parent) fake.busy.add(id)
-    return id
-  }
+  const { agents } = bind(host, harness, dir)
   try {
-    const parent = await fake.agents.create(dir)
-    const conversation = (await harness.conversation(
-      conversationOf(parent),
-      ctx
-    ))!
-    await (
-      await conversation.submit({ type: "input", content: "go" }, ctx)
-    ).wait(ctx)
-    // Give the report task time to run.
-    await new Promise((done) => setTimeout(done, 800))
-    await conversation.waitForIdle(ctx)
-    const wait = (await conversation.context(ctx)).entries
-      .filter((entry) => entry.kind === "pi.tool-result")
-      .map((entry) => JSON.stringify(entry.model))
-      .at(-1)!
-    // The report is often queued before the wait sees the answer: the wait
-    // takes it back and gives the answer itself.
-    const reports = await reportsIn(harness, parent)
-    assert.match(wait, /new answer/)
-    assert.match(wait, /Blue\./, `reports: ${reports.join("\n")}`)
-    assert.equal(reports.length, 0, `wait: ${wait}`)
+    const parent = await agents.create(dir)
+    child = await agents.create(dir, { parent })
+    const worker = (await harness.conversation(conversationOf(child), ctx))!
+    for (const content of ["first", "second", "third"])
+      await (await worker.submit({ type: "input", content }, ctx)).wait(ctx)
+    const replies = (await worker.context(ctx)).entries
+      .filter((e) => e.kind === "pi.assistant")
+      .map((e) => `e${e.id}`)
+    assert.equal(replies.length, 3)
+    const caller = (await harness.conversation(conversationOf(parent), ctx))!
+    await caller.submit({ type: "input", content: "coordinate" }, ctx)
+    for (const key of replies)
+      await agents.followUp(
+        parent,
+        `[Subagent ${child}: done] ${key}`,
+        `report:${child}:${key}`,
+        child
+      )
+    await agents.followUp(parent, "separate note", "send:note", child)
+    ready = true
+    await caller.waitForIdle(ctx)
+    assert.deepEqual(
+      (await harness.snapshot(DeliveredDoc, conversationOf(parent), ctx))
+        ?.items[child],
+      replies.slice(1)
+    )
+    assert.deepEqual(
+      (await caller.context(ctx)).entries
+        .filter((e) => e.kind === "pi.user")
+        .map((e) => lastUser(e.model as Message[])),
+      ["coordinate", `[Subagent ${child}: done] ${replies[0]}`, "separate note"]
+    )
   } finally {
+    ready = true
     await harness.close(ctx)
+  }
+})
+
+async function reportsIn(harness: Harness, id: string) {
+  const conversation = (await harness.conversation(conversationOf(id), ctx))!
+  return (await conversation.context(ctx)).entries
+    .filter((entry) => entry.kind === "pi.user")
+    .map((entry) => lastUser(entry.model as Message[]))
+    .filter((text) => /^\[(Subagent|Agent) s\d+: /.test(text))
+}
+
+void test("agent tools expose no blocking coordination options", () => {
+  const tools = createAgentsExtension(new HostBridge()).tools ?? []
+  for (const name of ["spawn_subagent", "agents"]) {
+    const tool = tools.find((candidate) => candidate.name === name)
+    assert.ok(tool)
+    const schema = JSON.stringify(tool.parameters)
+    assert.doesNotMatch(schema, /"(wait|timeout|any)"/)
+    assert.match(tool.description, /end your turn/)
   }
 })
 
@@ -1178,7 +1222,6 @@ void test("a subagent's message to its parent gets no report back", async () => 
     const reports = await reportsIn(harness, parent)
     assert.equal(reports.length, 2)
     assert.match(reports.join("\n"), /Half done\./)
-    // The parent's "Noted." does not go back to the subagent.
     assert.deepEqual(await reportsIn(harness, subagent), [])
   } finally {
     await harness.close(ctx)
@@ -1192,12 +1235,10 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
   const script: Script = (messages) => {
     const user = lastUser(messages)
     const result = lastToolResult(messages)
-    // The subagent works until the test releases it, so messages queue.
     if (user.startsWith("Slow work"))
       return release
         ? { text: "The work is done." }
         : { tools: [{ name: "agents", arguments: { action: "list" } }] }
-    // `call {...}` makes one agents tool call with these arguments.
     if (user.startsWith("call "))
       return result !== undefined
         ? { text: "ok" }
@@ -1230,7 +1271,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     settings: () => ({ ...DEFAULT_SETTINGS }),
     dataDir: dir,
   })
-  /** Run one agents call in `agent`'s conversation; returns its result. */
   const call = async (agent: string, args: Record<string, unknown>) => {
     const conversation = (await harness.conversation(
       conversationOf(agent),
@@ -1274,8 +1314,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
         ? true
         : undefined
     )
-    // The queue of the subagent: two prompts of the user, then a message of
-    // another agent and one of the parent.
     await fake.agents.prompt(child, { message: "First user prompt" })
     await fake.agents.prompt(child, { message: "Second user prompt" })
     assert.equal(
@@ -1296,7 +1334,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.match(listed.text, /First user prompt[\s\S]*Second user prompt/)
     assert.match(listed.text, /queued \d{4}-\d\d-\d\dT/)
 
-    // Another agent sees only its own message.
     const otherView = await call(other, { action: "queue", id: child })
     assert.deepEqual(
       itemIds(otherView.text).map((item) => item.id),
@@ -1305,7 +1342,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.match(otherView.text, /3 other items not shown/)
     assert.doesNotMatch(otherView.text, /user prompt/)
 
-    // It may not remove the user's prompt, but it may remove its own message.
     const refused = await call(other, {
       action: "unsend",
       id: child,
@@ -1321,7 +1357,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
     assert.equal(own.isError, false, own.text)
     assert.match(own.text, /Removed .*From other/s)
 
-    // The parent removes the user's first prompt; the user gets a notice.
     const removed = await call(parent, {
       action: "unsend",
       id: child,
@@ -1347,7 +1382,6 @@ void test("agents queue and unsend: a parent manages its subagent's queue, other
       [items[1]!.id, items[3]!.id]
     )
 
-    // After the subagent got the messages, unsend fails.
     release = true
     await eventually(async () =>
       (await fake.agents.queue(child)).length === 0 ? true : undefined
@@ -1455,14 +1489,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
       seen.read = result
       return {
         tools: [
-          { name: "agents", arguments: { action: "wait", ids: [child] } },
-        ],
-      }
-    }
-    if (result?.includes("waits for the user in ask_user")) {
-      seen.wait = result
-      return {
-        tools: [
           {
             name: "agents",
             arguments: { action: "send", id: child, message: "Postgres" },
@@ -1498,7 +1524,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     dir
   )
   const fake = bind(host, harness, dir)
-  // The subagent is busy until its last answer.
   const create = fake.agents.create.bind(fake.agents)
   fake.agents.create = async (cwd, options) => {
     const id = await create(cwd, options)
@@ -1513,7 +1538,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     ))!
     await conversation.submit({ type: "input", content: "delegate" }, ctx)
     await eventually(async () => seen.done, 15_000)
-    // The report has the whole question and says how to answer it.
     const report = seen.report ?? ""
     assert.match(report, /\[Subagent s\d+: question\]/)
     assert.match(report, /Which database should the app use\?/)
@@ -1529,14 +1553,9 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     )
     assert.match(report, /only when the user's instructions/)
     assert.match(report, /your own ask_user/)
-    // agents read and agents wait show it too.
     assert.match(seen.read ?? "", /waiting for the user/)
     assert.match(seen.read ?? "", /Open question \(ask_user, choice\)/)
     assert.match(seen.read ?? "", /- Postgres — A server, more features/)
-    assert.match(seen.wait ?? "", /No agent works now/)
-    assert.match(seen.wait ?? "", /Which database should the app use\?/)
-    // agents send answered the question: the child got it as its ask_user
-    // result, not as a queued message.
     assert.match(seen.send ?? "", /answered its open ask_user question/)
     assert.match(
       seen.childResult ?? "",
@@ -1545,15 +1564,12 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
       )
     )
     assert.match(seen.done ?? "", /Done: Another agent answered/)
-    // One report of the question: the wait showed it, so no second one.
     const reports = await reportsIn(harness, parent)
     assert.equal(
       reports.filter((text) => text.includes(": question]")).length,
       1,
       reports.join("\n")
     )
-    // The spawn's report and the send's report give the final answer one
-    // time.
     await new Promise((done) => setTimeout(done, 500))
     await conversation.waitForIdle(ctx)
     assert.equal(

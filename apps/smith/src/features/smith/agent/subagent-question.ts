@@ -3,10 +3,6 @@ import type { ToolBlock } from "@/lib/smith"
 
 const KINDS = new Set(["choice", "multi", "text", "form", "confirm"])
 
-/**
- * The oldest open `ask_user` question in the Agent panel state of an agent
- * (its `questions` provider), or undefined.
- */
 export function openQuestionOf(
   state: Record<string, unknown> | undefined
 ): Question | undefined {
@@ -26,10 +22,6 @@ export function openQuestionOf(
   return undefined
 }
 
-/**
- * A tool block of an `ask_user` call that waits, for the question card of
- * a subagent's question in the parent's chat.
- */
 export function waitingQuestionBlock(question: Question): ToolBlock {
   return {
     type: "tool",
@@ -43,10 +35,6 @@ export function waitingQuestionBlock(question: Question): ToolBlock {
   }
 }
 
-/**
- * Whether the text of a question report has this question: the report
- * shows the start of the prompt.
- */
 export function noticeShowsQuestion(text: string, question: Question) {
   const start = question.prompt.trim().slice(0, 200)
   return start !== "" && text.includes(start)

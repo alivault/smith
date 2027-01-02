@@ -47,7 +47,6 @@ function close(server: Server | NetServer) {
   return new Promise<void>((resolve) => server.close(() => resolve()))
 }
 
-/** A free port that is not one of Smith's. */
 async function freePort() {
   for (;;) {
     const server = createNetServer()
@@ -57,7 +56,6 @@ async function freePort() {
   }
 }
 
-/** The dev server on the target machine: a body, and a cookie. */
 async function devServer() {
   const server = createServer((request, response) => {
     if (request.url === "/page") {
@@ -76,7 +74,6 @@ async function devServer() {
   return { port, close: () => close(server) }
 }
 
-/** A GET to localhost:<port> on the "client machine" (this computer). */
 function get(
   port: number,
   path = "/",
@@ -118,7 +115,6 @@ function get(
   )
 }
 
-/** Whether something listens on 127.0.0.1:<port>. */
 function listening(port: number) {
   return new Promise<boolean>((resolve) => {
     const socket = netConnect(port, "127.0.0.1")
@@ -130,7 +126,6 @@ function listening(port: number) {
   })
 }
 
-/** Wait until a check is true (a short poll: the close goes over sockets). */
 async function until(check: () => boolean | Promise<boolean>, ms = 3000) {
   const end = Date.now() + ms
   while (!(await check())) {
@@ -139,11 +134,6 @@ async function until(check: () => boolean | Promise<boolean>, ms = 3000) {
   }
 }
 
-/**
- * A Smith server with the upgrades of server.ts: the machine tunnel
- * (`connect` maps ports, so that one computer can play all machines) and
- * the reverse listeners.
- */
 async function smithServer(options: {
   servers: PreviewServers
   connect?: (port: number) => Promise<Socket>
@@ -185,7 +175,6 @@ async function smithServer(options: {
   }
 }
 
-/** A machine connection of the hub, through the same fake SSH socket. */
 function connection(
   label: string,
   port: number,
@@ -205,11 +194,6 @@ function connection(
   }
 }
 
-/**
- * A hub with two machines: `macbook-air` (the browser's computer) and
- * `oasis` (the dev server). The dev server listens on `devPort`; the
- * target machine maps the forwarded port to it.
- */
 async function setup(
   options: {
     idleMs?: number
@@ -290,7 +274,6 @@ void test("the client machine listens on localhost and pipes to the target's dev
     })
     assert.deepEqual(answer, { url: `http://localhost:${hub.port}` })
     assert.deepEqual(hub.client.listeners.ports, [hub.port])
-    // The body, and a cookie that goes back on the next request.
     const first = await get(hub.port, "/login")
     assert.equal(first.status, 200)
     assert.equal(first.body, "hello /login cookie=")
@@ -299,21 +282,18 @@ void test("the client machine listens on localhost and pipes to the target's dev
     const second = await get(hub.port, "/me", cookie)
     assert.equal(second.body, "hello /me cookie=sid=abc123")
     assert.equal(second.setCookie, undefined)
-    // A second ensure keeps the same listener.
     await hub.forwards.ensure({
       clientId: "m_macbook-air",
       targetId: "m_oasis",
       port: hub.port,
     })
     assert.equal(hub.forwards.list().length, 1)
-    // Many connections at one time.
     const many = await Promise.all(
       Array.from({ length: 20 }, (_, index) => get(hub.port, `/${index}`))
     )
     assert.ok(
       many.every((item, index) => item.body.startsWith(`hello /${index} `))
     )
-    // An iframe document gets the Preview's page script; a tab does not.
     const framed = await get(hub.port, "/page", undefined, {
       "sec-fetch-dest": "iframe",
     })
@@ -348,8 +328,6 @@ void test("the hub's own machine can be the client", async () => {
 
 void test("a busy port on the client machine is an error, with no other port", async () => {
   const hub = await setup()
-  // The busy check connects and closes at once: on Linux the server side
-  // then gets ECONNRESET, which must not throw.
   const other = createNetServer((socket) => {
     socket.on("error", () => {})
     socket.end("other")
@@ -384,7 +362,6 @@ void test("a listener closes after the idle time", async () => {
       port: hub.port,
     })
     await get(hub.port, "/")
-    // The connection closes over the tunnel a moment after the answer.
     await until(() => hub.forwards.list()[0]?.open === 0)
     clock += 30_000
     hub.forwards.sweep()
@@ -392,7 +369,6 @@ void test("a listener closes after the idle time", async () => {
     clock += 30_000
     hub.forwards.sweep()
     assert.equal(hub.forwards.list().length, 0)
-    // The client machine closes its listener when the control closes.
     await until(() => hub.client.listeners.ports.length === 0)
     await until(async () => !(await listening(hub.port)))
   } finally {
@@ -454,11 +430,9 @@ void test("an old Smith on the client, and a dev server that is gone", async () 
       port: hub.port,
     })
     await hub.dev.close()
-    // The next connection finds no dev server: the listener goes.
     await get(hub.port).catch(() => undefined)
     await until(() => hub.forwards.list().length === 0)
     await until(() => hub.client.listeners.ports.length === 0)
-    // A new forward fails before it listens.
     await assert.rejects(
       hub.forwards.ensure({
         clientId: "m_macbook-air",
@@ -492,7 +466,6 @@ void test("the client's listen route needs the hub header", async () => {
   }
 })
 
-/** A connection to localhost:<port> that stays open, with an error listener. */
 function openConnection(port: number) {
   return new Promise<Socket>((resolve, reject) => {
     const socket = netConnect(port, "127.0.0.1", () => resolve(socket))
@@ -523,7 +496,6 @@ void test("the list shows each forward with labels and open connections", async 
       openedAt: 5_000_000,
       lastUsedAt: 5_000_000,
     })
-    // Two connections that stay open, then close.
     clock += 1000
     const sockets = await Promise.all([
       openConnection(hub.port),
@@ -554,7 +526,6 @@ void test("stop closes the listener on the client machine", async () => {
     assert.deepEqual(hub.forwards.list(), [])
     await until(() => hub.client.listeners.ports.length === 0)
     await until(async () => !(await listening(hub.port)))
-    // A new ensure listens again.
     await hub.forwards.ensure({
       clientId: "m_macbook-air",
       targetId: "m_oasis",
@@ -584,15 +555,12 @@ void test("the forwards status lists projects and tells of changes, throttled", 
       targetId: "m_oasis",
       port: hub.port,
     })
-    // The first change comes at once.
     assert.equal(events, 1)
     const list = await status.list()
     assert.equal(list.reverse.length, 1)
     assert.equal(list.reverse[0]?.project, "app")
     assert.equal(list.reverse[0]?.connections, 0)
     assert.equal("open" in list.reverse[0]!, false)
-    // Ten changes of the count (an open and a close for each request):
-    // fewer events, and the last change comes after the throttle time.
     await Promise.all(
       Array.from({ length: 5 }, (_, index) => get(hub.port, `/${index}`))
     )

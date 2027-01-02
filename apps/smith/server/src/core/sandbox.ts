@@ -1,39 +1,3 @@
-/**
- * The bash sandbox of profiles with `bash: "sandbox"` (`read-only` and
- * `reviewer`) or `bash: "sandbox-net"` (`researcher`). The filesystem is
- * read-only. `sandbox` has no network; `sandbox-net` has the network.
- *
- * Linux: each bash call runs in bubblewrap (`bwrap`).
- *
- * - The agent's repository (or its working directory) and the user's caches
- *   get a temporary overlay: a command can write there, for example a test
- *   build, but the changes are gone when the call ends. `/tmp` is a new,
- *   empty tmpfs; a working directory in it is mounted again on top. bwrap
- *   reads overlay sources from the host, so an overlay in /tmp works too.
- * - `sandbox` has no network. This also blocks Smith's own API on localhost,
- *   which has no login and could start an agent without the sandbox.
- *   `sandbox-net` shares the host network, localhost included.
- * - `/run/user/<uid>` is hidden, so the command cannot reach the user's
- *   systemd, D-Bus, the pty-host, or the ssh-agent, and start a process
- *   outside the sandbox.
- * - The command gets its own PID namespace and a new session, and it stops
- *   when the tool call stops.
- *
- * Overlayfs cannot go on a directory that has another mount inside it (for
- * example a FUSE mount in the home directory). Such a directory stays
- * read-only.
- *
- * macOS: each bash call runs under `sandbox-exec` with a Seatbelt policy
- * (`seatbeltPolicy`). It has no overlays: a write fails, except in the temp
- * directories (`/private/tmp`, `/private/var/folders`, which holds
- * `$TMPDIR`). A write in the repository fails also when the repository is in
- * a temp directory. The policy denies everything that it does not allow, so
- * the command cannot reach launchd services, the pty-host socket, or other
- * unix sockets. `sandbox-net` allows the network, but not localhost (Smith's
- * API) and not unix sockets other than the DNS resolver.
- *
- * Without bubblewrap or sandbox-exec, a sandboxed profile cannot use bash.
- */
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { realpath } from "node:fs/promises"
@@ -43,26 +7,18 @@ import { promisify } from "node:util"
 
 const run = promisify(execFile)
 
-/** The environment variable that carries the script into the sandbox. */
 export const SANDBOX_SCRIPT_ENV = "SMITH_SANDBOX_SCRIPT"
 
-/** The environment variable that carries the Seatbelt policy (macOS). */
 export const SANDBOX_POLICY_ENV = "SMITH_SANDBOX_POLICY"
 
-/** `sandbox`: no network. `sandbox-net`: with the network. */
 export type SandboxMode = "sandbox" | "sandbox-net"
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
-/** Caches that commands such as test runners and package managers write. */
 const CACHE_DIRS = [".cache", ".local/state", ".npm"]
 
 let available: Promise<boolean> | undefined
 
-/**
- * Whether the sandbox runs here: bubblewrap with the namespaces that the
- * sandbox needs (Linux), or sandbox-exec (macOS).
- */
 export function sandboxAvailable() {
   available ??= (async () => {
     if (process.platform === "darwin") {
@@ -91,7 +47,6 @@ export function sandboxAvailable() {
   return available
 }
 
-/** The mount points in `/proc/self/mountinfo`. */
 function mountPoints() {
   try {
     return readFileSync("/proc/self/mountinfo", "utf8")
@@ -108,7 +63,6 @@ function mountPoints() {
   }
 }
 
-/** The directories that get a temporary overlay, in mount order. */
 export function overlayDirs(
   workDir: string,
   options: { home?: string; mounts?: readonly string[] } = {}
@@ -124,7 +78,6 @@ export function overlayDirs(
   const dirs: string[] = []
   for (const dir of candidates) {
     if (dir === "/" || dir === home || dirs.includes(dir)) continue
-    // A directory inside one that already has an overlay is covered.
     if (dirs.some((other) => dir.startsWith(`${other}/`))) continue
     if (!existsSync(dir) || hasMountInside(dir)) continue
     dirs.push(dir)
@@ -132,14 +85,12 @@ export function overlayDirs(
   return dirs
 }
 
-/** Quote a word for a POSIX shell. */
 function quote(word: string) {
   return /^[\w@%+=:,./-]+$/.test(word)
     ? word
     : `'${word.replace(/'/g, `'"'"'`)}'`
 }
 
-/** The bwrap arguments for a command in `cwd`, which overlays `overlays`. */
 export function sandboxArgs(
   cwd: string,
   overlays: readonly string[],
@@ -161,8 +112,6 @@ export function sandboxArgs(
   if (existsSync(runtimeDir)) args.push("--tmpfs", runtimeDir)
   for (const dir of overlays)
     args.push("--overlay-src", dir, "--tmp-overlay", dir)
-  // A working directory in /tmp is under the new tmpfs: show it again,
-  // read-only, when no overlay covers it.
   const covered = overlays.some(
     (dir) => cwd === dir || cwd.startsWith(`${dir}/`)
   )
@@ -174,7 +123,6 @@ export function sandboxArgs(
   return args
 }
 
-/** The git repository root of `cwd`, or `cwd`. */
 async function workDirOf(cwd: string) {
   try {
     const { stdout } = await run(
@@ -188,23 +136,12 @@ async function workDirOf(cwd: string) {
   }
 }
 
-/** A string in a Seatbelt policy. */
 function sbplString(value: string) {
   return `"${value.replace(/[\\"]/g, (char) => `\\${char}`)}"`
 }
 
-/** Directories where a sandboxed command may write (macOS real paths). */
 const SEATBELT_TEMP_DIRS = ["/private/tmp", "/private/var/folders"]
 
-/**
- * The Seatbelt policy of the macOS sandbox. It denies by default, then
- * allows: reads everywhere, processes, writes in the temp directories and to
- * the terminal devices, and the few system services that common tools need
- * (user lookups, logging). `workDir` (a real path) stays read-only, also in
- * a temp directory. With `network`, it allows the network and the services
- * of DNS and TLS, but not localhost and no unix socket except the DNS
- * resolver.
- */
 export function seatbeltPolicy(options: {
   workDir?: string
   network?: boolean
@@ -249,23 +186,16 @@ export function seatbeltPolicy(options: {
       '  (global-name "com.apple.networkd")',
       '  (global-name "com.apple.trustd")',
       '  (global-name "com.apple.trustd.agent")',
-      // macOS 27 checks TLS certificates through this agent.
       '  (global-name "com.apple.TrustEvaluationAgent")',
       '  (global-name "com.apple.ocspd")',
       '  (global-name "com.apple.SecurityServer"))',
-      // Smith's API listens on localhost and has no login.
       '(deny network-outbound (remote ip "localhost:*"))',
-      // The pty-host and other local services listen on unix sockets.
       "(deny network-outbound (remote unix-socket))",
       '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))'
     )
   return lines.join("\n")
 }
 
-/**
- * Change a bash execution to run `script` in the sandbox. The script (and on
- * macOS the policy) goes in an environment variable, so it needs no quoting.
- */
 export async function sandboxExecution(
   execution: {
     command: string

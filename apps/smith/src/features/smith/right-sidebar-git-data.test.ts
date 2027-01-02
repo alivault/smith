@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { parseGitCommitGraphLine } from "@/features/smith/right-sidebar-git-data"
+import {
+  gitCommitRefsToShow,
+  parseGitCommitGraphLine,
+} from "@/features/smith/right-sidebar-git-data"
 
 const hash = "a".repeat(40)
 const parent = "b".repeat(40)
@@ -36,8 +39,22 @@ describe("parseGitCommitGraphLine", () => {
       `${head}\u001fa\u001fb\u001fc\u001f<dev@example.com>`
     )
     expect(parsed.email).toBe("dev@example.com")
-    // As before: the field before the email is a stats field.
     expect(parsed.stats).toBe("c")
     expect(parsed.subject).toBe("a\u001fb")
+  })
+})
+
+describe("gitCommitRefsToShow", () => {
+  it("names a pushed branch one time", () => {
+    const head = { kind: "head", name: "main" } as const
+    const remote = { kind: "remote", name: "origin/main" } as const
+    const other = { kind: "remote", name: "origin/a/topic" } as const
+    const tag = { kind: "tag", name: "v1" } as const
+    expect(gitCommitRefsToShow([head, remote, other, tag])).toEqual([
+      head,
+      other,
+      tag,
+    ])
+    expect(gitCommitRefsToShow([remote])).toEqual([remote])
   })
 })

@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import type { HistoryLoadKind } from "@/features/smith/conversation-history-window"
+import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
 import {
   AppShellComposerController,
   NewAgentComposerSelectors,
@@ -20,14 +21,14 @@ import {
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import type { AppShellWorkingState } from "@/features/smith/app-shell-working-state"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import type { ComposerContextUsageStore } from "@/features/smith/context-usage"
 import { shallowRecordEqual } from "@/features/smith/app-shell-common"
 import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import type { AgentState } from "@/lib/smith"
-import { cn } from "@/lib/utils"
+import type { AgentState, ConversationItem } from "@/lib/smith"
 import {
   getDataTransferFiles,
   hasDraggedFiles,
@@ -37,7 +38,16 @@ import {
   type UserMessageActions,
 } from "@/features/smith/conversation-view"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
+import {
+  useShownWaiting,
+  WaitingButton,
+} from "@/features/smith/agent/waiting-button"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
+import {
+  SubagentsButton,
+  useHasSubagents,
+} from "@/features/smith/plugins/subagents"
+import { cn } from "@/lib/utils"
 
 export type AppShellAgentContentProps = {
   actionsRef: React.RefObject<AppShellComposerActions>
@@ -56,13 +66,30 @@ export type AppShellAgentContentProps = {
   onCancelCompaction: () => void
   onCreateAgent: (cwdOverride?: string) => void
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
-  /** Load the first page before a jump to the first message needs it. */
+  onUnloadHistory: (start: ConversationItem) => void
   onPrefetchHistoryHead: () => void
   onOpenAddProjectDialog: () => void
   agentStore: SmithStore<AgentState>
   store: SmithStore<AppShellComposerSnapshot>
   viewerContextId: string
   workingStateStore: SmithStore<AppShellWorkingState | null>
+}
+
+const CHIP_SPACE_PX = 32
+
+function useChipSpace(
+  rootRef: React.RefObject<HTMLElement | null>,
+  hasChip: boolean
+) {
+  React.useLayoutEffect(() => {
+    if (!hasChip) return
+    const viewport = rootRef.current?.querySelector<HTMLElement>(
+      "[data-conversation-viewport]"
+    )
+    if (!viewport) return
+    const end = viewport.scrollHeight - viewport.clientHeight
+    if (end - viewport.scrollTop <= CHIP_SPACE_PX + 8) viewport.scrollTop = end
+  }, [rootRef, hasChip])
 }
 
 export function AppShellAgentContent({
@@ -82,6 +109,7 @@ export function AppShellAgentContent({
   onCancelCompaction,
   onCreateAgent,
   onLoadHistory,
+  onUnloadHistory,
   onPrefetchHistoryHead,
   onOpenAddProjectDialog,
   agentStore,
@@ -100,16 +128,17 @@ export function AppShellAgentContent({
     { compare: shallowRecordEqual }
   )
   const hasMessages = useConversationHasMessages(conversationItemsStore)
-  const centerMessages = useSelector(
-    displaySettingsStore,
-    (settings) => settings.centerMessages
-  )
   const shownAgentId = agentState.draft ? undefined : agentState.agentId
   const toolRenderContext = {
     viewerContextId,
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
+  const hasSubagents = useHasSubagents(viewerContextId, shownAgentId)
+  const waiting = useShownWaiting(viewerContextId, shownAgentId)
+  const hasChip = hasSubagents || Boolean(waiting)
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  useChipSpace(rootRef, hasChip)
   const editAgentId = toolRenderContext.agentId
   const userMessageActions: UserMessageActions = {
     editDisabled: agentState.streaming,
@@ -118,6 +147,7 @@ export function AppShellAgentContent({
       : undefined,
   }
   const fileDrop = useConversationFileDrop(composerPanelRef)
+  const queueRef = React.useRef<ConversationQueueHandle | null>(null)
   const showNewAgentComposer =
     agentState.draft && !hasMessages && !isAgentViewLoading
 
@@ -125,8 +155,11 @@ export function AppShellAgentContent({
     return (
       <div
         {...fileDrop.handlers}
-        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-end justify-items-center overflow-auto p-4 pb-[max(1rem,var(--safe-bottom))] md:place-items-center"
+        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
       >
+        <NewAgentGreeting
+          project={agentState.cwd?.trim() || defaultNewAgentProject.trim()}
+        />
         <AppShellComposerController
           actionsRef={actionsRef}
           composerPanelRef={composerPanelRef}
@@ -158,11 +191,19 @@ export function AppShellAgentContent({
     <div
       {...fileDrop.handlers}
       data-smith-agent-content="true"
-      className="relative flex min-h-0 flex-1 flex-col"
+      className={cn(
+        "relative flex min-h-0 flex-1 flex-col",
+        hasChip && "[--conversation-bottom:48px]"
+      )}
+      ref={rootRef}
     >
       <ToolRenderContext.Provider value={toolRenderContext}>
         <UserMessageActionsContext.Provider value={userMessageActions}>
           <AppShellAgentConversation
+            actionsRef={actionsRef}
+            composerPanelRef={composerPanelRef}
+            composerStore={store}
+            queueRef={queueRef}
             awaitingFirstTurn={awaitingFirstTurn}
             conversationFrameRef={conversationFrameRef}
             conversationItemsStore={conversationItemsStore}
@@ -171,27 +212,41 @@ export function AppShellAgentContent({
             isAgentViewLoading={isAgentViewLoading}
             isSubmitting={isSubmitting}
             onCancelCompaction={onCancelCompaction}
-            onCreateAgent={onCreateAgent}
             onLoadHistory={onLoadHistory}
+            onUnloadHistory={onUnloadHistory}
             onPrefetchHistoryHead={onPrefetchHistoryHead}
             agentStore={agentStore}
-            viewerContextId={viewerContextId}
             workingStateStore={workingStateStore}
           />
         </UserMessageActionsContext.Provider>
 
         {toolRenderContext.agentId ? (
-          <div
-            className={cn(
-              "flex shrink-0 flex-wrap justify-center gap-x-2 px-4",
-              // The chips are no wider than the messages and the composer.
-              centerMessages && "mx-auto w-full max-w-[calc(80ch+2rem)]"
-            )}
-          >
-            <WaitingCardChip
-              agentId={toolRenderContext.agentId}
-              viewerContextId={viewerContextId}
-            />
+          <div className="pointer-events-none relative z-10 h-0 shrink-0">
+            <div
+              className={cn(
+                "absolute bottom-2 flex gap-2 *:pointer-events-auto",
+                hasChip
+                  ? "right-16 left-[max(1rem,calc(50%-40ch))] flex-wrap-reverse"
+                  : "inset-x-16 justify-center"
+              )}
+            >
+              {hasChip ? (
+                <div className="flex max-w-full min-w-0 gap-2">
+                  {hasSubagents ? (
+                    <SubagentsButton
+                      key={toolRenderContext.agentId}
+                      agentId={toolRenderContext.agentId}
+                      viewerContextId={viewerContextId}
+                    />
+                  ) : null}
+                  {waiting ? <WaitingButton waiting={waiting} /> : null}
+                </div>
+              ) : null}
+              <WaitingCardChip
+                agentId={toolRenderContext.agentId}
+                viewerContextId={viewerContextId}
+              />
+            </div>
           </div>
         ) : null}
 
@@ -202,6 +257,7 @@ export function AppShellAgentContent({
           displaySettingsStore={displaySettingsStore}
           fileInputRef={fileInputRef}
           agentStore={agentStore}
+          queueRef={queueRef}
           store={store}
         />
       </ToolRenderContext.Provider>
@@ -210,15 +266,9 @@ export function AppShellAgentContent({
   )
 }
 
-/**
- * Files dropped anywhere on the conversation go to the composer. The
- * composer's own drop target handles a drop on it first.
- */
 function useConversationFileDrop(
   composerPanelRef: React.RefObject<ComposerPanelHandle | null>
 ) {
-  // Counts nested dragenter and dragleave events, so the overlay does not
-  // flicker when the pointer moves over child elements.
   const depthRef = React.useRef(0)
   const [dragging, setDragging] = React.useState(false)
   const reset = () => {

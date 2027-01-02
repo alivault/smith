@@ -1,11 +1,11 @@
-/**
- * The agent settings of a machine, as pages of the settings dialog:
- * notifications, context and subagents, and tools.
- */
 import * as React from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
+import {
+  formatCompactLimit,
+  parseCompactLimit,
+} from "@/features/smith/agent/compact-limit"
 import {
   apnsStatus,
   browserLabel,
@@ -23,7 +23,13 @@ import {
   type PushTestResult,
 } from "@/features/smith/agent/push"
 import { errorText } from "@/features/smith/agent/shared"
+import {
+  useAgentSettings,
+  type AgentSettings,
+} from "@/features/smith/agent/use-agent-settings"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { shortModelLabel, thinkingLabel } from "@/features/smith/model-label"
+import { modelCatalog, providerLabel } from "@/features/smith/model-picker"
 import {
   registerSettingsPage,
   SettingsEditPage,
@@ -34,82 +40,14 @@ import {
 } from "@/features/smith/settings-pages"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
+import type { ModelOption } from "@/lib/smith"
 
-export type AgentSettings = {
-  notifyTurnDone: boolean
-  notifyNeedsInput: boolean
-  /** Only on the hub: no push notifications while a computer is active. */
-  silencePhoneAtComputer: boolean
-  ntfyUrl: string
-  publicUrl: string
-  browserHeadless: boolean
-  scratchSpillKb: number
-  maxSubagents: number
-  maxSubagentDepth: number
-  worktreeCopy: Array<string>
-  jobMemoryHigh: string
-  jobMemoryMax: string
-  compactAtTokens: number
-}
-
-/** "200k" or "1.5M" as tokens; empty is 0. Undefined when it is not a count. */
-function parseTokenCount(value: string) {
-  const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value.trim())
-  if (!value.trim()) return 0
-  if (!match) return undefined
-  const unit = match[2]?.toLowerCase()
-  const factor = unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1
-  return Math.round(Number(match[1]) * factor)
-}
-
-function formatTokenCount(value: number) {
-  if (value <= 0) return ""
-  if (value % 1_000_000 === 0) return `${value / 1_000_000}M`
-  if (value % 1_000 === 0) return `${value / 1_000}k`
-  return String(value)
-}
-
-/** The settings of the shown machine, or of `machine` (the hub: "local"). */
-function useAgentSettings(viewerContextId: string, machine?: string) {
-  const shownMachineId = useMachineId()
-  const machineId = machine ?? shownMachineId
-  const queryClient = useQueryClient()
-  const queryKey = ["smith", "agent-settings", machineId, viewerContextId]
-  const url = buildRequestUrl("/api/settings/agent", {
-    machineId,
-    contextId: viewerContextId,
-  })
-  const query = useQuery({
-    queryKey,
-    queryFn: () => fetchJson<AgentSettings & { ok: true }>(url),
-  })
-  const mutation = useMutation({
-    mutationFn: (change: Partial<AgentSettings>) =>
-      fetchJson<AgentSettings & { ok: true }>(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(change),
-      }),
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
-  })
-  return {
-    settings: query.data,
-    save: (change: Partial<AgentSettings>) =>
-      mutation.mutate(change, {
-        onError: (error) => toast.error(errorText(error)),
-      }),
-    saveAsync: (change: Partial<AgentSettings>) => mutation.mutateAsync(change),
-  }
-}
-
-/** A setting that the edit page changes. */
 type TextField = {
   title: string
   description: string
   placeholder?: string
   numeric?: boolean
   format: (settings: AgentSettings) => string
-  /** The change to save, or an error text. */
   parse: (value: string) => Partial<AgentSettings> | string
 }
 
@@ -146,12 +84,10 @@ const TEXT_FIELDS: Record<string, TextField> = {
     description:
       "Summarize old messages when the context of an agent gets to this many tokens, for example 200k. A summary starts in the background about 33k before. Leave empty to compact near the full context window.",
     placeholder: "Full context window",
-    format: (settings) => formatTokenCount(settings.compactAtTokens),
+    format: (settings) => formatCompactLimit(settings.compactAtTokens),
     parse: (value) => {
-      const tokens = parseTokenCount(value)
-      return tokens === undefined
-        ? "Type a token count, for example 200k."
-        : { compactAtTokens: tokens }
+      const limit = parseCompactLimit(value)
+      return typeof limit === "string" ? limit : { compactAtTokens: limit }
     },
   },
   maxSubagents: {
@@ -189,27 +125,10 @@ const TEXT_FIELDS: Record<string, TextField> = {
     format: (settings) => String(settings.scratchSpillKb),
     parse: (value) => wholeNumber(value, "scratchSpillKb", 0),
   },
-  jobMemoryHigh: {
-    title: "Job memory soft limit",
-    description:
-      'MemoryHigh of the systemd scope of each background job, on Linux. Leave empty for 60% of the memory. Type "off", or a size such as 8G or 50%.',
-    placeholder: "60%",
-    format: (settings) => settings.jobMemoryHigh,
-    parse: (value) => ({ jobMemoryHigh: value.trim() }),
-  },
-  jobMemoryMax: {
-    title: "Job memory hard limit",
-    description:
-      'MemoryMax of the systemd scope of each background job, on Linux. Leave empty for 85% of the memory. Type "off", or a size such as 12G or 90%.',
-    placeholder: "85%",
-    format: (settings) => settings.jobMemoryMax,
-    parse: (value) => ({ jobMemoryMax: value.trim() }),
-  },
 }
 
 type TextFieldKey = keyof typeof TEXT_FIELDS
 
-/** A settings item that shows a text setting and opens its edit page. */
 function useTextItem(settings: AgentSettings | undefined) {
   const open = useOpenSettingsPage()
   return (key: TextFieldKey, empty = "Not set") => {
@@ -279,7 +198,6 @@ function usePushState(viewerContextId: string) {
   return { status, devices, apns, refresh }
 }
 
-/** A toast text for a test notification: how many devices got it. */
 function testResultText(result: PushTestResult) {
   const parts = [
     `${result.delivered} ${result.delivered === 1 ? "device" : "devices"} got it`,
@@ -289,10 +207,10 @@ function testResultText(result: PushTestResult) {
   return `Sent a test notification: ${parts.join(", ")}`
 }
 
-/** The status line of the presence setting. */
 function presenceText(status: PresenceStatus | undefined) {
   if (!status) return "Checking for an active computer…"
-  if (status.active > 0) return "A computer is active now."
+  if (status.active > 0)
+    return "Smith was used on a computer in the last 10 minutes."
   if (!status.lastActiveAt) return "No computer active."
   const at = new Date(status.lastActiveAt).toLocaleTimeString([], {
     hour: "2-digit",
@@ -301,7 +219,6 @@ function presenceText(status: PresenceStatus | undefined) {
   return `No computer active. Last active at ${at}.`
 }
 
-/** A short name for a device. Older entries keep the user agent as label. */
 function deviceLabel(label: string | undefined) {
   if (!label) return "Unknown browser"
   return label.startsWith("Mozilla/") ? browserLabel(label) : label
@@ -310,7 +227,6 @@ function deviceLabel(label: string | undefined) {
 function NotificationsPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const { settings, save } = useAgentSettings(viewerContextId)
-  // The hub sends the notifications, so the presence setting is the hub's.
   const hub = useAgentSettings(viewerContextId, LOCAL_MACHINE_ID)
   const presence = useQuery({
     queryKey: ["smith", "presence", viewerContextId],
@@ -455,7 +371,7 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
                         {
                           id: "silence-phone",
                           title:
-                            "Only in-app notifications while I use Smith on a computer",
+                            "Silence phone notifications for 10 minutes after I use Smith on a computer",
                           description: presenceText(presence.data),
                           keywords: ["presence", "desktop", "iPhone", "focus"],
                           checked: hub.settings.silencePhoneAtComputer,
@@ -635,25 +551,165 @@ function ApnsDevicePage({ viewerContextId, params }: SettingsPageProps) {
   )
 }
 
+function useAvailableModels(viewerContextId: string) {
+  const machineId = useMachineId()
+  return useQuery({
+    queryKey: ["smith", "available-models", machineId, viewerContextId],
+    queryFn: async () =>
+      (
+        await fetchJson<{ availableModels: Array<ModelOption> }>(
+          buildRequestUrl("/api/models/refresh", {
+            machineId,
+            contextId: viewerContextId,
+          }),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ force: false }),
+          }
+        )
+      ).availableModels,
+  })
+}
+
+function DefaultModelPage({ viewerContextId }: SettingsPageProps) {
+  const open = useOpenSettingsPage()
+  const { settings } = useAgentSettings(viewerContextId)
+  const models = useAvailableModels(viewerContextId)
+  const model = settings?.defaultModel
+  return (
+    <SettingsListPage
+      title="Default model"
+      subtitle="What new agents start with. Your open agents keep their model."
+      loading={!settings || models.isPending}
+      groups={[
+        {
+          items: [
+            {
+              id: "model",
+              title: "Model",
+              value: model
+                ? shortModelLabel(
+                    { id: model.modelId, provider: model.provider },
+                    models.data ?? []
+                  )
+                : "None",
+              submenu: true,
+              onSelect: () => open({ key: "agent-default-model-list" }),
+            },
+            ...(settings && settings.defaultThinkingLevels.length > 1
+              ? [
+                  {
+                    id: "reasoning",
+                    title: "Effort",
+                    value: thinkingLabel(settings.defaultThinkingLevel),
+                    submenu: true,
+                    onSelect: () => open({ key: "agent-default-reasoning" }),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ]}
+      note="Pi in the terminal uses the same default. Each machine has its own."
+    />
+  )
+}
+
+function DefaultModelListPage({ viewerContextId }: SettingsPageProps) {
+  const close = useCloseSettingsPage()
+  const { settings, save } = useAgentSettings(viewerContextId)
+  const models = useAvailableModels(viewerContextId)
+  const chosen = settings?.defaultModel
+  const rows = modelCatalog(models.data ?? [])
+  return (
+    <SettingsListPage
+      title="Models"
+      subtitle="The model of new agents."
+      loading={!settings || models.isPending}
+      emptyText="No models found."
+      groups={[...new Set(rows.map((row) => row.provider))].map((provider) => ({
+        heading: providerLabel(provider),
+        items: rows
+          .filter((row) => row.provider === provider)
+          .map((row) => ({
+            id: row.key,
+            title: row.label,
+            keywords: [row.search],
+            chosen:
+              row.provider === chosen?.provider && row.id === chosen.modelId,
+            onSelect: () => {
+              save({ defaultModel: { provider, modelId: row.id } })
+              close()
+            },
+          })),
+      }))}
+    />
+  )
+}
+
+function DefaultReasoningPage({ viewerContextId }: SettingsPageProps) {
+  const close = useCloseSettingsPage()
+  const { settings, save } = useAgentSettings(viewerContextId)
+  return (
+    <SettingsListPage
+      title="Effort"
+      subtitle="How long new agents think."
+      loading={!settings}
+      groups={[
+        {
+          items: (settings?.defaultThinkingLevels ?? []).map((level) => ({
+            id: level,
+            title: thinkingLabel(level),
+            chosen: level === settings?.defaultThinkingLevel,
+            onSelect: () => {
+              save({ defaultThinkingLevel: level })
+              close()
+            },
+          })),
+        },
+      ]}
+    />
+  )
+}
+
 function ContextPage({ viewerContextId }: SettingsPageProps) {
   const { settings } = useAgentSettings(viewerContextId)
   const textItem = useTextItem(settings)
   return (
     <SettingsListPage
-      title="Context and subagents"
-      subtitle="When to compact, and how subagents run."
+      title="Context"
+      subtitle="When agents summarize their old messages."
+      loading={!settings}
+      groups={[{ items: [textItem("compactAtTokens", "Auto")] }]}
+    />
+  )
+}
+
+function SubagentsPage({ viewerContextId }: SettingsPageProps) {
+  const { settings } = useAgentSettings(viewerContextId)
+  const textItem = useTextItem(settings)
+  return (
+    <SettingsListPage
+      title="Subagents"
+      subtitle="How many can work, and how deep."
       loading={!settings}
       groups={[
-        { heading: "Context", items: [textItem("compactAtTokens", "Auto")] },
-        {
-          heading: "Subagents",
-          items: [
-            textItem("maxSubagents"),
-            textItem("maxSubagentDepth"),
-            textItem("worktreeCopy", "None"),
-          ],
-        },
+        { items: [textItem("maxSubagents"), textItem("maxSubagentDepth")] },
       ]}
+    />
+  )
+}
+
+function WorktreesPage({ viewerContextId }: SettingsPageProps) {
+  const { settings } = useAgentSettings(viewerContextId)
+  const textItem = useTextItem(settings)
+  return (
+    <SettingsListPage
+      title="Worktrees"
+      subtitle="What a new worktree of an agent gets."
+      loading={!settings}
+      groups={[{ items: [textItem("worktreeCopy", "None")] }]}
     />
   )
 }
@@ -695,13 +751,6 @@ function ToolsPage({ viewerContextId }: SettingsPageProps) {
                   },
                 ],
               },
-              {
-                heading: "Background jobs",
-                items: [
-                  textItem("jobMemoryHigh", "60%"),
-                  textItem("jobMemoryMax", "85%"),
-                ],
-              },
             ]
           : []
       }
@@ -732,6 +781,33 @@ registerSettingsPage({
     order: 10,
   },
 })
+registerSettingsPage({
+  key: "agent-default-model",
+  Component: DefaultModelPage,
+  entry: {
+    group: "Agent",
+    title: "Default model",
+    description: "The model and reasoning of new agents.",
+    keywords: [
+      "model",
+      "default",
+      "effort",
+      "reasoning",
+      "thinking",
+      "new agent",
+    ],
+    order: 5,
+    feature: "default-model",
+  },
+})
+registerSettingsPage({
+  key: "agent-default-model-list",
+  Component: DefaultModelListPage,
+})
+registerSettingsPage({
+  key: "agent-default-reasoning",
+  Component: DefaultReasoningPage,
+})
 registerSettingsPage({ key: "agent-push-devices", Component: PushDevicesPage })
 registerSettingsPage({ key: "agent-push-device", Component: PushDevicePage })
 registerSettingsPage({ key: "agent-apns-devices", Component: ApnsDevicesPage })
@@ -741,19 +817,32 @@ registerSettingsPage({
   Component: ContextPage,
   entry: {
     group: "Agent",
-    title: "Context and subagents",
-    description: "When to compact, subagent limits, and worktree files.",
-    keywords: [
-      "context",
-      "compact",
-      "compaction",
-      "tokens",
-      "subagents",
-      "depth",
-      "worktree",
-      "copy",
-    ],
+    title: "Context",
+    description: "When agents compact.",
+    keywords: ["context", "compact", "compaction", "tokens", "summary"],
     order: 20,
+  },
+})
+registerSettingsPage({
+  key: "agent-subagents",
+  Component: SubagentsPage,
+  entry: {
+    group: "Agent",
+    title: "Subagents",
+    description: "How many can work at the same time, and how deep.",
+    keywords: ["subagents", "depth", "limit", "parallel"],
+    order: 21,
+  },
+})
+registerSettingsPage({
+  key: "agent-worktrees",
+  Component: WorktreesPage,
+  entry: {
+    group: "Agent",
+    title: "Worktrees",
+    description: "The files that a new worktree gets, such as .env.",
+    keywords: ["worktree", "copy", "env", "git"],
+    order: 22,
   },
 })
 registerSettingsPage({
@@ -762,7 +851,7 @@ registerSettingsPage({
   entry: {
     group: "Agent",
     title: "Tools",
-    description: "Large tool output, the agent browser, and job memory.",
+    description: "Large tool output and the agent browser.",
     keywords: [
       "tools",
       "scratchpad",

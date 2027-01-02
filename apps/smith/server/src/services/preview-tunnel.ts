@@ -1,28 +1,3 @@
-/**
- * TCP tunnels to dev servers, for `smith forward` (server/src/forward/cli.ts).
- * The helper runs on the computer where the user sits. It listens on
- * `localhost:<port>` there and sends each connection through a WebSocket to
- * the hub:
- *
- *   browser → localhost:<port> (helper) → wss://<hub>/api/preview/tunnel
- *           → localhost:<port>                           (hub's machine)
- *           → <remote Smith>/api/preview-tunnel/<port>    (remote machine)
- *             → localhost:<port>
- *
- * So the page of the dev server has the origin `http://localhost:<port>` on
- * the user's computer, as on the machine itself: cookies and OAuth callbacks
- * that are bound to localhost work.
- *
- * Rules:
- * - The target is always the loopback address of the chosen machine. A
- *   request never names a host.
- * - The port must be a dev server that the machine knows (`PreviewServers`,
- *   from the `preview_available` announcements), or a port that the user
- *   listed (`explicit`): then it must be 1024 or higher and not a Smith
- *   server.
- * - The hub runs the same checks as for the API (`Security.check`) before
- *   the upgrade, and it limits the open tunnels and the new tunnels a second.
- */
 import { readFileSync, writeFileSync } from "node:fs"
 import type { IncomingMessage } from "node:http"
 import { connect as netConnect, type Socket } from "node:net"
@@ -34,36 +9,26 @@ import { createWebSocketStream, WebSocketServer } from "ws"
 import type { MachineManager } from "../machines/manager.ts"
 import { isListening, isSmithServer } from "./dev-server-url.ts"
 
-/** The capability of a server that has the tunnel and the server list. */
 export const PREVIEW_TUNNEL_FEATURE = "preview-tunnel"
-/** The `Upgrade` protocol between the hub and a machine: raw TCP bytes. */
 export const TUNNEL_PROTOCOL = "smith-tcp"
-/** The hub sets it on requests to a machine (as in `preview-proxy.ts`). */
 export const HUB_HEADER = "x-smith-preview-proxy"
 
 export const LOCAL_MACHINE_ID = "local"
-/** The most dev servers that a machine keeps. */
 const MAX_SERVERS = 64
-/** A dev server that did not listen for this long drops off the list. */
 const DROP_MS = 24 * 60 * 60 * 1000
 const CONNECT_TIMEOUT_MS = 5000
 
-/** A dev server that an agent's job or browser announced. */
 export type TrackedServer = {
   port: number
   path: string
-  /** The project folder of the agent. */
   cwd: string
   agentId?: string
-  /** The job name, or "Agent browser". */
   label?: string
-  /** When it was last announced. */
   seenAt: number
 }
 
 export type ListedServer = TrackedServer & { listening: boolean }
 
-/** A server in the hub's list for `smith forward`. */
 export type ForwardableServer = ListedServer & {
   machineId: string
   machineLabel: string
@@ -74,7 +39,6 @@ export type ForwardableMachine = {
   id: string
   label: string
   state: string
-  /** The machine has the tunnel (a new enough Smith). */
   tunnel: boolean
 }
 
@@ -106,14 +70,9 @@ function parseTracked(value: unknown): TrackedServer | undefined {
   }
 }
 
-/**
- * The dev servers of this machine that agents announced, one for each port.
- * The list stays in a file, so it survives a restart, as the jobs do.
- */
 export class PreviewServers {
   readonly #file: string | undefined
   readonly #servers = new Map<number, TrackedServer>()
-  /** When each port last listened. */
   readonly #listenedAt = new Map<number, number>()
   #saveTimer: NodeJS.Timeout | undefined
 
@@ -127,12 +86,9 @@ export class PreviewServers {
           const server = parseTracked(item)
           if (server) this.#servers.set(server.port, server)
         }
-    } catch {
-      /* No list yet. */
-    }
+    } catch {}
   }
 
-  /** A `preview_available` event (`dev-server-url.ts`). */
   record(event: Record<string, unknown>, now = Date.now()) {
     if (!validPort(event.port)) return
     const source = event.source as
@@ -150,7 +106,6 @@ export class PreviewServers {
       path: event.path,
       cwd: event.cwd,
       agentId: event.agentId,
-      // A job's name is the better label than the agent's browser.
       label: label === "Agent browser" && old?.label ? old.label : label,
       seenAt: now,
     })
@@ -171,12 +126,10 @@ export class PreviewServers {
     return this.#servers.has(port)
   }
 
-  /** The announced server on a port, without a check. */
   get(port: number) {
     return this.#servers.get(port)
   }
 
-  /** The servers, newest first, with whether each one listens now. */
   async list(now = Date.now()): Promise<ListedServer[]> {
     const servers = [...this.#servers.values()]
     const listening = await Promise.all(
@@ -211,15 +164,12 @@ export class PreviewServers {
           this.#file!,
           JSON.stringify([...this.#servers.values()], null, 2)
         )
-      } catch {
-        /* The list in memory still works. */
-      }
+      } catch {}
     }, 500)
     this.#saveTimer.unref()
   }
 }
 
-/** A tunnel that cannot open, with the HTTP status for the upgrade answer. */
 export class TunnelError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -228,10 +178,6 @@ export class TunnelError extends Error {
   }
 }
 
-/**
- * Whether a tunnel to a port of this machine may open: a known dev server,
- * or a port that the user listed, 1024 or higher and not a Smith server.
- */
 export async function checkTunnelPort(
   servers: PreviewServers,
   port: number,
@@ -250,10 +196,8 @@ export async function checkTunnelPort(
     throw new TunnelError(403, `Port ${port} is a Smith server.`)
 }
 
-/** A TCP connection to a port on this machine's loopback address. */
 export function connectLoopback(port: number) {
   return new Promise<Socket>((resolve, reject) => {
-    // "localhost": a dev server can listen on 127.0.0.1 or on ::1 only.
     const socket = netConnect({
       host: "localhost",
       port,
@@ -266,8 +210,6 @@ export function connectLoopback(port: number) {
     socket.once("connect", () => {
       clearTimeout(timer)
       socket.off("error", failed)
-      // Until the caller adds its own listener: a reset in between must not
-      // throw. A net socket closes itself after an error.
       socket.on("error", ignoreError)
       resolve(socket)
     })
@@ -297,7 +239,6 @@ const STATUS_TEXT: Record<number, string> = {
   503: "Service Unavailable",
 }
 
-/** Answer an upgrade request with an error, and close the socket. */
 export function refuse(socket: Duplex, status: number, message: string) {
   if (socket.destroyed) return
   const body = Buffer.from(message)
@@ -312,11 +253,6 @@ export function refuse(socket: Duplex, status: number, message: string) {
 
 function ignoreError() {}
 
-/**
- * Pipe two streams both ways, with backpressure (`pipe` pauses the source
- * while the target is full). An end goes on to the other side, after the
- * data before it. An error, or a close without an end, closes both at once.
- */
 export function splice(left: Duplex, right: Duplex) {
   const close = () => {
     left.destroy()
@@ -324,8 +260,6 @@ export function splice(left: Duplex, right: Duplex) {
   }
   left.pipe(right)
   right.pipe(left)
-  // `on`, not `once`: a socket can emit a second error (ECONNRESET after
-  // a write error), and an error without a listener throws.
   left.on("error", close)
   right.on("error", close)
   left.once("close", () => {
@@ -336,7 +270,6 @@ export function splice(left: Duplex, right: Duplex) {
   })
 }
 
-/** `/api/preview-tunnel/<port>`: the port and whether the user listed it. */
 function machineTunnelRoute(url: string) {
   const match = /^\/api\/preview-tunnel\/(\d{1,5})(?:\?(.*))?$/.exec(url)
   if (!match) return undefined
@@ -346,17 +279,11 @@ function machineTunnelRoute(url: string) {
   }
 }
 
-/**
- * The machine side: an upgrade to `smith-tcp` at
- * `/api/preview-tunnel/<port>` from the hub, to the port on this machine.
- * False when the request is not one.
- */
 export function upgradeMachineTunnel(
   request: IncomingMessage,
   socket: Duplex,
   head: Buffer,
   servers: PreviewServers,
-  /** The connection to a port of this machine; tests change it. */
   connect: (port: number) => Promise<Socket> = connectLoopback
 ) {
   const route = machineTunnelRoute(request.url ?? "")
@@ -396,10 +323,6 @@ export function upgradeMachineTunnel(
   return true
 }
 
-/**
- * Open a tunnel through a remote machine's Smith server: an upgrade to
- * `smith-tcp`, then raw bytes.
- */
 export function openRemoteTunnel(
   open: () => Socket,
   port: number,
@@ -413,13 +336,6 @@ export function openRemoteTunnel(
   })
 }
 
-/**
- * An upgrade request to a Smith server on a new socket (`open`), as the
- * hub sends it to a machine. Resolves with the socket after the
- * `101 Switching Protocols`; then it carries the protocol's bytes. Rejects
- * with the status and body of an error answer. `missing` is the error for
- * a 404: the server has no such route (an old Smith).
- */
 export function openUpgrade(
   open: () => Socket,
   options: { path: string; protocol: string; missing: string }
@@ -476,16 +392,12 @@ export function openUpgrade(
         socket.off("error", onError)
         socket.off("end", onEnd)
         socket.on("error", ignoreError)
-        // Keep the bytes after the answer until the caller reads: the
-        // machine can send at once (a waiting connection of a reverse
-        // forward).
         socket.pause()
         const rest = buffer.subarray(end + 4)
         if (rest.length > 0) socket.unshift(rest)
         resolve(socket)
         return
       }
-      // An error: the body follows, then the machine closes.
       if (status === 404 || status === 0) {
         fail(new TunnelError(502, options.missing))
         return
@@ -508,32 +420,21 @@ export function openUpgrade(
   })
 }
 
-/** Limits of the hub's tunnels. */
 export type TunnelLimits = {
-  /** Open tunnels at one time. */
   maxOpen: number
-  /** New tunnels in one second. */
   perSecond: number
 }
 
 const DEFAULT_LIMITS: TunnelLimits = { maxOpen: 256, perSecond: 64 }
 
-/**
- * The open tunnels of `smith forward` to one port of a machine. Each
- * connection of the browser is one tunnel.
- */
 export type HelperTunnel = {
   machineId: string
   port: number
-  /** Tunnels that are open now. */
   open: number
-  /** When the first of the open tunnels opened. */
   since: number
-  /** The address of the helper's computer, as the hub sees it. */
   remote?: string
 }
 
-/** The address of the computer that sent a request. */
 function remoteAddress(request: IncomingMessage) {
   const forwarded = request.headers["x-forwarded-for"]
   const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
@@ -543,7 +444,6 @@ function remoteAddress(request: IncomingMessage) {
   return address.replace(/^::ffff:/, "") || undefined
 }
 
-/** The hub side of `smith forward`. */
 export class PreviewTunnels {
   readonly #machines: Pick<MachineManager, "get" | "list">
   readonly #servers: PreviewServers
@@ -558,17 +458,14 @@ export class PreviewTunnels {
   #open = 0
   #windowStart = 0
   #windowCount = 0
-  /** The open tunnels of the helpers, by `<machine>:<port>`. */
   readonly #helper = new Map<string, HelperTunnel>()
   readonly #listeners = new Set<() => void>()
 
   constructor(options: {
     machines: Pick<MachineManager, "get" | "list">
     servers: PreviewServers
-    /** The hub's own label now (`machines/local-label.ts`). */
     localLabel: () => string
     limits?: Partial<TunnelLimits>
-    /** The connection to a port of this machine; tests change it. */
     connectLocal?: (port: number) => Promise<Socket>
   }) {
     this.#machines = options.machines
@@ -582,12 +479,10 @@ export class PreviewTunnels {
     return this.#open
   }
 
-  /** The open tunnels of `smith forward`, by machine and port. */
   helperTunnels(): HelperTunnel[] {
     return [...this.#helper.values()].map((tunnel) => ({ ...tunnel }))
   }
 
-  /** Called when a tunnel of a helper opens or closes. */
   onChange(listener: () => void) {
     this.#listeners.add(listener)
     return () => {
@@ -604,7 +499,6 @@ export class PreviewTunnels {
       }
   }
 
-  /** Count an open tunnel of a helper; returns its release. */
   #track(machineId: string, port: number, remote: string | undefined) {
     const key = `${machineId}:${port}`
     const entry = this.#helper.get(key) ?? {
@@ -628,10 +522,6 @@ export class PreviewTunnels {
     }
   }
 
-  /**
-   * The dev servers that a machine announced: the hub's own list, or the
-   * list of a remote machine (`GET /api/preview/servers`). Empty on error.
-   */
   async serversOf(machineId: string): Promise<ListedServer[]> {
     if (machineId === LOCAL_MACHINE_ID) return this.#servers.list()
     const connection = this.#machines.get(machineId)
@@ -663,7 +553,6 @@ export class PreviewTunnels {
     }
   }
 
-  /** The dev servers of all machines, for `GET /api/preview/forward`. */
   async forwardable() {
     const machines: ForwardableMachine[] = [
       {
@@ -697,7 +586,6 @@ export class PreviewTunnels {
     return { machines, servers }
   }
 
-  /** Whether the limits allow a new tunnel now. */
   #take(now = Date.now()) {
     if (this.#open >= this.#limits.maxOpen)
       throw new TunnelError(503, "Too many open tunnels")
@@ -710,10 +598,6 @@ export class PreviewTunnels {
     this.#windowCount += 1
   }
 
-  /**
-   * A connection to a port on a machine's loopback address, with the same
-   * checks as a tunnel. The reverse forwards (`preview-reverse.ts`) use it.
-   */
   async target(machineId: string, port: number, explicit: boolean) {
     if (machineId === LOCAL_MACHINE_ID) {
       await checkTunnelPort(this.#servers, port, explicit)
@@ -729,11 +613,6 @@ export class PreviewTunnels {
     return openRemoteTunnel(() => connection.socket(), port, explicit)
   }
 
-  /**
-   * `GET /api/preview/tunnel?machine=<id>&port=<p>[&explicit=1]`, a
-   * WebSocket upgrade. Run `Security.check` first. False when the request
-   * is not one.
-   */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(request.url ?? "/", "http://localhost")
     if (url.pathname !== "/api/preview/tunnel") return false
@@ -769,7 +648,6 @@ export class PreviewTunnels {
           release()
           return
         }
-        // A bad handshake closes the socket without a WebSocket.
         let upgraded = false
         socket.once("close", () => {
           if (upgraded) return

@@ -1,14 +1,3 @@
-/**
- * The setup of a machine, for `smith machine add` and `reconnect` in a
- * terminal and for the web dialog (`setup-jobs.ts`): connect with SSH, find
- * node and smith, install or update Smith after the user says yes, start
- * it, and check its manifest.
- *
- * The setup talks to the user only through a `SetupReporter`: lines of text
- * (`log`), the progress of the steps (`step`), and yes/no questions
- * (`confirm`). The terminal prints the lines and asks on stdin; the web
- * shows the steps and asks with buttons.
- */
 import { request as httpRequest } from "node:http"
 
 import { VERSION } from "../config.ts"
@@ -35,7 +24,6 @@ import {
 } from "./remote.ts"
 import type { MachineTransport } from "./transport.ts"
 
-/** The steps of a setup, in order. `connect` is the hub's own connection. */
 export const SETUP_STEPS = [
   "ssh",
   "node",
@@ -52,27 +40,22 @@ export type SetupStepState =
   | "skipped"
   | "failed"
 
-/** A host key that SSH does not know yet. */
 export type HostKey = {
   host: string
   port: number
-  /** The SSH name of the key type, for example `ssh-ed25519`. */
   keyType: string
-  /** `SHA256:…`, as `ssh-keygen -l` shows it. */
   fingerprint: string
 }
 
 export type SetupQuestion =
   | ({ kind: "host-key"; text: string } & HostKey)
   | {
-      /** Smith is missing (no `installed`) or too old to work with a hub. */
       kind: "install"
       text: string
       version: string
       installed?: string
     }
   | {
-      /** The Smith server that runs there is too old: update and restart. */
       kind: "update"
       text: string
       version: string
@@ -80,29 +63,19 @@ export type SetupQuestion =
     }
 
 export type SetupReporter = {
-  /** A line for the terminal. */
   log(message: string): void
-  /** The progress of a step, for the web. */
   step?(id: SetupStepId, state: SetupStepState, detail?: string): void
-  /** A yes/no question; false cancels the setup. */
   confirm(question: SetupQuestion): Promise<boolean>
 }
 
-/** A transport that can also ask the user about an unknown host key. */
 export interface SetupTransport extends MachineTransport {
-  /**
-   * The host key that made `connect` fail because SSH does not know it.
-   * Undefined for any other error.
-   */
   unknownHostKey?(
     error: unknown,
     signal: AbortSignal
   ): Promise<HostKey | undefined>
-  /** Add a host key that the user confirmed to `known_hosts`. */
   trustHostKey?(key: HostKey, signal: AbortSignal): Promise<void>
 }
 
-/** A JSON GET to the remote server through a transport. */
 export function remoteJson(transport: MachineTransport, path: string) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const request = httpRequest(
@@ -141,7 +114,6 @@ function versionOf(manifest: Record<string, unknown>) {
   return typeof manifest.version === "string" ? manifest.version : undefined
 }
 
-/** A short name of a key type: `ssh-ed25519` gives `ED25519`. */
 export function keyTypeLabel(keyType: string) {
   if (/ed25519/i.test(keyType)) return "ED25519"
   if (/ecdsa/i.test(keyType)) return "ECDSA"
@@ -154,21 +126,13 @@ export class SetupCanceled extends Error {}
 export type SetupOptions = {
   profile: MachineProfile
   transport: SetupTransport
-  /** The machine directory (`machines/<id>`) with the cache. */
   dir: string
-  /** Install or update Smith when needed (after a yes). */
   install: boolean
   reporter: SetupReporter
   signal: AbortSignal
-  /** The hub's version, which an install puts on the machine. */
   version?: string
 }
 
-/**
- * Connect, find node and smith, start Smith if it does not run, and check
- * its manifest. Install and update only with `install`. Returns the port
- * and the version of the remote Smith. The caller closes the transport.
- */
 export async function runSetup(options: SetupOptions) {
   const { profile, transport, dir, reporter, signal } = options
   const version = options.version ?? VERSION
@@ -325,23 +289,11 @@ export async function runSetup(options: SetupOptions) {
   return { port: status.port, version: running }
 }
 
-/** Why a setup failed, for the web dialog. */
 export type SetupFailure = {
   message: string
-  /** The last lines of SSH or command errors. */
   detail?: string
-  /**
-   * SSH needs input that the web cannot give (a password, a passphrase, or
-   * a keyboard-interactive prompt): run the command in a terminal.
-   */
   needsTerminal?: boolean
-  /**
-   * `tailscale-check`: SSH waited for a Tailscale SSH check that nobody
-   * approved in time. Open `url`, then retry. Clients must accept and
-   * ignore other values.
-   */
   reason?: ProblemReason
-  /** A URL to open, for example the approval of a Tailscale SSH check. */
   url?: string
   canceled?: boolean
 }
@@ -355,18 +307,12 @@ const TERMINAL_PATTERNS = [
   /too many authentication failures/i,
 ]
 
-/**
- * Whether SSH failed because it needs a password, a key passphrase, or a
- * keyboard-interactive answer. A changed host key is not one of them: it
- * needs the user to look at `known_hosts`.
- */
 export function needsTerminalInput(text: string) {
   if (/identification has changed|host key for .* has changed/i.test(text))
     return false
   return TERMINAL_PATTERNS.some((pattern) => pattern.test(text))
 }
 
-/** Whether SSH failed because it does not know the host key. */
 export function isUnknownHostKey(text: string) {
   if (/identification has changed|host key for .* has changed/i.test(text))
     return false

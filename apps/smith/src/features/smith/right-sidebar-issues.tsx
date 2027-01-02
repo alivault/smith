@@ -1,9 +1,3 @@
-/**
- * The Issues tab: the GitHub issues of the project. Its layout follows the
- * Apple HIG: one toolbar line, rows like Mail, a split view when the panel is
- * wide, a navigation bar with one main action, and the comment field at the
- * bottom. The data and the writes are in `right-sidebar-issues-data.ts`.
- */
 import * as React from "react"
 
 import { useElementWidth } from "@/hooks/use-element-width"
@@ -11,7 +5,6 @@ import {
   ArrowUpIcon,
   BotIcon,
   CheckIcon,
-  ChevronLeftIcon,
   CircleCheckIcon,
   CircleDotIcon,
   CircleSlashIcon,
@@ -66,12 +59,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -88,6 +75,11 @@ import {
   type IssueActions,
   type IssueState,
 } from "@/features/smith/right-sidebar-issues-data"
+import {
+  GitHubBackButton,
+  GitHubListHeader,
+  type ListSearch,
+} from "@/features/smith/right-sidebar-github-header"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -95,13 +87,8 @@ import type { GhIssueSummary, GhLabel } from "@/lib/smith/api"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-/** From this panel width, the list and the issue show side by side. */
 export const SPLIT_VIEW_MIN_WIDTH = 640
-/** How far a row slides to show its swipe actions, in pixels. */
 const SWIPE_ACTION_WIDTH = 76
-
-// ---------------------------------------------------------------------------
-// Small parts
 
 export function formatAge(value: string) {
   const time = Date.parse(value)
@@ -133,7 +120,6 @@ function labelColor(label: GhLabel) {
   return /^[0-9a-f]{6}$/i.test(label.color) ? `#${label.color}` : "#888"
 }
 
-/** A label as a colored dot and its name: light enough for rows. */
 export function LabelDot({ label }: { label: GhLabel }) {
   return (
     <span
@@ -150,7 +136,6 @@ export function LabelDot({ label }: { label: GhLabel }) {
   )
 }
 
-/** A label as a chip, for the pickers. */
 export function LabelChip({ label }: { label: GhLabel }) {
   const color = labelColor(label)
   return (
@@ -219,7 +204,6 @@ function StatePill({
       )}
     >
       <IssueStateIcon issue={issue} className="size-3 text-current" />
-      {/* The same words as the state menu. */}
       {open ? "Open" : notPlanned ? "Not planned" : "Completed"}
     </span>
   )
@@ -257,10 +241,6 @@ function stateTitle(issue: Pick<GhIssueSummary, "state" | "stateReason">) {
   )
 }
 
-/**
- * The state of an issue as a menu, as the status of a todo: Open, Completed,
- * or Not planned. Without write access, only the state shows.
- */
 function StateMenu({
   issue,
   canWrite,
@@ -270,7 +250,6 @@ function StateMenu({
   issue: GhIssueSummary
   canWrite: boolean
   actions: IssueActions
-  /** The state as the trigger shows it: the icon, or the pill. */
   trigger: "icon" | "pill"
 }) {
   const isMobile = useIsMobile()
@@ -345,7 +324,6 @@ function StateMenu({
   )
 }
 
-/** A centered message for an empty list or an empty detail. */
 export function EmptyState({
   icon,
   title,
@@ -371,13 +349,9 @@ export function EmptyState({
   )
 }
 
-/** Toolbar buttons are at least 44 pt on touch screens (HIG). */
 export function useToolbarButtonSize() {
   return useIsMobile() ? "size-11" : undefined
 }
-
-// ---------------------------------------------------------------------------
-// Menus
 
 function LabelPicker({
   labels,
@@ -428,7 +402,6 @@ type MenuItemProps = {
   render?: React.ReactElement
 }
 
-/** The parts of a menu: the same items go in a context menu and a ⋯ menu. */
 export type MenuParts = {
   Item: React.ComponentType<MenuItemProps>
   Separator: React.ComponentType
@@ -470,7 +443,6 @@ function IssueMenuItems({
   repo: AvailableRepo
   labels: Array<GhLabel>
   actions: IssueActions
-  /** Show "Open" (in the list, not on the issue page). */
   onOpen?: () => void
   showStartAgent: boolean
 }) {
@@ -556,9 +528,6 @@ function IssueMenuItems({
     </>
   )
 }
-
-// ---------------------------------------------------------------------------
-// New issue
 
 function NewIssueDialog({
   open,
@@ -653,9 +622,6 @@ function NewIssueDialog({
     </Dialog>
   )
 }
-
-// ---------------------------------------------------------------------------
-// The list
 
 const STATE_TITLES: Record<IssueState, string> = {
   open: "Open",
@@ -771,8 +737,7 @@ function FilterMenu({
   )
 }
 
-/** A removable token for a filter that is not the default. */
-function FilterToken({
+export function FilterToken({
   children,
   onRemove,
   label,
@@ -798,11 +763,6 @@ function FilterToken({
   )
 }
 
-/**
- * A row like Mail: the title and age, then the number, labels and comments.
- * The state icon is a button of its own (a menu), so the row is a group of
- * two buttons; it takes the props of a context menu trigger.
- */
 function IssueRow({
   issue,
   selected,
@@ -841,7 +801,6 @@ function IssueRow({
         type="button"
         aria-current={selected || undefined}
         onClick={onOpen}
-        // The separator starts at the text, as in Mail (an inset separator).
         data-row-separator
         className="grid min-w-0 flex-1 gap-0.5 rounded-r-lg border-b border-border/60 py-2 pr-2.5 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
@@ -882,10 +841,6 @@ type SwipeAction = {
   onAction: () => void
 }
 
-/**
- * Swipe actions on touch screens: swipe right for the leading action, left
- * for the trailing one. A long swipe runs the action at once.
- */
 function SwipeRow({
   open,
   onOpenChange,
@@ -893,7 +848,6 @@ function SwipeRow({
   trailing,
   children,
 }: {
-  /** The side that shows its action, or null. */
   open: "leading" | "trailing" | null
   onOpenChange: (open: "leading" | "trailing" | null) => void
   leading?: SwipeAction
@@ -940,7 +894,6 @@ function SwipeRow({
     setDrag(null)
     if (value === null || !horizontal.current) return
     const width = rowRef.current?.offsetWidth ?? 320
-    // A long swipe runs the action, as in Mail.
     if (leading && value > width * 0.55) {
       onOpenChange(null)
       leading.onAction()
@@ -991,13 +944,11 @@ function SwipeRow({
           drag === null && "transition-transform duration-200"
         )}
         style={{ transform: `translateX(${offset}px)`, touchAction: "pan-y" }}
-        // Capture: the context menu trigger inside stops touch events.
         onTouchStartCapture={onTouchStart}
         onTouchMoveCapture={onTouchMove}
         onTouchEndCapture={onTouchEnd}
         onTouchCancelCapture={onTouchEnd}
         onClickCapture={(event) => {
-          // A tap on a row with open actions closes them.
           if (open) {
             event.stopPropagation()
             event.preventDefault()
@@ -1022,9 +973,8 @@ function IssueList({
   state,
   label,
   search,
-  searchInput,
+  searchField,
   selectedNumber,
-  onSearchInputChange,
   onStateChange,
   onLabelChange,
   onRefresh,
@@ -1037,14 +987,12 @@ function IssueList({
   issues: Array<GhIssueSummary> | undefined
   loading: boolean
   error: unknown
-  /** The list of the old filter shows while the new one loads. */
   stale: boolean
   state: IssueState
   label: string
   search: string
-  searchInput: string
+  searchField: ListSearch
   selectedNumber: number | null
-  onSearchInputChange: (value: string) => void
   onStateChange: (state: IssueState) => void
   onLabelChange: (label: string) => void
   onRefresh: () => void
@@ -1135,43 +1083,11 @@ function IssueList({
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
-        <InputGroup className={cn("h-8 flex-1", isMobile && "h-11")}>
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            autoComplete="off"
-            // The field has its own clear button; hide the one of the browser.
-            className="[&::-webkit-search-cancel-button]:appearance-none"
-            aria-label="Search issues"
-            placeholder="Search"
-            value={searchInput}
-            onChange={(event) => onSearchInputChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && searchInput) {
-                event.stopPropagation()
-                onSearchInputChange("")
-              }
-            }}
-          />
-          {searchInput ? (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-xs"
-                aria-label="Clear the search"
-                onClick={() => onSearchInputChange("")}
-              >
-                <XIcon />
-              </InputGroupButton>
-            </InputGroupAddon>
-          ) : loading ? (
-            <InputGroupAddon align="inline-end">
-              <Spinner size="xs" />
-            </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+      <GitHubListHeader
+        search={searchField}
+        loading={loading && Boolean(issues)}
+        filtered={filtered}
+      >
         <FilterMenu
           repo={repo}
           labels={labels}
@@ -1194,9 +1110,9 @@ function IssueList({
             <SquarePenIcon />
           </Button>
         </TitleTooltip>
-      </div>
+      </GitHubListHeader>
       {filtered ? (
-        <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-1.5">
+        <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
           {state !== "open" ? (
             <FilterToken
               label={STATE_TITLES[state]}
@@ -1254,9 +1170,6 @@ function IssueList({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The issue
-
 function IssueDetail({
   viewerContextId,
   cwd,
@@ -1276,7 +1189,6 @@ function IssueDetail({
   labels: Array<GhLabel>
   mutations: ReturnType<typeof useIssueMutations>
   actions: IssueActions
-  /** The back button; absent in the split view. */
   onBack?: () => void
 }) {
   const buttonSize = useToolbarButtonSize()
@@ -1292,7 +1204,6 @@ function IssueDetail({
     setComment("")
     mutations.comment.mutate(
       { number, body, pendingId: `pending:${Date.now()}` },
-      // Give the text back, so that it is not lost.
       { onError: () => setComment((current) => current || body) }
     )
   }
@@ -1301,16 +1212,7 @@ function IssueDetail({
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-1.5">
         {onBack ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={cn("gap-0.5 px-1.5 text-primary", buttonSize && "h-11")}
-            onClick={onBack}
-          >
-            <ChevronLeftIcon className="size-5" />
-            Issues
-          </Button>
+          <GitHubBackButton title="Back to the issues" onClick={onBack} />
         ) : null}
         <span
           className={cn(
@@ -1326,7 +1228,7 @@ function IssueDetail({
             <Button
               type="button"
               size="sm"
-              className={cn(buttonSize && "h-11")}
+              className={cn(buttonSize && "h-8")}
               disabled={loadingRest}
               onClick={() => void actions.startAgent(issue)}
             >
@@ -1364,7 +1266,6 @@ function IssueDetail({
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
-          // Without the comment form, it is at the bottom edge.
           !issue && "safe-scroll-end"
         )}
       >
@@ -1482,7 +1383,7 @@ function IssueDetail({
             placeholder="Comment"
             rows={1}
             value={comment}
-            className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[18px] px-3.5 py-2"
+            className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[calc(18px*var(--corner-scale,1))] px-3.5 py-2"
             onChange={(event) => setComment(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -1506,23 +1407,23 @@ function IssueDetail({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The panel
-
 export function IssuesPanel({
   viewerContextId,
   cwd,
   active,
+  requested,
 }: {
   viewerContextId: string
   cwd: string
   active: boolean
+  requested: { number: number } | null
 }) {
   const repoQuery = useGitHubRepo({ viewerContextId, cwd, enabled: active })
   const repo = repoQuery.data?.available ? repoQuery.data : undefined
   const [state, setState] = React.useState<IssueState>("open")
   const [label, setLabel] = React.useState("")
   const [searchInput, setSearchInput] = React.useState("")
+  const [searchOpen, setSearchOpen] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [openNumber, setOpenNumber] = React.useState<number | null>(null)
   const [newIssueOpen, setNewIssueOpen] = React.useState(false)
@@ -1564,8 +1465,13 @@ export function IssuesPanel({
     setOpenNumber(null)
     setLabel("")
     setSearchInput("")
+    setSearchOpen(false)
     setSearch("")
   }, [cwd])
+
+  React.useEffect(() => {
+    if (requested) setOpenNumber(requested.number)
+  }, [requested])
 
   const createIssue = async (input: {
     title: string
@@ -1584,6 +1490,7 @@ export function IssuesPanel({
   }
 
   let content: React.ReactNode
+  let ready = false
   if (!cwd) {
     content = (
       <GitSectionNote className="px-3 py-2.5">
@@ -1630,6 +1537,7 @@ export function IssuesPanel({
       />
     )
   } else {
+    ready = true
     const list = (
       <IssueList
         repo={repo}
@@ -1642,9 +1550,14 @@ export function IssuesPanel({
         state={state}
         label={label}
         search={search}
-        searchInput={searchInput}
+        searchField={{
+          what: "issues",
+          value: searchInput,
+          open: searchOpen,
+          onChange: setSearchInput,
+          onOpenChange: setSearchOpen,
+        }}
         selectedNumber={split ? openNumber : null}
-        onSearchInputChange={setSearchInput}
         onStateChange={setState}
         onLabelChange={setLabel}
         onRefresh={() => {
@@ -1687,7 +1600,6 @@ export function IssuesPanel({
       </div>
     ) : (
       <>
-        {/* Keep the list, with its scroll place, under the issue. */}
         <div className={cn("h-full", detail && "hidden")}>{list}</div>
         {detail}
       </>
@@ -1696,7 +1608,14 @@ export function IssuesPanel({
 
   return (
     <div ref={panelRef} className="h-full min-h-0">
-      {content}
+      {ready ? (
+        content
+      ) : (
+        <div className="flex h-full min-h-0 flex-col">
+          <GitHubListHeader />
+          <div className="min-h-0 flex-1">{content}</div>
+        </div>
+      )}
       <NewIssueDialog
         open={newIssueOpen}
         onOpenChange={setNewIssueOpen}

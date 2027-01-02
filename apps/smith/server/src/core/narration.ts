@@ -1,25 +1,9 @@
-/**
- * Narration: the text a model writes between tool calls, when the Anthropic
- * API returns it as a `thinking` block. Claude Opus 5.5 (and sometimes
- * Sonnet 5.5) does this. The block's signature tells it apart from real
- * reasoning.
- *
- * The signature is a base64 protobuf envelope. Its plaintext header holds the
- * block kind: field 2 → field 1 → string field 8 reads `narration` or
- * `thinking`. Clients show narration as assistant text. The model context
- * keeps the thinking block with its signature, because the API wants it back
- * unchanged.
- */
-
-/** Base64 characters to decode: the header is in the first bytes. */
 const SIGNATURE_PREFIX_CHARS = 256
 
-/** The most bytes of a varint (64 bits). */
 const MAX_VARINT_BYTES = 10
 
 type Range = { start: number; end: number }
 
-/** A varint at `offset`, or undefined when it is cut off or too long. */
 function readVarint(
   bytes: Uint8Array,
   offset: number,
@@ -38,11 +22,6 @@ function readVarint(
   return undefined
 }
 
-/**
- * The content of the first length-delimited field `field` in `range`. A
- * length past the end is cut at the end, because only a prefix of the
- * signature is decoded. Undefined on an unknown wire type or a cut-off tag.
- */
 function findField(
   bytes: Uint8Array,
   range: Range,
@@ -84,11 +63,6 @@ function base64Prefix(signature: string): Uint8Array | undefined {
   return Buffer.from(usable, "base64")
 }
 
-/**
- * The kind of a thinking block from its signature: `narration` for text
- * between tool calls, `thinking` for reasoning, undefined when the signature
- * has no such header. It never throws.
- */
 export function thinkingKind(
   signature: unknown
 ): "thinking" | "narration" | undefined {
@@ -117,7 +91,6 @@ type PartLike = {
   redacted?: boolean
 }
 
-/** Whether a content part is a thinking block that holds narration. */
 export function isNarrationPart(part: unknown): boolean {
   const value = part as PartLike | null | undefined
   return (
@@ -127,10 +100,6 @@ export function isNarrationPart(part: unknown): boolean {
   )
 }
 
-/**
- * The text of a content part as the user reads it: a text part, or a
- * narration thinking part. Undefined for other parts.
- */
 export function visiblePartText(part: unknown): string | undefined {
   const value = part as PartLike | null | undefined
   if (value?.type === "text")

@@ -6,7 +6,7 @@ import {
   useAgentExtensions,
 } from "@/features/smith/agent/agent-extensions"
 import { QuestionCardView } from "@/features/smith/agent/ask"
-import type { Subagent } from "@/features/smith/agent/subagents"
+import type { Subagent } from "@/features/smith/plugins/subagents"
 import {
   noticeShowsQuestion,
   openQuestionOf,
@@ -17,12 +17,6 @@ import {
   useToolRenderContext,
 } from "@/features/smith/tool-renderers/registry"
 
-/**
- * The open `ask_user` question of a subagent, in the parent's chat: the
- * card of the subagent's own chat, which answers the subagent. Draw it only
- * while the subagent waits for the user, so that it reads the subagent's
- * state only then. `prompt`: draw it only for a question with this prompt.
- */
 export function SubagentQuestion({
   subagentId,
   title,
@@ -36,8 +30,6 @@ export function SubagentQuestion({
   const { viewerContextId } = context
   const queryClient = useQueryClient()
   const query = useAgentExtensions(viewerContextId, subagentId)
-  // A cached state can have an older question: read it again each time the
-  // subagent starts to wait.
   React.useEffect(() => {
     void queryClient.invalidateQueries({
       queryKey: agentExtensionsQueryKey(viewerContextId, subagentId),
@@ -65,11 +57,6 @@ export function SubagentQuestion({
   )
 }
 
-/**
- * The question card under the report of a subagent's question, while the
- * subagent still waits for that question. It reads the subagents of the
- * shown agent, which the subagent cards read too.
- */
 export function NoticeQuestion({
   agentId,
   body,

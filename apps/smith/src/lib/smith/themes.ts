@@ -1,7 +1,8 @@
 import {
-  SHIKI_BUNDLED_THEME_DEFINITIONS,
-  SHIKI_BUNDLED_THEME_PAIR_DEFINITIONS,
-} from "@/lib/smith/shiki-bundled-themes"
+  customThemeClass,
+  customThemeCss,
+  type CustomTheme,
+} from "./theme-colors.ts"
 
 export const THEME_COLOR_MODES = ["auto", "light", "dark"] as const
 
@@ -30,7 +31,7 @@ export const SMITH_SHIKI_VARIABLE_DEFAULTS = {
   "ansi-red": "var(--danger)",
   "ansi-green": "var(--success)",
   "ansi-yellow": "var(--warning)",
-  "ansi-blue": "var(--primary)",
+  "ansi-blue": "var(--primary-text)",
   "ansi-magenta": "var(--code-keyword)",
   "ansi-cyan": "var(--code-meta)",
   "ansi-white": "var(--foreground)",
@@ -38,7 +39,7 @@ export const SMITH_SHIKI_VARIABLE_DEFAULTS = {
   "ansi-bright-red": "var(--danger)",
   "ansi-bright-green": "var(--success)",
   "ansi-bright-yellow": "var(--warning)",
-  "ansi-bright-blue": "var(--primary)",
+  "ansi-bright-blue": "var(--primary-text)",
   "ansi-bright-magenta": "var(--code-keyword)",
   "ansi-bright-cyan": "var(--code-meta)",
   "ansi-bright-white": "var(--foreground)",
@@ -54,37 +55,188 @@ type ThemeDefinitionConfig = {
   keywords: ReadonlyArray<string>
   classes: Record<ResolvedThemeMode, string>
   mode?: ResolvedThemeMode
-  selectorModes?: ReadonlyArray<ThemeColorMode>
 }
 
 export const THEME_DEFINITIONS = [
   {
     id: "default",
     label: "Default",
-    description: "Use Smith's default palette.",
+    description: "Clean black and white.",
     keywords: ["smith", "default"],
     classes: { light: "light", dark: "dark" },
   },
   {
     id: "flexoki",
     label: "Flexoki",
-    description: "Use Flexoki's warm paper and inky dark palettes.",
-    keywords: ["flexoki", "warm", "paper", "inky"],
-    classes: { light: "flexoki-light", dark: "flexoki-dark" },
+    description: "Warm paper and ink.",
+    keywords: ["warm", "paper", "inky"],
+    classes: { light: "theme-flexoki-light", dark: "theme-flexoki-dark" },
   },
-  ...SHIKI_BUNDLED_THEME_DEFINITIONS,
-  ...SHIKI_BUNDLED_THEME_PAIR_DEFINITIONS,
+  {
+    id: "catppuccin",
+    label: "Catppuccin",
+    description: "Soft pastels.",
+    keywords: ["latte", "mocha", "pastel"],
+    classes: { light: "theme-catppuccin-light", dark: "theme-catppuccin-dark" },
+  },
+  {
+    id: "rose-pine",
+    label: "Rosé Pine",
+    description: "Muted purple and rose.",
+    keywords: ["rose pine", "dawn", "purple"],
+    classes: { light: "theme-rose-pine-light", dark: "theme-rose-pine-dark" },
+  },
+  {
+    id: "gruvbox",
+    label: "Gruvbox",
+    description: "Retro and warm.",
+    keywords: ["retro", "warm"],
+    classes: { light: "theme-gruvbox-light", dark: "theme-gruvbox-dark" },
+  },
+  {
+    id: "everforest",
+    label: "Everforest",
+    description: "Calm green.",
+    keywords: ["green", "forest"],
+    classes: { light: "theme-everforest-light", dark: "theme-everforest-dark" },
+  },
+  {
+    id: "tokyo-night",
+    label: "Tokyo Night",
+    description: "Cool blue city lights.",
+    keywords: ["blue", "day"],
+    classes: {
+      light: "theme-tokyo-night-light",
+      dark: "theme-tokyo-night-dark",
+    },
+  },
+  {
+    id: "ocean",
+    label: "Ocean",
+    description: "Deep sea blue.",
+    keywords: ["blue", "sea", "navy"],
+    classes: { light: "theme-ocean-light", dark: "theme-ocean-dark" },
+  },
+  {
+    id: "kanagawa",
+    label: "Kanagawa",
+    description: "Japanese ink and waves.",
+    keywords: ["wave", "ink"],
+    classes: { light: "theme-kanagawa-dark", dark: "theme-kanagawa-dark" },
+    mode: "dark",
+  },
+  {
+    id: "vesper",
+    label: "Vesper",
+    description: "Near black with orange and mint.",
+    keywords: ["orange", "mint"],
+    classes: { light: "theme-vesper-dark", dark: "theme-vesper-dark" },
+    mode: "dark",
+  },
+  {
+    id: "dracula",
+    label: "Dracula",
+    description: "Vivid purple, pink and green.",
+    keywords: ["purple", "pink"],
+    classes: { light: "theme-dracula-dark", dark: "theme-dracula-dark" },
+    mode: "dark",
+  },
+  {
+    id: "nord",
+    label: "Nord",
+    description: "Arctic blue gray.",
+    keywords: ["blue", "arctic"],
+    classes: { light: "theme-nord-dark", dark: "theme-nord-dark" },
+    mode: "dark",
+  },
+  {
+    id: "one",
+    label: "One Dark",
+    description: "The classic of the Atom editor.",
+    keywords: ["atom", "one dark"],
+    classes: { light: "theme-one-dark", dark: "theme-one-dark" },
+    mode: "dark",
+  },
 ] as const satisfies ReadonlyArray<ThemeDefinitionConfig>
 
-type ThemeDefinition = (typeof THEME_DEFINITIONS)[number]
+type ThemeDefinition = ThemeDefinitionConfig
 
-export type ThemeFamily = ThemeDefinition["id"]
-export type AppliedThemeClass =
-  ThemeDefinition["classes"][keyof ThemeDefinition["classes"]]
+type SmithThemeFamily = (typeof THEME_DEFINITIONS)[number]["id"]
+type CustomThemeFamily = `custom:${string}`
+export type ThemeFamily = SmithThemeFamily | CustomThemeFamily
+
+export type BrokenThemeFile = { file: string; error: string }
+type CustomThemes = {
+  themes: ReadonlyArray<CustomTheme>
+  broken: ReadonlyArray<BrokenThemeFile>
+}
+
+const CUSTOM_PREFIX = "custom:"
+
+export function customThemeFamily(id: string): CustomThemeFamily {
+  return `${CUSTOM_PREFIX}${id}`
+}
+
+function isCustomThemeFamily(value: string): value is CustomThemeFamily {
+  return /^custom:[a-z0-9-]{1,40}$/.test(value)
+}
+
+let customThemes: CustomThemes = { themes: [], broken: [] }
+let customDefinitions: ReadonlyArray<ThemeDefinition> = []
+const customListeners = new Set<() => void>()
+
+export function readCustomThemes() {
+  return customThemes
+}
+
+export function subscribeCustomThemes(listener: () => void) {
+  customListeners.add(listener)
+  return () => {
+    customListeners.delete(listener)
+  }
+}
+
+export function setCustomThemes(next: CustomThemes) {
+  if (JSON.stringify(next) === JSON.stringify(customThemes)) return
+  customThemes = next
+  customDefinitions = next.themes.map((theme) => {
+    const mode =
+      theme.light && theme.dark ? undefined : theme.dark ? "dark" : "light"
+    return {
+      id: customThemeFamily(theme.id),
+      label: theme.name,
+      description: theme.description ?? "Your own theme.",
+      keywords: ["custom", "own", theme.id],
+      classes: {
+        light: customThemeClass(theme.id, mode ?? "light"),
+        dark: customThemeClass(theme.id, mode ?? "dark"),
+      },
+      ...(mode ? { mode } : {}),
+    }
+  })
+  if (typeof document !== "undefined") {
+    const id = "smith-custom-themes"
+    let style = document.getElementById(id)
+    if (!style) {
+      style = document.createElement("style")
+      style.id = id
+      document.head.append(style)
+    }
+    style.textContent = next.themes.map(customThemeCss).join("\n")
+  }
+  for (const listener of customListeners) listener()
+}
+
+export function customThemeFamilyCss(family: ThemeFamily) {
+  const theme = customThemes.themes.find(
+    ({ id }) => customThemeFamily(id) === family
+  )
+  return theme ? customThemeCss(theme) : ""
+}
 
 export const THEME_FAMILIES = THEME_DEFINITIONS.map(
   (theme) => theme.id
-) as Array<ThemeFamily>
+) as ReadonlyArray<SmithThemeFamily>
 
 export const APPLIED_THEME_CLASSES = Array.from(
   new Set(
@@ -93,15 +245,19 @@ export const APPLIED_THEME_CLASSES = Array.from(
       theme.classes.dark,
     ])
   )
-) as Array<AppliedThemeClass>
+) as Array<string>
 
 function isThemeFamily(value: string): value is ThemeFamily {
-  return THEME_FAMILIES.includes(value as ThemeFamily)
+  return (
+    THEME_FAMILIES.includes(value as SmithThemeFamily) ||
+    isCustomThemeFamily(value)
+  )
 }
 
 function getThemeDefinition(theme: ThemeFamily): ThemeDefinition {
   return (
     THEME_DEFINITIONS.find((definition) => definition.id === theme) ??
+    customDefinitions.find((definition) => definition.id === theme) ??
     THEME_DEFINITIONS[0]
   )
 }
@@ -109,7 +265,7 @@ function getThemeDefinition(theme: ThemeFamily): ThemeDefinition {
 function themeDefinitionMode(
   definition: ThemeDefinition
 ): ResolvedThemeMode | undefined {
-  return "mode" in definition ? definition.mode : undefined
+  return definition.mode
 }
 
 export function themeFamilyFixedMode(
@@ -121,10 +277,6 @@ export function themeFamilyFixedMode(
 function themeDefinitionSelectorModes(
   definition: ThemeDefinition
 ): ReadonlyArray<ThemeColorMode> {
-  if ("selectorModes" in definition && definition.selectorModes) {
-    return definition.selectorModes
-  }
-
   const fixedMode = themeDefinitionMode(definition)
 
   return fixedMode ? [fixedMode] : THEME_COLOR_MODES
@@ -144,6 +296,8 @@ export function appliedThemeClassColorMode(
 ): ResolvedThemeMode | undefined {
   const normalized = typeof themeClass === "string" ? themeClass.trim() : ""
   if (!normalized) return undefined
+  const custom = /^theme-custom-.*-(light|dark)$/.exec(normalized)
+  if (custom) return custom[1] as ResolvedThemeMode
 
   for (const definition of THEME_DEFINITIONS) {
     if (definition.classes.dark === normalized) {
@@ -155,6 +309,15 @@ export function appliedThemeClassColorMode(
   }
 
   return undefined
+}
+
+function currentThemeFamily(oldId: string) {
+  if (!oldId.startsWith("shiki-")) return undefined
+  const name = oldId.replace(/^shiki-(pair-)?/, "")
+  if (/^(one-light|kanagawa-lotus)$/.test(name)) return undefined
+  return THEME_FAMILIES.find(
+    (id) => id !== "default" && (name === id || name.startsWith(`${id}-`))
+  )
 }
 
 export function normalizeThemeFamily(value: unknown): ThemeFamily {
@@ -171,7 +334,7 @@ export function normalizeThemeFamily(value: unknown): ThemeFamily {
     }
   }
 
-  return "default"
+  return currentThemeFamily(normalized) ?? "default"
 }
 
 export function normalizeThemeColorMode(value: unknown): ThemeColorMode {
@@ -196,7 +359,7 @@ export function appliedThemeClass(
   family: ThemeFamily,
   mode: ThemeColorMode,
   systemTheme?: string
-): AppliedThemeClass {
+): string {
   const definition = getThemeDefinition(normalizeThemeFamily(family))
   const resolvedMode =
     themeDefinitionMode(definition) ?? resolvedThemeMode(mode, systemTheme)
@@ -204,10 +367,6 @@ export function appliedThemeClass(
   return definition.classes[resolvedMode]
 }
 
-/**
- * The `prefers-color-scheme` of a theme: the theme's own mode, else the
- * chosen mode, where "auto" follows the system. The agent's browser uses it.
- */
 export function themeColorScheme(
   family: ThemeFamily,
   mode: ThemeColorMode,

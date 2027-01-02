@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Runs the backend, the production web build, and the Vite dev server.
-//
-//   backend + production web  http://HOST:3141  (rebuild with `pnpm build:web`)
-//   Vite dev web              http://HOST:3142  (hot reload)
 import { spawn, spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -33,9 +29,7 @@ function stop(code = 0) {
     else {
       try {
         process.kill(-child.pid, "SIGTERM")
-      } catch {
-        /* Already stopped. */
-      }
+      } catch {}
     }
   }
 }
@@ -78,9 +72,7 @@ while (!stopping && Date.now() < deadline) {
       ready = true
       break
     }
-  } catch {
-    /* Wait for the build and server. */
-  }
+  } catch {}
   await new Promise((done) => setTimeout(done, 200))
 }
 if (!ready) {

@@ -4,7 +4,6 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
 
-// Stored name: do not change.
 export const SHOW_AGENT_PREVIEWS_STORAGE_KEY = "smith-sidebar-session-previews"
 
 const listeners = new Set<() => void>()
@@ -41,7 +40,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** Show the last message preview line under each sidebar agent. Off by default. */
 export function useShowAgentPreviews() {
   return React.useSyncExternalStore(
     subscribe,
@@ -56,169 +54,56 @@ export function setShowAgentPreviews(enabled: boolean) {
   notify()
 }
 
-/**
- * How the sidebar groups the agents of every machine: in their projects, or
- * in groups by their state (see `agentStatusGroup`). It is window state: one
- * value for all machines.
- */
-export type SidebarGroupBy = "project" | "status"
+export type CollapsedSidebar = "icons" | "hidden"
 
-// Stored name: do not change. Older versions stored one value per machine:
-// the local machine's value had this plain key, so it is the value now.
-export const SIDEBAR_GROUP_BY_STORAGE_KEY = "smith-sidebar-group-by"
+const COLLAPSED_SIDEBAR_STORAGE_KEY = "smith-sidebar-collapsed"
 
-const groupByListeners = new Set<() => void>()
-let sidebarGroupBy: SidebarGroupBy | undefined
+const collapsedSidebarListeners = new Set<() => void>()
+let collapsedSidebar: CollapsedSidebar | undefined
 
-function readSidebarGroupBy(): SidebarGroupBy {
-  return safeLocalStorageGetItem(SIDEBAR_GROUP_BY_STORAGE_KEY) === "status"
-    ? "status"
-    : "project"
+function readCollapsedSidebar(): CollapsedSidebar {
+  return safeLocalStorageGetItem(COLLAPSED_SIDEBAR_STORAGE_KEY) === "hidden"
+    ? "hidden"
+    : "icons"
 }
 
-function getSidebarGroupBy() {
-  sidebarGroupBy ??= readSidebarGroupBy()
-  return sidebarGroupBy
+function getCollapsedSidebar() {
+  collapsedSidebar ??= readCollapsedSidebar()
+  return collapsedSidebar
 }
 
-function notifyGroupBy() {
-  for (const listener of groupByListeners) listener()
+function notifyCollapsedSidebar() {
+  for (const listener of collapsedSidebarListeners) listener()
 }
 
-function onGroupByStorage(event: StorageEvent) {
-  if (event.key !== SIDEBAR_GROUP_BY_STORAGE_KEY) return
-  sidebarGroupBy = readSidebarGroupBy()
-  notifyGroupBy()
+function onCollapsedSidebarStorage(event: StorageEvent) {
+  if (event.key !== COLLAPSED_SIDEBAR_STORAGE_KEY) return
+  collapsedSidebar = readCollapsedSidebar()
+  notifyCollapsedSidebar()
 }
 
-function subscribeGroupBy(listener: () => void) {
-  if (groupByListeners.size === 0)
-    window.addEventListener("storage", onGroupByStorage)
-  groupByListeners.add(listener)
+function subscribeCollapsedSidebar(listener: () => void) {
+  if (collapsedSidebarListeners.size === 0)
+    window.addEventListener("storage", onCollapsedSidebarStorage)
+  collapsedSidebarListeners.add(listener)
   return () => {
-    groupByListeners.delete(listener)
-    if (groupByListeners.size === 0)
-      window.removeEventListener("storage", onGroupByStorage)
+    collapsedSidebarListeners.delete(listener)
+    if (collapsedSidebarListeners.size === 0)
+      window.removeEventListener("storage", onCollapsedSidebarStorage)
   }
 }
 
-/** How the sidebar groups the agents. Projects by default. */
-export function useSidebarGroupBy() {
+export function useCollapsedSidebar() {
   return React.useSyncExternalStore(
-    subscribeGroupBy,
-    getSidebarGroupBy,
-    () => "project" as const
+    subscribeCollapsedSidebar,
+    getCollapsedSidebar,
+    () => "icons" as const
   )
 }
 
-export function setSidebarGroupBy(groupBy: SidebarGroupBy) {
-  if (getSidebarGroupBy() === groupBy) return
-  sidebarGroupBy = groupBy
-  safeLocalStorageSetItem(SIDEBAR_GROUP_BY_STORAGE_KEY, groupBy)
-  notifyGroupBy()
-}
-
-/**
- * The layout of the whole sidebar. "groups": each machine shows its agents
- * in groups (see `SidebarGroupBy`). "split": as in Herdr, the projects of
- * all machines are at the top, and one list of the agents of all machines
- * is at the bottom. It is window state: one value for the browser.
- */
-export type SidebarLayout = "groups" | "split"
-
-// Stored name: do not change.
-export const SIDEBAR_LAYOUT_STORAGE_KEY = "smith-sidebar-layout"
-
-const layoutListeners = new Set<() => void>()
-let sidebarLayout: SidebarLayout | undefined
-
-// "groups" (by project) when the user did not choose a layout.
-function readSidebarLayout(): SidebarLayout {
-  return safeLocalStorageGetItem(SIDEBAR_LAYOUT_STORAGE_KEY) === "split"
-    ? "split"
-    : "groups"
-}
-
-function getSidebarLayout() {
-  sidebarLayout ??= readSidebarLayout()
-  return sidebarLayout
-}
-
-function notifyLayout() {
-  for (const listener of layoutListeners) listener()
-}
-
-function onLayoutStorage(event: StorageEvent) {
-  if (event.key !== SIDEBAR_LAYOUT_STORAGE_KEY) return
-  sidebarLayout = readSidebarLayout()
-  notifyLayout()
-}
-
-function subscribeLayout(listener: () => void) {
-  if (layoutListeners.size === 0)
-    window.addEventListener("storage", onLayoutStorage)
-  layoutListeners.add(listener)
-  return () => {
-    layoutListeners.delete(listener)
-    if (layoutListeners.size === 0)
-      window.removeEventListener("storage", onLayoutStorage)
-  }
-}
-
-/** The layout of the sidebar. Groups by default, so agents show by project. */
-export function useSidebarLayout() {
-  return React.useSyncExternalStore(
-    subscribeLayout,
-    getSidebarLayout,
-    () => "groups" as const
-  )
-}
-
-export function setSidebarLayout(layout: SidebarLayout) {
-  if (getSidebarLayout() === layout) return
-  sidebarLayout = layout
-  safeLocalStorageSetItem(SIDEBAR_LAYOUT_STORAGE_KEY, layout)
-  notifyLayout()
-}
-
-/**
- * The 3 choices of the sidebar view: agents by project, by state, or the
- * split layout ("Projects and agents"). One value for all machines.
- */
-export type SidebarView = SidebarGroupBy | "split"
-
-export const SIDEBAR_VIEWS: ReadonlyArray<SidebarView> = [
-  "project",
-  "status",
-  "split",
-]
-
-export function sidebarViewLabel(view: SidebarView) {
-  switch (view) {
-    case "project":
-      return "By project"
-    case "status":
-      return "By state"
-    case "split":
-      return "Projects and agents"
-  }
-}
-
-export function useSidebarView(): SidebarView {
-  const layout = useSidebarLayout()
-  const groupBy = useSidebarGroupBy()
-  return layout === "split" ? "split" : groupBy
-}
-
-/**
- * "split" sets the split layout. The other views set the layout back to
- * groups, and set how the machines group their agents.
- */
-export function setSidebarView(view: SidebarView) {
-  if (view === "split") {
-    setSidebarLayout("split")
-    return
-  }
-  setSidebarGroupBy(view)
-  setSidebarLayout("groups")
+export function setCollapsedSidebar(value: CollapsedSidebar) {
+  if (getCollapsedSidebar() === value) return
+  collapsedSidebar = value
+  safeLocalStorageSetItem(COLLAPSED_SIDEBAR_STORAGE_KEY, value)
+  notifyCollapsedSidebar()
 }

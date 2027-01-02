@@ -1,7 +1,3 @@
-/**
- * The GitHub Actions service, with a fake `gh` on PATH. The fake writes its
- * arguments to a log and prints canned JSON.
- */
 import assert from "node:assert/strict"
 import { chmod, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -87,7 +83,6 @@ async function withFakeGh(
 void test("github actions: list, view, log, rerun and cancel", async () => {
   await withFakeGh("", async (cwd, log) => {
     const runs = await actions.listRuns(cwd, { branch: "fix", limit: 9999 })
-    // A run without an ID drops out.
     assert.deepEqual(
       runs.map((run) => [run.databaseId, run.status, run.conclusion]),
       [
@@ -95,7 +90,6 @@ void test("github actions: list, view, log, rerun and cancel", async () => {
         [12, "in_progress", ""],
       ]
     )
-    // Without a workflow name, the run name stands in.
     assert.equal(runs[1].workflowName, "CI")
     await actions.listRuns(cwd, {})
 
@@ -171,7 +165,6 @@ void test("github actions: bad input, gh errors and a logged-out gh", async () =
       actions.listRuns(cwd, { branch: 5 }),
       /branch must be a text/
     )
-    // Bad input never reaches gh.
     assert.deepEqual(await log(), [])
   })
   await withFakeGh("rerun-fails", async (cwd) => {

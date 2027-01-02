@@ -6,8 +6,34 @@ import { KeyboardShortcutContent } from "@/components/ui/kbd"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 import { usePortalContainer } from "@/components/ui/portal-container"
 
-function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+type ContextMenuActions =
+  React.RefObject<ContextMenuPrimitive.Root.Actions | null>
+
+let openContextMenu: ContextMenuActions | null = null
+
+export function closeContextMenu() {
+  openContextMenu?.current?.close()
+}
+
+function ContextMenu({
+  actionsRef: givenActionsRef,
+  onOpenChange,
+  ...props
+}: ContextMenuPrimitive.Root.Props) {
+  const ownActionsRef: ContextMenuActions = React.useRef(null)
+  const actionsRef = givenActionsRef ?? ownActionsRef
+  return (
+    <ContextMenuPrimitive.Root
+      data-slot="context-menu"
+      {...props}
+      actionsRef={actionsRef}
+      onOpenChange={(open, details) => {
+        if (open) openContextMenu = actionsRef
+        else if (openContextMenu === actionsRef) openContextMenu = null
+        onOpenChange?.(open, details)
+      }}
+    />
+  )
 }
 
 export function ContextMenuPortal({
@@ -24,7 +50,15 @@ export function ContextMenuPortal({
 
 function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
   return (
-    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />
+    <ContextMenuPrimitive.Trigger
+      data-slot="context-menu-trigger"
+      onClickCapture={(event) => {
+        if (!event.currentTarget.hasAttribute("data-popup-open")) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      {...props}
+    />
   )
 }
 
@@ -248,7 +282,7 @@ function ContextMenuSeparator({
   return (
     <ContextMenuPrimitive.Separator
       data-slot="context-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-border", className)}
+      className={cn("-mx-1 my-1 h-(--line-width) bg-border", className)}
       {...props}
     />
   )

@@ -1,12 +1,3 @@
-/**
- * Move a project of a machine: after the user moved the folder, the machine
- * rewrites its stored paths and repairs the worktrees, like
- * `smith move-project <old> <new>`. Its server restarts for that, so the
- * dialog waits for the result after the restart.
- *
- * Window level: `MoveProjectController` opens it on `smith:move-project`,
- * which names the machine of the project.
- */
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
@@ -37,7 +28,6 @@ import type { CompletionItem } from "@/lib/smith/api"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-/** Mounted once in the window: the dialog that moves a project. */
 export function MoveProjectController() {
   const [target, setTarget] = React.useState<{
     machineId: string
@@ -83,7 +73,6 @@ function MoveProjectDialog({
       contextId: viewerContextIdForSummaries(),
     })
 
-  // Folder completions for the typed path, from the machine.
   React.useEffect(() => {
     const prefix = path.trim()
     if (!prefix || moving) {
@@ -134,7 +123,6 @@ function MoveProjectDialog({
           body: JSON.stringify({ from: project, to }),
         }
       )
-      // The server restarts now; read the result when it is back.
       const deadline = Date.now() + WAIT_MS
       for (;;) {
         await new Promise((done) => window.setTimeout(done, POLL_MS))
@@ -163,6 +151,7 @@ function MoveProjectDialog({
   return (
     <Dialog
       open
+      drawerLocked={moving}
       focusPromptOnClose={false}
       onOpenChange={(open) => {
         if (!open && !moving) onClose()
@@ -204,7 +193,6 @@ function MoveProjectDialog({
               value={path}
               onChange={(event) => setPath(event.target.value)}
               onKeyDown={(event) => {
-                // Tab completes the first folder.
                 if (event.key === "Tab" && !event.shiftKey && items[0]) {
                   event.preventDefault()
                   setPath(items[0].value)
@@ -221,7 +209,7 @@ function MoveProjectDialog({
                     <button
                       type="button"
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-muted",
+                        "flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-hover",
                         index === 0 && "bg-muted/50"
                       )}
                       onClick={() => setPath(item.value)}

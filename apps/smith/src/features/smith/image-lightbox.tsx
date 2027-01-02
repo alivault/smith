@@ -1,7 +1,15 @@
 "use client"
 
 import * as React from "react"
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react"
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  MaximizeIcon,
+  MinusIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
 
 import {
   Dialog,
@@ -11,39 +19,50 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  createTooltipGroup,
+  GroupTooltip,
+  TitleTooltip,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+
+export type LightboxImage = {
+  key: string
+  src: string | null
+  fullSrc: string | null
+  alt: string
+}
 
 type ImageLightboxProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   imageSrc: string | null
-  /**
-   * A larger version of the image, for example the 2x original of a
-   * screenshot. `imageSrc` shows while it loads; then it takes its place, at
-   * the size that `imageSrc` has, so the layout does not move.
-   */
   fullImageSrc?: string | null
   imageAlt: string
+  downloadName?: string
   title: string
   description?: string
   emptyState?: React.ReactNode
   className?: string
-  /** Classes for the image, for example to show a small SVG larger. */
   imageClassName?: string
-  /** Position of this image in a set. With more than one image, the
-   * lightbox shows previous and next buttons and handles arrow keys. */
   index?: number
   count?: number
   onIndexChange?: (index: number) => void
-  /** A short label of the image, shown next to its position. */
+  imageAt?: (index: number) => LightboxImage | null
   caption?: React.ReactNode
-  /** Buttons next to the close button. */
   actions?: React.ReactNode
+  onEnter?: () => void
 }
 
 type Point = {
   x: number
   y: number
+}
+
+type Size = {
+  width: number
+  height: number
 }
 
 type Transform = {
@@ -52,14 +71,19 @@ type Transform = {
   y: number
 }
 
+type Swipe = {
+  axis: "x" | "y" | null
+  startOffset: number
+  samples: Array<{ time: number; x: number }>
+}
+
 type GestureState =
   | {
       type: "pan"
       pointerId: number
       startPoint: Point
       startTransform: Transform
-      /** A swipe to the previous or next image: one touch, not zoomed. */
-      swipe: { startTime: number } | null
+      swipe: Swipe | null
     }
   | {
       type: "pinch"
@@ -68,14 +92,19 @@ type GestureState =
       startTransform: Transform
     }
 
-const minScale = 1
-/** The distance in px, and the time in ms, of a swipe to the next image. */
-const swipeMinDistance = 50
-const swipeMaxTime = 800
+const fitScale = 1
+const swipeSlop = 6
+const flickSpeed = 0.25
+const swipeSampleTime = 100
+const slideGap = 16
+const settleEasing = "cubic-bezier(0.22, 1, 0.36, 1)"
+const settleStartSpeed = 1 / 0.22
 const maxScale = 5
-/** A mouse that moves less than this between press and release clicks. */
+const zoomStep = 1.25
+const controlClass =
+  "inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-2 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent sm:size-9 [&_svg]:size-4"
+const controlTooltips = createTooltipGroup()
 const clickMaxDistance = 5
-/** How far a line of the wheel (`deltaMode` 1) scrolls, in px. */
 const wheelLinePx = 40
 const initialTransform = { scale: 1, x: 0, y: 0 } satisfies Transform
 
@@ -94,12 +123,139 @@ function getMidpoint(first: Point, second: Point) {
   }
 }
 
+export function swipeSpeed(samples: Swipe["samples"], now: number) {
+  const recent = samples.filter(({ time }) => now - time <= swipeSampleTime)
+  const first = recent[0]
+  const last = recent.at(-1)
+  if (!first || !last || last.time <= first.time) return 0
+  return (last.x - first.x) / (last.time - first.time)
+}
+
+export function swipeTarget(offset: number, speed: number, width: number) {
+  if (Math.abs(speed) >= flickSpeed)
+    return Math.sign(speed) === Math.sign(offset) ? -Math.sign(offset) : 0
+  return Math.abs(offset) > width / 2 ? -Math.sign(offset) : 0
+}
+
+function LightboxSlide({
+  image,
+  offset,
+  size,
+  failed,
+  loadFull,
+  transform,
+  imageRef,
+  imageClassName,
+  emptyState,
+  onSize,
+  onFail,
+}: {
+  image: LightboxImage
+  offset: number
+  size: Size | undefined
+  failed: ReadonlySet<string>
+  loadFull: boolean
+  transform: Transform
+  imageRef: React.Ref<HTMLImageElement> | undefined
+  imageClassName: string | undefined
+  emptyState: React.ReactNode
+  onSize: (src: string, size: Size) => void
+  onFail: (src: string) => void
+}) {
+  const { src, fullSrc, alt } = image
+  const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
+  const reportFailure = React.useEffectEvent(onFail)
+  React.useEffect(() => {
+    if (!loadFull || !fullSrc) return
+    let cancelled = false
+    const full = new Image()
+    full.decoding = "async"
+    full.src = fullSrc
+    full
+      .decode()
+      .then(() => {
+        if (!cancelled) setLoadedFullSrc(fullSrc)
+      })
+      .catch(() => {
+        if (!cancelled) reportFailure(fullSrc)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [fullSrc, loadFull])
+
+  const showFull = Boolean(
+    fullSrc && size && loadedFullSrc === fullSrc && !failed.has(fullSrc)
+  )
+  const shownSrc = showFull ? fullSrc : src
+  const shows = offset === 0
+  return (
+    <div
+      data-lightbox-slide={offset}
+      aria-hidden={shows ? undefined : true}
+      className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 py-[calc(4.25rem+env(safe-area-inset-bottom))] will-change-transform motion-reduce:transition-none!"
+      style={{
+        transform: `translate3d(calc(${offset} * (100% + ${slideGap}px) + var(--swipe-offset, 0px)), 0, 0)`,
+        transition: `transform var(--swipe-duration, 0ms) ${settleEasing}`,
+      }}
+    >
+      {shownSrc && !failed.has(shownSrc) ? (
+        <>
+          {size ? null : (
+            <div className="absolute animate-in delay-300 duration-200 fade-in-0 fill-mode-both">
+              <Spinner size="md" className="text-white/70" />
+            </div>
+          )}
+          <img
+            ref={imageRef}
+            src={shownSrc}
+            alt={shows ? alt : ""}
+            draggable={false}
+            decoding="sync"
+            onLoad={(event) => {
+              const element = event.currentTarget
+              if (!src || element.getAttribute("src") !== src) return
+              void element.decode?.().catch(() => {})
+              onSize(src, {
+                width: element.naturalWidth,
+                height: element.naturalHeight,
+              })
+            }}
+            onError={() => onFail(shownSrc)}
+            className={cn(
+              "pointer-events-auto block max-h-full max-w-full object-contain",
+              transform.scale > fitScale
+                ? "cursor-zoom-out active:cursor-grabbing"
+                : "cursor-zoom-in",
+              imageClassName
+            )}
+            style={{
+              transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+              ...(showFull && size
+                ? {
+                    maxWidth: `min(100%, ${size.width}px)`,
+                    maxHeight: `min(100%, ${size.height}px)`,
+                  }
+                : {}),
+            }}
+          />
+        </>
+      ) : (
+        <div className="pointer-events-auto rounded-3xl border border-dashed border-border/70 bg-background/95 px-6 py-10 text-sm text-muted-foreground">
+          {emptyState || "Unable to load the image preview."}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ImageLightbox({
   open,
   onOpenChange,
   imageSrc,
   fullImageSrc = null,
   imageAlt,
+  downloadName,
   title,
   description,
   emptyState,
@@ -108,26 +264,46 @@ export function ImageLightbox({
   index = 0,
   count = 1,
   onIndexChange,
+  imageAt,
   caption,
   actions,
+  onEnter,
 }: ImageLightboxProps) {
   const canNavigate = Boolean(onIndexChange) && count > 1
   const hasPrevious = index > 0
   const hasNext = index < count - 1
   function showPrevious() {
-    if (hasPrevious) onIndexChange?.(index - 1)
+    if (hasPrevious) goTo(index - 1)
   }
   function showNext() {
-    if (hasNext) onIndexChange?.(index + 1)
+    if (hasNext) goTo(index + 1)
+  }
+  function goTo(next: number) {
+    stopSwipe()
+    onIndexChange?.(next)
   }
 
-  // The dialog popup stops keydown propagation, so handle the arrow keys on
-  // the popup and not on the window.
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (!canNavigate) return
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (
+      event.key === "Enter" &&
+      onEnter &&
+      !event.repeat &&
+      event.target === event.currentTarget
+    ) {
+      event.preventDefault()
+      onEnter()
       return
     }
+    if (base) {
+      const scale = zoomTarget(event.key)
+      if (scale !== undefined) {
+        event.preventDefault()
+        zoomAtCenter(scale)
+        return
+      }
+    }
+    if (!canNavigate || event.shiftKey) return
     if (event.key === "ArrowLeft") {
       event.preventDefault()
       showPrevious()
@@ -136,18 +312,18 @@ export function ImageLightbox({
       showNext()
     } else if (event.key === "Home") {
       event.preventDefault()
-      if (index !== 0) onIndexChange?.(0)
+      if (index !== 0) goTo(0)
     } else if (event.key === "End") {
       event.preventDefault()
-      if (index !== count - 1) onIndexChange?.(count - 1)
+      if (index !== count - 1) goTo(count - 1)
     }
   }
 
+  const popupRef = React.useRef<HTMLDivElement | null>(null)
   const containerRef = React.useRef<HTMLDivElement | null>(null)
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const activePointersRef = React.useRef(new Map<number, Point>())
   const clickStartedOnBackdropRef = React.useRef(false)
-  /** Where the last press started, and with what: a click is a press that did not move. */
   const pressRef = React.useRef<{
     point: Point
     pointerType: string
@@ -156,55 +332,119 @@ export function ImageLightbox({
   const gestureRef = React.useRef<GestureState | null>(null)
   const transformRef = React.useRef<Transform>(initialTransform)
   const [transform, setTransform] = React.useState<Transform>(initialTransform)
-  /** The horizontal offset of the image while a swipe moves it. */
-  const [swipeX, setSwipeX] = React.useState(0)
-  /** The source that failed to load: it shows the empty state. */
-  const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
-  /** The natural size of `imageSrc`: the size limit of the full image. */
-  const [baseSize, setBaseSize] = React.useState<{
-    src: string
-    width: number
-    height: number
-  } | null>(null)
-  /** The full image, when it is loaded and decoded. */
-  const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
+  const [leavingIndex, setLeavingIndex] = React.useState<number | null>(null)
+  const settleRef = React.useRef(0)
+  const [sizes, setSizes] = React.useState<ReadonlyMap<string, Size>>(new Map())
+  const [failed, setFailed] = React.useState<ReadonlySet<string>>(new Set())
 
-  React.useEffect(() => {
-    if (!open || !fullImageSrc) return
-    let cancelled = false
-    const image = new Image()
-    image.decoding = "async"
-    image.src = fullImageSrc
-    image
-      .decode()
-      .then(() => {
-        if (!cancelled) setLoadedFullSrc(fullImageSrc)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
+  const current: LightboxImage = {
+    key: imageAt?.(index)?.key ?? "image",
+    src: imageSrc,
+    fullSrc: fullImageSrc,
+    alt: imageAlt,
+  }
+  const slides = [
+    ...new Set([index - 1, index, index + 1, leavingIndex ?? index]),
+  ].flatMap((position) => {
+    const image =
+      position === index
+        ? current
+        : position >= 0 && position < count && imageAt?.(position)
+    return image ? [{ image, offset: position - index }] : []
+  })
+  const base =
+    imageSrc && !failed.has(imageSrc) ? sizes.get(imageSrc) : undefined
+  const downloadSrc =
+    fullImageSrc && !failed.has(fullImageSrc) ? fullImageSrc : imageSrc
+  const [actualScale, setActualScale] = React.useState(1)
+  const minScale = Math.min(fitScale, actualScale)
+  const verticalInset = React.useRef(0)
+  React.useLayoutEffect(() => {
+    const image = imageRef.current
+    const container = containerRef.current
+    if (!open || !image || !container || !base) return
+    const measure = () => {
+      verticalInset.current =
+        parseFloat(getComputedStyle(image.parentElement!).paddingBottom) || 0
+      if (image.offsetWidth && image.offsetHeight) {
+        setActualScale(
+          Math.max(
+            base.width / image.offsetWidth,
+            base.height / image.offsetHeight
+          )
+        )
+      }
     }
-  }, [fullImageSrc, open])
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(image)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [open, base, current.key])
 
-  const base = imageSrc && baseSize?.src === imageSrc ? baseSize : null
-  const showFull = Boolean(
-    fullImageSrc && base && loadedFullSrc === fullImageSrc
-  )
-  const shownSrc = showFull ? fullImageSrc : imageSrc
-
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     activePointersRef.current.clear()
     gestureRef.current = null
     transformRef.current = initialTransform
     setTransform(initialTransform)
-    setSwipeX(0)
-  }, [imageSrc, open])
+  }, [imageSrc, index, open])
+
+  function moveSwipe(offset: number, duration = 0) {
+    const style = containerRef.current?.style
+    style?.setProperty("--swipe-duration", `${Math.round(duration)}ms`)
+    style?.setProperty("--swipe-offset", `${offset}px`)
+  }
+
+  function stopSwipe() {
+    settleRef.current += 1
+    moveSwipe(0)
+    setLeavingIndex(null)
+  }
+
+  function swipeOffset() {
+    const slide = containerRef.current?.querySelector(
+      '[data-lightbox-slide="0"]'
+    )
+    if (!slide) return 0
+    return new DOMMatrixReadOnly(getComputedStyle(slide).transform).m41
+  }
+
+  function settleSwipe(offset: number, speed = 0, target = 0) {
+    const container = containerRef.current
+    if (!container) return
+    const settle = ++settleRef.current
+    const distance = Math.abs(
+      offset + target * (container.clientWidth + slideGap)
+    )
+    if (target !== 0) {
+      setLeavingIndex(index)
+      onIndexChange?.(index + target)
+    }
+    moveSwipe(
+      0,
+      clamp((settleStartSpeed * distance) / Math.abs(speed || 1), 220, 420)
+    )
+    window.requestAnimationFrame(() => {
+      const movements = container
+        .getAnimations({ subtree: true })
+        .filter(
+          (animation) =>
+            animation instanceof CSSTransition &&
+            animation.transitionProperty === "transform"
+        )
+      void Promise.allSettled(
+        movements.map((animation) => animation.finished)
+      ).then(() => {
+        if (settle === settleRef.current) stopSwipe()
+      })
+    })
+  }
 
   function getPointFromEvent(
     event:
       | React.MouseEvent<HTMLDivElement>
       | React.PointerEvent<HTMLDivElement>
-      | React.WheelEvent<HTMLDivElement>
+      | WheelEvent
   ) {
     return { x: event.clientX, y: event.clientY }
   }
@@ -220,25 +460,37 @@ export function ImageLightbox({
     }
   }
 
-  /**
-   * The scale that shows the image at its own size (100%): one image pixel
-   * for each CSS pixel. The size of `imageSrc` counts, also when the larger
-   * original shows, so a 2x screenshot shows at the size it was taken at.
-   */
-  function actualSizeScale() {
-    const image = imageRef.current
-    if (!image || !base || image.offsetWidth <= 0) return minScale
-    return base.width / image.offsetWidth
+  function scaleLimit() {
+    return Math.max(maxScale, actualScale)
   }
 
-  function scaleLimit() {
-    return Math.max(maxScale, actualSizeScale())
+  function zoomTarget(key: string) {
+    switch (key) {
+      case "+":
+      case "=":
+        return transformRef.current.scale * zoomStep
+      case "-":
+        return transformRef.current.scale / zoomStep
+      case "0":
+        return fitScale
+      case "1":
+        return actualScale
+    }
+  }
+
+  function zoomAtCenter(scale: number) {
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (rect)
+      zoomAroundPoint(scale, {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      })
   }
 
   function clampTransform(nextTransform: Transform) {
     const nextScale = clamp(nextTransform.scale, minScale, scaleLimit())
 
-    if (nextScale <= minScale) return initialTransform
+    if (nextScale <= fitScale) return { ...initialTransform, scale: nextScale }
 
     const container = containerRef.current
     const image = imageRef.current
@@ -257,7 +509,8 @@ export function ImageLightbox({
     )
     const maxY = Math.max(
       0,
-      (image.offsetHeight * nextScale - container.clientHeight) / 2
+      (image.offsetHeight * nextScale - container.clientHeight) / 2 +
+        verticalInset.current
     )
 
     return {
@@ -278,8 +531,8 @@ export function ImageLightbox({
     const relativePoint = getPointRelativeToCenter(screenPoint)
     const clampedScale = clamp(nextScale, minScale, scaleLimit())
 
-    if (clampedScale <= minScale) {
-      updateTransform(initialTransform)
+    if (clampedScale <= fitScale) {
+      updateTransform({ ...initialTransform, scale: clampedScale })
       return
     }
 
@@ -313,7 +566,7 @@ export function ImageLightbox({
   function startPanGesture(
     pointerId: number,
     point: Point,
-    swipe: { startTime: number } | null = null
+    swipe: Swipe | null = null
   ) {
     gestureRef.current = {
       type: "pan",
@@ -324,7 +577,6 @@ export function ImageLightbox({
     }
   }
 
-  /** Go to the previous or next image at the end of a swipe. */
   function finishSwipe(pointerId: number, point: Point | undefined) {
     const gesture = gestureRef.current
     if (
@@ -334,21 +586,19 @@ export function ImageLightbox({
     ) {
       return
     }
-    setSwipeX(0)
-    if (!point) return
-    const dx = point.x - gesture.startPoint.x
-    const dy = point.y - gesture.startPoint.y
-    // A drag is not a click on the backdrop.
-    if (Math.hypot(dx, dy) > 10) clickStartedOnBackdropRef.current = false
-    if (
-      Math.abs(dx) < swipeMinDistance ||
-      Math.abs(dx) < Math.abs(dy) * 1.5 ||
-      performance.now() - gesture.swipe.startTime > swipeMaxTime
-    ) {
+    const { axis, startOffset, samples } = gesture.swipe
+    if (axis) clickStartedOnBackdropRef.current = false
+    if (axis !== "x") {
+      if (startOffset !== 0) settleSwipe(startOffset)
       return
     }
-    if (dx > 0) showPrevious()
-    else showNext()
+    const offset = swipeOffset()
+    const speed = point ? swipeSpeed(samples, performance.now()) : 0
+    const target = point
+      ? swipeTarget(offset, speed, containerRef.current?.clientWidth ?? 0)
+      : 0
+    const exists = target < 0 ? hasPrevious : hasNext
+    settleSwipe(offset, speed, exists ? target : 0)
   }
 
   function finishPointer(pointerId: number, point?: Point) {
@@ -375,7 +625,6 @@ export function ImageLightbox({
       onImage: event.target === imageRef.current,
     }
 
-    // Without an image, only a swipe to another image can start.
     if (!imageSrc && (!canNavigate || event.pointerType === "mouse")) return
 
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -384,18 +633,24 @@ export function ImageLightbox({
     activePointersRef.current.set(event.pointerId, point)
 
     if (activePointersRef.current.size >= 2) {
-      setSwipeX(0)
+      const offset = swipeOffset()
+      if (offset !== 0) settleSwipe(offset)
       startPinchGesture()
     } else {
       const canSwipe =
         canNavigate &&
         event.pointerType !== "mouse" &&
-        transformRef.current.scale <= minScale
-      startPanGesture(
-        event.pointerId,
-        point,
-        canSwipe ? { startTime: performance.now() } : null
-      )
+        transformRef.current.scale <= fitScale
+      let swipe: Swipe | null = null
+      if (canSwipe) {
+        const startOffset = swipeOffset()
+        if (startOffset !== 0) {
+          settleRef.current += 1
+          moveSwipe(startOffset)
+        }
+        swipe = { axis: null, startOffset, samples: [] }
+      }
+      startPanGesture(event.pointerId, point, swipe)
     }
   }
 
@@ -442,10 +697,25 @@ export function ImageLightbox({
 
     if (gesture?.type === "pan" && gesture.pointerId === event.pointerId) {
       if (gesture.swipe) {
-        // At the first or last image, the image moves less.
-        const dx = point.x - gesture.startPoint.x
+        const { swipe } = gesture
+        if (!swipe.axis) {
+          const dx = Math.abs(point.x - gesture.startPoint.x)
+          const dy = Math.abs(point.y - gesture.startPoint.y)
+          if (Math.hypot(dx, dy) < swipeSlop) return
+          swipe.axis = dx > dy ? "x" : "y"
+          gesture.startPoint = point
+        }
+        if (swipe.axis === "y") return
+        const time = performance.now()
+        swipe.samples = [
+          ...swipe.samples.filter(
+            (sample) => time - sample.time <= swipeSampleTime
+          ),
+          { time, x: point.x },
+        ]
+        const dx = swipe.startOffset + point.x - gesture.startPoint.x
         const atEdge = (dx > 0 && !hasPrevious) || (dx < 0 && !hasNext)
-        setSwipeX(atEdge ? dx / 4 : dx)
+        moveSwipe(atEdge ? dx / 4 : dx)
         return
       }
       updateTransform({
@@ -456,58 +726,49 @@ export function ImageLightbox({
     }
   }
 
-  /** Move a zoomed image as a page scrolls: content up for a positive delta. */
   function scrollBy(dx: number, dy: number) {
     const current = transformRef.current
-    if (current.scale <= minScale) return
+    if (current.scale <= fitScale) return
     updateTransform({ ...current, x: current.x - dx, y: current.y - dy })
   }
 
-  // A trackpad pinch (and Ctrl with the wheel) zooms. The wheel and a
-  // two-finger swipe scroll a zoomed image, as a page scrolls: long
-  // screenshots read from top to bottom.
-  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    if (!imageSrc) return
-
+  const handleWheel = React.useEffectEvent((event: WheelEvent) => {
     event.preventDefault()
-    if (event.ctrlKey) {
-      // A mouse wheel step is about 100; a pinch sends small steps.
-      const scaleDelta = Math.exp(-clamp(event.deltaY, -25, 25) * 0.01)
-      zoomAroundPoint(
-        transformRef.current.scale * scaleDelta,
-        getPointFromEvent(event)
-      )
-      return
-    }
     const unit =
       event.deltaMode === 1
         ? wheelLinePx
         : event.deltaMode === 2
           ? (containerRef.current?.clientHeight ?? 800)
           : 1
-    // Shift with a mouse wheel scrolls across.
-    const swap = event.shiftKey && event.deltaX === 0
-    scrollBy(
-      (swap ? event.deltaY : event.deltaX) * unit,
-      (swap ? 0 : event.deltaY) * unit
+    if (event.shiftKey && !event.ctrlKey) {
+      if (event.deltaY === 0) scrollBy(0, event.deltaX * unit)
+      else scrollBy(event.deltaX * unit, event.deltaY * unit)
+      return
+    }
+    const scaleDelta = Math.exp(-clamp(event.deltaY * unit, -25, 25) * 0.01)
+    zoomAroundPoint(
+      transformRef.current.scale * scaleDelta,
+      getPointFromEvent(event)
     )
-  }
+  })
 
-  /** A mouse click on the image: 100% at the clicked point, or fit again. */
+  React.useEffect(() => {
+    const container = containerRef.current
+    if (!open || !base || !container) return
+    container.addEventListener("wheel", handleWheel, { passive: false })
+    return () => container.removeEventListener("wheel", handleWheel)
+  }, [open, base])
+
   function toggleActualSize(event: React.MouseEvent<HTMLDivElement>) {
-    if (transformRef.current.scale > minScale) {
+    if (transformRef.current.scale !== fitScale) {
       updateTransform(initialTransform)
       return
     }
-    const scale = actualSizeScale()
-    if (scale <= minScale * 1.01) return
-    zoomAroundPoint(scale, getPointFromEvent(event))
+    zoomAroundPoint(actualScale, getPointFromEvent(event))
   }
 
   function isMouseClick(event: React.MouseEvent<HTMLDivElement>) {
     const press = pressRef.current
-    // The click goes to the container (it captures the pointer), so the
-    // press tells whether it was on the image.
     return (
       press?.pointerType === "mouse" &&
       press.onImage &&
@@ -516,7 +777,9 @@ export function ImageLightbox({
   }
 
   function handleScrollKey(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (transformRef.current.scale <= minScale) return false
+    if (transformRef.current.scale <= fitScale) return false
+    if (event.key === " " && event.target instanceof HTMLButtonElement)
+      return false
     if (event.altKey || event.ctrlKey || event.metaKey) return false
     const page = (containerRef.current?.clientHeight ?? 800) * 0.9
     const steps: Record<string, number> = {
@@ -535,10 +798,9 @@ export function ImageLightbox({
 
   function handleDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!imageSrc) return
-    // A mouse zooms with one click (see `toggleActualSize`).
     if (pressRef.current?.pointerType === "mouse") return
 
-    if (transformRef.current.scale > minScale) {
+    if (transformRef.current.scale > fitScale) {
       updateTransform(initialTransform)
     } else {
       zoomAroundPoint(2, getPointFromEvent(event))
@@ -546,9 +808,11 @@ export function ImageLightbox({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog drawer={false} open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={popupRef}
         showCloseButton={false}
+        initialFocus={popupRef}
         onKeyDown={(event) => {
           if (!handleScrollKey(event)) handleKeyDown(event)
         }}
@@ -584,48 +848,126 @@ export function ImageLightbox({
 
         {canNavigate ? (
           <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
-              aria-disabled={!hasPrevious}
-              onClick={showPrevious}
-            >
-              <ChevronLeftIcon />
-              <span className="sr-only">Previous image</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
-              aria-disabled={!hasNext}
-              onClick={showNext}
-            >
-              <ChevronRightIcon />
-              <span className="sr-only">Next image</span>
-            </Button>
+            <TitleTooltip title="Previous image" kbd="←" side="right">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Previous image"
+                className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                aria-disabled={!hasPrevious}
+                onClick={showPrevious}
+              >
+                <ChevronLeftIcon />
+              </Button>
+            </TitleTooltip>
+            <TitleTooltip title="Next image" kbd="→" side="left">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Next image"
+                className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                aria-disabled={!hasNext}
+                onClick={showNext}
+              >
+                <ChevronRightIcon />
+              </Button>
+            </TitleTooltip>
           </>
         ) : null}
 
         <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 z-10 flex items-center gap-2">
           {actions}
-          <DialogClose
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-full text-white hover:bg-white/15 hover:text-white"
-              />
-            }
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogClose>
+          <TitleTooltip title="Close" kbd="Esc" side="bottom">
+            <DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full text-white hover:bg-white/15 hover:text-white"
+                />
+              }
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogClose>
+          </TitleTooltip>
         </div>
 
+        {base && downloadSrc ? (
+          <div
+            role="group"
+            aria-label="Image controls"
+            className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-1/2 z-10 flex -translate-x-1/2 items-center rounded-full border border-white/15 bg-black/75 p-1 text-sm text-white shadow-lg backdrop-blur-md"
+          >
+            <TitleTooltip group={controlTooltips} title="Zoom out" kbd="-">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Zoom out"
+                aria-disabled={transform.scale <= minScale}
+                onClick={() =>
+                  zoomAtCenter(transformRef.current.scale / zoomStep)
+                }
+              >
+                <MinusIcon />
+              </button>
+            </TitleTooltip>
+            <span
+              className="min-w-14 text-center tabular-nums"
+              aria-label="Zoom level"
+            >
+              {Math.round((100 * transform.scale) / actualScale)}%
+            </span>
+            <TitleTooltip group={controlTooltips} title="Zoom in" kbd="+">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Zoom in"
+                aria-disabled={transform.scale >= scaleLimit()}
+                onClick={() =>
+                  zoomAtCenter(transformRef.current.scale * zoomStep)
+                }
+              >
+                <PlusIcon />
+              </button>
+            </TitleTooltip>
+            <TitleTooltip group={controlTooltips} title="Actual size" kbd="1">
+              <button
+                type="button"
+                className={cn(controlClass, "w-12 text-xs font-medium sm:w-12")}
+                aria-label="Actual size"
+                onClick={() => zoomAtCenter(actualScale)}
+              >
+                1:1
+              </button>
+            </TitleTooltip>
+            <TitleTooltip group={controlTooltips} title="Fit to window" kbd="0">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Fit to window"
+                onClick={() => updateTransform(initialTransform)}
+              >
+                <MaximizeIcon />
+              </button>
+            </TitleTooltip>
+            <span className="mx-1 h-5 w-(--line-width) bg-white/25" />
+            <TitleTooltip group={controlTooltips} title="Download image">
+              <a
+                href={downloadSrc}
+                download={downloadName ?? `smith-image-${index + 1}`}
+                className={controlClass}
+                aria-label="Download image"
+              >
+                <DownloadIcon />
+              </a>
+            </TitleTooltip>
+            <GroupTooltip group={controlTooltips} side="top" />
+          </div>
+        ) : null}
         <div
           ref={containerRef}
-          className="flex h-full w-full touch-none items-center justify-center overflow-hidden p-4"
+          className="relative h-full w-full touch-none overflow-hidden"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={(event) =>
@@ -633,7 +975,6 @@ export function ImageLightbox({
           }
           onPointerCancel={(event) => finishPointer(event.pointerId)}
           onLostPointerCapture={(event) => finishPointer(event.pointerId)}
-          onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
           onClick={(event) => {
             if (imageSrc && isMouseClick(event)) {
@@ -649,48 +990,24 @@ export function ImageLightbox({
             clickStartedOnBackdropRef.current = false
           }}
         >
-          {shownSrc && failedSrc !== shownSrc ? (
-            <img
-              ref={imageRef}
-              src={shownSrc}
-              alt={imageAlt}
-              draggable={false}
-              onLoad={(event) => {
-                const image = event.currentTarget
-                if (imageSrc && image.getAttribute("src") === imageSrc)
-                  setBaseSize({
-                    src: imageSrc,
-                    width: image.naturalWidth,
-                    height: image.naturalHeight,
-                  })
-              }}
-              onError={() => {
-                // Without the full image, the image itself shows again.
-                if (showFull) setLoadedFullSrc(null)
-                else setFailedSrc(shownSrc)
-              }}
-              className={cn(
-                "block max-h-full max-w-full object-contain",
-                transform.scale > minScale
-                  ? "cursor-zoom-out active:cursor-grabbing"
-                  : "cursor-zoom-in",
-                imageClassName
-              )}
-              style={{
-                transform: `translate3d(${transform.x + swipeX}px, ${transform.y}px, 0) scale(${transform.scale})`,
-                ...(showFull && base
-                  ? {
-                      maxWidth: `min(100%, ${base.width}px)`,
-                      maxHeight: `min(100%, ${base.height}px)`,
-                    }
-                  : {}),
-              }}
+          {slides.map(({ image, offset }) => (
+            <LightboxSlide
+              key={image.key}
+              image={image}
+              offset={offset}
+              size={image.src ? sizes.get(image.src) : undefined}
+              failed={failed}
+              loadFull={open && offset === 0 && leavingIndex === null}
+              transform={offset === 0 ? transform : initialTransform}
+              imageRef={offset === 0 ? imageRef : undefined}
+              imageClassName={imageClassName}
+              emptyState={emptyState}
+              onSize={(src, size) =>
+                setSizes((known) => new Map(known).set(src, size))
+              }
+              onFail={(src) => setFailed((known) => new Set(known).add(src))}
             />
-          ) : (
-            <div className="rounded-3xl border border-dashed border-border/70 bg-background/95 px-6 py-10 text-sm text-muted-foreground">
-              {emptyState || "Unable to load the image preview."}
-            </div>
-          )}
+          ))}
         </div>
       </DialogContent>
     </Dialog>

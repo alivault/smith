@@ -3,7 +3,6 @@ import mermaid from "mermaid"
 
 let counter = 0
 
-/** Whether the page shows the dark theme now; it follows theme changes. */
 function useDarkTheme() {
   return React.useSyncExternalStore(
     (onChange) => {
@@ -18,11 +17,6 @@ function useDarkTheme() {
   )
 }
 
-/**
- * A Mermaid diagram, drawn to SVG on the client in the page's theme. When
- * Mermaid cannot read the source, `onError` gets the message; without it,
- * the message shows here.
- */
 export default function MermaidView({
   source,
   onError,
@@ -73,7 +67,6 @@ export default function MermaidView({
   return (
     <div
       className="overflow-auto [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
-      // Mermaid output with securityLevel "strict" has no scripts.
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   )

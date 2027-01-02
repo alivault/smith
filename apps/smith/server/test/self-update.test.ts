@@ -55,7 +55,6 @@ void test("the preview channel takes the newer of next and latest", () => {
 })
 
 void test("the install kind comes from where the package is", async () => {
-  // macOS: the temporary directory is behind a symlink.
   const dir = realpathSync(await tempDir("smith-update-test-"))
   const pkg = (path: string) => {
     mkdirSync(path, { recursive: true })
@@ -166,7 +165,6 @@ void test("the server checks the registry and reports the update", async () => {
     const checked = (await (
       await post("/api/system/update/check")
     ).json()) as Status
-    // Tests run the server from the repository.
     assert.equal(checked.install, "source")
     assert.equal(checked.latest, "999.0.0")
     assert.equal(checked.available, true)
@@ -180,9 +178,7 @@ void test("the server checks the registry and reports the update", async () => {
       canInstall: false,
       latest: "999.0.0",
     })
-    // A source checkout does not install itself.
     assert.equal((await post("/api/system/update/install")).status, 409)
-    // A hub gives a version; it must be one.
     assert.equal(
       (await post("/api/system/update/install", { version: "3.1.0" })).status,
       409

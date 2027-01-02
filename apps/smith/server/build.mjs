@@ -1,16 +1,3 @@
-// Bundles the Smith server into dist/smith-server.mjs, and its pty-host into
-// dist/pty-host.mjs.
-//
-// The code is split into chunks (dist/chunk-<hash>.mjs). The entry is small
-// and loads the code of a command only when it runs (dynamic import() in
-// src/main.ts), so a CLI command such as `smith project list` starts fast and
-// does not load the whole server. The chunks are in dist/ next to the entry,
-// so `import.meta.url` paths (../../package.json) stay the same. After each
-// build, the old chunks that the new build does not use are deleted.
-//
-// Direct dependencies stay external and load from node_modules at run time.
-// pi-web-access ships TypeScript sources only for its host-neutral core, so it
-// and its own dependencies are bundled in.
 import { spawn, spawnSync } from "node:child_process"
 import { readdirSync, readFileSync, realpathSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
@@ -27,8 +14,6 @@ const external = Object.keys(pkg.dependencies).filter(
 
 const options = {
   absWorkingDir: root,
-  // The pty-host is a second program: it owns the terminals, so they
-  // survive a server restart (see src/pty-host/main.ts).
   entryPoints: {
     "smith-server": "src/main.ts",
     "pty-host": "src/pty-host/main.ts",
@@ -41,7 +26,7 @@ const options = {
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node22",
+  target: "node26",
   sourcemap: "linked",
   logLevel: "warning",
   external: [...external, ...external.map((name) => `${name}/*`)],
@@ -54,11 +39,6 @@ const options = {
   },
 }
 
-/**
- * Delete the chunks of older builds. A running server loads all of its
- * chunks when it starts, so it does not need them; a restart loads the new
- * build.
- */
 function removeOldChunks(result) {
   if (!result.metafile) return
   const outputs = new Set(
@@ -70,9 +50,7 @@ function removeOldChunks(result) {
     if (outputs.has(name)) continue
     try {
       unlinkSync(join(dist, name))
-    } catch {
-      // Another build removed it.
-    }
+    } catch {}
   }
 }
 
@@ -80,12 +58,10 @@ const watch = process.argv.includes("--watch")
 if (!watch) {
   removeOldChunks(await esbuild.build(options))
 } else {
-  // Rebuild on change and restart the server with the arguments after "--".
   const serverArgs = process.argv.includes("--")
     ? process.argv.slice(process.argv.indexOf("--") + 1)
     : ["serve"]
   const serverFile = join(root, "dist/smith-server.mjs")
-  /** The working directory of a process, or "" when it is not known. */
   const processCwd = (pid) => {
     try {
       if (process.platform === "linux") return realpathSync(`/proc/${pid}/cwd`)
@@ -100,16 +76,10 @@ if (!watch) {
       return ""
     }
   }
-  /** Whether a Smith process runs this checkout's server build. */
   const runsThisBuild = (pid, command) =>
     command.includes(serverFile) ||
     (/(^|\s)(\.\/)?dist\/smith-server\.mjs(\s|$)/.test(command) &&
       processCwd(pid) === realpathSync(root))
-  /**
-   * Another Smith already serves the data directory, so the new server did
-   * not start. When that Smith runs this checkout's build, ask it to restart
-   * at once, so it loads the new build. Else say that changes do not load.
-   */
   const restartRunning = async (pid, url) => {
     const command =
       process.platform === "win32"
@@ -127,7 +97,6 @@ if (!watch) {
       const response = await fetch(`${url}/api/system/restart`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        // An older server waits for active turns without `now`.
         body: JSON.stringify({ now: true }),
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -158,7 +127,6 @@ if (!watch) {
           env: { ...process.env, SMITH_SUPERVISED: "1" },
         }
       )
-      // The first output tells when another Smith already runs.
       let output = ""
       let scanning = true
       child.stdout.on("data", (chunk) => {
@@ -172,7 +140,6 @@ if (!watch) {
         if (running) void restartRunning(running[1], running[2])
         if (running || output.length > 4096) scanning = false
       })
-      // The server asked for a restart (RESTART_EXIT_CODE in src/main.ts).
       child.once("exit", (code) => {
         if (code === 75) void restart()
       })

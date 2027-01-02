@@ -1,12 +1,3 @@
-/**
- * Who queued each prompt of an agent, and when: for the `queue` and `unsend`
- * actions of the `agents` tool.
- *
- * Durable submissions keep no sender and no time, so Smith writes them here
- * when a prompt stays in the queue. A paused queue keeps them in its held
- * items, and a queue edit moves them to the new submissions. Without a
- * record, the sender comes from the request ID or the text of the message.
- */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { JsonValue } from "@earendil-works/chord/json"
 import {
@@ -17,17 +8,13 @@ import {
   type SubmissionId,
 } from "@earendil-works/pi-durable"
 
+import { agentMessageSender } from "../../../src/lib/smith/agent-notice.ts"
 import { messageImages, messageText } from "./items.ts"
 
 const ctx = BACKGROUND_CONTEXT
 
-/**
- * The sender of a queued prompt: `user` (the web client), `external` (the
- * smith CLI, MCP, or a hub), `smith` (a notice of Smith), or an agent ID.
- */
-export type QueueOrigin = { from: string; at: number }
+export type QueueOrigin = { from: string; at: number; reportId?: string }
 
-/** Origins of queued submissions, by submission ID. */
 export const QueueOriginsDoc = defineDoc<{
   items: Record<string, QueueOrigin>
 }>({
@@ -40,10 +27,8 @@ export const QueueOriginsDoc = defineDoc<{
   initial: () => ({ items: {} }),
 })
 
-/** Keep at most this many origins: queued prompts are few. */
 const MAX_ORIGINS = 200
 
-/** Record who queued submission `submission`. */
 export async function recordQueueOrigin(
   harness: Pick<Harness, "commit">,
   conversationId: ConversationId,
@@ -52,7 +37,7 @@ export async function recordQueueOrigin(
 ) {
   await harness.commit(async (tx) => {
     const draft = await tx.doc(QueueOriginsDoc, conversationId)
-    draft.items[String(submission)] = { from: origin.from, at: origin.at }
+    draft.items[String(submission)] = { ...origin }
     const keys = Object.keys(draft.items)
     if (keys.length <= MAX_ORIGINS) return
     const oldest = keys
@@ -71,37 +56,28 @@ export async function queueOrigins(
   )
 }
 
-/**
- * The sender of a queued prompt without a record: an agent from the header of
- * its message, `external` for a request of the CLI, MCP, or a hub.
- */
 export function inferQueueOrigin(
   requestId: string | undefined,
   text: string
 ): string | undefined {
-  const message = /^\[Message from agent (\S+?)(?: on the hub)?\]/.exec(text)
-  if (message) return message[1]
+  const sender = agentMessageSender(text)
+  if (sender) return sender
   const report = /^\[(?:Subagent|Agent) (\S+?): /.exec(text)
   if (report) return report[1]
   if (requestId?.startsWith("hub:")) return "external"
   return undefined
 }
 
-/** One prompt that waits in an agent's queue. */
 export type QueuedItem = {
-  /** `pending:<submission>` in the inbox, `held:<id>` in a paused queue. */
   itemId: string
   mode: "steer" | "followUp"
   text: string
   images: number
-  /** See `QueueOrigin`; undefined when it is not known. */
   from?: string
   at?: number
-  /** In a paused queue. */
   held: boolean
 }
 
-/** A held prompt of a paused queue, as `core/agents.ts` stores it. */
 export type HeldQueueItem = {
   id: number
   mode: "steer" | "followUp"
@@ -109,6 +85,24 @@ export type HeldQueueItem = {
   requestId?: string
   from?: string
   at?: number
+}
+
+export async function withdrawInboxReports(
+  harness: Harness,
+  id: ConversationId,
+  matches: (requestId: string) => boolean
+) {
+  const inbox = await harness.snapshot(InboxDoc, id, ctx)
+  if (!inbox?.items.length) return
+  const origins = await queueOrigins(harness, id)
+  for (const item of inbox.items) {
+    if (item.mode === "write") continue
+    const request =
+      origins[String(item.id)]?.reportId ??
+      (await harness.commit((tx) => tx.submission(item.id), ctx))?.requestId
+    if (request?.startsWith("report:") && matches(request))
+      await harness.abortSubmission(item.id, ctx, id)
+  }
 }
 
 function contentText(content: unknown) {
@@ -119,11 +113,6 @@ function contentImages(content: unknown) {
   return messageImages({ content } as never).length
 }
 
-/**
- * The prompts that wait in a conversation's queue, in the order of the
- * composer: the held prompts of a paused queue, then the inbox. Entry
- * writes are not prompts and are left out.
- */
 export async function queuedItems(
   harness: Pick<Harness, "snapshot" | "commit">,
   conversationId: ConversationId,

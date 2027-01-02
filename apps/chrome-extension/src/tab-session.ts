@@ -20,7 +20,6 @@
  * (`smith-tab-<n>`). The sessions of workers and frames keep Chrome's IDs.
  */
 
-/** The Chrome APIs that a session uses. `background.ts` gives the real ones. */
 export interface DebuggerApi {
   attach(tabId: number): Promise<void>
   detach(tabId: number): Promise<void>
@@ -29,13 +28,11 @@ export interface DebuggerApi {
     method: string,
     params?: Record<string, unknown>
   ): Promise<unknown>
-  /** Open a tab next to `openerTabId`. */
   createTab(options: {
     url?: string
     openerTabId: number
   }): Promise<{ id: number }>
   removeTab(tabId: number): Promise<void>
-  /** Show or clear the badge of a tab. */
   badge(tabId: number, shared: boolean): void
 }
 
@@ -48,10 +45,6 @@ export type CdpCommand = {
 
 export type CdpMessage = Record<string, unknown>
 
-/**
- * Methods that change the browser and not one tab, or that read other
- * tabs or the cookies of the full profile.
- */
 const REFUSED_METHODS = new Set([
   "Storage.setCookies",
   "Storage.clearCookies",
@@ -81,7 +74,6 @@ export function checkCdpMethod(method: string) {
     )
 }
 
-/** Chrome does not let extensions debug these pages. */
 const NON_DEBUGGABLE = ["chrome:", "chrome-extension:", "edge:", "devtools:"]
 
 export function isDebuggableUrl(url: string | undefined) {
@@ -92,7 +84,6 @@ type Target = {
   tabId: number
   sessionId: string
   targetInfo: { targetId: string; [key: string]: unknown }
-  /** The sessions of the workers and the frames of the tab. */
   children: Set<string>
 }
 
@@ -103,11 +94,9 @@ export class TabSession {
   readonly #onEnd: (reason: string) => void
   readonly #product: string
   readonly #userAgent: string
-  /** The tabs of this session: the shared tab and its children. */
   readonly #tabs = new Set<number>()
   readonly #targets = new Map<number, Target>()
   readonly #attaching = new Map<number, Promise<Target>>()
-  /** The tabs with an attached debugger. */
   readonly #attached = new Set<number>()
   #autoAttach = false
   #lastSessionId = 0
@@ -116,11 +105,9 @@ export class TabSession {
   constructor(options: {
     tabId: number
     api: DebuggerApi
-    /** Send a CDP response or event to Playwright. */
+    alreadyAttached?: boolean
     send: (message: CdpMessage) => void
-    /** The session ended; `reason` is for the agent. */
     onEnd: (reason: string) => void
-    /** `navigator.userAgent`, for `Browser.getVersion`. */
     userAgent?: string
   }) {
     this.rootTabId = options.tabId
@@ -131,14 +118,18 @@ export class TabSession {
     const version = /Chrome\/([\d.]+)/.exec(this.#userAgent)?.[1]
     this.#product = `Chrome/${version ?? "0.0.0.0"}`
     this.#tabs.add(options.tabId)
+    if (options.alreadyAttached) this.#attached.add(options.tabId)
     options.api.badge(options.tabId, true)
+  }
+
+  get rootReady() {
+    return this.#targets.has(this.rootTabId)
   }
 
   get ended() {
     return this.#ended
   }
 
-  /** The tabs of the session, the shared tab first. */
   get tabIds() {
     return [...this.#tabs]
   }
@@ -147,7 +138,6 @@ export class TabSession {
     return this.#tabs.has(tabId)
   }
 
-  /** A CDP command from Playwright. */
   async handle(command: CdpCommand) {
     const { id, sessionId } = command
     try {
@@ -186,7 +176,6 @@ export class TabSession {
           jsVersion: "",
         }
       case "Browser.setDownloadBehavior":
-        // The downloads of the user do not change.
         return {}
       case "Target.setAutoAttach":
         if (sessionId) break
@@ -198,7 +187,6 @@ export class TabSession {
         )
         return {}
       case "Target.setDiscoverTargets":
-        // The other tabs stay hidden.
         if (sessionId) break
         return {}
       case "Target.getTargetInfo":
@@ -240,13 +228,11 @@ export class TabSession {
     const target = [...this.#targets.values()].find(
       (entry) => entry.targetInfo.targetId === targetId
     )
-    // The shared tab belongs to the user: the agent cannot close it.
     if (!target || target.tabId === this.rootTabId) return { success: false }
     await this.#api.removeTab(target.tabId)
     return { success: true }
   }
 
-  /** A command with no session is for the browser: send it to a tab. */
   #targetFor(method: string, sessionId: string | undefined) {
     if (!sessionId) {
       const target =
@@ -268,7 +254,7 @@ export class TabSession {
     const pending = this.#attaching.get(tabId)
     if (pending) return pending
     const attach = (async () => {
-      await this.#api.attach(tabId)
+      if (!this.#attached.has(tabId)) await this.#api.attach(tabId)
       if (this.#ended || !this.#tabs.has(tabId)) {
         await this.#api.detach(tabId).catch(() => undefined)
         throw new Error(`Tab ${tabId} is not shared`)
@@ -301,7 +287,6 @@ export class TabSession {
     return attach
   }
 
-  /** An event of `chrome.debugger.onEvent`. */
   debuggerEvent(
     source: { tabId?: number; sessionId?: string },
     method: string,
@@ -322,7 +307,6 @@ export class TabSession {
     })
   }
 
-  /** `chrome.debugger.onDetach`: Chrome or the user detached the debugger. */
   debuggerDetached(tabId: number, reason: string) {
     if (!this.#tabs.has(tabId)) return
     this.#attached.delete(tabId)
@@ -337,7 +321,6 @@ export class TabSession {
     this.#release(tabId)
   }
 
-  /** `chrome.tabs.onCreated`: a page of the session opened a tab. */
   tabCreated(tab: { id?: number; openerTabId?: number }) {
     if (this.#ended || tab.id === undefined) return
     if (tab.openerTabId === undefined || !this.#tabs.has(tab.openerTabId))
@@ -348,7 +331,6 @@ export class TabSession {
     if (this.#autoAttach) void this.#attach(tab.id).catch(() => undefined)
   }
 
-  /** `chrome.tabs.onRemoved`. */
   tabRemoved(tabId: number) {
     if (!this.#tabs.has(tabId)) return
     this.#attached.delete(tabId)
@@ -359,7 +341,6 @@ export class TabSession {
     this.#release(tabId)
   }
 
-  /** `chrome.tabs.onUpdated` with a new URL: Chrome clears the badge. */
   tabNavigated(tabId: number) {
     if (this.#tabs.has(tabId) && !this.#ended) this.#api.badge(tabId, true)
   }
@@ -379,10 +360,6 @@ export class TabSession {
     })
   }
 
-  /**
-   * End the session: detach the debuggers, clear the badges. The tabs stay
-   * open. `onEnd` gets the reason one time.
-   */
   end(reason: string) {
     if (this.#ended) return
     this.#ended = true
@@ -397,7 +374,6 @@ export class TabSession {
   }
 }
 
-/** `chrome.debugger` gives the CDP error as JSON in the message. */
 function cdpError(error: unknown): { code?: number; message: string } {
   const message = error instanceof Error ? error.message : String(error)
   try {
@@ -407,8 +383,6 @@ function cdpError(error: unknown): { code?: number; message: string } {
         ...(typeof parsed.code === "number" ? { code: parsed.code } : {}),
         message: parsed.message,
       }
-  } catch {
-    // Not JSON.
-  }
+  } catch {}
   return { message }
 }

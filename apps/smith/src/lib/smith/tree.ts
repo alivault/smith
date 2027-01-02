@@ -1,10 +1,5 @@
 import type { FlatTreeNode, TreeNode } from "@/lib/smith"
 
-/**
- * Link the flat nodes of `/api/agent/tree` into a tree. The server sends a
- * flat list because a long agent is one chain thousands of entries deep, and
- * JSON of a nested tree that deep overflows the stack.
- */
 export function buildTree(nodes: ReadonlyArray<Omit<TreeNode, "children">>) {
   const byId = new Map<string, TreeNode>()
   const roots: Array<TreeNode> = []
@@ -23,7 +18,6 @@ export function buildTree(nodes: ReadonlyArray<Omit<TreeNode, "children">>) {
 export function flattenTree(tree: Array<TreeNode>) {
   const flatNodes: Array<FlatTreeNode> = []
 
-  // A long linear agent is one deep chain, so walk it with a stack, not recursion.
   const stack: Array<[TreeNode, number]> = []
   for (let index = tree.length - 1; index >= 0; index -= 1) {
     stack.push([tree[index], 0])

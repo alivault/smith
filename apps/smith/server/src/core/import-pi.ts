@@ -1,4 +1,3 @@
-/** Offline Pi JSONL import. Writes history only: no submissions or tool tasks. */
 import { readFile, readdir, realpath } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -58,7 +57,6 @@ function time(value: string) {
   return Date.parse(value) || 0
 }
 
-/** Strict parsing: a corrupt source must not silently lose history. */
 export async function readPiFile(path: string) {
   const lines = (await readFile(path, "utf8"))
     .split("\n")
@@ -258,7 +256,6 @@ function draftFor(
   return bookkeeping
 }
 
-/** Import every branch; the last file entry selects the active branch, as in Pi. */
 export async function importPiFile(harness: Harness, source: string) {
   const { header, entries } = await readPiFile(source)
   const index = await harness.snapshot(ImportDoc, ctx)
@@ -282,7 +279,6 @@ export async function importPiFile(harness: Harness, source: string) {
           entries: 0,
           complete: false,
         }
-        // No cwd in AgentMetaDoc until complete: partially imported history stays hidden.
       },
     },
     ctx
@@ -314,7 +310,6 @@ export async function importPiFile(harness: Harness, source: string) {
     if (entry.parentId !== tip) {
       await flush()
       if (entry.parentId === null) {
-        // Independent roots cannot be forked at a nonexistent entry.
         current = await harness.createConversation(
           { ownership: { kind: "ownerless" }, agent: { cwd: header.cwd } },
           ctx

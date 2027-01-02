@@ -17,11 +17,6 @@ type Body = {
   base?: { projects?: Array<string> }
 }
 
-/**
- * A fake server with the sidebar state routes. With `base`, it applies only
- * the added and removed entries, like the real server; without, it replaces
- * the list.
- */
 function installFakeServer() {
   const state = {
     projects: [...SERVER_PROJECTS],
@@ -109,13 +104,10 @@ afterEach(() => {
 describe("sidebar sync", () => {
   test("a fresh browser that adds a project during its first sync keeps the server's projects", async () => {
     const server = installFakeServer()
-    // Fresh modules for each test: the sync keeps one state per page.
     const { startSidebarSync } = await import("@/features/smith/sidebar-sync")
     const { machineLocalStorageSetItem } = await import("@/lib/smith/storage")
     startSidebarSync(LOCAL_MACHINE_ID, "context")
     await server.mergeRequested
-    // The page opened an agent of /three: it adds the project of the agent
-    // before the merge answered.
     machineLocalStorageSetItem(
       LOCAL_MACHINE_ID,
       SIDEBAR_PROJECTS_STORAGE_KEY,
@@ -133,8 +125,6 @@ describe("sidebar sync", () => {
       )
     })
     expect(server.state.projects).toEqual(SERVER_PROJECTS)
-    // The page sent its change from what it merged (an empty list), not as
-    // the whole list.
     expect(server.posts[1]?.body.base?.projects).toEqual([])
   })
 })

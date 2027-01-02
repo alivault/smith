@@ -35,7 +35,6 @@ const longAgent: HeadPrefetchState = {
   headItems: [],
 }
 
-/** A fetch whose answers the test gives. */
 function controlledFetch() {
   const calls: Array<{
     agentId: string
@@ -60,14 +59,12 @@ describe("shouldPrefetchHeadWhenIdle", () => {
         historyTotalCount: HEAD_PREFETCH_MIN_ITEMS - 1,
       })
     ).toBe(false)
-    // The head shows already, or all items are in the tail.
     expect(
       shouldPrefetchHeadWhenIdle({ ...longAgent, headItems: [item(0)] })
     ).toBe(false)
     expect(shouldPrefetchHeadWhenIdle({ ...longAgent, historyOffset: 0 })).toBe(
       false
     )
-    // A draft or a view without an agent.
     expect(shouldPrefetchHeadWhenIdle({ ...longAgent, draft: true })).toBe(
       false
     )
@@ -93,7 +90,6 @@ describe("createHeadPrefetcher", () => {
     expect(await pending).toEqual(page(50))
     expect(prefetcher.ready(longAgent)?.items).toHaveLength(50)
     expect(prefetcher.pending(longAgent)).toBeUndefined()
-    // New items at the end do not make the head stale.
     expect(
       prefetcher.ready({ ...longAgent, historyOffset: 29_950 })?.items
     ).toHaveLength(50)
@@ -110,7 +106,6 @@ describe("createHeadPrefetcher", () => {
     prefetcher.prefetch(other)
     expect(calls).toHaveLength(2)
     expect(prefetcher.ready(longAgent)).toBeUndefined()
-    // An edit makes a new agent key for the same view.
     expect(prefetcher.ready({ ...other, agentKey: "smith:s3" })).toBeUndefined()
   })
 
@@ -147,7 +142,6 @@ describe("headChunk", () => {
       [20, 21, 22, 23, 24].map((index) => `item-${index}`)
     )
     expect(last?.more).toBe(false)
-    // Past the page, or no page: load from the server.
     expect(headChunk(loaded, 25, 10)).toBeUndefined()
     expect(headChunk(undefined, 0, 10)).toBeUndefined()
     expect(headChunk({ ...loaded, offset: 5 }, 0, 10)).toBeUndefined()

@@ -3,7 +3,6 @@ import { StyleModule } from "style-mod"
 
 import { isGlobalKeyframesRule } from "@/features/smith/codemirror-styles"
 
-/** A small document: a <head> with child nodes, enough for style-mod. */
 function fakeDocument() {
   type FakeNode = { nodeName: string; textContent: string; parentNode: unknown }
   const children: Array<FakeNode> = [
@@ -64,7 +63,6 @@ describe("CodeMirror styles", () => {
     expect(text).toContain("@keyframes kept")
     expect(text).not.toContain("cm-blink")
 
-    // A later mount writes the same element and does not move it again.
     document.head.append({
       nodeName: "LINK",
       textContent: "",

@@ -49,7 +49,6 @@ describe("applyConversationDelta with updateTool", () => {
     const items = committedItems()
     const next = applyConversationDelta(items, update("call-b", "line 1\n"))
 
-    // No streaming item is made for a tool update.
     expect(next).toHaveLength(2)
     expect(next[0]).toBe(items[0])
     const before = items[1] as AssistantItem
@@ -122,7 +121,6 @@ describe("buildItemsFromSync", () => {
       done: false,
     }
     const previous = [...window, streaming]
-    // The window moves by one: the oldest item goes, the answer commits.
     const next: ConversationItem[] = [
       ...window.slice(1),
       {

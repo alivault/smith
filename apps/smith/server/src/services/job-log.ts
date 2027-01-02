@@ -1,14 +1,3 @@
-/**
- * The log files of background jobs.
- *
- * A job writes its raw terminal output to `<data>/jobs/<id>.log`. When that
- * file gets to `LOG_PART_BYTES`, it becomes `<id>.1.log` (the earlier part is
- * deleted) and a new `<id>.log` starts. So a log keeps the most recent output,
- * and it never uses more than two parts on disk.
- *
- * Reads do not load a whole log: the tail is read from the end, and line
- * scans stream the parts.
- */
 import {
   closeSync,
   createReadStream,
@@ -38,16 +27,11 @@ const ANSI = new RegExp(
   "g"
 )
 
-/** One line of terminal output as plain text: no escape codes, carriage returns applied. */
 export function plainLine(line: string) {
   const parts = line.replace(ANSI, "").replace(/\r$/, "").split("\r")
   return (parts[parts.length - 1] ?? "").trimEnd()
 }
 
-/**
- * Terminal output as plain text: no escape codes, carriage returns applied,
- * and runs of blank lines (from screen clears) cut to one.
- */
 export function plainText(output: string) {
   return output
     .replace(ANSI, "")
@@ -66,7 +50,6 @@ export function jobLogPath(dataDir: string, jobId: string) {
   return join(dataDir, "jobs", `${jobId}.log`)
 }
 
-/** The parts of a job log that exist, the oldest first. */
 export function jobLogParts(dataDir: string, jobId: string) {
   checkId(jobId)
   const dir = join(dataDir, "jobs")
@@ -81,21 +64,14 @@ export function jobLogParts(dataDir: string, jobId: string) {
   )
 }
 
-/** Delete all parts of a job log. */
 export function deleteJobLog(dataDir: string, jobId: string) {
   for (const path of jobLogParts(dataDir, jobId)) {
     try {
       unlinkSync(path)
-    } catch {
-      // Already gone.
-    }
+    } catch {}
   }
 }
 
-/**
- * Appends output to a job log, and starts a new part when a part is full.
- * Writes are synchronous, so a rotation never races an open or a write.
- */
 export class JobLogWriter {
   readonly #path: string
   readonly #older: string
@@ -136,29 +112,20 @@ export class JobLogWriter {
     try {
       this.#fd = openSync(this.#path, "a")
     } catch (error) {
-      // No log from here on; the job goes on.
       this.#fd = undefined
       console.warn("[smith] could not open a job log:", error)
     }
   }
 
-  /** Close the log. */
   end() {
     if (this.#fd === undefined) return
     try {
       closeSync(this.#fd)
-    } catch {
-      // Already closed.
-    }
+    } catch {}
     this.#fd = undefined
   }
 }
 
-/**
- * The last `maxBytes` of a log as raw output. When the read does not start
- * at the start of the log, it starts after the first line break, so it does
- * not begin in the middle of a line or an escape sequence.
- */
 export function readLogTailRaw(parts: string[], maxBytes: number) {
   const chunks: Buffer[] = []
   let remaining = maxBytes
@@ -175,7 +142,6 @@ export function readLogTailRaw(parts: string[], maxBytes: number) {
       remaining -= length
       if (length < size || (remaining <= 0 && index > 0)) cut = true
     } catch {
-      // A part that is gone reads as empty.
     } finally {
       if (fd !== undefined) closeSync(fd)
     }
@@ -188,7 +154,6 @@ export function readLogTailRaw(parts: string[], maxBytes: number) {
   return text
 }
 
-/** `readLogTailRaw`, without blocking the event loop. */
 export async function readLogTailRawAsync(parts: string[], maxBytes: number) {
   const chunks: Buffer[] = []
   let remaining = maxBytes
@@ -205,7 +170,6 @@ export async function readLogTailRawAsync(parts: string[], maxBytes: number) {
       remaining -= length
       if (length < size || (remaining <= 0 && index > 0)) cut = true
     } catch {
-      // A part that is gone reads as empty.
     } finally {
       await file?.close()
     }
@@ -218,10 +182,6 @@ export async function readLogTailRawAsync(parts: string[], maxBytes: number) {
   return text
 }
 
-/**
- * The last `count` plain-text lines of a log. It reads from the end in
- * growing steps, and stops at `maxBytes`.
- */
 export async function readLogTailLines(
   parts: string[],
   count: number,
@@ -231,9 +191,7 @@ export async function readLogTailLines(
   for (const path of parts) {
     try {
       total += (await stat(path)).size
-    } catch {
-      // Gone.
-    }
+    } catch {}
   }
   let bytes = 64 * 1024
   for (;;) {
@@ -248,11 +206,6 @@ export async function readLogTailLines(
   }
 }
 
-/**
- * Stream the plain-text lines of a log, with their numbers (from 1). Runs of
- * blank lines count as one blank line, as in `plainText`. Return false from
- * `visit` to stop.
- */
 export async function scanLogLines(
   parts: string[],
   visit: (line: string, number: number) => boolean | void
@@ -273,7 +226,6 @@ export async function scanLogLines(
         if (visit(line, number) === false) return number
       }
     } catch {
-      // A part that is gone reads as empty.
     } finally {
       reader.close()
       stream.destroy()

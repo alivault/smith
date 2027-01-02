@@ -93,7 +93,6 @@ void test("subagent messages are marked as questions or finished work", () => {
   })
   assert.match(done, /^\[Subagent s5: done\] Helper/)
   assert.doesNotMatch(done, /agents archive/)
-  // The end of the parent's own subagent: a hint to archive it.
   const finished = reportMessage({
     name: "s5",
     title: "Helper",
@@ -103,7 +102,6 @@ void test("subagent messages are marked as questions or finished work", () => {
     archiveHint: true,
   })
   assert.match(finished, /archive it: agents archive s5\.\)$/)
-  // A question never has the hint.
   assert.doesNotMatch(
     reportMessage({
       name: "s5",
@@ -161,7 +159,6 @@ void test("tool names from before the rename work as the new names", () => {
   const options = { subagent: { parent: "s1" }, limits }
   assert.ok(actionRemoved("agents.send", undefined, options))
   assert.ok(actionRemoved("agents.stop", undefined, options))
-  // The parent gave the subagent spawn_session, so it keeps spawn_subagent.
   assert.ok(!actionRemoved("spawn_subagent", undefined, options))
   assert.ok(
     actionRemoved("agents.archive", {
@@ -190,9 +187,9 @@ void test("a report of an ask_user question has the question, its fields, and ho
       },
     ],
     subagent: false,
+    canAnswer: true,
   })
   assert.match(text, /^\[Agent workbox:s7: question\] Deployer\n/)
-  // A missing answer text is left out.
   assert.doesNotMatch(text, /\(no answer\)/)
   assert.match(
     text,
@@ -204,6 +201,5 @@ void test("a report of an ask_user question has the question, its fields, and ho
     text,
     /Answer it with agents send \(id workbox:s7\): your message answers its question\./
   )
-  // One block of guidance, not the old line too.
   assert.doesNotMatch(text, /You can also answer/)
 })

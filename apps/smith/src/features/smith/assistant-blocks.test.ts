@@ -4,6 +4,7 @@ import {
   assistantBlockDescriptors,
   assistantBlockIsVisible,
   assistantBlockRenderKeys,
+  assistantBlockRuns,
   reconcileAssistantBlockDescriptors,
   type AssistantConversationBlock,
 } from "./assistant-blocks"
@@ -64,6 +65,20 @@ describe("assistant block rows", () => {
     expect(visible(turn, true)).toEqual([turn[4]])
   })
 
+  test("hidden tool blocks keep what waits for the user", () => {
+    const forUser = [
+      tool("q1", "ask_user", { question: "Which?" }, true),
+      tool("q2", "ask_user", { question: "Which?" }),
+      tool("j1", "job_start", { command: "login", interactive: true }, true),
+    ]
+    const others = [
+      tool("j2", "job_start", { command: "login", interactive: true }),
+      tool("j3", "job_start", { command: "pnpm dev" }, true),
+      tool("j4", "job_start", '{"command":"lo', true),
+    ]
+    expect(visible([...forUser, ...others], true)).toEqual(forUser)
+  })
+
   test("rows keep their objects while a call streams", () => {
     const streaming = [tool("c1", "read", { path: "src/a.ts" }, true)]
     const first = assistantBlockDescriptors(
@@ -84,5 +99,34 @@ describe("assistant block rows", () => {
     )
     expect(grown[0]).toBe(first[0])
     expect(grown).toHaveLength(2)
+  })
+})
+
+describe("assistantBlockRuns", () => {
+  const blocks: Array<AssistantConversationBlock> = [
+    { type: "text", text: "I look at it." },
+    { type: "thinking", text: "Hm" },
+    tool("c1", "read", {}),
+    tool("c2", "ask_user", {}),
+    tool("c3", "bash", {}),
+    tool("c4", "bash", {}),
+    { type: "text", text: "Done." },
+  ]
+  const runs = (hideThinking: boolean) =>
+    assistantBlockRuns(
+      assistantBlockDescriptors(
+        blocks,
+        assistantBlockRenderKeys(blocks),
+        (block) => block.name === "ask_user"
+      ),
+      hideThinking
+    ).map((run) => (run.steps ? run.blocks.length : "-"))
+
+  test("joins the steps between texts and calls that stand out", () => {
+    expect(runs(true)).toEqual(["-", 2, "-", 2, "-"])
+  })
+
+  test("shown thinking is not a step", () => {
+    expect(runs(false)).toEqual(["-", "-", 1, "-", 2, "-"])
   })
 })

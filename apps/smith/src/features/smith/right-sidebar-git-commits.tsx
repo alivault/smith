@@ -8,7 +8,6 @@ import {
   ExternalLinkIcon,
   FileDiffIcon,
   GitBranchIcon,
-  Minimize2Icon,
   MoreHorizontalIcon,
   SearchIcon,
   TagIcon,
@@ -63,13 +62,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-  createHoverCardHandle,
-  type HoverCardHandle,
-} from "@/components/ui/hover-card"
 import { Input } from "@/components/ui/input"
 import {
   InputGroup,
@@ -79,12 +71,7 @@ import {
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  TitleTooltip,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
@@ -95,13 +82,14 @@ import {
   GIT_COMMITS_PAGE_SIZE,
   copyGitCommitValue,
   formatGitCommitDetailTime,
-  formatGitRelativeDateCompact,
   formatGitCommitFullDate,
   gitChangesQueryOptions,
   gitCommitsSearchQueryOptions,
   gitFileStatusCharacters,
   gitFileStatusTone,
   gitFileStatusToneClass,
+  gitCommitRefsToShow,
+  gitCommitEntryCount,
   gitCommitsSummaryText,
   invalidateGitQueries,
   parseGitCommitGraphLine,
@@ -117,8 +105,8 @@ import {
 import { EmptyState } from "@/features/smith/right-sidebar-issues"
 import { GitAuthorAvatar } from "@/features/smith/git-author-avatar"
 import { useMachineFeature } from "@/features/smith/machine-store"
+import { useGitErrorToast } from "@/features/smith/use-git-error-toast"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { GitSection } from "@/features/smith/right-sidebar-git-section"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
   getErrorMessage,
@@ -134,6 +122,7 @@ import type {
   GitCommitDiffMode,
   GitCommitFile,
   GitCommitFilesResponse,
+  GitCommitRef,
   GitCommitRemoteUrlResponse,
   GitCommitSearchMode,
 } from "@/lib/smith/api"
@@ -153,16 +142,13 @@ const GIT_GRAPH_LANE_COLORS = [
   "#14b8a6",
 ]
 const GIT_GRAPH_NULL_VERTEX_ID = -1
-const GIT_GRAPH_ROW_HEIGHT = 32
+const GIT_GRAPH_ROW_HEIGHT = 52
 const GIT_GRAPH_COMMIT_DETAILS_HEIGHT = 200
-const GIT_GRAPH_LANE_WIDTH = 16
-const GIT_GRAPH_OFFSET_X = 14
-// The author avatar at each commit, in place of a dot.
-const GIT_GRAPH_AVATAR_SIZE = 16
-// The space between the right lane's avatar and the commit title.
-const GIT_GRAPH_TITLE_GAP = 4
+const GIT_GRAPH_LANE_WIDTH = 18
+const GIT_GRAPH_OFFSET_X = 22
+const GIT_GRAPH_AVATAR_SIZE = 24
+const GIT_GRAPH_TITLE_GAP = 10
 
-/** The width of the graph column: the commit titles start after it. */
 function gitCommitGraphWidth(maxLaneCount: number) {
   return (
     GIT_GRAPH_OFFSET_X +
@@ -688,9 +674,6 @@ function GitCommitPageGraph({
     const unpushed = Boolean(
       row.parsed.fullHash && unpushedCommitHashes.has(row.parsed.fullHash)
     )
-    // A ring in the lane color joins the avatar to its lines. A commit that
-    // is not pushed yet has a thicker ring in the warning color, as its dot
-    // had before.
     const ring = gitGraphLaneColor(row.colour, unpushed)
     avatars.push(
       <GitAuthorAvatar
@@ -1302,7 +1285,6 @@ function GitCommitFilesList({
   )
 }
 
-/** The text with the parts that match `query` in bold. */
 function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   if (!query) return text
   return (
@@ -1323,17 +1305,39 @@ function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   )
 }
 
+const GIT_COMMIT_ROW_REFS = 2
+const GIT_COMMIT_ROW_REF_LENGTH = 14
+
+function GitCommitRefLabel({
+  gitRef,
+  className,
+}: {
+  gitRef: GitCommitRef
+  className?: string
+}) {
+  return (
+    <span
+      title={gitRef.name}
+      className={cn(
+        "inline-block truncate rounded-[5px] border px-1.5 text-[11px] leading-4 font-normal text-muted-foreground",
+        gitRef.kind === "head" && "border-primary/45 text-foreground",
+        gitRef.kind === "tag" && "border-dashed",
+        className
+      )}
+    >
+      {gitRef.name}
+    </span>
+  )
+}
+
 type GitCommitRowProps = {
   viewerContextId: string
   cwd: string
   graphWidth: number
   line: string
   value: string
-  /** Text to show in bold in the commit title (a message search). */
   highlight?: string
-  /** The card that shows the commit when the pointer rests on the row. */
-  hoverCard: HoverCardHandle<GitCommitHoverPayload>
-  unpushed: boolean
+  refs?: ReadonlyArray<GitCommitRef>
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }
 
@@ -1348,8 +1352,7 @@ function useGitCommitRowView({
   line,
   value,
   highlight = "",
-  hoverCard,
-  unpushed,
+  refs = [],
   onOpenCommitDiff,
 }: GitCommitRowProps) {
   const machineId = useMachineId()
@@ -1371,10 +1374,12 @@ function useGitCommitRowView({
     setScrollElement: setCommitBodyGradientElement,
     topHeight: commitBodyTopGradientHeight,
   } = useScrollGradients<HTMLDivElement>()
+  const shownRefs = gitCommitRefsToShow(refs)
+  const rowCutsRefs =
+    shownRefs.length > GIT_COMMIT_ROW_REFS ||
+    shownRefs.some((ref) => ref.name.length > GIT_COMMIT_ROW_REF_LENGTH)
   const title = parsed.subject.trim()
   const time = formatGitCommitDetailTime(parsed.relativeDate)
-  // The row's own short age ("2h"), before the chevron.
-  const compactTime = formatGitRelativeDateCompact(parsed.relativeDate)
   const fullTime = formatGitCommitFullDate(parsed.fullDate)
   const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
   const canRunCommitAction = Boolean(viewerContextId && cwd && parsed.fullHash)
@@ -1474,10 +1479,17 @@ function useGitCommitRowView({
     })
   }
 
+  const copyMessage = () => {
+    const data = queryClient.getQueryData<GitCommitBodyData>(
+      smithQueryKeys.gitCommitBody(viewerContextId, cwd, parsed.fullHash)
+    )
+    return copyGitCommitValue(data?.message.trim() || title)
+  }
+
   const copyCommitMessageInline = () => {
     if (!title) return
 
-    void copyGitCommitValue(title).then((copied) => {
+    void copyMessage().then((copied) => {
       if (!copied) return
       dispatchRow({ type: "set-message-copied", copied: true })
       if (typeof messageCopiedResetRef.current === "number") {
@@ -1577,7 +1589,10 @@ function useGitCommitRowView({
 
   if (!parsed.hash && !parsed.subject) {
     return (
-      <div className="flex h-8 max-w-full min-w-0 items-center text-[13px] leading-5">
+      <div
+        className="flex max-w-full min-w-0 items-center text-[13px] leading-5"
+        style={{ height: GIT_GRAPH_ROW_HEIGHT }}
+      >
         {parsed.subject ? (
           <span className="min-w-0 flex-1 truncate text-foreground">
             {parsed.subject}
@@ -1590,28 +1605,45 @@ function useGitCommitRowView({
   const trigger = (
     <AccordionTrigger
       headerClassName="min-w-0"
-      className={cn(
-        "h-8 min-h-8 w-full items-center gap-2 rounded-none px-1.5 py-0 text-[13px] leading-5 font-normal transition-[background-color,box-shadow,color] hover:no-underline focus-visible:ring-0 aria-expanded:bg-muted/50 **:data-[slot=accordion-trigger-icon]:size-4"
-      )}
+      className="w-full items-center gap-2 rounded-none py-0 pr-2.5 pl-0 text-[13px] leading-5 font-normal transition-[background-color,box-shadow,color] hover:bg-muted/50 hover:no-underline focus-visible:ring-0 aria-expanded:bg-muted/50 **:data-[slot=accordion-trigger-icon]:size-4"
+      style={{ height: GIT_GRAPH_ROW_HEIGHT }}
     >
       <span
-        className="min-w-0 flex-1 truncate text-foreground"
+        className="grid min-w-0 flex-1 gap-px"
         style={{ paddingLeft: graphWidth }}
       >
-        {title ? (
-          <GitSearchHighlight text={title} query={highlight} />
-        ) : (
-          parsed.hash || "Commit"
-        )}
-      </span>
-      {compactTime ? (
-        <span
-          className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
-          title={fullTime || undefined}
-        >
-          {compactTime}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-20 truncate font-medium text-foreground">
+            {title ? (
+              <GitSearchHighlight text={title} query={highlight} />
+            ) : (
+              parsed.hash || "Commit"
+            )}
+          </span>
+          {shownRefs.slice(0, GIT_COMMIT_ROW_REFS).map((ref) => (
+            <GitCommitRefLabel
+              key={`${ref.kind}:${ref.name}`}
+              gitRef={ref}
+              className="max-w-28 shrink-0"
+            />
+          ))}
+          {shownRefs.length > GIT_COMMIT_ROW_REFS ? (
+            <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+              +{shownRefs.length - GIT_COMMIT_ROW_REFS}
+            </span>
+          ) : null}
         </span>
-      ) : null}
+        <span className="truncate text-xs text-muted-foreground">
+          <span className="font-mono">{shortHash}</span>
+          {parsed.author ? ` · ${parsed.author}` : null}
+          {time ? (
+            <>
+              {" · "}
+              <span title={fullTime || undefined}>{time}</span>
+            </>
+          ) : null}
+        </span>
+      </span>
     </AccordionTrigger>
   )
 
@@ -1624,7 +1656,7 @@ function useGitCommitRowView({
       void copyGitCommitValue(parsed.fullHash)
     },
     onCopyMessage: () => {
-      void copyGitCommitValue(title)
+      void copyMessage()
     },
     onCreateBranch: () => {
       dispatchRow({
@@ -1738,15 +1770,7 @@ function useGitCommitRowView({
 
   return (
     <AccordionItem value={value} className="border-0">
-      <HoverCardTrigger
-        handle={hoverCard}
-        payload={{ line, unpushed }}
-        delay={GIT_COMMIT_HOVER_CARD_DELAY}
-        closeDelay={100}
-        render={<div className="group/commit-row relative min-w-0" />}
-        // A click opens the row or its menu: the card would cover them.
-        onPointerDown={() => hoverCard.close()}
-      >
+      <div className="min-w-0">
         <ContextMenu
           key={contextMenuKey}
           open={contextMenuOpen}
@@ -1761,7 +1785,7 @@ function useGitCommitRowView({
             runAction={runContextAction}
           />
         </ContextMenu>
-      </HoverCardTrigger>
+      </div>
       <AccordionContent className="relative h-[200px] border-b border-border/70 bg-muted/50 p-0">
         <div
           ref={setCommitBodyGradientElement}
@@ -1770,7 +1794,7 @@ function useGitCommitRowView({
         >
           <div
             className="grid content-start gap-1.5 pt-1 text-xs leading-4"
-            style={{ paddingLeft: graphWidth }}
+            style={{ paddingLeft: graphWidth + 1 }}
           >
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
               <Button
@@ -1783,50 +1807,40 @@ function useGitCommitRowView({
                 <FileDiffIcon />
                 View diff
               </Button>
+              {parsed.fullHash ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-label={hashCopied ? "Copied" : "Copy full commit hash"}
+                  onClick={copyFullHashInline}
+                >
+                  {hashCopied ? (
+                    <CheckIcon className="text-emerald-500" />
+                  ) : (
+                    <CopyIcon />
+                  )}
+                  Copy hash
+                </Button>
+              ) : null}
               <GitCommitActionsMenu {...commitActionProps} />
             </div>
-            {parsed.author || time || parsed.fullHash ? (
-              <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
-                {parsed.author ? <span>{parsed.author}</span> : null}
-                {parsed.author && time ? <span aria-hidden>·</span> : null}
-                {time ? (
-                  <TitleTooltip title={fullTime} side="top">
-                    <span>{time}</span>
-                  </TitleTooltip>
-                ) : null}
-                {(parsed.author || time) && parsed.fullHash ? (
-                  <span aria-hidden>·</span>
-                ) : null}
-                {parsed.fullHash ? (
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate">{shortHash}</span>
-                    <TitleTooltip
-                      title={hashCopied ? "Copied" : "Copy full commit hash"}
-                      side="top"
-                    >
-                      <button
-                        type="button"
-                        aria-label="Copy full commit hash"
-                        className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          copyFullHashInline()
-                        }}
-                      >
-                        {hashCopied ? (
-                          <CheckIcon className="size-3.5 text-emerald-500" />
-                        ) : (
-                          <CopyIcon className="size-3.5" />
-                        )}
-                      </button>
-                    </TitleTooltip>
-                  </span>
-                ) : null}
+            {rowCutsRefs ? (
+              <div className="flex min-w-0 flex-wrap gap-1">
+                {shownRefs.map((ref) => (
+                  <GitCommitRefLabel
+                    key={`${ref.kind}:${ref.name}`}
+                    gitRef={ref}
+                    className="max-w-full"
+                  />
+                ))}
               </div>
             ) : null}
-            <div className="max-w-full break-words whitespace-normal text-foreground">
-              {title || "No commit message"}
+            <GitCommitMessage
+              viewerContextId={viewerContextId}
+              cwd={cwd}
+              parsed={parsed}
+            >
               {title ? (
                 <TitleTooltip
                   title={messageCopied ? "Copied" : "Copy commit message"}
@@ -1850,7 +1864,7 @@ function useGitCommitRowView({
                   </button>
                 </TitleTooltip>
               ) : null}
-            </div>
+            </GitCommitMessage>
             {parsed.fullHash ? (
               <GitCommitLineTotals
                 viewerContextId={viewerContextId}
@@ -1971,82 +1985,19 @@ function useGitCommitRowView({
   )
 }
 
-type GitCommitHoverPayload = { line: string; unpushed: boolean }
-
-const GIT_COMMIT_HOVER_CARD_DELAY = 400
-
-const gitCommitHoverDateFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-})
-
-function formatGitCommitHoverDate(value: string) {
-  const date = new Date(value.trim())
-  return value.trim() && !Number.isNaN(date.getTime())
-    ? gitCommitHoverDateFormatter.format(date)
-    : ""
-}
-
-/**
- * One card for all the rows of a list: the author, the date, the hash, and
- * the full message of the commit under the pointer.
- */
-function GitCommitHoverCard({
-  handle,
+function GitCommitMessage({
   viewerContextId,
   cwd,
-}: {
-  handle: HoverCardHandle<GitCommitHoverPayload>
-  viewerContextId: string
-  cwd: string
-}) {
-  return (
-    <HoverCard<GitCommitHoverPayload>
-      handle={handle}
-      onOpenChange={(open, details) => {
-        // Only the mouse opens it. Focus moves through the list with the
-        // keyboard, and a card for each row would get in the way.
-        if (open && details.reason !== "trigger-hover") details.cancel()
-      }}
-    >
-      {({ payload }) =>
-        payload ? (
-          <HoverCardContent
-            side="left"
-            align="start"
-            sideOffset={8}
-            className="w-80 p-3"
-          >
-            <GitCommitHoverCardBody
-              key={payload.line}
-              viewerContextId={viewerContextId}
-              cwd={cwd}
-              line={payload.line}
-              unpushed={payload.unpushed}
-            />
-          </HoverCardContent>
-        ) : null
-      }
-    </HoverCard>
-  )
-}
-
-function GitCommitHoverCardBody({
-  viewerContextId,
-  cwd,
-  line,
-  unpushed,
+  parsed,
+  children,
 }: {
   viewerContextId: string
   cwd: string
-  line: string
-  unpushed: boolean
+  parsed: GitCommitGraphParsed
+  children?: React.ReactNode
 }) {
   const machineId = useMachineId()
   const bodyAvailable = useMachineFeature("git-commit-body")
-  const parsed = parseGitCommitGraphLine(line)
-  const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
-  const [hashCopied, setHashCopied] = React.useState(false)
   const bodyQuery = useQuery({
     queryKey: smithQueryKeys.gitCommitBody(
       viewerContextId,
@@ -2065,80 +2016,24 @@ function GitCommitHoverCardBody({
     enabled: Boolean(
       bodyAvailable && viewerContextId && cwd && parsed.fullHash
     ),
-    // A commit's message does not change.
     staleTime: Infinity,
     retry: false,
   })
-  React.useEffect(() => {
-    if (!hashCopied) return
-    const timer = window.setTimeout(() => setHashCopied(false), 1200)
-    return () => window.clearTimeout(timer)
-  }, [hashCopied])
-
   const message = bodyQuery.data?.message.trim() || parsed.subject.trim()
   const newline = message.indexOf("\n")
   const title = newline < 0 ? message : message.slice(0, newline).trim()
   const body = newline < 0 ? "" : message.slice(newline + 1).trim()
-  const date = formatGitCommitHoverDate(parsed.fullDate)
-  const relative = formatGitCommitDetailTime(parsed.relativeDate)
-
   return (
-    <div className="grid min-w-0 gap-2.5 text-xs leading-4">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <GitAuthorAvatar name={parsed.author} email={parsed.email} size={32} />
-        <div className="grid min-w-0 gap-0.5">
-          <div className="truncate text-[13px] leading-5 font-medium text-foreground">
-            {parsed.author || "Unknown author"}
-          </div>
-          {parsed.email ? (
-            <div className="truncate text-muted-foreground">{parsed.email}</div>
-          ) : null}
-        </div>
+    <div className="grid min-w-0 gap-1.5">
+      <div className="break-words text-foreground">
+        {title || "No commit message"}
+        {children}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
-        {date ? <span>{date}</span> : null}
-        {date && relative ? <span aria-hidden>·</span> : null}
-        {relative ? <span>{relative}</span> : null}
-        {parsed.fullHash ? (
-          <button
-            type="button"
-            aria-label={hashCopied ? "Copied" : "Copy full commit hash"}
-            className="ml-auto inline-flex items-center gap-1 rounded-sm px-1 py-0.5 font-mono text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            onClick={() => {
-              void copyGitCommitValue(parsed.fullHash).then((copied) => {
-                if (copied) setHashCopied(true)
-              })
-            }}
-          >
-            {shortHash}
-            {hashCopied ? (
-              <CheckIcon className="size-3 text-emerald-500" />
-            ) : (
-              <CopyIcon className="size-3" />
-            )}
-          </button>
-        ) : null}
-      </div>
-      {unpushed ? (
-        <div className="flex items-center gap-1.5 text-muted-foreground">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ backgroundColor: "var(--warning)" }}
-          />
-          Not pushed yet
+      {body ? (
+        <div className="min-w-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+          {body}
         </div>
       ) : null}
-      <div className="grid min-w-0 gap-1.5 border-t border-border/70 pt-2.5">
-        <div className="text-[13px] leading-5 break-words text-foreground">
-          {title || "No commit message"}
-        </div>
-        {body ? (
-          <div className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap text-muted-foreground">
-            {body}
-          </div>
-        ) : null}
-      </div>
     </div>
   )
 }
@@ -2148,6 +2043,7 @@ function GitCommitRows({
   cwd,
   lines,
   unpushedCommitHashes,
+  commitRefs,
   highlight,
   onOpenCommitDiff,
 }: {
@@ -2155,6 +2051,7 @@ function GitCommitRows({
   cwd: string
   lines: Array<string>
   unpushedCommitHashes: Set<string>
+  commitRefs: Record<string, Array<GitCommitRef>> | undefined
   highlight?: string
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }) {
@@ -2168,17 +2065,9 @@ function GitCommitRows({
     rowValues.includes(value)
   )
   const rowHeights = gitCommitGraphRowHeights(rows, visibleOpenCommitValues)
-  const [hoverCard] = React.useState(() =>
-    createHoverCardHandle<GitCommitHoverPayload>()
-  )
 
   return (
     <div className="relative min-w-0">
-      <GitCommitHoverCard
-        handle={hoverCard}
-        viewerContextId={viewerContextId}
-        cwd={cwd}
-      />
       <GitCommitPageGraph
         lines={lines}
         openCommitValues={visibleOpenCommitValues}
@@ -2207,10 +2096,7 @@ function GitCommitRows({
               line={line}
               value={rowValues[index] ?? `${index}`}
               highlight={highlight}
-              hoverCard={hoverCard}
-              unpushed={unpushedCommitHashes.has(
-                rows[index]?.parsed.fullHash ?? ""
-              )}
+              refs={commitRefs?.[rows[index]?.parsed.fullHash ?? ""]}
               onOpenCommitDiff={onOpenCommitDiff}
             />
           </div>
@@ -2220,49 +2106,19 @@ function GitCommitRows({
   )
 }
 
-function RestoreHistoryAccordionButton({
-  onRestoreEmbedded,
-}: {
-  onRestoreEmbedded: () => void
-}) {
-  const [tooltipOpen, setTooltipOpen] = React.useState(false)
-
-  const closeTooltip = () => setTooltipOpen(false)
-
-  return (
-    <Tooltip open={tooltipOpen} onOpenChange={(open) => setTooltipOpen(open)}>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            aria-label="Restore history accordion"
-            onPointerDown={closeTooltip}
-            onClick={() => {
-              closeTooltip()
-              onRestoreEmbedded()
-            }}
-          >
-            <Minimize2Icon className="size-4" />
-          </Button>
-        }
-      />
-      <TooltipContent>Restore history accordion</TooltipContent>
-    </Tooltip>
-  )
-}
-
 function GitCommitSearchBar({
   mode,
   input,
+  commitsText,
+  matches,
   loading,
   onModeChange,
   onInputChange,
 }: {
   mode: GitCommitSearchMode
   input: string
+  commitsText: string
+  matches: number | undefined
   loading: boolean
   onModeChange: (mode: GitCommitSearchMode) => void
   onInputChange: (value: string) => void
@@ -2274,91 +2130,95 @@ function GitCommitSearchBar({
     GIT_COMMIT_SEARCH_MODES[0]!
 
   return (
-    <div className="flex shrink-0 items-center bg-background px-2 pt-2 pb-1.5">
-      <InputGroup className={cn("h-8 flex-1", isMobile && "h-11")}>
-        <InputGroupAddon>
-          <DropdownMenu>
-            {/* Only the icon, as the search scope menu in Mail: the
-                placeholder names the mode. */}
-            <TitleTooltip title={`Search by: ${current.label}`}>
-              <DropdownMenuTrigger
-                render={
-                  <InputGroupButton
-                    size="xs"
-                    aria-label={`Search by ${current.label.toLowerCase()}`}
-                    className="text-muted-foreground"
-                  />
-                }
-              >
-                <SearchIcon />
-                <ChevronDownIcon className="-ml-1 size-3 opacity-70" />
-              </DropdownMenuTrigger>
-            </TitleTooltip>
-            <DropdownMenuContent
-              align="start"
-              className="w-36"
-              finalFocus={inputRef}
+    <InputGroup className={cn("h-7 min-w-0 flex-1", isMobile && "h-9")}>
+      <InputGroupAddon>
+        <DropdownMenu>
+          <TitleTooltip title={`Search by: ${current.label}`}>
+            <DropdownMenuTrigger
+              render={
+                <InputGroupButton
+                  size="xs"
+                  aria-label={`Search by ${current.label.toLowerCase()}`}
+                  className="text-muted-foreground"
+                />
+              }
             >
-              <DropdownMenuRadioGroup
-                value={mode}
-                onValueChange={(value) => {
-                  if (isGitCommitSearchMode(value)) onModeChange(value)
-                }}
-              >
-                {GIT_COMMIT_SEARCH_MODES.map((item) => (
-                  <DropdownMenuRadioItem
-                    key={item.value}
-                    value={item.value}
-                    closeOnClick
-                  >
-                    {item.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <SearchIcon />
+              <ChevronDownIcon className="-ml-1 size-3 opacity-70" />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent
+            align="start"
+            className="w-36"
+            finalFocus={inputRef}
+          >
+            <DropdownMenuRadioGroup
+              value={mode}
+              onValueChange={(value) => {
+                if (isGitCommitSearchMode(value)) onModeChange(value)
+              }}
+            >
+              {GIT_COMMIT_SEARCH_MODES.map((item) => (
+                <DropdownMenuRadioItem
+                  key={item.value}
+                  value={item.value}
+                  closeOnClick
+                >
+                  {item.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </InputGroupAddon>
+      <InputGroupInput
+        ref={inputRef}
+        type="search"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
+        className="text-ellipsis [&::-webkit-search-cancel-button]:appearance-none"
+        aria-label={`Search commits by ${current.label.toLowerCase()}`}
+        placeholder={`Search ${commitsText || "commits"}${current.suffix}`}
+        value={input}
+        onChange={(event) => onInputChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && input) {
+            event.preventDefault()
+            event.stopPropagation()
+            onInputChange("")
+          }
+        }}
+      />
+      {loading || input ? (
+        <InputGroupAddon align="inline-end">
+          {loading ? (
+            <Spinner size="xs" aria-label="Searching commits" />
+          ) : input && matches !== undefined ? (
+            <span
+              role="status"
+              aria-label={`${matches} matching`}
+              className="text-xs tabular-nums"
+            >
+              {matches.toLocaleString()}
+            </span>
+          ) : null}
+          {input ? (
+            <InputGroupButton
+              size="icon-xs"
+              aria-label="Clear the search"
+              onClick={() => {
+                onInputChange("")
+                inputRef.current?.focus()
+              }}
+            >
+              <XIcon />
+            </InputGroupButton>
+          ) : null}
         </InputGroupAddon>
-        <InputGroupInput
-          ref={inputRef}
-          type="search"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
-          className="[&::-webkit-search-cancel-button]:appearance-none"
-          aria-label={`Search commits by ${current.label.toLowerCase()}`}
-          placeholder={current.placeholder}
-          value={input}
-          onChange={(event) => onInputChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && input) {
-              event.preventDefault()
-              event.stopPropagation()
-              onInputChange("")
-            }
-          }}
-        />
-        {loading || input ? (
-          <InputGroupAddon align="inline-end">
-            {loading ? (
-              <Spinner size="xs" aria-label="Searching commits" />
-            ) : null}
-            {input ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label="Clear the search"
-                onClick={() => {
-                  onInputChange("")
-                  inputRef.current?.focus()
-                }}
-              >
-                <XIcon />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        ) : null}
-      </InputGroup>
-    </div>
+      ) : null}
+    </InputGroup>
   )
 }
 
@@ -2389,23 +2249,11 @@ export function GitCommitsSection({
   viewerContextId,
   cwd,
   active,
+  header,
   onOpenCommitDiff,
-  onRestoreEmbedded,
-  embedded = false,
-  flush = false,
-  onMetaChange,
-  scrollRef,
-  onScroll,
 }: GitScopedProps & {
+  header: (search: React.ReactNode) => React.ReactNode
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
-  onRestoreEmbedded?: () => void
-  embedded?: boolean
-  flush?: boolean
-  /** The count text, for a header outside the section. */
-  onMetaChange?: (meta: string) => void
-  /** The list's own scroll area, when the section fills its parent. */
-  scrollRef?: React.Ref<HTMLDivElement>
-  onScroll?: React.UIEventHandler<HTMLDivElement>
 }) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -2415,7 +2263,6 @@ export function GitCommitsSection({
     React.useState<GitCommitSearchMode>("message")
   const [searchInput, setSearchInput] = React.useState("")
   const [search, setSearch] = React.useState("")
-  // The limit belongs to one search; a new search starts at one page.
   const [searchPage, setSearchPage] = React.useState({
     key: "",
     limit: GIT_COMMITS_PAGE_SIZE,
@@ -2427,7 +2274,6 @@ export function GitCommitsSection({
   }, [normalizedCwd])
   React.useEffect(() => {
     const value = searchInput.trim()
-    // Clearing the field shows the history at once.
     if (!value) {
       setSearch("")
       return
@@ -2463,7 +2309,13 @@ export function GitCommitsSection({
         commitsScopeQueryKey.every((part, index) => previousKey[index] === part)
       return sameCommitScope ? previousData : undefined
     },
-    notifyOnChangeProps: ["data", "isFetching", "isPending", "error"],
+    notifyOnChangeProps: [
+      "data",
+      "isFetching",
+      "isPending",
+      "error",
+      "errorUpdatedAt",
+    ],
   })
   const searchQuery = useQuery({
     ...gitCommitsSearchQueryOptions({
@@ -2475,7 +2327,6 @@ export function GitCommitsSection({
       limit: searchLimit,
     }),
     enabled: Boolean(active && searching && viewerContextId && normalizedCwd),
-    // Keep the last results (dimmed) while the next search runs.
     placeholderData: (previousData) => previousData,
     notifyOnChangeProps: [
       "data",
@@ -2501,19 +2352,14 @@ export function GitCommitsSection({
   const listFetching = searching
     ? searchQuery.isFetching
     : commitsQuery.isFetching
-  const listLines = searching ? searchLines : commits
-  const listTotal = searching
-    ? searchStale
-      ? undefined
-      : searchData?.commitsTotal
-    : commitsData?.commitsTotal
-  const meta =
-    Array.isArray(listLines) && !(searching && searchStale)
-      ? gitCommitsSummaryText(listLines, listTotal, searching)
-      : ""
-  React.useEffect(() => {
-    onMetaChange?.(meta)
-  }, [meta, onMetaChange])
+  const commitsText = Array.isArray(commits)
+    ? gitCommitsSummaryText(commits, commitsData?.commitsTotal)
+    : ""
+  const matches =
+    searching && !searchStale && Array.isArray(searchLines)
+      ? (searchData?.commitsTotal ?? gitCommitEntryCount(searchLines))
+      : undefined
+  useGitErrorToast(active, commitsQuery.error, commitsQuery.errorUpdatedAt)
   const unpushedCommitHashes = new Set(
     (searching ? searchData : commitsData)?.unpushedCommitHashes ?? []
   )
@@ -2575,10 +2421,16 @@ export function GitCommitsSection({
       <GitCommitSearchBar
         mode={searchMode}
         input={searchInput}
+        commitsText={commitsText}
+        matches={matches}
         loading={searchLoading}
         onModeChange={setSearchMode}
         onInputChange={setSearchInput}
       />
+    ) : commitsText ? (
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
+        {commitsText}
+      </span>
     ) : null
   const searchContent = !searching ? null : searchQuery.error && !searchData ? (
     <GitSectionNote tone="destructive" className="px-3 py-2.5">
@@ -2605,6 +2457,7 @@ export function GitCommitsSection({
         cwd={normalizedCwd}
         lines={searchLines}
         unpushedCommitHashes={unpushedCommitHashes}
+        commitRefs={searchData?.commitRefs}
         highlight={highlight}
         onOpenCommitDiff={onOpenCommitDiff}
       />
@@ -2658,6 +2511,7 @@ export function GitCommitsSection({
         cwd={normalizedCwd}
         lines={commits}
         unpushedCommitHashes={unpushedCommitHashes}
+        commitRefs={commitsData?.commitRefs}
         onOpenCommitDiff={onOpenCommitDiff}
       />
       {listHasMore ? (
@@ -2673,62 +2527,12 @@ export function GitCommitsSection({
     </GitSectionNote>
   )
 
-  // The search stays above the list, outside its scroll area, as in the
-  // History tab.
-  const scrollArea = (
-    <div
-      ref={scrollRef}
-      onScroll={onScroll}
-      className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain"
-    >
-      <div className="grid min-w-0 gap-2">{content}</div>
-    </div>
-  )
-
-  if (embedded) {
-    return (
-      <div className="flex h-full min-h-0 min-w-0 flex-col">
-        {searchBar}
-        {scrollArea}
-      </div>
-    )
-  }
-
-  if (flush) {
-    return (
-      <section className="flex h-full min-h-0 flex-col bg-background">
-        <div className="flex min-h-10 items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-1.5">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-              History
-            </div>
-            {meta ? (
-              <div className="min-w-0 truncate text-xs text-muted-foreground/80">
-                {meta}
-              </div>
-            ) : null}
-          </div>
-          {onRestoreEmbedded ? (
-            <RestoreHistoryAccordionButton
-              onRestoreEmbedded={onRestoreEmbedded}
-            />
-          ) : null}
-        </div>
-        {searchBar}
-        {scrollArea}
-      </section>
-    )
-  }
-
   return (
-    <GitSection
-      title="Commits"
-      meta={meta}
-      className="overflow-x-hidden"
-      bodyClassName="min-w-0 overflow-x-hidden p-0"
-    >
-      {searchBar}
-      {content}
-    </GitSection>
+    <section className="flex h-full min-h-0 flex-col bg-background">
+      {header(searchBar)}
+      <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
+        <div className="grid min-w-0 gap-2">{content}</div>
+      </div>
+    </section>
   )
 }

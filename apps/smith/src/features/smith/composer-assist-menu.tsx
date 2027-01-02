@@ -83,7 +83,7 @@ export function ComposerAssistMenu({
                       ? "bg-muted"
                       : pointerSelectionSuppressed
                         ? ""
-                        : "hover:bg-muted/70"
+                        : "hover:bg-hover"
                   )}
                   onMouseEnter={() => {
                     onHoverCompletion(index)
@@ -135,7 +135,7 @@ export function ComposerAssistMenu({
                       ? "bg-muted"
                       : pointerSelectionSuppressed
                         ? ""
-                        : "hover:bg-muted/70"
+                        : "hover:bg-hover"
                   )}
                   onMouseEnter={() => {
                     onHoverSlashCommand(index)

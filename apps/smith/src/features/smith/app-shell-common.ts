@@ -1,7 +1,7 @@
 import * as React from "react"
 
 import type { AgentState } from "@/lib/smith"
-import type { AgentDoneEvent, AgentListEntry } from "@/lib/smith/api"
+import type { AgentListEntry } from "@/lib/smith/api"
 import { getAgentTitle, agentListEntryKey } from "@/lib/smith"
 import { smithAgentScopeKey } from "@/features/smith/query-keys"
 
@@ -42,25 +42,6 @@ export function formatFolderName(value: string | undefined) {
 
   const parts = path.split("/").filter(Boolean)
   return parts[parts.length - 1] || path
-}
-
-function finishedAgentLabel(title: string) {
-  return title !== "New agent" ? `Agent finished: ${title}` : "Agent finished"
-}
-
-export function doneEventLabel(event: AgentDoneEvent) {
-  const title = event.title?.trim() || "New agent"
-  if (event.reason === "manual_compaction") {
-    return title !== "New agent"
-      ? `Compaction complete: ${title}`
-      : "Compaction complete"
-  }
-
-  if (event.outcome === "error") {
-    return title !== "New agent" ? `Agent stopped: ${title}` : "Agent stopped"
-  }
-
-  return finishedAgentLabel(title)
 }
 
 export function agentScrollKey(agentState: {
@@ -107,7 +88,6 @@ export function sameMapEntries<K, V>(left: Map<K, V>, right: Map<K, V>) {
 
 export function useLatestRef<T>(value: T) {
   const ref = React.useRef(value)
-  // Set after render: the React Compiler does not allow ref writes in render.
   React.useLayoutEffect(() => {
     ref.current = value
   })

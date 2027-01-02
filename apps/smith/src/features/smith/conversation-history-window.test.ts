@@ -9,8 +9,14 @@ import {
   olderTailPageRequest,
   prependTailPage,
   reconcileHistoryHead,
+  UNLOAD_KEEP_ITEMS,
+  unloadBefore,
+  unloadStarts,
 } from "@/features/smith/conversation-history-window"
-import { updateStateFromSync } from "@/features/smith/app-shell-utils"
+import {
+  isLocalOnlyConversationItem,
+  updateStateFromSync,
+} from "@/features/smith/app-shell-utils"
 import type { AgentState, ConversationItem } from "@/lib/smith"
 import { createInitialAgentState } from "@/lib/smith/sync"
 
@@ -29,6 +35,20 @@ function range(start: number, end: number) {
 
 function keys(items: Array<ConversationItem>) {
   return items.map((entry) => entry.itemKey)
+}
+
+function longAgent(): AgentState {
+  return {
+    ...createInitialAgentState(),
+    connected: true,
+    draft: false,
+    agentKey: "agent-a",
+    agentId: "a",
+    items: range(1362, 1462),
+    historyOffset: 1362,
+    historyTotalCount: 1462,
+    headItems: range(0, 50),
+  }
 }
 
 describe("history gap", () => {
@@ -138,20 +158,6 @@ describe("head and tail", () => {
     expect(reconcileHistoryHead(head, 10, 40)).toEqual([])
   })
 
-  function longAgent(): AgentState {
-    return {
-      ...createInitialAgentState(),
-      connected: true,
-      draft: false,
-      agentKey: "agent-a",
-      agentId: "a",
-      items: range(1362, 1462),
-      historyOffset: 1362,
-      historyTotalCount: 1462,
-      headItems: range(0, 50),
-    }
-  }
-
   test("a sync of the tail keeps the head", () => {
     const state = longAgent()
     const next = updateStateFromSync(state, {
@@ -186,5 +192,63 @@ describe("head and tail", () => {
       historyTotalCount: 20,
     })
     expect(next.headItems).toEqual([])
+  })
+})
+
+describe("unload", () => {
+  test("keeps the newest items and starts with a user message", () => {
+    const items = range(0, 400).map((entry, index) =>
+      index % 10 === 0
+        ? entry
+        : ({ ...entry, kind: "assistant", blocks: [] } as ConversationItem)
+    )
+    const [start] = unloadStarts(items, isLocalOnlyConversationItem)
+    expect(start).toBe(items[250])
+    expect(items.length - 250).toBe(UNLOAD_KEEP_ITEMS)
+    expect(unloadStarts(range(0, 149), isLocalOnlyConversationItem)).toEqual([])
+  })
+
+  test("does not count the items that the page added itself", () => {
+    const local = { ...item(999), pendingId: "p" } as ConversationItem
+    const items = [...range(1000, 1100), local, ...range(1100, 1300)]
+    const [start] = unloadStarts(items, isLocalOnlyConversationItem)
+    expect(start?.itemKey).toBe("item-1150")
+    const next = unloadBefore(
+      { items, historyOffset: 1000 },
+      start!,
+      isLocalOnlyConversationItem
+    )
+    expect(next?.historyOffset).toBe(1150)
+    expect(next?.headItems).toEqual([])
+    expect(keys(next!.items)).toEqual(keys(range(1150, 1300)))
+  })
+
+  test("a patch and an older page fit after an unload", () => {
+    const state = {
+      ...longAgent(),
+      items: range(1000, 1462),
+      historyOffset: 1000,
+      historyTotalCount: 1462,
+    }
+    const [start] = unloadStarts(state.items, isLocalOnlyConversationItem)
+    const unloaded = {
+      ...state,
+      ...unloadBefore(state, start!, isLocalOnlyConversationItem)!,
+    }
+    const next = updateStateFromSync(unloaded, {
+      type: "state_sync",
+      agentKey: "agent-a",
+      itemsPatch: {
+        previousLength: 100,
+        start: 100,
+        deleteCount: 0,
+        items: [item(1462)],
+      },
+      historyOffset: 1362,
+      historyTotalCount: 1463,
+    })
+    expect(keys(next.items)).toEqual(keys(range(1312, 1463)))
+    expect(next.historyOffset).toBe(1312)
+    expect(olderTailPageRequest(next)).toEqual({ before: 1312, limit: 50 })
   })
 })

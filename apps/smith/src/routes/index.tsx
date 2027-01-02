@@ -1,6 +1,6 @@
 import * as React from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { createPortal } from "react-dom"
 import { z } from "zod"
 
@@ -9,7 +9,11 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
-import { MachinesDialogController } from "@/features/smith/machines"
+import { CustomThemesLoader } from "@/features/smith/custom-themes"
+import { OverviewPage } from "@/features/smith/overview/overview-page"
+import { useOverviewAtStart } from "@/features/smith/overview/use-overview-at-start"
+import { InboxController } from "@/features/smith/inbox"
+import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
 import { UiShowFollower } from "@/features/smith/ui-show-follower"
 import { WindowSidebar } from "@/features/smith/window-sidebar"
@@ -21,50 +25,88 @@ import {
 } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { queryClientForMachine } from "@/lib/smith/query-client"
+import { cn } from "@/lib/utils"
 
 const indexSearchSchema = z.object({
   agent: z.string().optional(),
-  /** A remote machine of the hub; see `lib/smith/machine.ts`. */
   machine: z.string().optional(),
+  view: z.literal("overview").optional().catch(undefined),
 })
+
+type IndexSearch = z.infer<typeof indexSearchSchema>
 
 export const Route = createFileRoute("/")({
   validateSearch: indexSearchSchema,
   component: App,
 })
 
-/** The agent that the app shell of each opened machine shows. */
 type MachineWorkspaces = Record<string, { agentId?: string }>
 
-function machineSearch(machineId: string, agentId: string | undefined) {
+type WindowPlace = {
+  machineId: string
+  agentId?: string
+  isOverview: boolean
+}
+
+function placeOfSearch({ agent, machine, view }: IndexSearch): WindowPlace {
   return {
-    ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
-    ...(agentId ? { agent: agentId } : {}),
+    machineId: normalizeMachineId(machine),
+    agentId: agent,
+    isOverview: view === "overview" && !agent,
   }
 }
 
-/**
- * The page keeps an app shell for each machine that it opened, like a
- * terminal multiplexer keeps a pane for each machine. The URL selects the
- * machine and the agent that show. The shells of the other machines stay
- * mounted in a hidden `Activity`: they keep their state (the composer text,
- * the right sidebar, open files), and their effects (the event stream,
- * window listeners) stop until they show again.
- *
- * The window owns its window UI one time for all shells: the left sidebar
- * (`WindowSidebar`; the shown shell fills its slots), its open state, and
- * the machines dialog. Each shell owns only its machine's state.
- */
-function App() {
-  const { agent, machine: machineParam } = Route.useSearch()
+type ShowAgentOptions = Pick<
+  SelectAgentNavigationOptions,
+  "replace" | "overview"
+>
+
+function useWindowNavigation() {
   const navigate = Route.useNavigate()
-  const shownMachine = normalizeMachineId(machineParam)
+  const router = useRouter()
+  const [navigation] = React.useState(() => {
+    const place = () =>
+      placeOfSearch(
+        indexSearchSchema.parse(
+          router.options.parseSearch(router.history.location.search)
+        )
+      )
+    const showAgent = (
+      machineId: string,
+      agentId: string | undefined,
+      { replace = false, overview = false }: ShowAgentOptions = {}
+    ) => {
+      const current = place()
+      const isSamePlace =
+        current.machineId === machineId && current.agentId === agentId
+      const isOverview =
+        !agentId && (overview || (isSamePlace && replace && current.isOverview))
+      if (isSamePlace && current.isOverview === isOverview) return
+      void navigate({
+        search: {
+          ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
+          ...(agentId ? { agent: agentId } : {}),
+          ...(isOverview ? { view: "overview" as const } : {}),
+        },
+        replace,
+      })
+    }
+    return { place, showAgent }
+  })
+  return navigation
+}
+
+function App() {
+  const {
+    machineId: shownMachine,
+    agentId: agent,
+    isOverview,
+  } = placeOfSearch(Route.useSearch())
+  const { place, showAgent } = useWindowNavigation()
 
   const [workspaces, setWorkspaces] = React.useState<MachineWorkspaces>(() => ({
     [shownMachine]: { agentId: agent },
   }))
-  // The URL is the source of the shown machine and agent: a click in the
-  // sidebar and the back and forward buttons both change it.
   if (
     !(shownMachine in workspaces) ||
     workspaces[shownMachine]?.agentId !== agent
@@ -76,14 +118,10 @@ function App() {
   }
 
   React.useEffect(() => {
-    setMachineNavigator((nextMachine, nextAgent) => {
-      void navigate({ search: machineSearch(nextMachine, nextAgent) })
-    })
+    setMachineNavigator(showAgent)
     return () => setMachineNavigator(undefined)
-  }, [navigate])
+  }, [showAgent])
 
-  // A click on a push notification asks the service worker to open its
-  // agent in this tab without a page load (see `public/sw.js`).
   React.useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
       return
@@ -97,76 +135,82 @@ function App() {
       } catch {
         return
       }
-      void navigate({
-        search: machineSearch(
-          normalizeMachineId(params.get("machine") ?? undefined),
-          params.get("agent") ?? undefined
-        ),
-      })
+      showAgent(
+        normalizeMachineId(params.get("machine") ?? undefined),
+        params.get("agent") ?? undefined
+      )
     }
     navigator.serviceWorker.addEventListener("message", onMessage)
     return () =>
       navigator.serviceWorker.removeEventListener("message", onMessage)
-  }, [navigate])
+  }, [showAgent])
 
-  const selectAgent = (
-    machineId: string,
-    nextAgentId: string | undefined,
-    options: SelectAgentNavigationOptions | undefined
-  ) => {
-    const nextRouteAgentId = nextAgentId || undefined
-    // A hidden shell changes its own agent (for example when a request
-    // that started before the switch ends). It does not take the page back.
-    if (machineId !== shownMachine) {
-      setWorkspaces((current) =>
-        current[machineId]?.agentId === nextRouteAgentId
-          ? current
-          : { ...current, [machineId]: { agentId: nextRouteAgentId } }
-      )
-      return
-    }
-    if (nextRouteAgentId === agent) return
+  const [selectAgent] = React.useState(
+    () =>
+      (
+        machineId: string,
+        nextAgentId: string | undefined,
+        options: SelectAgentNavigationOptions | undefined
+      ) => {
+        const nextRouteAgentId = nextAgentId || undefined
+        if (machineId !== place().machineId) {
+          setWorkspaces((current) =>
+            current[machineId]?.agentId === nextRouteAgentId
+              ? current
+              : { ...current, [machineId]: { agentId: nextRouteAgentId } }
+          )
+          return
+        }
+        showAgent(machineId, nextRouteAgentId, {
+          replace: options?.replace,
+          overview: options?.overview,
+        })
+      }
+  )
 
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        agent: nextRouteAgentId,
-      }),
-      replace: options?.replace ?? false,
-    })
-  }
+  const isDeciding = useOverviewAtStart({
+    machineId: shownMachine,
+    hasPlace: Boolean(agent) || isOverview,
+  })
+  const coversShell = isOverview || isDeciding
 
   return (
     <SidebarProvider className="h-full flex-col overflow-hidden bg-background [--header-height:calc(3rem+env(safe-area-inset-top))]">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <WindowSidebar shownMachineId={shownMachine} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {Object.entries(workspaces).map(([machineId, workspace]) => (
-            <React.Activity
-              key={machineId}
-              mode={machineId === shownMachine ? "visible" : "hidden"}
-            >
-              <MachineShell machineId={machineId}>
-                <SmithAppShell
+        <WindowSidebar shownMachineId={shownMachine} isOverview={isOverview} />
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            inert={coversShell}
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+              coversShell && "invisible"
+            )}
+          >
+            {Object.entries(workspaces).map(([machineId, workspace]) => (
+              <React.Activity
+                key={machineId}
+                mode={machineId === shownMachine ? "visible" : "hidden"}
+              >
+                <MachineShell
+                  machineId={machineId}
                   agentId={
                     machineId === shownMachine ? agent : workspace.agentId
                   }
-                  onSelectAgent={(nextAgentId, options) =>
-                    selectAgent(machineId, nextAgentId, options)
-                  }
+                  onSelectAgent={selectAgent}
                 />
-              </MachineShell>
-            </React.Activity>
-          ))}
+              </React.Activity>
+            ))}
+          </div>
+          {isOverview ? <OverviewPage shownMachineId={shownMachine} /> : null}
         </div>
       </div>
-      <MachinesDialogController />
+      <InboxController shownMachineId={shownMachine} />
+      <MachineDialogs shownMachineId={shownMachine} />
+      <CustomThemesLoader />
       <UiShowFollower
         shownMachineId={shownMachine}
         shownAgentId={agent}
-        onNavigate={(machineId, agentId) => {
-          void navigate({ search: machineSearch(machineId, agentId) })
-        }}
+        onNavigate={showAgent}
       />
       <BrowserColorSchemeSync />
       <DeskPresenceReporter />
@@ -175,18 +219,18 @@ function App() {
   )
 }
 
-/**
- * The frame of one machine's app shell: its machine, its query cache, and a
- * container for its floating UI. The container is a portal at the top of the
- * `Activity`, so the hidden `Activity` hides it too: a menu that was open
- * when the shell hid does not stay on the screen.
- */
 function MachineShell({
   machineId,
-  children,
+  agentId,
+  onSelectAgent,
 }: {
   machineId: string
-  children: React.ReactNode
+  agentId: string | undefined
+  onSelectAgent: (
+    machineId: string,
+    agentId: string | undefined,
+    options: SelectAgentNavigationOptions | undefined
+  ) => void
 }) {
   const [portalContainer, setPortalContainer] =
     React.useState<HTMLElement | null>(null)
@@ -196,12 +240,16 @@ function MachineShell({
         <div ref={setPortalContainer} data-machine-portals={machineId} />,
         document.body
       )}
-      {/* `isInShownMachineShell` finds the shell by this attribute. */}
       <div data-machine-shell={machineId} className="contents">
         <MachineProvider machineId={machineId}>
           <QueryClientProvider client={queryClientForMachine(machineId)}>
             <PortalContainerProvider value={portalContainer}>
-              {children}
+              <SmithAppShell
+                agentId={agentId}
+                onSelectAgent={(nextAgentId, options) =>
+                  onSelectAgent(machineId, nextAgentId, options)
+                }
+              />
             </PortalContainerProvider>
           </QueryClientProvider>
         </MachineProvider>

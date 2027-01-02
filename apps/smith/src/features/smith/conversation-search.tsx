@@ -1,0 +1,301 @@
+import * as React from "react"
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  showCommandItem,
+} from "@/components/ui/command"
+import { Kbd } from "@/components/ui/kbd"
+import { Spinner } from "@/components/ui/spinner"
+import { useMachineId } from "@/lib/smith/machine-context"
+import { buildRequestUrl, fetchJson } from "./app-shell-utils"
+import { isMacPlatform, matchesShortcutEvent } from "./keyboard-shortcuts"
+
+export const FIND_SHORTCUT = isMacPlatform ? "Meta+F" : "Control+F"
+
+export type SearchHit = {
+  id: string
+  index: number
+  role: "user" | "assistant" | "tool"
+  snippet: string
+  callId?: string
+}
+type Page = { items: SearchHit[]; total: number }
+type Results = Page & { query: string }
+
+const PAGE_SIZE = 50
+const MORE = "more-results"
+
+const ROLE_LABELS = { user: "You", assistant: "Assistant", tool: "Tool" }
+
+function Snippet({ text, query }: { text: string; query: string }) {
+  const match = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    "iu"
+  ).exec(text)
+  if (!match) return text
+  return (
+    <>
+      {text.slice(0, match.index)}
+      <mark className="rounded-xs bg-yellow-300/50 text-inherit">
+        {match[0]}
+      </mark>
+      {text.slice(match.index + match[0].length)}
+    </>
+  )
+}
+
+export function ConversationSearch({
+  agentId,
+  contextId,
+  open,
+  onOpenChange,
+  onJump,
+}: {
+  agentId: string
+  contextId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onJump: (hit: SearchHit, query: string, signal: AbortSignal) => Promise<void>
+}) {
+  const machineId = useMachineId()
+  const [input, setInput] = React.useState("")
+  const query = input.trim()
+  const [offset, setOffset] = React.useState(0)
+  const [results, setResults] = React.useState<Results>()
+  const [selected, setSelected] = React.useState("")
+  const openedRef = React.useRef("")
+  const [error, setError] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
+  const place = React.useRef<HTMLSpanElement>(null)
+  const field = React.useRef<HTMLInputElement>(null)
+  const openFromShortcut = React.useEffectEvent(() => onOpenChange(true))
+  React.useEffect(() => {
+    function find(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !matchesShortcutEvent(event, FIND_SHORTCUT)
+      )
+        return
+      const header = place.current
+      if (!header?.closest('[data-conversation-visible="true"]')) return
+      if (open) {
+        event.preventDefault()
+        field.current?.focus()
+        field.current?.select()
+        return
+      }
+      const target = event.target
+      if (
+        header.closest('[inert],[aria-hidden="true"]') ||
+        (target instanceof Element &&
+          target !== document.body &&
+          !target.closest(
+            '[data-tab-body="conversation"],[data-smith-agent-content]'
+          ))
+      )
+        return
+      event.preventDefault()
+      openFromShortcut()
+    }
+    window.addEventListener("keydown", find)
+    return () => window.removeEventListener("keydown", find)
+  }, [open])
+  const navigation = React.useRef<AbortController | null>(null)
+  React.useEffect(() => () => navigation.current?.abort(), [])
+  React.useEffect(() => {
+    if (!open || !query) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(
+      () => {
+        const url = buildRequestUrl("/api/agent/search", {
+          machineId,
+          contextId,
+          agentId,
+          searchParams: { q: query, offset, limit: PAGE_SIZE },
+        })
+        void fetchJson<Page>(url, { signal: controller.signal })
+          .then((page) => {
+            if (controller.signal.aborted) return
+            if (!offset) {
+              const opened = openedRef.current
+              if (page.items.some(({ id }) => id === opened))
+                setSelected(opened)
+              setResults({ ...page, query })
+              return
+            }
+            if (page.items[0]) setSelected(page.items[0].id)
+            setResults((previous) => ({
+              query,
+              total: page.total,
+              items: [
+                ...new Map(
+                  [...(previous?.items ?? []), ...page.items].map((item) => [
+                    item.id,
+                    item,
+                  ])
+                ).values(),
+              ],
+            }))
+          })
+          .catch(() => {
+            if (controller.signal.aborted) return
+            setResults(undefined)
+            setOffset(0)
+            setError(
+              "Could not search this conversation. Check the connection and server version."
+            )
+          })
+      },
+      offset ? 0 : 180
+    )
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [agentId, contextId, machineId, query, open, offset])
+  function close() {
+    navigation.current?.abort()
+    setBusy(false)
+    onOpenChange(false)
+    setError("")
+    setResults(undefined)
+    setOffset(0)
+  }
+  const items = query ? (results?.items ?? []) : []
+  const current = results?.query === query
+  const more = current && results.items.length < results.total
+  const highlighted =
+    (more && selected === MORE) || items.some(({ id }) => id === selected)
+      ? selected
+      : (items[0]?.id ?? "")
+  const showHighlighted = React.useEffectEvent(() =>
+    showCommandItem(field.current, highlighted)
+  )
+  React.useEffect(() => showHighlighted(), [results])
+  const loadingMore = more && results.items.length <= offset
+  const status = busy
+    ? "Opening message…"
+    : !current
+      ? "Searching…"
+      : !results.total
+        ? "No matches"
+        : `${results.total.toLocaleString()} ${results.total === 1 ? "match" : "matches"} · Newest first`
+  async function choose(hit: SearchHit) {
+    if (busy || !current) return
+    const controller = new AbortController()
+    navigation.current = controller
+    setBusy(true)
+    setError("")
+    try {
+      await onJump(hit, query, controller.signal)
+      if (controller.signal.aborted) return
+      openedRef.current = hit.id
+      close()
+    } catch {
+      if (!controller.signal.aborted) {
+        setError(
+          "Could not load that message. Search again to refresh the results."
+        )
+        setBusy(false)
+      }
+    }
+  }
+  return (
+    <>
+      <span ref={place} hidden />
+      <CommandDialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!value) close()
+        }}
+        title="Search conversation"
+        description="Search the messages and the tool output of this conversation."
+        className="sm:max-w-2xl"
+        initialFocus={field}
+      >
+        <Command
+          shouldFilter={false}
+          loop
+          value={highlighted}
+          onValueChange={setSelected}
+        >
+          <CommandInput
+            ref={field}
+            aria-label="Search messages"
+            placeholder="Search messages and tool output"
+            className="text-base md:text-sm"
+            value={input}
+            readOnly={busy}
+            onFocus={(event) => event.currentTarget.select()}
+            onValueChange={(value) => {
+              setInput(value)
+              if (value.trim() === query) return
+              setSelected("")
+              openedRef.current = ""
+              setOffset(0)
+              setError("")
+            }}
+          />
+          <span role="status" className="sr-only">
+            {query ? error || status : ""}
+          </span>
+          <CommandList className="max-h-[min(70vh,32rem)]">
+            {query && (error || !items.length) ? (
+              <CommandEmpty className="px-3 text-muted-foreground">
+                {error || status}
+              </CommandEmpty>
+            ) : null}
+            {items.length ? (
+              <CommandGroup heading={error || status}>
+                {items.map((hit) => (
+                  <CommandItem
+                    key={hit.id}
+                    value={hit.id}
+                    onSelect={() => void choose(hit)}
+                    className="items-start py-2"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {ROLE_LABELS[hit.role]} · #
+                        {(hit.index + 1).toLocaleString()}
+                      </span>
+                      <span className="wrap-anywhere">
+                        <Snippet text={hit.snippet} query={results!.query} />
+                      </span>
+                    </div>
+                  </CommandItem>
+                ))}
+                {more ? (
+                  <CommandItem
+                    value={MORE}
+                    onSelect={() => {
+                      if (!busy && !loadingMore) setOffset(offset + PAGE_SIZE)
+                    }}
+                    className="justify-center py-2 text-muted-foreground"
+                  >
+                    {loadingMore ? <Spinner /> : null}
+                    Load more results
+                  </CommandItem>
+                ) : null}
+              </CommandGroup>
+            ) : null}
+          </CommandList>
+          <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:flex">
+            <span className="inline-flex items-center gap-1">
+              <Kbd>Enter</Kbd> Open
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Kbd>Esc</Kbd> Close
+            </span>
+          </div>
+        </Command>
+      </CommandDialog>
+    </>
+  )
+}

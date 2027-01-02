@@ -1,16 +1,3 @@
-/**
- * A hub for manual checks and screenshots of the machine setup dialog. No
- * SSH: the setup uses a scripted transport, and machines connect to this
- * hub itself. Bundle it like `local-hub.ts`, then run:
- *
- *   node setup-hub.mjs <data-dir> <port> <web-dir> <smith-server.mjs>
- *
- * SSH targets of the setup:
- *   hostkey@…    an unknown host key, then Smith is missing (install)
- *   password@…   SSH needs a password
- *   anything else: works, with Smith installed
- * Profiles with a target `broken@…` fail to connect (sign-in needed).
- */
 import { Agent } from "node:http"
 
 import { serverPaths } from "../../src/config.ts"
@@ -30,12 +17,10 @@ const [dataDir, portText, webDir, cli] = process.argv.slice(2)
 const port = Number(portText)
 const STEP_MS = 700
 
-/** The targets whose host key the user trusted: all transports share it. */
 const trusted = new Set<string>()
 
 const wait = (ms = STEP_MS) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** The same protocol to this hub, with a scripted setup. */
 class ScriptedTransport implements SetupTransport {
   readonly #profile: MachineProfile
   readonly #agent = new Agent({ keepAlive: true })

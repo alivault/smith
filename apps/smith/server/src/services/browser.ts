@@ -1,29 +1,3 @@
-/**
- * The durable browser: Chrome through Playwright, one browser context for
- * each conversation.
- *
- * Cookies and local storage go to `<data>/browser/<conversation>.json` after
- * each action, and the open tabs to the conversation's `smith.browser`
- * document (see the browser extension). After a restart, a context is made
- * again from that file and the tabs open again at their URLs.
- *
- * Pages are read through a list of the visible interactive elements, each
- * with a number (`ref`) that actions use.
- *
- * A context that no tool used for `IDLE_MS` closes (its cookies are saved
- * first; a visible Chrome waits `HEADED_IDLE_MS`, as the user may use its
- * window, for example to log in), and Chrome closes when no context remains. The next tool call
- * opens them again.
- *
- * Cookies imported from the user's own browser
- * (services/browser-cookie-import.ts) go to every context first, under the
- * conversation's own cookies. A conversation saves only the cookies that
- * are not the same as an imported cookie.
- *
- * Pages follow the color scheme of the user's Smith theme
- * (`prefers-color-scheme`). The web client reports it; the scheme goes to
- * `<data>/browser/color-scheme.json`, so a restart keeps it.
- */
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -62,7 +36,6 @@ const CHROME_PATHS = [
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
 ]
 
-/** Names to look up in PATH, for systems such as NixOS without /usr/bin. */
 const CHROME_COMMANDS = [
   "google-chrome",
   "google-chrome-stable",
@@ -72,8 +45,6 @@ const CHROME_COMMANDS = [
   "microsoft-edge",
 ]
 
-// A file, not `existsSync`: in some sandboxes access() passes for a path
-// that does not exist.
 function isFile(path: string) {
   return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 }
@@ -93,26 +64,18 @@ export function findChrome() {
   return undefined
 }
 
-/** Close a conversation's context after this long without use. */
 const IDLE_MS = 10 * 60 * 1000
-/** The idle time when Chrome is visible. */
 const HEADED_IDLE_MS = 60 * 60 * 1000
 
 export type BrowserTab = {
   id: string
   url: string
   title: string
-  /** The page's icon as a data URL, when it has a small one. */
   favicon?: string
 }
 
-/** A favicon larger than this is not kept (it goes into the agent's state). */
 const FAVICON_MAX_CHARS = 48_000
 
-/**
- * Runs in the page (a string, because the server code has no DOM types):
- * the page's icon as a data URL, or "".
- */
 const FAVICON_SCRIPT = `async (maxChars) => {
   const links = [...document.querySelectorAll("link[rel~='icon']")]
   const href =
@@ -140,13 +103,8 @@ const FAVICON_SCRIPT = `async (maxChars) => {
   }
 }`
 
-/** The favicon of each page, found again only when its address changes. */
 const pageFavicons = new WeakMap<Page, { url: string; icon: string }>()
 
-/**
- * The favicon of a page as a data URL, read inside the page, so it also
- * works for localhost and pages behind a login. Empty when there is none.
- */
 async function pageFavicon(page: Page): Promise<string> {
   const url = page.url()
   if (!/^https?:/.test(url)) return ""
@@ -160,7 +118,6 @@ async function pageFavicon(page: Page): Promise<string> {
   return kept
 }
 
-/** The `prefers-color-scheme` that the pages get. */
 export type BrowserColorScheme = "light" | "dark"
 
 export function isBrowserColorScheme(
@@ -173,7 +130,6 @@ function colorSchemePath(dataDir: string) {
   return join(dataDir, "browser", "color-scheme.json")
 }
 
-/** The saved color scheme; light when there is none. */
 function readColorScheme(dataDir: string): BrowserColorScheme {
   try {
     const stored = JSON.parse(
@@ -189,7 +145,6 @@ function readColorScheme(dataDir: string): BrowserColorScheme {
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>
 
-/** A request of the agent for the user to use its browser. */
 export type BrowserHandoff = { questionId: string; reason: string }
 
 type Session = {
@@ -197,23 +152,13 @@ type Session = {
   pages: Map<string, Page>
   active?: string
   nextTab: number
-  /**
-   * A file dialog that a page opened. Chrome runs without a window, so
-   * the dialog does not show: the live view asks the user for the files.
-   */
   fileChooser?: FileChooser
-  /** Files that pages downloaded since the agent last read them. */
   downloads?: SavedDownload[]
-  /** Downloads that are still being saved. */
   saving?: Set<Promise<void>>
 }
 
 export type SavedDownload = { path: string } | { error: string; name: string }
 
-/**
- * Add cookies to a context. Chrome refuses some cookies; one bad cookie must
- * not stop the others.
- */
 export async function addCookiesSafely(
   context: BrowserContext,
   cookies: ImportedCookie[]
@@ -227,10 +172,8 @@ export async function addCookiesSafely(
   }
 }
 
-/** A file from the user, for a file dialog or a drop. */
 export type BrowserFile = { name: string; mimeType: string; buffer: Buffer }
 
-/** The script that numbers interactive elements and describes them. */
 const SNAPSHOT_SCRIPT = `(() => {
   const selector = 'a[href], button, input, select, textarea, summary, [role], [onclick], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
   const visible = (element) => {
@@ -267,7 +210,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   }
   const headings = [...document.querySelectorAll("h1, h2, h3")].filter(visible).slice(0, 20).map((element) => element.tagName.toLowerCase() + ": " + element.innerText.replace(/\\s+/g, " ").trim().slice(0, 100))
   const text = (document.body?.innerText || "").replace(/\\n{3,}/g, "\\n\\n").trim().slice(0, 4000)
-  return { headings, elements: lines, text }
+  return { title: document.title, headings, elements: lines, text }
 })()`
 
 export type PageSnapshot = {
@@ -286,20 +229,13 @@ export class BrowserManager implements AgentBrowser {
   readonly #sessions = new Map<number, Promise<Session>>()
   readonly #lastUsed = new Map<number, number>()
   readonly #idleMs: number | undefined
-  /** Whether the running Chrome is visible. */
   #headed = false
   readonly #reaper: NodeJS.Timeout
-  /** Listeners for changes of a conversation's tabs (the live view). */
   readonly #listeners = new Map<number, Set<() => void>>()
-  /** Open handoffs: their contexts do not close when idle. */
   readonly #handoffs = new Map<number, BrowserHandoff>()
-  /** The imported cookies, read from their file on first use. */
   #imported: Promise<ImportedCookieStore | undefined> | undefined
-  /** The color scheme of the pages: the last one that a client reported. */
   #colorScheme: BrowserColorScheme
-  /** Writes of the color scheme, one after the other. */
   #colorSchemeSave: Promise<void> = Promise.resolve()
-  /** Starts Chrome; tests give a fake. */
   readonly #launchBrowser: (() => Promise<Browser>) | undefined
 
   constructor(
@@ -323,16 +259,10 @@ export class BrowserManager implements AgentBrowser {
     this.#lastUsed.set(conversationId, Date.now())
   }
 
-  /** Mark a conversation's browser as used, for example by the user. */
   touch(conversationId: number) {
     if (this.#sessions.has(conversationId)) this.#touch(conversationId)
   }
 
-  /**
-   * Call `listener` when a conversation's context opens or closes, or its
-   * tabs change: a new tab, a closed tab, another active tab, or a new page
-   * in a tab. Returns a function that stops it.
-   */
   watch(conversationId: number, listener: () => void) {
     let listeners = this.#listeners.get(conversationId)
     if (!listeners) {
@@ -350,26 +280,18 @@ export class BrowserManager implements AgentBrowser {
     for (const listener of this.#listeners.get(conversationId) ?? []) {
       try {
         listener()
-      } catch {
-        // A listener must not stop the others.
-      }
+      } catch {}
     }
   }
 
-  /** Whether a conversation has an open context. */
   isOpen(conversationId: number) {
     return this.#sessions.has(conversationId)
   }
 
-  /** The open handoff of a conversation. */
   handoff(conversationId: number) {
     return this.#handoffs.get(conversationId)
   }
 
-  /**
-   * Start a handoff: the user uses the browser. The context stays open
-   * until the returned function ends the handoff.
-   */
   startHandoff(conversationId: number, handoff: BrowserHandoff) {
     this.#handoffs.set(conversationId, handoff)
     this.#emit(conversationId)
@@ -381,7 +303,6 @@ export class BrowserManager implements AgentBrowser {
     }
   }
 
-  /** The active tab of an open context, without opening one. */
   async activePage(conversationId: number) {
     const session = await this.#sessions
       .get(conversationId)
@@ -391,7 +312,6 @@ export class BrowserManager implements AgentBrowser {
     return id && page && !page.isClosed() ? { id, page } : undefined
   }
 
-  /** Whether a page of a conversation waits for files, and how many. */
   async fileChooser(conversationId: number) {
     const session = await this.#sessions
       .get(conversationId)
@@ -402,10 +322,6 @@ export class BrowserManager implements AgentBrowser {
       : undefined
   }
 
-  /**
-   * Give files to the open file dialog, or close it with no files. Returns
-   * false when no dialog is open.
-   */
   async answerFileChooser(conversationId: number, files: BrowserFile[]) {
     const session = await this.#sessions
       .get(conversationId)
@@ -422,10 +338,6 @@ export class BrowserManager implements AgentBrowser {
     return true
   }
 
-  /**
-   * Upload files from paths on this machine, for the agent: set them on a
-   * file input, or click the element and answer the dialog that it opens.
-   */
   async upload(
     conversationId: number,
     page: Page,
@@ -440,21 +352,16 @@ export class BrowserManager implements AgentBrowser {
     this.#emit(conversationId)
   }
 
-  /** Keep the tabs of a context in step with its pages, and tell watchers. */
   #track(conversationId: number, session: Session, id: string, page: Page) {
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) this.#emit(conversationId)
     })
     page.on("load", () => this.#emit(conversationId))
-    // A listener stops Chrome's own file dialog. A visible Chrome shows
-    // the dialog in its window, so only a Chrome without a window has one.
     if (!this.#headed)
       page.on("filechooser", (chooser) => {
         session.fileChooser = chooser
         this.#emit(conversationId)
       })
-    // Playwright keeps a download in a temp folder that goes away with the
-    // context: save it in the Downloads folder, as a browser does.
     page.on("download", (download) => {
       const saving = (session.saving ??= new Set())
       const done = saveDownload(download, downloadsDir()).then((saved) => {
@@ -481,12 +388,10 @@ export class BrowserManager implements AgentBrowser {
     return id
   }
 
-  /** The downloads of a conversation since the last call, and forget them. */
   async takeDownloads(conversationId: number) {
     const session = await this.#sessions
       .get(conversationId)
       ?.catch(() => undefined)
-    // Wait for the downloads that are still being saved, for a while.
     if (session?.saving?.size)
       await Promise.race([
         Promise.allSettled(session.saving),
@@ -497,15 +402,10 @@ export class BrowserManager implements AgentBrowser {
     return downloads
   }
 
-  /** The number of open contexts, and whether Chrome runs. */
   get stats() {
     return { contexts: this.#sessions.size, running: Boolean(this.#browser) }
   }
 
-  /**
-   * Close the contexts that no tool used for the idle time, then Chrome when
-   * no context remains.
-   */
   async closeIdle(now = Date.now(), idleOverrideMs?: number) {
     for (const id of this.#sessions.keys()) {
       const idleMs =
@@ -518,7 +418,6 @@ export class BrowserManager implements AgentBrowser {
     }
     if (this.#sessions.size > 0 || !this.#browser) return
     const browser = await this.#browser.catch(() => undefined)
-    // A tool can open a context while this waits.
     if (this.#sessions.size > 0) return
     this.#browser = undefined
     if (this.#current === browser) this.#current = undefined
@@ -529,21 +428,13 @@ export class BrowserManager implements AgentBrowser {
     return join(this.#dataDir, "browser", `${conversationId}.json`)
   }
 
-  /** The color scheme that pages get. */
   get colorScheme() {
     return this.#colorScheme
   }
 
-  /**
-   * Set the color scheme of the pages: open pages change now, and new pages
-   * and contexts get it. The scheme is one for the machine, not one for each
-   * viewer: when viewers use different themes, the last one to report wins.
-   * Returns false when the scheme did not change.
-   */
   async setColorScheme(scheme: BrowserColorScheme) {
     if (scheme === this.#colorScheme) return false
     this.#colorScheme = scheme
-    // A failed save loses the scheme only at a restart: the pages have it.
     const save = this.#colorSchemeSave.then(async () => {
       await mkdir(join(this.#dataDir, "browser"), { recursive: true })
       await writeFile(
@@ -589,7 +480,6 @@ export class BrowserManager implements AgentBrowser {
     this.#current = browser
     this.#headed = !headless
     browser.on("disconnected", () => {
-      // An old Chrome that closed while idle: a new one may run already.
       if (this.#current !== browser) return
       this.#current = undefined
       this.#browser = undefined
@@ -609,7 +499,6 @@ export class BrowserManager implements AgentBrowser {
     return this.#browser
   }
 
-  /** The context of a conversation; reopens saved tabs after a restart. */
   async session(conversationId: number, tabs: BrowserTab[] = []) {
     this.#touch(conversationId)
     let session = this.#sessions.get(conversationId)
@@ -624,21 +513,16 @@ export class BrowserManager implements AgentBrowser {
         const colorScheme = this.#colorScheme
         const context = await browser.newContext({
           viewport: { width: 1280, height: 800 },
-          // Screenshots for the user's image viewer are sharp on a retina
-          // screen; the model gets them at CSS size (`extensions/browser.ts`).
           deviceScaleFactor: 2,
           colorScheme,
           ...(storageState
             ? { storageState: { ...storageState, cookies: [] } }
             : {}),
         })
-        // A page that opens after the scheme changed gets the new scheme:
-        // the context keeps the scheme that it was made with.
         context.on("page", (page) => {
           if (this.#colorScheme !== colorScheme)
             void this.#applyColorScheme(page)
         })
-        // The imported cookies first; the conversation's own cookies win.
         await addCookiesSafely(
           context,
           mergeCookies(imported, storageState?.cookies ?? [])
@@ -657,9 +541,6 @@ export class BrowserManager implements AgentBrowser {
             .catch(() => undefined)
         }
         created.active = tabs.at(-1)?.id
-        // A page that a page opens (a popup, a link to a new window) gets a
-        // tab, and becomes the active tab. A tab that Smith opens is in the
-        // map before this runs.
         context.on("page", (page) => {
           setTimeout(() => {
             if ([...created.pages.values()].includes(page)) return
@@ -718,7 +599,6 @@ export class BrowserManager implements AgentBrowser {
     return snapshotPage(page)
   }
 
-  /** The tabs of a conversation, for its document. */
   async tabs(
     conversationId: number
   ): Promise<{ tabs: BrowserTab[]; active?: string }> {
@@ -763,7 +643,6 @@ export class BrowserManager implements AgentBrowser {
     this.#emit(conversationId)
   }
 
-  /** Save cookies and local storage of a conversation's context. */
   async persist(conversationId: number) {
     const session = await this.#sessions.get(conversationId)
     if (session) await this.#save(conversationId, session)
@@ -787,7 +666,6 @@ export class BrowserManager implements AgentBrowser {
     return this.#imported
   }
 
-  /** Whether cookies are imported, how many, from where, and when. */
   async importStatus() {
     const store = await this.#importedStore()
     return store
@@ -800,7 +678,6 @@ export class BrowserManager implements AgentBrowser {
       : { imported: false, count: 0 }
   }
 
-  /** The open contexts. */
   async #openSessions() {
     const sessions = await Promise.all(
       [...this.#sessions.values()].map((pending) =>
@@ -810,18 +687,12 @@ export class BrowserManager implements AgentBrowser {
     return sessions.filter((session) => session !== undefined)
   }
 
-  /**
-   * Save imported cookies for all contexts. They replace imported cookies
-   * with the same name, domain, and path. Open contexts get them now,
-   * except where a context has its own cookie.
-   */
   async importCookies(cookies: ImportedCookie[], source: ImportSource) {
     const previous = (await this.#importedStore())?.cookies ?? []
     const store: ImportedCookieStore = {
       version: 1,
       importedAt: new Date().toISOString(),
       source,
-      // The new cookies win.
       cookies: mergeCookies(previous, cookies),
     }
     await writeImportedCookies(this.#dataDir, store)
@@ -840,11 +711,6 @@ export class BrowserManager implements AgentBrowser {
     return store
   }
 
-  /**
-   * Remove the imported cookies: the file, and the cookies in open contexts
-   * that are still the same as an imported cookie. The files of the
-   * conversations do not change: they do not hold imported cookies.
-   */
   async removeImportedCookies() {
     const previous = (await this.#importedStore())?.cookies ?? []
     await removeImportedCookieFile(this.#dataDir)
@@ -871,7 +737,6 @@ export class BrowserManager implements AgentBrowser {
   async closeSession(conversationId: number) {
     const pending = this.#sessions.get(conversationId)
     if (!pending) return
-    // Out of the map first, so a tool that comes now opens a new context.
     this.#sessions.delete(conversationId)
     this.#lastUsed.delete(conversationId)
     const session = await pending.catch(() => undefined)
@@ -892,10 +757,6 @@ export class BrowserManager implements AgentBrowser {
   }
 }
 
-/**
- * What the `browser` tool needs from a browser: the agent's own browser
- * (`BrowserManager`) or a tab of the user (`services/user-tab.ts`).
- */
 export interface AgentBrowser {
   page(conversationId: number, tabs: BrowserTab[]): Promise<{ page: Page }>
   open(
@@ -913,26 +774,20 @@ export interface AgentBrowser {
     paths: string[],
     timeout: number
   ): Promise<void>
-  /** Make sure that the browser is ready. */
   session(conversationId: number, tabs?: BrowserTab[]): Promise<unknown>
   switchTab(conversationId: number, id: string): Promise<unknown>
   closeTab(conversationId: number, id: string): Promise<void>
   tabs(conversationId: number): Promise<{ tabs: BrowserTab[]; active?: string }>
 }
 
-/** Read a page: title, headings, numbered interactive elements, text. */
 export async function snapshotPage(page: Page): Promise<PageSnapshot> {
   const result = (await page.evaluate(SNAPSHOT_SCRIPT)) as Omit<
     PageSnapshot,
-    "url" | "title"
+    "url"
   >
-  return { url: page.url(), title: await page.title(), ...result }
+  return { url: page.url(), ...result }
 }
 
-/**
- * Set files on a file input, or click the element and answer the dialog
- * that it opens. Returns the dialog, if one opened.
- */
 export async function uploadFiles(
   page: Page,
   target: ReturnType<Page["locator"]>,
@@ -970,15 +825,12 @@ export function formatSnapshot(snapshot: PageSnapshot, maxElements = 150) {
     .join("\n\n")
 }
 
-/** How long a browser action waits for a download to be saved. */
 const DOWNLOAD_WAIT_MS = 30_000
 
-/** Where the agent's browser saves downloads: `SMITH_DOWNLOADS_DIR`, else ~/Downloads. */
 export function downloadsDir() {
   return process.env.SMITH_DOWNLOADS_DIR || join(homedir(), "Downloads")
 }
 
-/** A file name in `dir` that is free: "name.ext", else "name (2).ext", ... */
 export function freeDownloadPath(dir: string, suggested: string) {
   const name = basename(suggested).replace(/^\.+/, "") || "download"
   const dot = name.lastIndexOf(".")

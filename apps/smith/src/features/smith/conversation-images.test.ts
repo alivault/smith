@@ -5,6 +5,7 @@ import {
   collectConversationImages,
   findConversationImageIndex,
   fullImageUrl,
+  imageBoxStyle,
   reconcileConversationImageGallery,
   type ConversationImageGalleryState,
 } from "./conversation-images"
@@ -40,8 +41,6 @@ function assistant(key: string, blocks: ToolBlock[]): ConversationItem {
   }
 }
 
-// `show` draws its own card and the screenshot tools show header images;
-// the other tools have no renderer here.
 const showsHeaderImages = (name: string | undefined) => name !== "show"
 
 const items: ConversationItem[] = [
@@ -50,7 +49,6 @@ const items: ConversationItem[] = [
     tool("c1", "read", { images: [png("c")] }),
     tool("c2", "show", {
       details: { kind: "image", data: "/img/d", title: "Chart" },
-      // The image for the model: the card does not show it.
       images: [png("d-model")],
     }),
     tool("c3", "bash", { running: true, images: [png("running")] }),
@@ -81,7 +79,6 @@ describe("collectConversationImages", () => {
       ["user:u3:0", "user", "/img/g", "Your message"],
     ])
     expect(entries[2]).toMatchObject({ itemKey: "a1", callId: "c1" })
-    // The same items give the same ids.
     expect(
       collectConversationImages(items, { showsHeaderImages }).map((e) => e.id)
     ).toEqual(entries.map((e) => e.id))
@@ -97,6 +94,21 @@ describe("collectConversationImages", () => {
       "user:u1:1",
       "user:u3:0",
     ])
+  })
+
+  test("keeps the images of an answer when tool blocks are hidden", () => {
+    const answer = assistant("a9", [
+      tool("q1", "ask_user", {
+        images: [{ url: "data:image/png;base64,QQ==", mimeType: "image/png" }],
+      }),
+    ])
+    const ids = (hideToolBlocks: boolean) =>
+      collectConversationImages([answer], {
+        showsHeaderImages,
+        hideToolBlocks,
+      }).map((entry) => entry.id)
+    expect(ids(false)).toHaveLength(1)
+    expect(ids(true)).toEqual(ids(false))
   })
 
   test("keeps an image whose data is not loaded, with an empty URL", () => {
@@ -181,5 +193,18 @@ describe("fullImageUrl", () => {
   test("has none for other images", () => {
     expect(fullImageUrl("data:image/png;base64,AAAA")).toBeUndefined()
     expect(fullImageUrl("/api/files/raw?path=a.png")).toBeUndefined()
+  })
+})
+
+describe("imageBoxStyle", () => {
+  test("keeps the space of an image, at most as high as the limit", () => {
+    expect(imageBoxStyle({ width: 1600, height: 800 }, 16)).toEqual({
+      aspectRatio: "auto 1600 / 800",
+      width: "min(1600px, 32rem)",
+    })
+  })
+
+  test("leaves an image without a size alone", () => {
+    expect(imageBoxStyle({}, 16)).toBeUndefined()
   })
 })

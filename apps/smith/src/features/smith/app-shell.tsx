@@ -2,15 +2,34 @@ import * as React from "react"
 import { getOpenAgentFiles } from "@/features/smith/agent-file-settings"
 import {
   emitSmithEvent,
+  hasPendingJobTerminal,
   openJobTerminal,
   useSmithEvent,
 } from "@/features/smith/agent/events"
-import { useMachineFeature } from "@/features/smith/machine-store"
+import {
+  useGitAvailable,
+  useMachineFeature,
+  useMachineFeatureCheck,
+} from "@/features/smith/machine-store"
+import {
+  GIT_CHANGES_TAB,
+  GIT_COMMIT_DIFF_KIND,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
+import type { GhRepo } from "@/lib/smith/api"
+import { externalPluginIdOf } from "@/features/smith/plugins/external-plugins"
+import { externalPluginTabs } from "@/features/smith/plugins/external-tab"
+import { readTabPlugins } from "@/features/smith/plugins/plugins-query"
+import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
+import {
+  addableSidebarTabs,
+  availableSidebarTabs,
+} from "@/features/smith/right-sidebar-tabs"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
-import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
 import {
   onMachineAction,
   openMachine,
+  queueMachineAction,
   takeMachineActions,
   type MachineAction,
 } from "@/lib/smith/machine"
@@ -23,23 +42,25 @@ import { AppShellFloatingControllers } from "@/features/smith/app-shell-floating
 import { AppShellTabsController } from "@/features/smith/app-shell-desktop-layout"
 import {
   AppShellAgentHeader,
+  NewAgentButton,
   type AppShellAgentHeaderActions,
 } from "@/features/smith/app-shell-agent-header"
+import type { SearchHit } from "@/features/smith/conversation-search"
 import { AppShellSidebarController } from "@/features/smith/app-shell-sidebar-controller"
 import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-effects"
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
-import { useRememberedFileTabs } from "@/features/smith/app-shell-file-tabs-memory"
-import { readLastRightSidebarChoice } from "@/features/smith/right-sidebar-agent-state"
-import { useRightSidebarAgentState } from "@/features/smith/use-right-sidebar-agent-state"
+import { requestDiffCommentReveal } from "@/features/smith/line-comment-reveal"
+import {
+  isMovedFile,
+  movedTabPath,
+} from "@/features/smith/file-tree-menu-model"
+import { chooseChangesScope } from "@/features/smith/changes-scope"
+import { useRememberedPhoneSidebar } from "@/features/smith/phone-file-tabs-memory"
 import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
 import type { AppShellAuthDialogHandle } from "@/features/smith/app-shell-auth-dialog"
-import {
-  AppShellModelDialog,
-  type AppShellModelDialogHandle,
-} from "@/features/smith/app-shell-model-dialog"
 import type {
   AppCommand,
   AppShellCommandPaletteHandle,
@@ -61,6 +82,7 @@ import {
 } from "@/features/smith/archive-agents"
 import type { AppShellUiRequestDialogHandle } from "@/features/smith/app-shell-ui-request-dialog"
 import {
+  formatFolderName,
   findSidebarAgentSelectionKey,
   getCurrentAgentTitleFromState,
   resolveNewAgentCwd,
@@ -94,6 +116,7 @@ import {
   FileLineCommentsProvider,
   type FileLineCommentsValue,
 } from "@/features/smith/file-line-comments"
+import { noteSentMessage } from "@/features/smith/message-glide"
 import { SidebarStoreProvider } from "@/features/smith/sidebar-store-context"
 import { ConversationItemsProvider } from "@/features/smith/agent/running-waits"
 import {
@@ -109,25 +132,61 @@ import {
   closeAllRightSidebarFiles,
   closeOtherRightSidebarFiles,
   closeRightSidebarFile,
+  moveRightSidebarFiles,
   closeRightSidebarFilesToRight,
-  createInitialRightSidebarState,
+  createPhoneSidebarState,
   openRightSidebarFile,
   pinRightSidebarFile,
-  reorderRightSidebarFiles,
   selectRightSidebarVisibleFileTabs,
   setRightSidebarActiveTab,
-  type AppShellRightSidebarState,
-  type OpenFileViewTabOptions,
-} from "@/features/smith/app-shell-right-sidebar-state"
+  type PhoneSidebarState,
+} from "@/features/smith/phone-sidebar-state"
+import {
+  closeTabs,
+  createLayout,
+  layoutFilePaths,
+  moveFileTabs,
+  layoutPanes,
+  openDocumentTab,
+  openTabWithRoom,
+  panesByFocus,
+  pinTab,
+} from "@/features/smith/right-sidebar-layout"
+import {
+  changeLayout,
+  createDesktopSidebarState,
+  hideSidePanes,
+  isFileOnScreen,
+  isItemOnScreen,
+  panesOnScreen,
+  showPanes,
+  showTab,
+  showTerminalTab,
+  toggleTerminalTab,
+  type DesktopSidebarStore,
+} from "@/features/smith/right-sidebar-layout-state"
+import type { PaneAreaHandle } from "@/features/smith/pane-area"
+import { useAgentSidebarLayout } from "@/features/smith/use-agent-sidebar-layout"
 import {
   endProjectFileEdits,
   getDirtyProjectFilePaths,
   useDirtyProjectFilePaths,
 } from "@/features/smith/project-file-edits"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
+import { msSincePageUse } from "@/features/smith/page-use"
 import {
+  findTab,
+  tabNameOf,
+  type TabsChange,
+} from "@/features/smith/tabs-request"
+import {
+  filePathOfTabRowItem,
+  fileTabRowItem,
   selectedTabRowItem,
+  documentTabRowItem,
+  sidebarDocumentId,
   selectTabRowItem,
+  type TabRowItem,
   type TabRowActions,
 } from "@/features/smith/tab-row"
 import {
@@ -161,6 +220,7 @@ import {
   buildRequestUrl,
   fetchJson,
   isInlineImageFile,
+  isLocalOnlyConversationItem,
   readFileAsPromptImage,
 } from "@/features/smith/app-shell-utils"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
@@ -169,25 +229,38 @@ import {
   serializeComposerDraft,
 } from "@/features/smith/composer-utils"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
+import { useGitFetch } from "./use-git-fetch"
+import { useGitPull } from "./use-git-pull"
 import {
   appShortcut,
+  expandPaneShortcut,
   formatShortcutLabel,
+  closeTabShortcut,
+  moveTabLeftShortcut,
+  moveTabRightShortcut,
+  nextTabShortcut,
+  previousTabShortcut,
+  sidePanesShortcut,
   pullShortcut,
   rightSidebarPaneShortcut,
   type RightSidebarShortcutPane,
 } from "@/features/smith/keyboard-shortcuts"
 import { smithQueryKeys } from "@/features/smith/query-keys"
-import type {
-  GitCommitDialogControllerHandle,
-  GitRemoteAction,
+import {
+  isPluginRightSidebarTab,
+  type GitCommitDialogControllerHandle,
+  type GitRemoteAction,
+  type RightSidebarTabValue,
+  type OpenProjectFileOptions,
 } from "@/features/smith/right-sidebar-types"
 import {
   getDesktopNotificationPermission,
-  primeAgentDoneSound,
   requestDesktopNotificationPermission,
   type DesktopNotificationPermission,
 } from "@/features/smith/agent-done-notifications"
+import { primeSounds } from "@/features/smith/sounds"
 import {
+  promptSidebarPreview,
   useAppShellPromptMutations,
   type ProjectPathOptions,
 } from "@/features/smith/use-app-shell-prompt-mutations"
@@ -211,6 +284,9 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
+import { openAddMachine } from "@/features/smith/machine-setup-dialog"
+import { openInboxPalette } from "@/features/smith/inbox"
+import { openMachinesPalette } from "@/features/smith/machines"
 import {
   AUTO_SCROLL_ENABLED_STORAGE_KEY,
   CENTER_MESSAGES_STORAGE_KEY,
@@ -218,7 +294,6 @@ import {
   HIDE_TOOL_BLOCKS_STORAGE_KEY,
   RECENT_PROJECTS_LIMIT,
   RECENT_PROJECTS_STORAGE_KEY,
-  TERMINAL_PANEL_OPEN_STORAGE_KEY,
   AGENT_DONE_DESKTOP_NOTIFICATIONS_ENABLED_STORAGE_KEY,
   AGENT_DONE_SOUND_ENABLED_STORAGE_KEY,
   SIDEBAR_PROJECTS_STORAGE_KEY,
@@ -234,7 +309,6 @@ import {
   readStoredHideToolBlocks,
   readStoredPinnedAgentKeys,
   readStoredRecentProjects,
-  readStoredTerminalPanelOpen,
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
   readStoredSidebarProjects,
@@ -267,6 +341,7 @@ import {
   nextHeadPageRequest,
   olderTailPageRequest,
   prependTailPage,
+  unloadBefore,
   type HistoryLoadKind,
   type HistoryPage,
 } from "@/features/smith/conversation-history-window"
@@ -277,20 +352,14 @@ import {
 } from "@/features/smith/history-head-prefetch"
 import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
+import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
-/** Run `task` after the next frame paints. */
 function afterNextPaint(task: () => void) {
   window.requestAnimationFrame(() => window.setTimeout(task, 0))
 }
 
-/**
- * Show the pending prompts of the stores in the composer. This function is
- * outside the component, so that the React Compiler does not see the reads of
- * the store state. If it sees them, it makes a new callback each time that the
- * state changes, and the hooks that get the callback run their effects again.
- */
 function refreshComposerPendingMessagesFrom(
   composerStore: SmithStore<AppShellComposerSnapshot>,
   pendingDraftFollowUpsStore: SmithStore<
@@ -360,44 +429,22 @@ function useAppShellAgentWorkspaceView({
     createSmithStore<AppShellUiState>(
       {
         currentTab: "conversation",
-        // On the desktop, the agent's choice replaces it before the first
-        // paint (use-right-sidebar-agent-state.ts).
-        gitPanelOpen: readLastRightSidebarChoice().open,
-        terminalPanelOpen: false,
         initialLoadingAgentId: agentId || null,
         loadingAgentId: null,
       },
       shallowRecordEqual
     )
   )
-  const [rightSidebarStore] = React.useState<
-    SmithStore<AppShellRightSidebarState>
-  >(() => createSmithStore(createInitialRightSidebarState()))
+  const [desktopSidebarStore] = React.useState<DesktopSidebarStore>(() =>
+    createSmithStore(createDesktopSidebarState())
+  )
+  const [phoneSidebarStore] = React.useState<SmithStore<PhoneSidebarState>>(
+    () => createSmithStore(createPhoneSidebarState())
+  )
   const setCurrentTab: React.Dispatch<React.SetStateAction<string>> = (
     action
   ) => {
     setStoreField(appUiStore, "currentTab", action)
-  }
-  const setGitPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
-    action
-  ) => {
-    const nextOpen = applyStoreAction(appUiStore.state.gitPanelOpen, action)
-    // A sidebar that the user opens gets priority over the left sidebar.
-    if (nextOpen) focusShellSide("right")
-    setStoreField(appUiStore, "gitPanelOpen", nextOpen)
-  }
-  const setTerminalPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
-    action
-  ) => {
-    const nextOpen = applyStoreAction(
-      appUiStore.state.terminalPanelOpen,
-      action
-    )
-    setStoreField(appUiStore, "terminalPanelOpen", nextOpen)
-    safeLocalStorageSetItem(
-      TERMINAL_PANEL_OPEN_STORAGE_KEY,
-      nextOpen ? "1" : "0"
-    )
   }
   const setLoadingAgentId: React.Dispatch<
     React.SetStateAction<string | null>
@@ -720,15 +767,16 @@ function useAppShellAgentWorkspaceView({
   const settingsOpenRef = React.useRef(false)
   const authDialogRef = React.useRef<AppShellAuthDialogHandle | null>(null)
   const authOpenRef = React.useRef(false)
-  const modelDialogRef = React.useRef<AppShellModelDialogHandle | null>(null)
   const modelOpenRef = React.useRef(false)
   const uiRequestDialogRef = React.useRef<AppShellUiRequestDialogHandle | null>(
     null
   )
   const uiRequestOpenRef = React.useRef(false)
+  const paneAreaRef = React.useRef<PaneAreaHandle | null>(null)
   const conversationFrameRef =
     React.useRef<AppShellConversationFrameHandle | null>(null)
   const historyLoadRef = React.useRef<HistoryLoadKind | null>(null)
+  const historyLoadResultRef = React.useRef<Promise<boolean> | null>(null)
   const [historyLoad, setHistoryLoad] = React.useState<HistoryLoadKind | null>(
     null
   )
@@ -825,8 +873,6 @@ function useAppShellAgentWorkspaceView({
       agentId,
       searchParams,
     })
-  // The first page of the shown agent, loaded before a jump to the first
-  // message needs it (see `history-head-prefetch.ts`).
   const [headPrefetcher] = React.useState(() =>
     createHeadPrefetcher(async (agentId, limit) => {
       const history = await fetchJson<
@@ -838,10 +884,6 @@ function useAppShellAgentWorkspaceView({
   const [prefetchHistoryHead] = React.useState(() => () => {
     headPrefetcher.prefetch(agentStateRef.current)
   })
-  /**
-   * Show a page of the history when the agent and its history did not
-   * change since `before`. The result tells whether the page is now shown.
-   */
   const showHistoryPage = (
     kind: HistoryLoadKind,
     before: AgentState,
@@ -875,11 +917,6 @@ function useAppShellAgentWorkspaceView({
     })
     return true
   }
-  /**
-   * Show the next part of the head from the loaded first page (see
-   * `headChunk`). The rest follows in chunks, one after each paint. Undefined
-   * when the loaded page does not have these items.
-   */
   const showPrefetchedHead = (
     kind: HistoryLoadKind,
     before: AgentState
@@ -906,15 +943,7 @@ function useAppShellAgentWorkspaceView({
     }
     return shown
   }
-  /**
-   * Load a page of the conversation: "older" goes back from the tail,
-   * "first" loads the head (the first page), and "forward" adds the next
-   * page to the head. One load runs at a time. The result tells whether the
-   * page is now shown. When the head was loaded before, "first" shows it at
-   * once, before the first `await`, so the caller can scroll in the same
-   * task.
-   */
-  const loadHistory = async (kind: HistoryLoadKind) => {
+  const loadHistoryPage = async (kind: HistoryLoadKind) => {
     const currentState = agentStateRef.current
     const agentId = currentState.agentId?.trim()
     if (historyLoadRef.current || currentState.draft || !agentId) return false
@@ -959,8 +988,23 @@ function useAppShellAgentWorkspaceView({
     setHistoryLoad(null)
     return applied
   }
-  // Load the head of a long conversation when the page is idle, so that a
-  // jump to the first message does not wait for the server.
+  const loadHistory = (kind: HistoryLoadKind) => {
+    if (historyLoadRef.current === kind && historyLoadResultRef.current) {
+      return historyLoadResultRef.current
+    }
+    const result = loadHistoryPage(kind)
+    if (historyLoadRef.current === kind) historyLoadResultRef.current = result
+    return result
+  }
+  const unloadHistory = (start: ConversationItem) => {
+    const current = agentStateRef.current
+    if (historyLoadRef.current) return
+    if (conversationItemsStore.getSnapshot().items !== current.items) return
+    const next = unloadBefore(current, start, isLocalOnlyConversationItem)
+    if (!next) return
+    conversationItemsStore.setItems(next.items)
+    setAgentState({ ...current, ...next })
+  }
   const canLoadHistoryHead = useMachineFeature("conversation-history-after")
   const idleHeadPrefetch = useSelector(agentStore, (state) =>
     shouldPrefetchHeadWhenIdle(state) ? `${state.agentKey}` : undefined
@@ -1080,8 +1124,6 @@ function useAppShellAgentWorkspaceView({
       refreshComposerPendingMessages()
     })
   }
-  // A queue save shows its rows at once. Until the save ends, a state from
-  // the server can still have the old queue: do not show it.
   const pendingQueueSaveCountRef = React.useRef(0)
   const setServerPendingMessages: React.Dispatch<
     React.SetStateAction<Array<PendingComposerMessage>>
@@ -1102,6 +1144,7 @@ function useAppShellAgentWorkspaceView({
     streamingBehavior?: StreamingBehavior
   }) => {
     const pendingId = createOptimisticPendingId()
+    noteSentMessage(options.message)
     const item = {
       kind: "user",
       itemKey: `pending:${pendingId}`,
@@ -1169,40 +1212,43 @@ function useAppShellAgentWorkspaceView({
     }),
     { compare: shallowRecordEqual }
   )
-  const gitPanelOpen = useSelector(appUiStore, (state) => state.gitPanelOpen)
-  const terminalPanelOpen = useSelector(
-    appUiStore,
-    (state) => state.terminalPanelOpen
-  )
+  const showConversation = () => {
+    if (isMobile) setCurrentTab("conversation")
+    else showTab(desktopSidebarStore, "conversation")
+  }
 
-  const openFileViewTab = (path: string, options?: OpenFileViewTabOptions) => {
+  const openFileViewTab = (path: string, options?: OpenProjectFileOptions) => {
     if (!path) return
     batch(() => {
-      setGitPanelOpen(true)
       if (isMobile) {
         setCurrentTab("git")
+        openRightSidebarFile(phoneSidebarStore, path, { pin: true })
+        return
       }
-      openRightSidebarFile(rightSidebarStore, path, {
-        ...options,
-        pin: isMobile || options?.pin,
-      })
+      showPanes(desktopSidebarStore, (layout) =>
+        openTabWithRoom(
+          layout,
+          fileTabRowItem(path),
+          getShellLayout().panesWidth,
+          options
+        )
+      )
     })
   }
 
   const fileEditCwd = normalizeCwd(agentState.cwd)
   const dirtyFileEditPaths = useDirtyProjectFilePaths(machineId, fileEditCwd)
 
-  // A file with unsaved changes keeps its tab: a preview tab becomes pinned.
   React.useEffect(() => {
-    const previewPath = rightSidebarStore.state.filePreviewPath
-    if (previewPath && dirtyFileEditPaths.includes(previewPath))
-      pinRightSidebarFile(rightSidebarStore, previewPath)
-  }, [dirtyFileEditPaths, rightSidebarStore])
+    for (const path of dirtyFileEditPaths) {
+      if (isMobile) pinRightSidebarFile(phoneSidebarStore, path)
+      else
+        changeLayout(desktopSidebarStore, (layout) =>
+          pinTab(layout, fileTabRowItem(path))
+        )
+    }
+  }, [desktopSidebarStore, dirtyFileEditPaths, isMobile, phoneSidebarStore])
 
-  /**
-   * Before file tabs close, ask to discard their unsaved changes. Then end
-   * their edits. Returns false when the user keeps the tabs.
-   */
   const discardFileEdits = (paths: Array<string>) => {
     const dirty = getDirtyProjectFilePaths(machineId, fileEditCwd).filter(
       (path) => paths.includes(path)
@@ -1219,114 +1265,191 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const visibleFileViewTabs = () =>
-    selectRightSidebarVisibleFileTabs(rightSidebarStore.state)
-
-  const closeFileViewTab = (path: string) => {
-    if (!discardFileEdits([path])) return
-    closeRightSidebarFile(rightSidebarStore, path)
+  const closeSidebarTabs = (items: Array<TabRowItem>) => {
+    const paths = items.map(filePathOfTabRowItem).filter(Boolean)
+    if (paths.length > 0 && !discardFileEdits(paths)) return false
+    changeLayout(desktopSidebarStore, (layout) => closeTabs(layout, items))
+    return true
   }
 
-  const closeOtherFileViewTabs = (path: string) => {
-    if (!discardFileEdits(visibleFileViewTabs().filter((tab) => tab !== path)))
-      return
-    closeOtherRightSidebarFiles(rightSidebarStore, path)
+  const phoneFileTabs = () =>
+    selectRightSidebarVisibleFileTabs(phoneSidebarStore.state)
+  const phoneFileActions = {
+    onCloseFile: (path: string) => {
+      if (!discardFileEdits([path])) return
+      closeRightSidebarFile(phoneSidebarStore, path)
+    },
+    onCloseOtherFiles: (path: string) => {
+      if (!discardFileEdits(phoneFileTabs().filter((tab) => tab !== path)))
+        return
+      closeOtherRightSidebarFiles(phoneSidebarStore, path)
+    },
+    onCloseFilesToRight: (path: string) => {
+      const tabs = phoneFileTabs()
+      const index = tabs.indexOf(path)
+      if (index >= 0 && !discardFileEdits(tabs.slice(index + 1))) return
+      closeRightSidebarFilesToRight(phoneSidebarStore, path)
+    },
+    onCloseAllFiles: () => {
+      if (!discardFileEdits(phoneFileTabs())) return
+      closeAllRightSidebarFiles(phoneSidebarStore)
+    },
   }
 
-  const closeFileViewTabsToRight = (path: string) => {
-    const tabs = visibleFileViewTabs()
-    const index = tabs.indexOf(path)
-    if (index >= 0 && !discardFileEdits(tabs.slice(index + 1))) return
-    closeRightSidebarFilesToRight(rightSidebarStore, path)
-  }
-
-  const closeAllFileViewTabs = () => {
-    if (!discardFileEdits(visibleFileViewTabs())) return
-    closeAllRightSidebarFiles(rightSidebarStore)
-  }
-
-  const reorderFileViewTabs = (paths: Array<string>) => {
-    reorderRightSidebarFiles(rightSidebarStore, paths)
-  }
-
-  // The stores that a tab of the mobile tab row changes (see tab-row.ts).
   const mobileTabRowActions: TabRowActions = {
     setView: setCurrentTab,
-    setSidebarTab: (tab) => setRightSidebarActiveTab(rightSidebarStore, tab),
+    setSidebarTab: (tab) => setRightSidebarActiveTab(phoneSidebarStore, tab),
     setActiveFile: (path) =>
-      setStoreField(rightSidebarStore, "fileActivePath", path),
+      setStoreField(phoneSidebarStore, "fileActivePath", path),
+  }
+
+  const hasFeature = useMachineFeatureCheck()
+  const readExternalTabs = () =>
+    externalPluginTabs(
+      readTabPlugins(queryClient, { machineId, viewerContextId })
+    )
+  const isSidebarTabAvailable = (tab: RightSidebarTabValue) => {
+    if (!isPluginRightSidebarTab(tab)) return true
+    if (externalPluginIdOf(tab))
+      return readExternalTabs().some(({ id }) => id === tab)
+    const plugin = rightSidebarPluginTabs().find(({ id }) => id === tab)
+    return (
+      plugin !== undefined && hasFeature(plugin.feature, plugin.featureMarker)
+    )
   }
 
   const openRightSidebarTab = (
-    tab: "agent" | "review" | "history" | "browser" | "issues"
+    tab: Exclude<RightSidebarTabValue, "document">
   ) => {
+    if (!isSidebarTabAvailable(tab)) return
     if (isMobile) {
-      batch(() => {
-        // The desktop layout shows the sidebar after a change to it.
-        if (tab !== "agent" && tab !== "browser") setGitPanelOpen(true)
-        selectTabRowItem(tab, mobileTabRowActions)
-      })
+      batch(() => selectTabRowItem(tab, mobileTabRowActions))
       return
     }
-    // The sidebar is open but hidden because the window is too narrow.
-    if (gitPanelOpen && !getShellLayout().rightShown) focusShellSide("right")
-    batch(() => {
-      setRightSidebarActiveTab(rightSidebarStore, tab)
-      setGitPanelOpen(true)
-    })
+    showPanes(desktopSidebarStore, (layout) =>
+      openTabWithRoom(layout, tab, getShellLayout().panesWidth)
+    )
   }
 
   useSmithEvent("smith:open-sidebar-tab", (detail) => {
     openRightSidebarTab(detail.tab)
   })
 
-  // Open the right sidebar on a pane. If the pane already shows, close the
-  // sidebar.
+  const arrangeTabsOnPhone = (
+    changes: ReadonlyArray<TabsChange>,
+    openable: ReturnType<typeof openableTabs>
+  ) => {
+    const layout = createLayout()
+    const nameOf = (item: TabRowItem) => tabNameOf(item, openable, layout)
+    const opens = changes.map(
+      ({ action, before, file, side, tab, with: beside }) => {
+        if (action !== "open" || side || beside || before)
+          throw new Error(
+            "The user has Smith open on a phone, which shows one tab at a time: only open works, without a place. Nothing changed."
+          )
+        const item =
+          findTab(tab ?? "", { openable }, layout) ??
+          (file ? fileTabRowItem(file) : undefined)
+        if (!item) throw new Error(`There is no tab "${tab}". Nothing changed.`)
+        return item
+      }
+    )
+    for (const item of opens) {
+      const path = filePathOfTabRowItem(item)
+      if (path) openFileViewTab(path)
+      else if (item === "conversation") showConversation()
+      else selectTabRowItem(item, mobileTabRowActions)
+    }
+    const shown = opens.at(-1)
+    return [
+      shown ? `The phone shows ${nameOf(shown)} now.` : "",
+      `The user has Smith open on a phone, which shows one tab at a time. Can open: conversation, ${openable.map(({ item }) => nameOf(item)).join(", ")}, and files by path.`,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  const arrangeTabs = (changes: ReadonlyArray<TabsChange>) => {
+    const openable = openableTabs()
+    if (isMobile) return arrangeTabsOnPhone(changes, openable)
+    const pathsBefore = layoutFilePaths(desktopSidebarStore.state.layout)
+    const text = paneAreaRef.current?.arrangeTabs(changes, {
+      openable,
+      hasUnsavedEdits: (path) =>
+        getDirtyProjectFilePaths(machineId, fileEditCwd).includes(path),
+    })
+    if (!text) throw new Error("The panes are not on the screen now.")
+    const paths = layoutFilePaths(desktopSidebarStore.state.layout)
+    const closed = pathsBefore.filter((path) => !paths.includes(path))
+    if (closed.length > 0) endProjectFileEdits(machineId, fileEditCwd, closed)
+    return text
+  }
+  useSmithEvent("smith:tabs-request", ({ agentId, changes, id, ...detail }) => {
+    if (detail.machineId !== machineId || agentId !== activeAgentId) return
+    const reply = (body: { idleMs?: number; text?: string; error?: string }) =>
+      void fetchJson(
+        buildRequestUrl("/api/agent/tabs/reply", {
+          machineId,
+          contextId: viewerContextId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, contextId: viewerContextId, ...body }),
+        }
+      ).catch(() => {})
+    if (!changes) {
+      reply({ idleMs: msSincePageUse() })
+      return
+    }
+    try {
+      reply({ text: arrangeTabs(changes) })
+    } catch (error) {
+      reply({ error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
-    const activeTab = rightSidebarStore.state.activeTab
+    if (!isSidebarTabAvailable(pane)) return
     if (isMobile) {
-      // The pane is a tab of the mobile tab row.
       const shown =
         selectedTabRowItem({
           view: appUiStore.state.currentTab,
-          sidebarTab: activeTab,
-          activeFilePath: rightSidebarStore.state.fileActivePath,
-          activeCommitDiffKey: "",
+          sidebarTab: phoneSidebarStore.state.activeTab,
+          activeFilePath: phoneSidebarStore.state.fileActivePath,
+          activeDocumentId: "",
         }) === pane
       selectTabRowItem(shown ? "conversation" : pane, mobileTabRowActions)
       return
     }
 
-    if (gitPanelOpen && getShellLayout().rightShown && activeTab === pane) {
-      setGitPanelOpen(false)
-      return
-    }
-
-    batch(() => {
-      setRightSidebarActiveTab(rightSidebarStore, pane)
-      setGitPanelOpen(true)
-    })
+    const { layout } = desktopSidebarStore.state
+    const lastTool = panesByFocus(layout).find(
+      ({ shown }) => shown !== "conversation"
+    )
+    if (isItemOnScreen(layout, pane) && lastTool?.shown === pane)
+      hideSidePanes(desktopSidebarStore)
+    else openRightSidebarTab(pane)
   }
 
-  const toggleFileView = () => {
-    toggleRightSidebarPane("review")
-  }
-
-  // Each agent keeps its sidebar: open or closed, and the shown tab.
-  const restoreRightSidebarQuietly = useRightSidebarAgentState({
+  const continuedAgentRef = React.useRef<string | undefined>(undefined)
+  const agentIsLoading = agentState.draft
+    ? Boolean(agentId)
+    : agentId !== agentState.agentId
+  const changeSidebarQuietly = useAgentSidebarLayout({
     machineId,
     agentId,
+    continuedAgentRef,
+    cwd: agentIsLoading ? "" : fileEditCwd,
     isMobile,
-    appUiStore,
-    rightSidebarStore,
+    viewerContextId,
+    sidebarStore: desktopSidebarStore,
   })
-  // Each folder keeps its own file tabs.
-  useRememberedFileTabs({
-    store: rightSidebarStore,
+  useRememberedPhoneSidebar({
+    store: phoneSidebarStore,
     machineId,
     viewerContextId,
-    cwd: normalizeCwd(agentState.cwd),
-    restore: restoreRightSidebarQuietly,
+    cwd: fileEditCwd,
+    enabled: isMobile,
   })
 
   const sidebarWorkspaceVersion = useAppShellSidebarValue(
@@ -1347,12 +1470,8 @@ function useAppShellAgentWorkspaceView({
     (snapshot) => snapshot.state.agentsEvent?.projects || [],
     sameStringArray
   )
-  const applySidebarAgentStatusRef = React.useRef(
-    (status: AgentStatusEvent) => {
-      sidebarStore.setSidebarAgentStatusByKey((current) =>
-        mergeSidebarAgentStatusMap(current, status)
-      )
-    }
+  const applySidebarAgentStatusRef = React.useRef((status: AgentStatusEvent) =>
+    sidebarStore.hearAgentStatus(status)
   )
   const bindOptimisticSidebarAgentRef = React.useRef(
     (agent: { cwd?: string; agentId?: string; agentPath?: string }) => {
@@ -1371,9 +1490,6 @@ function useAppShellAgentWorkspaceView({
       })
     }
   )
-  // The server sends a new name (rename, auto name) in the agent state at
-  // once. The sidebar index refreshes later, and not while the agent streams,
-  // so put the name in the sidebar entry now.
   const activeAgentFile = agentState.agentFile
   const activeAgentName = useSelector(agentStore, (state) =>
     state.agentName?.trim()
@@ -1391,9 +1507,6 @@ function useAppShellAgentWorkspaceView({
   }, [activeAgentFile, activeAgentName, sidebarStore])
   const activeAgentId =
     agentState.agentId || (agentState.agentKey ? undefined : agentId)
-  // An agent started a dev server: show it in the Preview, one time for
-  // each agent and port. Not on phones, where the tab would hide the agent.
-  // A request of the user (`open`) shows it always.
   const shownPreviewsRef = React.useRef(new Set<string>())
   useSmithEvent("smith:preview-available", (detail) => {
     if (detail.machineId !== machineId) return
@@ -1407,8 +1520,6 @@ function useAppShellAgentWorkspaceView({
     openRightSidebarTab("browser")
   })
 
-  // Open a file of the shown agent in the file viewer and show its lines.
-  // A file outside the agent's folder has its absolute path as its tab.
   const showAgentFile = (target: {
     path: string
     line?: number
@@ -1429,35 +1540,25 @@ function useAppShellAgentWorkspaceView({
           endLine: file.endLine,
         }
       )
-    // The sidebar is open but hidden because the window is too narrow.
-    if (!isMobile && gitPanelOpen && !getShellLayout().rightShown)
-      focusShellSide("right")
     openFileViewTab(file.path, file.pin ? { pin: true } : undefined)
   }
 
-  // A click on a path in the conversation.
   useSmithEvent("smith:open-file", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
       return
     showAgentFile(detail)
   })
 
-  // The agent called open_file. It opens in the Files tab when that tab
-  // shows, or when the "Open files that agents open" setting is on (not on
-  // a phone, where the file would cover the conversation). Else a toast
-  // offers to show it.
   const openedAgentFilesRef = React.useRef(new Set<string>())
   useSmithEvent("smith:agent-open-file", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
       return
-    // A reconnect replays the events that this page already got.
     if (openedAgentFilesRef.current.has(detail.callId)) return
     openedAgentFilesRef.current.add(detail.callId)
-    const filesShown =
-      rightSidebarStore.state.activeTab === "files" &&
-      (isMobile
-        ? appUiStore.state.currentTab === "git"
-        : gitPanelOpen && getShellLayout().rightShown)
+    const filesShown = isMobile
+      ? phoneSidebarStore.state.activeTab === "files" &&
+        appUiStore.state.currentTab === "git"
+      : isFileOnScreen(desktopSidebarStore.state.layout)
     if (filesShown || (!isMobile && getOpenAgentFiles())) {
       showAgentFile(detail)
       return
@@ -1468,7 +1569,6 @@ function useAppShellAgentWorkspaceView({
       action: {
         label: "Show",
         onClick: () => {
-          // The user went to another agent: its Open button opens the file.
           if (agentStateRef.current.agentId !== detail.agentId) {
             emitSmithEvent("smith:open-agent", { agentId: detail.agentId })
             return
@@ -1531,9 +1631,7 @@ function useAppShellAgentWorkspaceView({
     setStoreState(appUiStore, (current) => ({
       ...current,
       currentTab:
-        current.currentTab === "git" ||
-        current.currentTab === "agent" ||
-        current.currentTab === "terminal"
+        current.currentTab === "git" || current.currentTab === "terminal"
           ? "conversation"
           : current.currentTab,
       initialLoadingAgentId: agentId ? current.initialLoadingAgentId : null,
@@ -1545,9 +1643,7 @@ function useAppShellAgentWorkspaceView({
   React.useEffect(() => {
     if (isMobile) return
     setCurrentTab((tab) =>
-      tab === "git" || tab === "agent" || tab === "terminal"
-        ? "conversation"
-        : tab
+      tab === "git" || tab === "terminal" ? "conversation" : tab
     )
   }, [isMobile, setCurrentTab])
 
@@ -1618,7 +1714,6 @@ function useAppShellAgentWorkspaceView({
 
   const applyStoredClientPreferences = () => {
     batch(() => {
-      setTerminalPanelOpen(readStoredTerminalPanelOpen())
       setStoredDraftProject(readStoredDraftProject(machineId) || "")
       setAgentDoneSoundEnabled(readStoredAgentDoneSoundEnabled())
       setAgentDoneDesktopNotificationsEnabled(
@@ -1646,6 +1741,21 @@ function useAppShellAgentWorkspaceView({
     commandPaletteRef.current?.close()
   }
 
+  const openMachines = () => {
+    if (isMobile) setOpenMobile(false)
+    openMachinesPalette()
+  }
+
+  const openOverview = () => {
+    if (isMobile) setOpenMobile(false)
+    queueMachineAction(machineId, { type: "open-overview" })
+  }
+
+  const openInbox = () => {
+    if (isMobile) setOpenMobile(false)
+    openInboxPalette()
+  }
+
   const openAgentsDialog = () => {
     commandPaletteRef.current?.close()
     settingsDialogRef.current?.close()
@@ -1658,7 +1768,10 @@ function useAppShellAgentWorkspaceView({
     settingsDialogRef.current?.open()
   }
 
+  const gitAvailable = useGitAvailable()
+
   const openCommitDialog = () => {
+    if (!gitAvailable) return
     commandPaletteRef.current?.close()
     agentsDialogRef.current?.close()
     settingsDialogRef.current?.close()
@@ -1700,6 +1813,10 @@ function useAppShellAgentWorkspaceView({
     ])
   }
 
+  const { fetchChanges, fetching: gitFetching } = useGitFetch(
+    viewerContextId,
+    agentStore.state.cwd?.trim() || ""
+  )
   const gitPushMutation = useMutation({
     mutationKey: smithQueryKeys.gitAction(
       viewerContextId,
@@ -1766,60 +1883,34 @@ function useAppShellAgentWorkspaceView({
     },
   })
 
-  const gitPullMutation = useMutation({
-    mutationKey: smithQueryKeys.gitAction(
-      viewerContextId,
-      agentStore.state.cwd?.trim() || "",
-      "pull"
-    ),
-    mutationFn: async (cwd: string) =>
-      await fetchJson<GitActionResponse>(
-        buildRequestUrl("/api/git-pull", {
-          machineId,
-          contextId: viewerContextId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cwd }),
-        }
-      ),
-    onSuccess: async (_response, cwd) => {
-      await queryClient.invalidateQueries({
-        queryKey: smithQueryKeys.gitStatus(viewerContextId, cwd),
-        exact: true,
-        refetchType: "active",
-      })
-      await invalidateGitActionQueries(cwd)
-      toast.success("Pulled changes")
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Failed to pull")
-    },
-  })
+  const { pullChanges, pulling: gitPulling } = useGitPull(
+    viewerContextId,
+    agentStore.state.cwd?.trim() || ""
+  )
 
   const runGitRemoteAction = async (action: GitRemoteAction) => {
+    if (!gitAvailable) return
     const cwd = agentStateRef.current.cwd?.trim() || ""
     if (!cwd) {
       toast.error("Open an agent in a repository before running Git actions.")
       return
     }
 
-    const mutation =
-      action === "pull"
-        ? gitPullMutation
-        : action === "force-push"
-          ? gitForcePushMutation
-          : gitPushMutation
-
     if (
+      gitFetching ||
       gitPushMutation.isPending ||
       gitForcePushMutation.isPending ||
-      gitPullMutation.isPending
+      gitPulling
     ) {
       return
     }
 
+    if (action === "pull") {
+      if (await pullChanges(cwd)) toast.success("Pulled changes")
+      return
+    }
+    const mutation =
+      action === "force-push" ? gitForcePushMutation : gitPushMutation
     await mutation.mutateAsync(cwd).catch(() => {})
   }
 
@@ -1840,25 +1931,46 @@ function useAppShellAgentWorkspaceView({
       setCurrentTab((tab) => (tab === "git" ? "conversation" : "git"))
       return
     }
-    // The sidebar is open but hidden because the window is too narrow. Show
-    // it; the left sidebar hides instead.
-    if (gitPanelOpen && !getShellLayout().rightShown) {
-      focusShellSide("right")
-      return
-    }
+    paneAreaRef.current?.toggleSidePanes()
+  }
 
-    setGitPanelOpen((open) => !open)
+  const showAdjacentTab = (offset: -1 | 1) => {
+    const item = paneAreaRef.current?.showAdjacentTab(offset)
+    if (item === "conversation") focusPrompt({ byUser: false })
+    return item !== undefined
+  }
+
+  const moveShownTab = (offset: -1 | 1) =>
+    paneAreaRef.current?.moveShownTab(offset) ?? false
+
+  const closeShownTab = () => {
+    const item = paneAreaRef.current?.tabToClose()
+    if (!item || !closeSidebarTabs([item])) return
+    const [pane] = panesByFocus(desktopSidebarStore.state.layout)
+    if (pane.shown === "conversation") focusPrompt({ byUser: false })
   }
 
   const terminalsAvailable = useMachineFeature("native-pty")
 
-  useSmithEvent("smith:open-job-terminal", () => {
-    if (!terminalsAvailable) return
-    if (isMobile) setCurrentTab("terminal")
-    else setTerminalPanelOpen(true)
-  })
+  const showTerminal = () => {
+    if (isMobile) {
+      setCurrentTab("terminal")
+      return
+    }
+    showTerminalTab(desktopSidebarStore)
+  }
 
-  const toggleTerminalPanel = () => {
+  useSmithEvent("smith:open-job-terminal", () => {
+    if (terminalsAvailable && hasPendingJobTerminal(agentId)) showTerminal()
+  })
+  const showWaitingJob = React.useEffectEvent(() => {
+    if (terminalsAvailable && hasPendingJobTerminal(agentId)) showTerminal()
+  })
+  React.useEffect(() => {
+    showWaitingJob()
+  }, [agentId])
+
+  const toggleTerminal = () => {
     if (!terminalsAvailable) {
       toast.info("This machine has no terminals. Update Smith on it.")
       return
@@ -1868,16 +1980,7 @@ function useAppShellAgentWorkspaceView({
       return
     }
 
-    setTerminalPanelOpen((open) => !open)
-  }
-
-  const closeTerminalPanel = () => {
-    if (isMobile) {
-      setCurrentTab((tab) => (tab === "terminal" ? "conversation" : tab))
-      return
-    }
-
-    setTerminalPanelOpen(false)
+    toggleTerminalTab(desktopSidebarStore)
   }
 
   const openRenameDialog = () => {
@@ -1895,17 +1998,12 @@ function useAppShellAgentWorkspaceView({
     renameDialogRef.current?.openForEntry(entry)
   }
 
-  /**
-   * Archive at once, with Undo in the toast. Ask first only when archive
-   * loses something that Undo cannot bring back (see `ArchiveAgentsResult`).
-   */
   const archiveAgents = (
     targets: Array<AgentListEntry>,
     options: { removeWorktree?: boolean } = {}
   ): ArchiveAgentsResult => {
     const { sidebarAgents, sidebarAgentEntriesByKey } =
       sidebarStore.getWorkspaceSnapshot()
-    // The sidebar has the newest status of each agent.
     const entries = targets.flatMap((target) => {
       if (!target.path) return []
       const known = sidebarAgentEntriesByKey.get(agentListEntryKey(target))
@@ -1957,7 +2055,6 @@ function useAppShellAgentWorkspaceView({
 
   const archiveCurrentAgent = (options?: { removeWorktree?: boolean }) => {
     const currentEntry = currentAgentListEntry()
-    // An archived agent has Restore instead (header, palette, composer).
     if (!currentEntry || agentStateRef.current.archived) return
 
     archiveAgents(
@@ -1966,7 +2063,6 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
-  /** Restore the shown agent when it is archived. */
   const restoreCurrentAgent = () => {
     const currentEntry = currentAgentListEntry()
     if (!currentEntry || !agentStateRef.current.archived) return
@@ -1995,10 +2091,8 @@ function useAppShellAgentWorkspaceView({
     openAgentsDialog()
   }
 
-  const focusPrompt = () => {
-    if (appUiStore.state.currentTab !== "conversation") {
-      setCurrentTab("conversation")
-    }
+  const focusPrompt = ({ byUser = true } = {}) => {
+    if (byUser || isMobile) showConversation()
 
     if (isMobile && (openMobile || openMobileSettled)) {
       pendingMobileSidebarPromptFocusRef.current = true
@@ -2014,9 +2108,10 @@ function useAppShellAgentWorkspaceView({
   }
 
   const focusModelSelector = () => {
-    modelDialogRef.current?.open()
+    showConversation()
+    composerPanelRef.current?.openModelPicker()
   }
-  const focusPromptRef = useLatestRef(focusPrompt)
+  const focusPromptRef = useLatestRef(() => focusPrompt({ byUser: false }))
   const promptFocusAfterDialogCloseTimeoutRef = React.useRef<number | null>(
     null
   )
@@ -2049,6 +2144,10 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
+  const focusPromptAfterDialog = React.useEffectEvent(() => {
+    if (isMobile && appUiStore.state.currentTab !== "conversation") return
+    focusPromptRef.current()
+  })
   React.useEffect(() => {
     const handleDialogClosed = () => {
       if (promptFocusAfterDialogCloseTimeoutRef.current !== null) {
@@ -2059,7 +2158,7 @@ function useAppShellAgentWorkspaceView({
         promptFocusAfterDialogCloseTimeoutRef.current = null
         if (hasOpenDialogSurface()) return
 
-        focusPromptRef.current()
+        focusPromptAfterDialog()
       }, 0)
     }
 
@@ -2163,7 +2262,7 @@ function useAppShellAgentWorkspaceView({
     )
 
     if (enabled) {
-      void primeAgentDoneSound()
+      void primeSounds()
     }
   }
 
@@ -2220,6 +2319,9 @@ function useAppShellAgentWorkspaceView({
     options?: SelectAgentNavigationOptions
   ) => {
     setCurrentTab((tab) => (tab === "git" ? "conversation" : tab))
+    if (!isMobile && nextAgentId === agentId && !options?.replace)
+      showConversation()
+    continuedAgentRef.current = options?.replace ? nextAgentId : undefined
     syncSidebarSelectionForAgent(nextAgentId, options)
     publishSidebarActiveAgent({
       draft: !nextAgentId,
@@ -2250,8 +2352,6 @@ function useAppShellAgentWorkspaceView({
     onSelectAgent?.(nextAgentId, options)
   }
   const handleSelectAgentRef = useLatestRef(handleSelectAgent)
-  // Another device changed the shared sidebar layout. The first projects
-  // that the event stream loads stay the same, so the stream does not restart.
   useSmithEvent(
     "smith:sidebar-state",
     ({ machineId: changedMachine, changed }) => {
@@ -2322,8 +2422,6 @@ function useAppShellAgentWorkspaceView({
     pendingEdits: userMessageEdit.pendingEdits,
   })
 
-  // The sidebar project of the agent. A worktree agent works in its
-  // worktree, but belongs to the project of the agent that made it.
   const agentProject = (agentState.project ?? agentState.cwd)?.trim()
 
   React.useEffect(() => {
@@ -2477,9 +2575,6 @@ function useAppShellAgentWorkspaceView({
     sidebarStore.setProjectIndexDataByPath((current) =>
       upsertOptimisticSidebarAgentEntry(current, optimisticEntry)
     )
-    // Update the event index only when it has this project. Otherwise
-    // the event gets an index with only the new entry, and the merge of the
-    // event replaces the full project list with it.
     sidebarStore.setAgentsEvent((current) =>
       current?.projectIndexes?.[cwd]
         ? {
@@ -2627,8 +2722,11 @@ function useAppShellAgentWorkspaceView({
     addProjectPath,
     resolveProjectDirectory,
     createAgent: requestCreateAgent,
+    answerWithPending,
     holdPendingQueue,
+    pendingQueueTarget,
     savePendingQueue,
+    setEditsQueue,
     startPendingQueue,
     submitPrompt,
   } = useAppShellPromptMutations({
@@ -2680,12 +2778,30 @@ function useAppShellAgentWorkspaceView({
       text: composerTextRef.current,
       skillName: composerSkillRef.current,
     })
-    // Ask the server for the draft, as for a new agent. A draft that only
-    // this tab knows never gets ready, and a prompt sent to it waits
-    // forever.
     void createAgent(nextProject)
-    // Keep the text that the user typed in the composer of the new draft.
     rememberStoredPromptDraft(machineId, agentStateRef.current, promptText)
+  }
+
+  const moveDraftToMachine = (targetMachine: string, project: string) => {
+    const text = serializeComposerDraft({
+      text: composerTextRef.current,
+      skillName: composerSkillRef.current,
+    })
+    const images = composerImagesRef.current
+    replaceComposerDraft("", agentStateRef.current, { forceSync: true })
+    setComposerImages([])
+    openMachine(targetMachine, {
+      action: {
+        type: "new-agent",
+        project,
+        draft: text || images.length > 0 ? { text, images } : undefined,
+      },
+    })
+  }
+
+  const openProjectOnMachine = (targetMachine: string, project: string) => {
+    if (agentStateRef.current.draft) moveDraftToMachine(targetMachine, project)
+    else openMachine(targetMachine, { action: { type: "new-agent", project } })
   }
 
   const addProjectPathForDialog = async (
@@ -2694,7 +2810,8 @@ function useAppShellAgentWorkspaceView({
   ) => {
     const result = await addProjectPath(path, options)
     if (typeof result === "string") {
-      switchEmptyDraftProject(result)
+      if (agentStateRef.current.draft) switchEmptyDraftProject(result)
+      else void createAgent(result)
     }
     return result
   }
@@ -2714,11 +2831,12 @@ function useAppShellAgentWorkspaceView({
     const shouldCloseMobileSidebar =
       Boolean(options?.closeMobileSidebar) && isMobile && openMobile
 
-    // Start the request before focusing the composer so an immediate Enter
-    // queues against the new draft instead of the previous route agent.
     const createAgentPromise = requestCreateAgent(nextCwd)
 
-    handleSelectAgent(undefined)
+    handleSelectAgent(
+      undefined,
+      options?.overview ? { ...options.overview, overview: true } : undefined
+    )
     clearSelectedSidebarSelection()
     setAwaitingFirstTurn(false)
     setPendingMessages((current) => (current.length === 0 ? current : []))
@@ -2752,12 +2870,36 @@ function useAppShellAgentWorkspaceView({
     setAgentState(previousState)
   }
 
-  // Actions from outside this shell: for example the sidebar group of this
-  // machine, shown while another machine was open, or the project picker
-  // of another machine's new-agent composer. The effect runs again when
-  // the shell shows, so actions that came while it was hidden run then.
+  const addToComposer = (
+    text: string,
+    images: Array<PromptImage>,
+    gap = "\n\n"
+  ) => {
+    const current = composerTextRef.current
+    const separator = !current || !text || /\s$/.test(current) ? "" : gap
+    replaceComposerDraftRef.current(
+      serializeComposerDraft({
+        text: `${current}${separator}${text}`,
+        skillName: composerSkillRef.current,
+      }),
+      undefined,
+      { forceSync: true }
+    )
+    if (images.length > 0) {
+      setComposerImages((shown) => [...shown, ...images].slice(0, 8))
+    }
+  }
+
   const runMachineAction = React.useEffectEvent((action: MachineAction) => {
     switch (action.type) {
+      case "open-overview": {
+        const overview = { replace: action.replace }
+        const isStart = action.replace
+        if (agentStateRef.current.draft && !agentId && !isStart)
+          onSelectAgent?.(undefined, { ...overview, overview: true })
+        else void createAgent(undefined, { overview })
+        return
+      }
       case "add-project":
         addProjectDialogRef.current?.open()
         return
@@ -2772,18 +2914,15 @@ function useAppShellAgentWorkspaceView({
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
-        if (isMobile) setCurrentTab("terminal")
-        else setTerminalPanelOpen(true)
+        showTerminal()
         return
       case "open-job-terminal":
         if (!terminalsAvailable) {
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
-        // The terminal panel shows the job's tab (`openJobTerminal`).
         openJobTerminal(action.jobId)
-        if (isMobile) setCurrentTab("terminal")
-        else setTerminalPanelOpen(true)
+        showTerminal()
         return
       case "open-resources":
         emitSmithEvent("smith:open-resources", {})
@@ -2792,29 +2931,18 @@ function useAppShellAgentWorkspaceView({
         emitSmithEvent("smith:open-archived-agents", {})
         return
       case "insert-prompt": {
-        const current = composerTextRef.current
-        const separator = !current || /\s$/.test(current) ? "" : "\n\n"
-        replaceComposerDraftRef.current(
-          serializeComposerDraft({
-            text: `${current}${separator}${action.text}`,
-            skillName: composerSkillRef.current,
-          }),
-          undefined,
-          { forceSync: true }
-        )
-        if (isMobile) setCurrentTab("conversation")
+        addToComposer(action.text, [])
+        showConversation()
         composerPanelRef.current?.focusPrompt({ preventScroll: true })
         return
       }
       case "new-agent":
-        if (isMobile) setCurrentTab("conversation")
+        showConversation()
         break
     }
-    const draft = action.draft
+    const { draft } = action
     void createAgent(action.project).then(() => {
       if (!draft) return
-      // The prompt that the user wrote in another machine's composer before
-      // choosing a project of this machine.
       replaceComposerDraftRef.current(draft.text, agentStateRef.current, {
         forceSync: true,
       })
@@ -2863,8 +2991,6 @@ function useAppShellAgentWorkspaceView({
     composerPanelRef.current?.focusPrompt({ preventScroll: true })
   }
 
-  // Files that the model cannot read inline go to the machine; the prompt
-  // gets their paths, so the agent reads them with its tools.
   const uploadComposerFiles = async (files: Array<File>) => {
     const results = await Promise.allSettled(
       files.map(async (file) => {
@@ -2989,19 +3115,14 @@ function useAppShellAgentWorkspaceView({
         message,
       ])
     )
-    // New rows join the drafts only while no agent queue exists yet.
-    const draftOnly = pendingMessages.length === 0
-    const draftRows = rows.filter((row) =>
-      row.pendingId ? drafts.has(row.pendingId) : draftOnly
-    )
+    const draftRows = rows.filter((row) => drafts.has(row.pendingId))
 
     setPendingDraftFollowUps(
       draftRows.map((row) => {
-        const existing = row.pendingId ? drafts.get(row.pendingId) : undefined
         return {
-          ...existing,
+          ...drafts.get(row.pendingId),
           message: row.text,
-          images: existing?.images ?? row.images,
+          images: row.images,
           streamingBehavior: row.streamingBehavior,
         }
       })
@@ -3039,6 +3160,7 @@ function useAppShellAgentWorkspaceView({
     cycleThinkingLevel,
     deleteAgents,
     moveAgentPath,
+    refreshModels,
     renameAgentPath,
     restoreAgents,
     runClone,
@@ -3093,7 +3215,6 @@ function useAppShellAgentWorkspaceView({
         setAgentState(previousState)
       }
     },
-    // Undo runs long after this render: use the newest navigation.
     reopenAgent: (agentId, agentPath) => {
       handleSelectAgentRef.current(agentId, { agentPath })
     },
@@ -3164,7 +3285,10 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const markAgentsRead = async (entries: Array<AgentListEntry>) => {
+  const markAgentsRead = async (
+    entries: Array<AgentListEntry>,
+    { quiet = false } = {}
+  ) => {
     if (!viewerContextId) return false
 
     const targets = entries.filter((entry) => entry.path && entry.unread)
@@ -3216,6 +3340,7 @@ function useAppShellAgentWorkspaceView({
       toast.error(`Failed to mark ${failed} of ${targets.length} agents read`)
       return false
     }
+    if (quiet) return true
     toast.success(
       targets.length === 1
         ? "Marked 1 agent read"
@@ -3233,7 +3358,6 @@ function useAppShellAgentWorkspaceView({
 
     let nextProject = project
     if (options?.create) {
-      // Make the folder first; the move needs an existing folder.
       const created = await settle(resolveProjectDirectory(project, options))
       if (!created.ok) {
         toast.error(
@@ -3419,7 +3543,6 @@ function useAppShellAgentWorkspaceView({
     canStartPendingQueue:
       !composerDisabled &&
       pendingMessages.length > 0 &&
-      // A paused queue holds its prompts, also while a new turn streams.
       (pendingMessages.some((message) => isHeldPendingId(message.pendingId)) ||
         (!agentStore.state.streaming && !agentStore.state.compacting)) &&
       !awaitingFirstTurn &&
@@ -3450,53 +3573,165 @@ function useAppShellAgentWorkspaceView({
         current.filter((comment) => comment.id !== id)
       )
     },
+    showLineComment: (comment) => {
+      if (isComposerFileLineComment(comment)) {
+        showAgentFile({
+          path: comment.path,
+          line: comment.startLine,
+          endLine: comment.endLine,
+        })
+        return
+      }
+      requestDiffCommentReveal(comment)
+      const { commitTab } = comment
+      if (!commitTab) {
+        chooseChangesScope(
+          comment.tabKey.startsWith("branch:") ? "branch" : "uncommitted"
+        )
+        openRightSidebarTab(GIT_CHANGES_TAB)
+        return
+      }
+      const document = {
+        kind: GIT_COMMIT_DIFF_KIND,
+        key: commitTab.key,
+        title: commitTab.title,
+        data: commitTab,
+      }
+      if (isMobile)
+        batch(() =>
+          selectTabRowItem(
+            documentTabRowItem(sidebarDocumentId(document)),
+            mobileTabRowActions
+          )
+        )
+      else
+        showPanes(desktopSidebarStore, (layout) =>
+          openDocumentTab(layout, document)
+        )
+    },
     onRemoveComposerImage: (index) => {
       setComposerImages((current) =>
         current.filter((_, imageIndex) => imageIndex !== index)
       )
     },
+    addToComposer,
+    answerWithPending,
     holdPendingQueue,
+    setEditsQueue,
+    noteDeliveredMessage: (text, imageCount) => {
+      updateOptimisticSidebarAgentPreview({
+        preview: promptSidebarPreview(text, imageCount),
+      })
+    },
+    pendingQueueTarget,
     savePendingDraftFollowUps,
     savePendingQueue,
     startPendingQueue,
     runBuiltinSlashCommand,
-    openModelDialog: focusModelSelector,
+    onModelPickerOpenChange: (open) => {
+      modelOpenRef.current = open
+    },
+    refreshModels,
+    setModel,
     restoreCurrentAgent,
     setThinkingLevel,
     submitPrompt,
     syncComposerDraft,
     editUserMessage: userMessageEdit.editUserMessage,
-    moveDraftToMachine: (targetMachine, project) => {
-      const text = serializeComposerDraft({
-        text: composerTextRef.current,
-        skillName: composerSkillRef.current,
-      })
-      const images = composerImagesRef.current
-      // The draft moves: it does not stay in this machine's composer too.
-      replaceComposerDraft("", agentStateRef.current, { forceSync: true })
-      setComposerImages([])
-      openMachine(targetMachine, {
-        action: {
-          type: "new-agent",
-          project,
-          draft: text || images.length > 0 ? { text, images } : undefined,
-        },
-      })
-    },
+    moveDraftToMachine,
   })
 
   const commandPaletteStateRef = useLatestRef({
-    gitPanelOpen,
+    gitAvailable,
     hasAvailableModels: agentStore.state.availableModels.length > 0,
     isMobile,
     selectedSidebarAgents,
     agentFile: agentState.agentFile,
-    terminalPanelOpen,
   })
+
+  const sidePanesOnScreen = () => {
+    const { layout } = desktopSidebarStore.state
+    return (
+      layoutPanes(layout.root).length > 1 && panesOnScreen(layout).length > 1
+    )
+  }
+  const openableTabs = () => {
+    const { agentId: shownAgentId, cwd = "", draft } = agentStateRef.current
+    const repo = queryClient.getQueryData<GhRepo>(
+      smithQueryKeys.ghRepo(viewerContextId, normalizeCwd(cwd))
+    )
+    return addableSidebarTabs(
+      availableSidebarTabs({
+        agentId: draft ? undefined : shownAgentId,
+        cwd,
+        externalTabs: readExternalTabs(),
+        hasFeature,
+        hasGitHubRepo: repo?.available !== false,
+      }),
+      () => false
+    )
+  }
+  const tabCommands = (): Array<AppCommand> => {
+    const tabs = openableTabs()
+    const shortcuts: Partial<Record<TabRowItem, string>> = {
+      terminal: appShortcut("J"),
+      files: rightSidebarPaneShortcut("files"),
+      [GIT_CHANGES_TAB]: rightSidebarPaneShortcut(GIT_CHANGES_TAB),
+      [GIT_HISTORY_TAB]: rightSidebarPaneShortcut(GIT_HISTORY_TAB),
+    }
+    return [
+      {
+        id: "tab:conversation",
+        group: "Tabs",
+        title: "Conversation",
+        description: "Show the Conversation tab",
+        keywords: ["messages", "chat"],
+        onSelect: showConversation,
+      },
+      ...tabs.map(({ item, label, keywords = [] }): AppCommand => {
+        const shortcut = shortcuts[item]
+        return {
+          id: `tab:${item}`,
+          group: "Tabs",
+          title: label,
+          description: `Open the ${label} tab`,
+          shortcut: shortcut && formatShortcutLabel(shortcut),
+          keywords: ["show", "pane", ...keywords],
+          onSelect: () =>
+            item === "terminal" ? showTerminal() : openRightSidebarTab(item),
+        }
+      }),
+    ]
+  }
 
   const buildCommandPaletteCommands = () => {
     const commandState = commandPaletteStateRef.current
-    const currentThinkingLevel = agentStateRef.current.thinkingLevel
+    const {
+      cwd,
+      project = cwd,
+      thinkingLevel: currentThinkingLevel,
+    } = agentStateRef.current
+    const projectCommands: Array<AppCommand> = project
+      ? [
+          {
+            id: "move-project",
+            group: "Sidebar",
+            title: `Move ${formatFolderName(project)}…`,
+            description: "Move the project folder to a new path",
+            keywords: ["project", "directory", "folder", "rename", "path"],
+            onSelect: () =>
+              emitSmithEvent("smith:move-project", { machineId, project }),
+          },
+          {
+            id: "archive-old-agents",
+            group: "Sidebar",
+            title: `Archive old agents of ${formatFolderName(project)}…`,
+            description: "Archive the agents that you did not use for a time",
+            keywords: ["project", "delete", "clean", "agents"],
+            onSelect: () => openDeleteOldProjectAgentsDialog(project),
+          },
+        ]
+      : []
     const commands: Array<AppCommand> = [
       {
         id: "new-agent",
@@ -3517,17 +3752,36 @@ function useAppShellAgentWorkspaceView({
         onSelect: openAgentsDialog,
       },
       {
+        id: "inbox",
+        group: "Agents",
+        title: "Inbox",
+        description: "Show the agents that need you",
+        shortcut: formatShortcutLabel(appShortcut("I")),
+        keywords: ["agent", "waiting", "question", "done", "unread"],
+        onSelect: openInbox,
+      },
+      {
+        id: "overview",
+        group: "Agents",
+        title: "Overview",
+        description: "See all active and unread agents on one map",
+        shortcut: formatShortcutLabel(appShortcut("O")),
+        keywords: ["home", "map", "diagram", "canvas", "active", "unread"],
+        onSelect: openOverview,
+      },
+      ...tabCommands(),
+      {
         id: "open-git-view",
         group: "Git",
         title: commandState.isMobile
           ? "Toggle right sidebar tab"
-          : commandState.gitPanelOpen
-            ? "Close right sidebar"
-            : "Open right sidebar",
+          : sidePanesOnScreen()
+            ? "Hide side panes"
+            : "Show side panes",
         description: commandState.isMobile
           ? "Switch the mobile right sidebar tab on or off"
-          : "Toggle the right sidebar",
-        shortcut: formatShortcutLabel(appShortcut("\\")),
+          : "Show the conversation alone, or with the panes beside it",
+        shortcut: formatShortcutLabel(sidePanesShortcut),
         keywords: [
           "right",
           "sidebar",
@@ -3536,24 +3790,69 @@ function useAppShellAgentWorkspaceView({
           "branch",
           "commit",
           "panel",
+          "pane",
         ],
         onSelect: toggleGitPanel,
       },
-      {
-        id: "toggle-terminal",
-        group: "Workspace",
-        title: commandState.isMobile
-          ? "Toggle terminal tab"
-          : commandState.terminalPanelOpen
-            ? "Close terminal"
-            : "Open terminal",
-        description: commandState.isMobile
-          ? "Switch the mobile terminal tab on or off"
-          : "Toggle the bottom terminal panel",
-        shortcut: formatShortcutLabel(appShortcut("J")),
-        keywords: ["terminal", "shell", "console", "bottom", "panel"],
-        onSelect: toggleTerminalPanel,
-      },
+      ...(commandState.isMobile
+        ? []
+        : [
+            {
+              id: "expand-pane",
+              group: "Workspace",
+              title: "Maximize or minimize pane",
+              description: "Show the pane that you used last alone, or not",
+              shortcut: formatShortcutLabel(expandPaneShortcut),
+              keywords: ["pane", "expand", "shrink", "zoom", "full"],
+              onSelect: () => paneAreaRef.current?.toggleFocusedPane(),
+            } satisfies AppCommand,
+            {
+              id: "next-tab",
+              group: "Workspace",
+              title: "Next tab",
+              description: "Show the next open tab of the pane",
+              shortcut: formatShortcutLabel(nextTabShortcut),
+              keywords: ["pane", "switch", "cycle"],
+              onSelect: () => void showAdjacentTab(1),
+            } satisfies AppCommand,
+            {
+              id: "previous-tab",
+              group: "Workspace",
+              title: "Previous tab",
+              description: "Show the previous open tab of the pane",
+              shortcut: formatShortcutLabel(previousTabShortcut),
+              keywords: ["pane", "switch", "cycle", "back"],
+              onSelect: () => void showAdjacentTab(-1),
+            } satisfies AppCommand,
+            {
+              id: "move-tab-left",
+              group: "Workspace",
+              title: "Move tab left",
+              description: "Move the shown tab of the pane one place",
+              shortcut: formatShortcutLabel(moveTabLeftShortcut),
+              keywords: ["pane", "order", "reorder"],
+              onSelect: () => void moveShownTab(-1),
+            } satisfies AppCommand,
+            {
+              id: "move-tab-right",
+              group: "Workspace",
+              title: "Move tab right",
+              description: "Move the shown tab of the pane one place",
+              shortcut: formatShortcutLabel(moveTabRightShortcut),
+              keywords: ["pane", "order", "reorder"],
+              onSelect: () => void moveShownTab(1),
+            } satisfies AppCommand,
+            {
+              id: "close-tab",
+              group: "Workspace",
+              title: "Close tab",
+              description: "Close the shown tab of the pane that you used last",
+              shortcut: formatShortcutLabel(closeTabShortcut),
+              keywords: ["pane", "remove", "hide"],
+              notInRecent: true,
+              onSelect: closeShownTab,
+            } satisfies AppCommand,
+          ]),
       {
         id: "open-preview",
         group: "Workspace",
@@ -3565,42 +3864,56 @@ function useAppShellAgentWorkspaceView({
           openRightSidebarTab("browser")
         },
       },
-      {
-        id: "commit-changes",
-        group: "Git",
-        title: "Commit changes",
-        description: "Open the Git commit dialog",
-        shortcut: formatShortcutLabel(appShortcut("C")),
-        keywords: ["git", "commit", "changes", "stage"],
-        onSelect: openCommitDialog,
-      },
-      {
-        id: "push-changes",
-        group: "Git",
-        title: "Push changes",
-        description: "Push local commits to the remote",
-        shortcut: formatShortcutLabel(appShortcut("P")),
-        keywords: ["git", "push", "remote", "upstream"],
-        onSelect: pushGitChanges,
-      },
-      {
-        id: "force-push-changes",
-        group: "Git",
-        title: "Force push changes",
-        description: "Force push local commits with --force-with-lease",
-        shortcut: formatShortcutLabel(appShortcut("Shift+P")),
-        keywords: ["git", "force", "push", "remote", "upstream", "lease"],
-        onSelect: forcePushGitChanges,
-      },
-      {
-        id: "pull-changes",
-        group: "Git",
-        title: "Pull changes",
-        description: "Pull remote changes into the current branch",
-        shortcut: formatShortcutLabel(pullShortcut),
-        keywords: ["git", "pull", "remote", "upstream"],
-        onSelect: pullGitChanges,
-      },
+      ...(commandPaletteStateRef.current.gitAvailable
+        ? [
+            {
+              id: "commit-changes",
+              group: "Git",
+              title: "Commit changes",
+              description: "Open the Git commit dialog",
+              shortcut: formatShortcutLabel(appShortcut("C")),
+              keywords: ["git", "commit", "changes", "stage"],
+              onSelect: openCommitDialog,
+            },
+            {
+              id: "push-changes",
+              group: "Git",
+              title: "Push changes",
+              description: "Push local commits to the remote",
+              shortcut: formatShortcutLabel(appShortcut("P")),
+              keywords: ["git", "push", "remote", "upstream"],
+              onSelect: pushGitChanges,
+            },
+            {
+              id: "force-push-changes",
+              group: "Git",
+              title: "Force push changes",
+              description: "Force push local commits with --force-with-lease",
+              shortcut: formatShortcutLabel(appShortcut("Shift+P")),
+              keywords: ["git", "force", "push", "remote", "upstream", "lease"],
+              notInRecent: true,
+              onSelect: forcePushGitChanges,
+            },
+            {
+              id: "fetch-changes",
+              group: "Git",
+              title: "Fetch changes",
+              description: "Check for incoming commits without merging",
+              keywords: ["git", "fetch", "remote", "upstream", "pull"],
+              onSelect: () =>
+                fetchChanges(agentStateRef.current.cwd?.trim() || ""),
+            },
+            {
+              id: "pull-changes",
+              group: "Git",
+              title: "Pull changes",
+              description: "Pull remote changes into the current branch",
+              shortcut: formatShortcutLabel(pullShortcut),
+              keywords: ["git", "pull", "remote", "upstream"],
+              onSelect: pullGitChanges,
+            },
+          ]
+        : []),
       {
         id: "focus-prompt",
         group: "Assistant",
@@ -3613,7 +3926,7 @@ function useAppShellAgentWorkspaceView({
       {
         id: "set-model",
         group: "Assistant",
-        title: "Set model",
+        title: "Set model and effort",
         description: "Open the model picker",
         shortcut: formatShortcutLabel(appShortcut("M")),
         keywords: ["model", "provider", "picker", "choose"],
@@ -3633,6 +3946,32 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(appShortcut("D")),
         keywords: ["workspace", "sidebar", "project", "directory", "folder"],
         onSelect: openAddProjectDialog,
+      },
+      ...projectCommands,
+      {
+        id: "machines",
+        group: "Sidebar",
+        title: "Machines",
+        description: "See how your computers do, update and repair them",
+        shortcut: formatShortcutLabel(appShortcut("U")),
+        keywords: [
+          "computer",
+          "ssh",
+          "remote",
+          "hub",
+          "host",
+          "update",
+          "ports",
+        ],
+        onSelect: openMachines,
+      },
+      {
+        id: "add-machine",
+        group: "Sidebar",
+        title: "Add Machine",
+        description: "Connect another computer over SSH",
+        keywords: ["computer", "ssh", "remote", "hub", "host", "tailscale"],
+        onSelect: () => openAddMachine(),
       },
       {
         id: "conversation-tree",
@@ -3667,12 +4006,13 @@ function useAppShellAgentWorkspaceView({
         title: "Compact",
         description: "Compact the conversation with /compact",
         keywords: ["compact", "context", "compress", "summarize"],
+        notInRecent: true,
         onSelect: runCompact,
       },
       {
         id: "cycle-reasoning",
         group: "Assistant",
-        title: "Next reasoning level",
+        title: "Next effort level",
         description: `Current level: ${currentThinkingLevel}`,
         shortcut: formatShortcutLabel(appShortcut("R")),
         keywords: ["thinking", "reasoning", "level", "cycle", "next"],
@@ -3683,7 +4023,7 @@ function useAppShellAgentWorkspaceView({
       {
         id: "previous-reasoning",
         group: "Assistant",
-        title: "Previous reasoning level",
+        title: "Previous effort level",
         description: `Current level: ${currentThinkingLevel}`,
         shortcut: formatShortcutLabel(appShortcut("Shift+R")),
         keywords: [
@@ -3697,42 +4037,6 @@ function useAppShellAgentWorkspaceView({
         onSelect: () => {
           void cycleThinkingLevel(-1)
         },
-      },
-      {
-        id: "toggle-review-pane",
-        group: "Git",
-        title: "Toggle Git Pane",
-        description: "Toggle the Git pane for changed files",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("review")),
-        keywords: ["review", "diff", "file", "changes", "pane"],
-        onSelect: toggleFileView,
-      },
-      {
-        id: "toggle-files-pane",
-        group: "Workspace",
-        title: "Toggle Files Pane",
-        description: "Toggle the project files pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("files")),
-        keywords: ["files", "tree", "explorer", "project", "pane"],
-        onSelect: () => toggleRightSidebarPane("files"),
-      },
-      {
-        id: "toggle-history-pane",
-        group: "Git",
-        title: "Toggle History Pane",
-        description: "Toggle the commit history pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("history")),
-        keywords: ["history", "commits", "log", "git", "pane"],
-        onSelect: () => toggleRightSidebarPane("history"),
-      },
-      {
-        id: "toggle-agent-pane",
-        group: "Workspace",
-        title: "Toggle Agent Pane",
-        description: "Toggle the agent pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("agent")),
-        keywords: ["agent", "todo", "jobs", "pane"],
-        onSelect: () => toggleRightSidebarPane("agent"),
       },
       {
         id: "login-provider",
@@ -3771,6 +4075,28 @@ function useAppShellAgentWorkspaceView({
         keywords: ["rename", "title", "name"],
         onSelect: openRenameDialog,
       })
+      const currentEntry = currentAgentListEntry()
+      if (currentEntry && !agentStateRef.current.archived) {
+        const title = getCurrentAgentTitleFromState(agentStateRef.current)
+        const pinned = sidebarStore.state.state.pinnedSidebarAgentKeys.includes(
+          agentListEntryKey(currentEntry)
+        )
+        commands.push({
+          id: "pin-agent",
+          group: "Agents",
+          title: pinned ? "Unpin agent" : "Pin agent",
+          description: pinned
+            ? `Take ${title} out of Pinned`
+            : `Keep ${title} at the top of the sidebar`,
+          keywords: ["pin", "unpin", "pinned", "sidebar", "favorite"],
+          onSelect: () =>
+            emitSmithEvent("smith:agent-menu", {
+              machineId,
+              entry: currentEntry,
+              action: "pin",
+            }),
+        })
+      }
       commands.push(
         agentStateRef.current.archived
           ? {
@@ -3792,6 +4118,7 @@ function useAppShellAgentWorkspaceView({
               )}`,
               shortcut: formatShortcutLabel(appShortcut("X")),
               keywords: ["archive", "delete", "remove", "agent"],
+              notInRecent: true,
               onSelect: () => {
                 archiveCurrentAgent()
               },
@@ -3810,16 +4137,17 @@ function useAppShellAgentWorkspaceView({
           commandState.selectedSidebarAgents.length === 1 ? "agent" : "agents"
         }`,
         keywords: ["archive", "delete", "selected", "sidebar", "agents"],
+        notInRecent: true,
         onSelect: () => {
           archiveAgents(commandPaletteStateRef.current.selectedSidebarAgents)
         },
       })
     }
 
-    // Settings come last, from the same list as the settings dialog.
-    commands.push(...(settingsDialogRef.current?.getPaletteCommands() ?? []))
-
-    return commands
+    return [
+      ...commands,
+      ...(settingsDialogRef.current?.getPaletteCommands() ?? []),
+    ]
   }
   const commandPaletteCommandsRef = useLatestRef(buildCommandPaletteCommands)
 
@@ -3838,12 +4166,17 @@ function useAppShellAgentWorkspaceView({
     focusModelSelector,
     focusPrompt,
     focusAgentSearch,
-    editQueue: () => composerPanelRef.current?.editQueue() ?? false,
-    toggleQueue: () => composerPanelRef.current?.toggleQueue() ?? false,
+    editQueue: () => {
+      const edits = composerPanelRef.current?.editQueue() ?? false
+      if (edits) showConversation()
+      return edits
+    },
     jumpToNextMessage: () => {
+      showConversation()
       conversationFrameRef.current?.jumpToNextMessage()
     },
     jumpToPreviousMessage: () => {
+      showConversation()
       conversationFrameRef.current?.jumpToPreviousMessage()
     },
     openAddProjectDialog,
@@ -3854,19 +4187,24 @@ function useAppShellAgentWorkspaceView({
     openForkDialog,
     openRenameDialog,
     openAgentsDialog,
+    openMachines,
+    openOverview,
+    openInbox,
     openSettingsDialog,
     openTreeDialog,
     pullGitChanges,
     pushGitChanges,
     scrollConversationToBottom: () => {
+      showConversation()
       conversationFrameRef.current?.scrollConversationToBottom()
     },
-    scrollConversationToTop: () => {
-      conversationFrameRef.current?.scrollConversationToTop()
-    },
+    toggleFocusedPane: () => paneAreaRef.current?.toggleFocusedPane(),
+    showAdjacentTab,
+    moveShownTab,
+    closeShownTab,
     toggleGitPanel,
     toggleRightSidebarPane,
-    toggleTerminalPanel,
+    toggleTerminal,
     toggleHideThinking,
     toggleHideToolBlocks,
     cycleThinkingLevel,
@@ -3881,10 +4219,131 @@ function useAppShellAgentWorkspaceView({
     sidebarAgentEntriesByKey,
   })
 
+  const showSearchHit: AppShellAgentHeaderActions["onSearchHit"] = async (
+    hit,
+    query,
+    signal
+  ) => {
+    const before = agentStateRef.current
+    const agentId = before.agentId
+    if (!agentId) throw new Error("No conversation")
+    const load = (after: number, limit: number, abort?: AbortSignal) =>
+      fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
+        historyPageUrl(agentId, { after, limit }),
+        { signal: abort }
+      )
+    const loaded = (state: AgentState) =>
+      state.headItems.find((item) => item.itemKey === hit.id) ??
+      state.items.find((item) => item.itemKey === hit.id)
+    const page = loaded(before)
+      ? undefined
+      : await load(Math.max(0, hit.index - 12), 25, signal)
+    signal.throwIfAborted()
+    const state = agentStateRef.current
+    const item = loaded(state) ?? page?.items[hit.index - page.offset]
+    if (state.agentKey !== before.agentKey || item?.itemKey !== hit.id)
+      throw new Error("Message changed")
+    showConversation()
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+    signal.throwIfAborted()
+    const frame = conversationFrameRef.current
+    if (!frame || agentStateRef.current.agentKey !== before.agentKey)
+      throw new Error("Conversation changed")
+    frame.showSearchHit({ agentId, hit, query, item, page, load })
+  }
+
+  const shownMessageRef = React.useRef<AbortController | null>(null)
+  useSmithEvent("smith:show-message", (detail) => {
+    if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
+      return
+    shownMessageRef.current?.abort()
+    const controller = new AbortController()
+    shownMessageRef.current = controller
+    const show = async () => {
+      const place = await fetchJson<{
+        id: string
+        index: number
+        role: SearchHit["role"]
+        callId?: string
+      }>(
+        buildRequestUrl("/api/agent/locate", {
+          machineId,
+          contextId: viewerContextId,
+          agentId: detail.agentId,
+          searchParams: { entry: detail.entryId },
+        }),
+        { signal: controller.signal }
+      )
+      await showSearchHit(
+        {
+          id: place.id,
+          index: place.index,
+          role: place.callId ? "tool" : place.role,
+          snippet: "",
+          ...(place.callId ? { callId: place.callId } : {}),
+        },
+        "",
+        controller.signal
+      )
+    }
+    void show().catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      toast.error("Could not show the message", {
+        description: error instanceof Error ? error.message : String(error),
+      })
+    })
+  })
+
+  useSmithEvent("smith:add-images", (detail) => {
+    if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
+      return
+    if (agentStateRef.current.archived) {
+      toast.info("Restore the agent to send it a message.")
+      return
+    }
+    showConversation()
+    void onPickImages(detail.files).then(() =>
+      composerPanelRef.current?.focusPrompt({ preventScroll: true })
+    )
+  })
+
+  useSmithEvent("smith:add-file-mention", (detail) => {
+    if (detail.machineId !== machineId) return
+    if (agentStateRef.current.archived) {
+      toast.info("Restore the agent to send it a message.")
+      return
+    }
+    showConversation()
+    addToComposer(`${detail.mention} `, [], " ")
+    composerPanelRef.current?.focusPrompt({ preventScroll: true })
+  })
+
+  useSmithEvent("smith:project-file-moved", ({ cwd, ...move }) => {
+    if (move.machineId !== machineId || cwd !== fileEditCwd) return
+    const openPaths = [
+      ...layoutFilePaths(desktopSidebarStore.state.layout),
+      ...phoneFileTabs(),
+    ].filter((path) => isMovedFile(path, move, cwd))
+    endProjectFileEdits(machineId, cwd, openPaths)
+    if (move.to) {
+      const moved = (path: string) => movedTabPath(path, move, cwd)
+      changeLayout(desktopSidebarStore, (layout) => moveFileTabs(layout, moved))
+      moveRightSidebarFiles(phoneSidebarStore, moved)
+      return
+    }
+    changeLayout(desktopSidebarStore, (layout) =>
+      closeTabs(layout, openPaths.map(fileTabRowItem))
+    )
+    for (const path of openPaths) closeRightSidebarFile(phoneSidebarStore, path)
+  })
+
   const agentHeaderActionsRef = useLatestRef<AppShellAgentHeaderActions>({
     createAgent,
     onDeleteCurrentAgent: archiveCurrentAgent,
     onForkAgent: openForkDialog,
+    onSearchHit: showSearchHit,
     onOpenRightSidebarTab: openRightSidebarTab,
     onRenameAgent: openRenameDialog,
     onRestoreCurrentAgent: restoreCurrentAgent,
@@ -3947,6 +4406,13 @@ function useAppShellAgentWorkspaceView({
     ]
   )
 
+  const newAgentButton = (
+    <NewAgentButton
+      actionsRef={agentHeaderActionsRef}
+      defaultNewAgentProject={defaultNewAgentProject}
+    />
+  )
+
   return (
     <ShellContextProviders
       conversationItemsStore={conversationItemsStore}
@@ -3976,25 +4442,21 @@ function useAppShellAgentWorkspaceView({
             defaultNewAgentProject={defaultNewAgentProject}
             displaySettingsStore={displaySettingsStore}
             fileInputRef={fileInputRef}
-            gitPanelOpen={gitPanelOpen}
+            newAgentButton={newAgentButton}
+            paneAreaRef={paneAreaRef}
             header={
               <AppShellAgentHeader
                 actionsRef={agentHeaderActionsRef}
-                defaultNewAgentProject={defaultNewAgentProject}
                 displayAgentCwd={displayAgentCwd}
-                gitPanelOpen={gitPanelOpen}
-                terminalPanelOpen={terminalPanelOpen}
                 loadingDisplayAgentTitle={loadingDisplayAgentTitle}
                 displaySettingsStore={displaySettingsStore}
                 isAgentViewLoading={isAgentViewLoading}
-                onToggleGitPanel={toggleGitPanel}
-                onToggleTerminalPanel={toggleTerminalPanel}
+                newAgentButton={newAgentButton}
                 agentStore={agentStore}
                 sidebarStore={sidebarStore}
                 viewerContextId={viewerContextId}
               />
             }
-            terminalPanelOpen={terminalPanelOpen}
             historyLoad={historyLoad}
             isAgentViewLoading={isAgentViewLoading}
             isSubmitting={isSubmitting}
@@ -4005,17 +4467,23 @@ function useAppShellAgentWorkspaceView({
               void createAgent(cwdOverride)
             }}
             onLoadHistory={loadHistory}
+            onUnloadHistory={unloadHistory}
             onPrefetchHistoryHead={prefetchHistoryHead}
             onOpenAddProjectDialog={openAddProjectDialog}
-            onCloseAllFileViewTabs={closeAllFileViewTabs}
-            onCloseFileViewTab={closeFileViewTab}
-            onCloseFileViewTabsToRight={closeFileViewTabsToRight}
-            onCloseOtherFileViewTabs={closeOtherFileViewTabs}
+            desktopSidebarStore={desktopSidebarStore}
             onAddDiffLineComment={addComposerDiffLineComment}
+            onChangeSidebarQuietly={changeSidebarQuietly}
+            onClosePhoneTerminal={() =>
+              setCurrentTab((tab) =>
+                tab === "terminal" ? "conversation" : tab
+              )
+            }
+            onCloseSidebarTabs={closeSidebarTabs}
+            onHideTerminal={toggleTerminal}
             onOpenFileViewTab={openFileViewTab}
-            onReorderFileViewTabs={reorderFileViewTabs}
-            onCloseTerminalPanel={closeTerminalPanel}
-            rightSidebarStore={rightSidebarStore}
+            phoneFileActions={phoneFileActions}
+            phoneSidebarStore={phoneSidebarStore}
+            routeAgentId={agentId}
             agentStore={agentStore}
             store={composerStore}
             viewerContextId={viewerContextId}
@@ -4034,6 +4502,7 @@ function useAppShellAgentWorkspaceView({
         addProjectDialogRef={addProjectDialogRef}
         addProjectOpenRef={addProjectOpenRef}
         addProjectPath={addProjectPathForDialog}
+        openProjectOnMachine={openProjectOnMachine}
         baseSidebarProjects={baseSidebarProjects}
         commandPaletteCommandsRef={commandPaletteCommandsRef}
         commandPaletteOpenRef={commandPaletteOpenRef}
@@ -4092,20 +4561,10 @@ function useAppShellAgentWorkspaceView({
         uiRequestOpenRef={uiRequestOpenRef}
         viewerContextId={viewerContextId}
       />
-
-      <AppShellModelDialog
-        ref={modelDialogRef}
-        agentStore={agentStore}
-        openRef={modelOpenRef}
-        onSelectModel={(value) => {
-          void setModel(value)
-        }}
-      />
     </ShellContextProviders>
   )
 }
 
-/** The contexts that parts of the shell read. */
 function ShellContextProviders({
   conversationItemsStore,
   fileLineComments,
@@ -4148,10 +4607,6 @@ export function SmithAppShell({
     null
   )
 
-  // A layout effect, also when the hidden shell of the machine shows again:
-  // the sidebar rows of the machine then read the projects and pins that
-  // the window changed while another machine showed, before the browser
-  // paints (see `sidebar-view-state.ts`).
   React.useLayoutEffect(() => {
     const storedContext = window.localStorage.getItem(
       VIEWER_CONTEXT_STORAGE_KEY

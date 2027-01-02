@@ -1,9 +1,3 @@
-/**
- * The label of the hub's own machine (`machines/local-label.ts`): the
- * default from the computer name, a custom label in `hub.json`, the rename
- * route and its event, the MCP `machine` match, and `smith machine rename
- * local`.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -60,11 +54,9 @@ void test("a custom label is stored, read after a restart, and resets", async ()
   assert.equal(label.label(), "Studio")
   assert.equal(readCustomLabel(file), "Studio")
   assert.equal(changes, 1)
-  // A long label is cut to 64 characters.
   assert.equal((await label.set("x".repeat(100))).length, 64)
   await label.set("Studio")
 
-  // Another server on the same data directory (a restart).
   const again = new LocalMachineLabel({
     file,
     computerName: "MacBook Pro",
@@ -72,7 +64,6 @@ void test("a custom label is stored, read after a restart, and resets", async ()
   })
   assert.equal(again.label(), "Studio")
 
-  // An empty label, or the default itself, removes the custom label.
   assert.equal(await label.set(""), "MacBook Pro")
   assert.equal(label.custom(), undefined)
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {})
@@ -83,7 +74,6 @@ void test("a custom label is stored, read after a restart, and resets", async ()
   await label.set("x")
   assert.equal(changes, 6)
 
-  // A bad file has no custom label.
   await writeFile(file, "{")
   assert.equal(readCustomLabel(file), undefined)
 })
@@ -98,16 +88,13 @@ void test("a new computer name updates the label while the server runs", async (
   label.subscribe(() => (changes += 1))
   assert.equal(label.label(), "MacBook Pro")
 
-  // No custom label: the label follows the new name, and listeners hear it.
   name = "M1 Max"
   await label.refresh()
   assert.equal(label.label(), "M1 Max")
   assert.equal(changes, 1)
-  // The same name again changes nothing.
   await label.refresh()
   assert.equal(changes, 1)
 
-  // With a custom label, a new computer name does not change the label.
   await label.set("Studio")
   assert.equal(changes, 2)
   name = "Mac Studio"
@@ -116,8 +103,6 @@ void test("a new computer name updates the label while the server runs", async (
   assert.equal(label.defaultLabel(), "Mac Studio")
   assert.equal(changes, 2)
 
-  // A label equal to the new computer name stores no custom label, also
-  // when the name changed since the last check.
   name = "M2 Ultra"
   assert.equal(await label.set("M2 Ultra"), "M2 Ultra")
   assert.equal(label.custom(), undefined)
@@ -126,7 +111,6 @@ void test("a new computer name updates the label while the server runs", async (
   await label.refresh()
   assert.equal(label.label(), "M3 Ultra")
 
-  // The check runs on a timer that does not keep the process alive.
   label.watch(10)
   name = "Timer Mac"
   await new Promise((done) => setTimeout(done, 40))
@@ -162,7 +146,6 @@ async function startSmith(data: string) {
       const state = JSON.parse(
         await readFile(join(data, "server.json"), "utf8")
       ) as { pid?: number; port?: number }
-      // After a restart, the file of the last server is there first.
       if (state.pid === child.pid) port = state.port
       else await new Promise((done) => setTimeout(done, 100))
     } catch {
@@ -202,7 +185,6 @@ type Machine = { id: string; label: string; defaultLabel?: string }
 
 void test("the hub renames itself through the route and the CLI", async () => {
   const data = await tempDir("smith-hub-label-server-")
-  // A disabled SSH machine: it does not connect, but its label is taken.
   await writeFile(
     join(data, "machines.json"),
     JSON.stringify({
@@ -262,13 +244,11 @@ void test("the hub renames itself through the route and the CLI", async () => {
         }
       ).result
     }
-    // Before the rename, "studio" is no machine.
     assert.equal(
       (await call("list_agents", { machine: "studio" })).isError,
       true
     )
 
-    // Open web clients get a machines event with the new label.
     const events = await fetch(`${smith.url}/api/machines/events`)
     const reader = events.body!.getReader()
     const decoder = new TextDecoder()
@@ -299,7 +279,6 @@ void test("the hub renames itself through the route and the CLI", async () => {
     await reader.cancel()
     assert.equal(readCustomLabel(hubFile(data)), "Studio")
 
-    // MCP: the hub's label names the local machine, in any case.
     const listed = await call("list_agents", { machine: "studio" })
     assert.equal(listed.isError, undefined, listed.content[0]?.text)
     const missing = await call("read_agent", { id: "Studio:s999999" })
@@ -307,17 +286,14 @@ void test("the hub renames itself through the route and the CLI", async () => {
     const listedMachines = await call("list_machines", {})
     assert.match(listedMachines.content[0]!.text, /Studio/)
 
-    // The labels of the hub and of a machine stay apart.
     assert.equal((await rename("local", "WorkBox")).status, 400)
     assert.equal((await rename("m_abcd12", "studio")).status, 400)
     assert.equal((await local()).label, "Studio")
 
-    // The label stays after a restart.
     await smith.stop()
     smith = await startSmith(data)
     assert.equal((await local()).label, "Studio")
 
-    // The CLI goes through the running hub: by label, then a reset.
     const byLabel = await cli(data, smith.env, [
       "machine",
       "rename",
@@ -348,7 +324,6 @@ void test("the hub renames itself through the route and the CLI", async () => {
     await smith.stop()
   }
 
-  // Without a hub, the CLI writes hub.json.
   const offline = await cli(data, process.env, [
     "machine",
     "rename",

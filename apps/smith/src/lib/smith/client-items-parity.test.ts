@@ -1,8 +1,3 @@
-/**
- * The server keeps a copy of each client's items (`applyClientDelta` in
- * `server/src/core/client-items.ts`), so a state sync can be a patch. The
- * copy must change the same way as the client's items here.
- */
 import { describe, expect, it } from "vite-plus/test"
 
 import { applyClientDelta } from "../../../server/src/core/client-items.ts"
@@ -11,7 +6,6 @@ import { applyConversationDelta } from "@/lib/smith/sync"
 
 type Operations = ConversationDeltaEvent["operations"]
 
-/** The items without `renderKey`: only the client sets it. */
 function comparable(items: Array<ConversationItem>) {
   return JSON.parse(
     JSON.stringify(items, (key, value: unknown) =>
@@ -65,7 +59,6 @@ const steps: Array<Operations> = [
         startedAt: 1_000,
       },
     },
-    // An append keeps the block's start.
     {
       op: "appendBlock",
       contentIndex: 0,
@@ -105,8 +98,6 @@ const steps: Array<Operations> = [
     },
   ],
   [{ op: "updateTool", callId: "b", output: "file\n", running: true }],
-  // A thinking block whose signature says narration turns into text in
-  // place, and appends keep its narration flag.
   [
     {
       op: "appendBlock",

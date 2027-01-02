@@ -1,22 +1,3 @@
-/**
- * The bridge between Linear agent sessions and Smith agents. One Linear
- * agent session is one Smith agent; the map is in
- * `<data>/linear-sessions.json` on the hub, so it survives a restart.
- *
- * - `created` (Smith was delegated an issue, or mentioned): a `thought`
- *   activity at once (Linear wants one within 10 s), then a new agent in the
- *   Smith project of the issue's mapping, on the issue's branch, and the
- *   agent's URL in the session's `externalUrls`. Without a mapping, an
- *   `elicitation` says to set one up; a reply then starts the agent.
- * - `prompted` (a reply in Linear): it answers the agent's open question,
- *   or goes to the agent as a follow-up. With the `stop` signal, the agent
- *   stops, and a `response` says so.
- *
- * A watch per session follows the agent: its `ask_user` questions become
- * `elicitation` activities, its final answer a `response`, a failure an
- * `error`. A pull request URL in the agent's work is added to the
- * session's `externalUrls`. Smith never changes the state of an issue.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
@@ -40,21 +21,16 @@ export type SessionState =
   | "error"
 
 export type SessionRecord = {
-  /** The Linear agent session. */
   id: string
   issueId: string
   identifier: string
   machineId?: string
   agentId?: string
   state: SessionState
-  /** The request ID of the last message to the agent. */
   request?: string
-  /** The question that went to Linear last. */
   lastQuestion?: string
-  /** The answer that went to Linear last. */
   lastAnswerId?: number
   prUrls: string[]
-  /** The request text of the session (a comment that mentioned Smith). */
   request_text?: string
   createdAt: number
   updatedAt: number
@@ -62,7 +38,6 @@ export type SessionRecord = {
 
 type SessionsFile = {
   sessions: Record<string, SessionRecord>
-  /** Events that were handled, so that a repeated delivery is ignored. */
   seen: string[]
 }
 
@@ -77,18 +52,14 @@ export type BridgeOptions = {
   config: () => Readonly<LinearConfig>
   backendFor: (machineId: string) => AgentBackend
   agentUrl: (machineId: string, agentId: string) => string
-  /** How often to look at an agent that waits for an answer. */
   pollMs?: number
-  /** The wait after a failure (an offline machine) before a new try. */
   retryMs?: number
-  /** The longest single wait for an agent. */
   waitMs?: number
 }
 
 const MAX_SEEN = 500
 const MAX_SESSIONS = 300
 const PR_PATTERN = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
-/** Give up on a session after this many failures in a row. */
 const MAX_FAILURES = 60
 
 type Payload = Record<string, unknown>
@@ -101,7 +72,6 @@ function record(value: unknown) {
   return value && typeof value === "object" ? (value as Payload) : undefined
 }
 
-/** The parts of an agent session event that the bridge uses. */
 export function parseSessionEvent(payload: Payload) {
   if (payload.type !== "AgentSessionEvent") return undefined
   const action = text(payload.action)
@@ -129,7 +99,6 @@ export function parseSessionEvent(payload: Payload) {
 
 export type SessionEvent = NonNullable<ReturnType<typeof parseSessionEvent>>
 
-/** The text of an elicitation for an agent's question. */
 export function questionText(result: WaitResult) {
   const question = result.question
   if (!question)
@@ -145,7 +114,6 @@ export class LinearSessions {
   readonly #options: BridgeOptions
   #data: SessionsFile
   readonly #chains = new Map<string, Promise<void>>()
-  /** The watch of each session; a new one replaces the old one. */
   readonly #watches = new Map<string, AbortController>()
   #closed = false
 
@@ -168,7 +136,6 @@ export class LinearSessions {
   #save() {
     const sessions = Object.values(this.#data.sessions)
     if (sessions.length > MAX_SESSIONS) {
-      // Forget the oldest finished sessions.
       for (const old of sessions
         .filter(
           (session) =>
@@ -204,15 +171,10 @@ export class LinearSessions {
     this.#save()
   }
 
-  /**
-   * Take a webhook event. It returns at once; the work runs after, one
-   * event at a time for each session. The promise is for tests.
-   */
   handle(payload: Payload): Promise<void> | undefined {
     const event = parseSessionEvent(payload)
     if (!event || this.#closed) return undefined
     const config = this.#options.config()
-    // Events of another app or workspace are not ours.
     if (
       config.appUser &&
       event.appUserId &&
@@ -275,7 +237,6 @@ export class LinearSessions {
       updatedAt: now,
     }
     this.#save()
-    // First, within 10 s of the event: tell Linear that Smith is on it.
     await this.#activity(event.sessionId, {
       type: "thought",
       body: "Starting a Smith agent…",
@@ -284,7 +245,6 @@ export class LinearSessions {
     await this.#start(event.sessionId)
   }
 
-  /** Make the agent of a session. */
   async #start(id: string, reply?: string) {
     const session = this.#data.sessions[id]
     if (!session) return
@@ -362,8 +322,6 @@ export class LinearSessions {
     const session = this.#data.sessions[event.sessionId]
     const body = event.body.trim()
     if (!session) {
-      // Smith did not see the start of this session (for example, before
-      // the webhook worked): start it now.
       this.#data.sessions[event.sessionId] = {
         id: event.sessionId,
         issueId: event.issueId,
@@ -390,12 +348,10 @@ export class LinearSessions {
         id: session.agentId,
         message: body,
         requestId: `linear:${event.sessionId}:${event.activityId || Date.now()}`,
-        // A steer answers the open question; a follow-up waits for the turn.
         mode: now.needsInput ? "steer" : "followUp",
       })
       this.#update(event.sessionId, {
         state: "working",
-        // The answer of a question ends the run of the first message.
         ...(run.request && !now.needsInput ? { request: run.request } : {}),
       })
       this.#watch(event.sessionId)
@@ -430,7 +386,6 @@ export class LinearSessions {
     })
   }
 
-  /** Watch the agent of a session until its run ends; replaces an old watch. */
   #watch(id: string) {
     this.#watches.get(id)?.abort()
     const controller = new AbortController()
@@ -488,7 +443,6 @@ export class LinearSessions {
               body: questionText(result),
             })
           }
-          // Wait until the question is answered, here or in Smith.
           await sleep(pollMs, signal)
           continue
         }
@@ -529,13 +483,11 @@ export class LinearSessions {
           return
         }
         default:
-          // Still working (a long run): wait again.
           continue
       }
     }
   }
 
-  /** Add new pull request URLs of the agent's work to the session. */
   async #findPullRequests(
     id: string,
     backend: AgentBackend,
@@ -552,9 +504,7 @@ export class LinearSessions {
           includeTools: true,
         })
       ).text
-    } catch {
-      // The answer may still have one.
-    }
+    } catch {}
     const found = new Set(
       `${result.answer ?? ""}\n${transcript}`.match(PR_PATTERN) ?? []
     )
@@ -574,7 +524,6 @@ export class LinearSessions {
     }
   }
 
-  /** Watch the sessions that were active before a restart. */
   resume() {
     for (const session of Object.values(this.#data.sessions))
       if (
@@ -584,7 +533,6 @@ export class LinearSessions {
         this.#watch(session.id)
   }
 
-  /** The work of the events so far, for tests. */
   async idle() {
     await Promise.all(this.#chains.values())
   }

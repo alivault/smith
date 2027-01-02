@@ -1,11 +1,3 @@
-/**
- * The forwarded ports of the hub, for the Machines dialog
- * (`GET /api/preview/forwards`, server/src/services/preview-forwards.ts):
- * the forwards of dev servers to localhost on client machines, and the open
- * tunnels of `smith forward`. The hub sends `preview_forwards` on
- * `/api/machines/events` after a change (`machine-store.ts`); the dialog
- * then loads the list again.
- */
 import * as React from "react"
 
 import { fetchJson } from "@/features/smith/app-shell-utils"
@@ -28,7 +20,6 @@ export type HelperTunnelRow = {
   machineLabel: string
   port: number
   project?: string
-  /** Open tunnels: one for each connection of the browser. */
   open: number
   since: number
   remote?: string
@@ -111,7 +102,6 @@ function plural(value: number, one: string, many: string) {
   return `${value} ${value === 1 ? one : many}`
 }
 
-/** "idle 4 min", "idle 2 h", or "used now" under one minute. */
 export function idleText(lastUsedAt: number, now: number) {
   const minutes = Math.floor(Math.max(0, now - lastUsedAt) / 60_000)
   if (minutes < 1) return "used now"
@@ -119,10 +109,6 @@ export function idleText(lastUsedAt: number, now: number) {
   return `idle ${Math.floor(minutes / 60)} h`
 }
 
-/**
- * A reverse forward as one line:
- * `3000 · macbook-air ← MacBook-Pro · tiny-next · 2 connections · idle 4 min`.
- */
 export function reverseRowText(row: ReverseForwardRow, now: number) {
   return [
     String(row.port),
@@ -133,10 +119,6 @@ export function reverseRowText(row: ReverseForwardRow, now: number) {
   ].join(" · ")
 }
 
-/**
- * A port of `smith forward` as one line:
- * `3000 · smith forward at 100.64.0.2 ← MacBook-Pro · tiny-next · 1 open tunnel`.
- */
 export function helperRowText(row: HelperTunnelRow) {
   return [
     String(row.port),
@@ -152,7 +134,6 @@ export async function fetchForwards() {
   )
 }
 
-/** Close the forward of a port on a client machine. */
 export async function stopForward(clientId: string, port: number) {
   const response = await fetchJson<{ ok: boolean; error?: string }>(
     hubUrl("/api/preview/forwards"),
@@ -167,15 +148,10 @@ export async function stopForward(clientId: string, port: number) {
 
 const listeners = new Set<() => void>()
 
-/** The hub sent `preview_forwards` (`machine-store.ts`). */
 export function notifyForwardsChanged() {
   for (const listener of listeners) listener()
 }
 
-/**
- * The forwarded ports, loaded while `enabled` and again after each
- * `preview_forwards` event. `reload` loads them now.
- */
 export function useForwards(enabled: boolean) {
   const [state, setState] = React.useState<{
     loaded: boolean

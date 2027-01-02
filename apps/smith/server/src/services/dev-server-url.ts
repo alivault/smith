@@ -1,9 +1,3 @@
-/**
- * Dev servers that an agent starts. A job that prints a local address, as
- * Vite's `Local: http://localhost:5173/`, or the agent's browser on a local
- * address, sends `preview_available`, so the web client can show the page
- * in the Preview of the Browser tab (`preview-proxy.ts`).
- */
 import { connect } from "node:net"
 import { setTimeout as delay } from "node:timers/promises"
 
@@ -18,17 +12,14 @@ export type PreviewAvailableEvent = {
   cwd: string
   port: number
   path: string
-  /** What found it: a job's output, or the agent's browser. */
   source?: PreviewSource
 }
 
-/** Where a dev server address came from, for its label in the client. */
 export type PreviewSource = { kind: "job"; name: string } | { kind: "browser" }
 
 const LOCAL_URL =
   /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})(\/[^\s"'<>`)\]]*)?/gi
 
-/** The local addresses in text, without terminal colors, in order. */
 export function findLocalUrls(text: string) {
   const found: Array<{ port: number; path: string }> = []
   for (const match of plainText(text).matchAll(LOCAL_URL)) {
@@ -40,7 +31,6 @@ export function findLocalUrls(text: string) {
   return found
 }
 
-/** Whether something listens on a local port. */
 export function isListening(port: number, timeoutMs = 1000) {
   return new Promise<boolean>((resolve) => {
     const socket = connect({ host: "localhost", port })
@@ -54,13 +44,8 @@ export function isListening(port: number, timeoutMs = 1000) {
   })
 }
 
-/** The most ports that one `listeningPorts` call checks. */
 const MAX_CHECKED_PORTS = 32
 
-/**
- * The ports of a list that listen now, in order, for the Preview's list of
- * dev servers. Bad and repeated ports are left out.
- */
 export async function listeningPorts(ports: readonly unknown[]) {
   const valid = [
     ...new Set(
@@ -79,11 +64,6 @@ export async function listeningPorts(ports: readonly unknown[]) {
   return valid.filter((_, index) => results[index])
 }
 
-/**
- * Whether a Smith server listens on a local port: this one or another. An
- * agent that opens Smith in its browser does not start a dev server, and
- * Smith cannot show itself in the Preview.
- */
 export async function isSmithServer(port: number, timeoutMs = 1000) {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/system/health`, {
@@ -97,10 +77,6 @@ export async function isSmithServer(port: number, timeoutMs = 1000) {
   }
 }
 
-/**
- * Tell the clients of a dev server that an agent started or opened. True
- * when the port listens, is not a Smith server, and the clients were told.
- */
 export async function announcePreview(
   services: Pick<HostServices, "agents" | "events">,
   conversationId: ConversationId,
@@ -108,7 +84,6 @@ export async function announcePreview(
   url: { port: number; path: string },
   source?: PreviewSource
 ) {
-  // Some servers print the address a moment before they listen.
   let listening = false
   for (let attempt = 0; attempt < 5 && !listening; attempt += 1) {
     if (attempt > 0) await delay(1000)
@@ -130,13 +105,8 @@ export async function announcePreview(
   return true
 }
 
-/** How much output of a job the search reads. Dev servers print early. */
 const SCAN_LIMIT = 64 * 1024
 
-/**
- * Finds the local addresses in a job's output as it comes. Each port
- * counts one time for a job.
- */
 export class DevServerScanner {
   #scanned = 0
   #tail = ""
@@ -150,7 +120,6 @@ export class DevServerScanner {
   output(data: string) {
     if (this.#scanned >= SCAN_LIMIT) return
     this.#scanned += data.length
-    // Keep the open line, so an address split over two chunks is found.
     const text = this.#tail + data
     const lineEnd = text.lastIndexOf("\n")
     this.#tail = lineEnd < 0 ? text.slice(-512) : text.slice(lineEnd + 1)

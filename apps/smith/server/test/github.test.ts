@@ -1,7 +1,3 @@
-/**
- * The GitHub issues service, with a fake `gh` on PATH. The fake writes its
- * arguments and stdin to a log and prints canned JSON.
- */
 import assert from "node:assert/strict"
 import { chmod, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -111,7 +107,6 @@ void test("github: repo, list, view, create, comment, state, labels", async () =
     assert.deepEqual(issue.assignees, ["you"])
     assert.equal(issue.comments[0].author, "you")
 
-    // The writes answer with the new data, mapped like the reads.
     assert.deepEqual(
       await github.createIssue(cwd, {
         title: "  New  ",
@@ -148,7 +143,6 @@ void test("github: repo, list, view, create, comment, state, labels", async () =
     assert.deepEqual(await github.editIssueLabels(cwd, 3, ["a"], ["b"]), [
       { name: "a", color: "ffffff" },
     ])
-    // A label that is not on the issue is not an error.
     await github.editIssueLabels(cwd, 3, [], ["gone"])
     assert.equal(await github.editIssueLabels(cwd, 3, [], []), undefined)
 

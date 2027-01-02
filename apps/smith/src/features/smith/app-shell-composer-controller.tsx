@@ -7,6 +7,7 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   ServerIcon,
+  XIcon,
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
@@ -31,15 +32,18 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { TitleTooltip } from "@/components/ui/tooltip"
+import { projectsByLastUse } from "@/features/smith/agent-rows"
+import { ProjectLabel } from "@/features/smith/project-icon"
+import { useSidebarAgentSource } from "@/features/smith/sidebar"
 import {
-  formatDisplayPath,
   formatFolderName,
   useLatestRef,
   useStableEvent,
 } from "@/features/smith/app-shell-common"
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
   useMachineReadOnly,
   useMachines,
@@ -62,7 +66,11 @@ import type {
   AppShellComposerActions,
   AppShellComposerSnapshot,
 } from "@/features/smith/app-shell-composer-state"
-import type { AgentState, StreamingBehavior } from "@/lib/smith"
+import {
+  normalizeStoredProjectList,
+  type AgentState,
+  type StreamingBehavior,
+} from "@/lib/smith"
 import { isApiErrorResponse } from "@/lib/smith/api"
 import type {
   FileCompletionsResponse,
@@ -72,7 +80,7 @@ import type {
   GitStatusResponse,
   PathCompletionsResponse,
 } from "@/lib/smith/api"
-import { useMachineId } from "@/lib/smith/machine-context"
+import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
 
 type GitStatusData = Extract<GitStatusResponse, { ok: true }>
 type GitChangesData = Extract<GitChangesResponse, { ok: true }>
@@ -150,11 +158,78 @@ function localBranchTrackText(branch: GitLocalBranch) {
   return "synced"
 }
 
-/**
- * The projects of another machine in the new-agent project picker.
- * A choice opens that machine and starts the agent there; the prompt
- * draft goes with it.
- */
+function ProjectPickerItems({
+  machineId,
+  projects,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  machineId: string
+  projects: ReadonlyArray<string>
+  selected?: string
+  disabled?: boolean
+  onSelect: (project: string) => void
+}) {
+  const source = useSidebarAgentSource(machineId)
+  const [lastUse] = React.useState(() => source?.store.state.lastUseByProject)
+  const { onAddProject, onRemoveProject } = source?.projectActions ?? {}
+  const paths = projectsByLastUse(
+    normalizeStoredProjectList([selected, ...(source?.projects ?? projects)]),
+    lastUse
+  )
+  const remove = (project: string) => {
+    onRemoveProject?.(project)
+    toast.success(`Removed ${formatFolderName(project)} from the sidebar`, {
+      description: "Its files and agents are not deleted.",
+      action: { label: "Undo", onClick: () => onAddProject?.(project) },
+    })
+  }
+  return (
+    <MachineProvider machineId={machineId}>
+      {paths.map((project) => {
+        const canRemove = project !== selected && Boolean(onRemoveProject)
+        return (
+          <DropdownMenuItem
+            key={project}
+            disabled={disabled}
+            className="group/project"
+            onClick={() => onSelect(project)}
+            onKeyDown={(event) => {
+              if (!canRemove) return
+              if (event.key !== "Delete" && event.key !== "Backspace") return
+              event.preventDefault()
+              remove(project)
+            }}
+          >
+            <ProjectLabel project={project} />
+            {project === selected ? (
+              <CheckIcon className="size-4 shrink-0" />
+            ) : canRemove ? (
+              <TitleTooltip title="Remove from the sidebar" side="right">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  tabIndex={-1}
+                  aria-label={`Remove ${formatFolderName(project)} from the sidebar`}
+                  className="-my-1 -mr-1 shrink-0 text-muted-foreground opacity-0 group-hover/project:opacity-100 group-data-highlighted/project:opacity-100 [@media(hover:none)]:opacity-100"
+                  onMouseUp={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    remove(project)
+                  }}
+                >
+                  <XIcon />
+                </Button>
+              </TitleTooltip>
+            ) : null}
+          </DropdownMenuItem>
+        )
+      })}
+    </MachineProvider>
+  )
+}
+
 function OtherMachineProjectGroup({
   machine,
   onSelect,
@@ -163,7 +238,6 @@ function OtherMachineProjectGroup({
   onSelect: (project: string) => void
 }) {
   const online = machine.state === "online"
-  const projects = machine.summary?.projects ?? []
   return (
     <DropdownMenuGroup>
       <DropdownMenuSeparator />
@@ -174,20 +248,12 @@ function OtherMachineProjectGroup({
           <span className="ml-auto text-xs font-normal">Offline</span>
         )}
       </DropdownMenuLabel>
-      {projects.map((project) => (
-        <DropdownMenuItem
-          key={project}
-          disabled={!online}
-          onClick={() => onSelect(project)}
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate">{formatFolderName(project)}</span>
-            <span className="truncate text-xs text-muted-foreground">
-              {project}
-            </span>
-          </div>
-        </DropdownMenuItem>
-      ))}
+      <ProjectPickerItems
+        machineId={machine.id}
+        projects={machine.summary?.projects ?? []}
+        disabled={!online}
+        onSelect={onSelect}
+      />
       {online ? (
         <DropdownMenuItem
           onClick={() =>
@@ -220,7 +286,6 @@ export function NewAgentComposerSelectors({
   defaultNewAgentProject: string
   projectOptions: string[]
   onCreateAgent: (cwdOverride?: string) => void
-  /** Start the agent on another machine, with the prompt draft. */
   onMoveDraftToMachine: (machineId: string, project: string) => void
   onOpenAddProjectDialog: () => void
   viewerContextId: string
@@ -236,13 +301,6 @@ export function NewAgentComposerSelectors({
   const [createBranchOpen, setCreateBranchOpen] = React.useState(false)
   const [createBranchName, setCreateBranchName] = React.useState("")
   const selectedProject = cwd?.trim() || defaultNewAgentProject.trim()
-  const projectMenuPaths = Array.from(
-    new Set(
-      [selectedProject, ...projectOptions]
-        .map((path) => path.trim())
-        .filter(Boolean)
-    )
-  )
   const selectedProjectLabel =
     formatFolderName(selectedProject) || "Select project"
   const gitStatusQuery = useQuery({
@@ -361,16 +419,12 @@ export function NewAgentComposerSelectors({
                 {thisMachine?.label ?? "This machine"}
               </DropdownMenuLabel>
             ) : null}
-            {projectMenuPaths.map((path) => (
-              <DropdownMenuItem key={path} onClick={() => onCreateAgent(path)}>
-                <span className="min-w-0 flex-1 truncate">
-                  {formatDisplayPath(path)}
-                </span>
-                {path === selectedProject ? (
-                  <CheckIcon className="ml-2 size-4 shrink-0" />
-                ) : null}
-              </DropdownMenuItem>
-            ))}
+            <ProjectPickerItems
+              machineId={machineId}
+              projects={projectOptions}
+              selected={selectedProject}
+              onSelect={onCreateAgent}
+            />
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onOpenAddProjectDialog}>
               <FolderPlusIcon className="size-4 shrink-0" aria-hidden="true" />
@@ -528,6 +582,7 @@ export const AppShellComposerController = React.memo(
     displaySettingsStore,
     fileInputRef,
     agentStore,
+    queueRef,
     store,
     topContent,
   }: {
@@ -537,19 +592,18 @@ export const AppShellComposerController = React.memo(
     displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
     fileInputRef: React.RefObject<HTMLInputElement | null>
     agentStore: SmithStore<AgentState>
+    queueRef?: React.RefObject<ConversationQueueHandle | null>
     store: SmithStore<AppShellComposerSnapshot>
     topContent?: React.ReactNode
   }) {
     const machineId = useMachineId()
     const snapshot = useAppShellComposerSnapshot(store)
-    // An offline machine is read-only until it is back.
     const machineReadOnly = useMachineReadOnly()
     const centerMessages = useSelector(
       displaySettingsStore,
       (settings) => settings.centerMessages
     )
     const snapshotRef = useLatestRef(snapshot)
-    // An archived agent takes no prompts: the server refuses them.
     const archived = useSelector(
       agentStore,
       (agentState) => Boolean(agentState.archived) && !agentState.draft
@@ -571,6 +625,10 @@ export const AppShellComposerController = React.memo(
       (...args: Parameters<AppShellComposerActions["removeLineComment"]>) =>
         actionsRef.current.removeLineComment(...args)
     )
+    const onShowComposerLineComment = useStableEvent(
+      (...args: Parameters<AppShellComposerActions["showLineComment"]>) =>
+        actionsRef.current.showLineComment(...args)
+    )
     const onRemoveComposerImage = useStableEvent((index: number) => {
       if (disabledRef.current) return
       actionsRef.current.onRemoveComposerImage(index)
@@ -585,38 +643,22 @@ export const AppShellComposerController = React.memo(
       if (disabledRef.current) return
       void actionsRef.current.abortAgent()
     })
-    const onSavePendingQueue = useStableEvent(
-      (
-        rows: Array<PendingQueueSaveRow>,
-        removedPendingIds: Array<string>,
-        resume: boolean | Promise<boolean>
-      ) => {
-        if (disabledRef.current) return
-        const serverRows = actionsRef.current.savePendingDraftFollowUps(rows)
-        void actionsRef.current.savePendingQueue(
-          serverRows,
-          removedPendingIds,
-          resume
-        )
-      }
-    )
-    const onHoldPendingQueue = useStableEvent(async () => {
-      if (disabledRef.current) return null
-      return await actionsRef.current.holdPendingQueue()
-    })
-    const onStartPendingQueue = useStableEvent(() => {
-      if (disabledRef.current) return
-      void actionsRef.current.startPendingQueue()
-    })
     const onRunBuiltinSlashCommand = useStableEvent(
       (name: string, args: string) => {
         if (disabledRef.current) return
         void actionsRef.current.runBuiltinSlashCommand(name, args)
       }
     )
-    const onOpenModelDialog = useStableEvent(() => {
+    const onModelPickerOpenChange = useStableEvent((open: boolean) => {
+      actionsRef.current.onModelPickerOpenChange(open)
+    })
+    const onRefreshModels = useStableEvent(async (force: boolean) => {
       if (disabledRef.current) return
-      actionsRef.current.openModelDialog()
+      await actionsRef.current.refreshModels(force)
+    })
+    const onSelectModel = useStableEvent((key: string) => {
+      if (disabledRef.current) return
+      void actionsRef.current.setModel(key)
     })
     const onSelectThinkingLevel = useStableEvent((level: string) => {
       if (disabledRef.current) return
@@ -665,13 +707,12 @@ export const AppShellComposerController = React.memo(
       <ComposerPanel
         ref={composerPanelRef}
         activeAgentId={snapshot.activeAgentId}
-        currentPendingMessages={snapshot.currentPendingMessages}
         composerLineComments={snapshot.composerLineComments}
         composerImages={snapshot.composerImages}
         composerText={snapshot.composerText}
         composerSkill={snapshot.composerSkill}
         composerSyncNonce={snapshot.composerSyncNonce}
-        canStartPendingQueue={snapshot.canStartPendingQueue}
+        queueRef={queueRef}
         centerMessages={centerMessages}
         contextUsageStore={contextUsageStore}
         displaySettingsStore={displaySettingsStore}
@@ -697,14 +738,14 @@ export const AppShellComposerController = React.memo(
         onComposerTextChange={onComposerTextChange}
         onPickImages={onPickImages}
         onRemoveComposerLineComment={onRemoveComposerLineComment}
+        onShowComposerLineComment={onShowComposerLineComment}
         onRemoveComposerImage={onRemoveComposerImage}
         onSubmitPrompt={onSubmitPrompt}
         onAbort={onAbort}
-        onSavePendingQueue={onSavePendingQueue}
-        onHoldPendingQueue={onHoldPendingQueue}
-        onStartPendingQueue={onStartPendingQueue}
         onRunBuiltinSlashCommand={onRunBuiltinSlashCommand}
-        onOpenModelDialog={onOpenModelDialog}
+        onModelPickerOpenChange={onModelPickerOpenChange}
+        onRefreshModels={onRefreshModels}
+        onSelectModel={onSelectModel}
         onSelectThinkingLevel={onSelectThinkingLevel}
         requestPathCompletions={requestPathCompletions}
         requestFileCompletions={requestFileCompletions}
@@ -713,7 +754,6 @@ export const AppShellComposerController = React.memo(
   }
 )
 
-/** Above the composer of an archived agent, which takes no prompts. */
 function ArchivedAgentNotice({ onRestore }: { onRestore: () => void }) {
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-xl border bg-muted/40 py-1 pr-1 pl-3 text-xs text-muted-foreground">

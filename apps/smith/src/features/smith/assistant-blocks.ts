@@ -5,10 +5,10 @@ export type AssistantConversationBlock = Extract<
   { kind: "assistant" }
 >["blocks"][number]
 
-/** One row of an assistant message: each visible block has its own row. */
 export type AssistantBlockDescriptor = {
   key: string
   blockType: AssistantConversationBlock["type"]
+  standsOut?: boolean
 }
 
 function toolArgsKey(args: unknown) {
@@ -37,11 +37,6 @@ export function assistantBlockKey(block: AssistantConversationBlock) {
   }
 }
 
-/**
- * React keys for the visible blocks of a message group. Keys do not include
- * the block position, so a block keeps its key when blocks before it appear
- * or disappear. The position only separates duplicate keys.
- */
 export function assistantBlockRenderKeys(
   blocks: Array<AssistantConversationBlock>
 ) {
@@ -55,10 +50,17 @@ export function assistantBlockRenderKeys(
   })
 }
 
-/**
- * True when a block shows. A tool call shows as soon as it starts to
- * stream, also before its name or arguments are complete.
- */
+export function isToolForUser(block: AssistantConversationBlock) {
+  if (block.type !== "tool") return false
+  if (block.name === "ask_user") return true
+  return (
+    block.name === "job_start" &&
+    Boolean(block.running) &&
+    (block.args as { interactive?: unknown } | null | undefined)
+      ?.interactive === true
+  )
+}
+
 export function assistantBlockIsVisible({
   block,
   hideToolBlocks,
@@ -73,10 +75,9 @@ export function assistantBlockIsVisible({
     case "compaction":
       return true
     case "thinking":
-      // Hidden thinking shows as a collapsed row.
       return Boolean(block.text.trim())
     case "tool":
-      return !hideToolBlocks
+      return !hideToolBlocks || isToolForUser(block)
     default:
       return false
   }
@@ -84,26 +85,49 @@ export function assistantBlockIsVisible({
 
 export function assistantBlockDescriptors(
   blocks: Array<AssistantConversationBlock>,
-  keys: Array<string>
+  keys: Array<string>,
+  standsOut: (
+    block: AssistantConversationBlock & { type: "tool" }
+  ) => boolean = () => false
 ): Array<AssistantBlockDescriptor> {
   return blocks.map((block, index) => ({
     key: keys[index]!,
     blockType: block.type,
+    ...(block.type === "tool" && standsOut(block) ? { standsOut: true } : {}),
   }))
+}
+
+export function assistantBlockRuns(
+  blocks: Array<AssistantBlockDescriptor>,
+  hideThinking: boolean
+) {
+  const runs: Array<{
+    steps: boolean
+    blocks: Array<AssistantBlockDescriptor>
+  }> = []
+  for (const block of blocks) {
+    const steps =
+      block.blockType === "tool"
+        ? !block.standsOut
+        : block.blockType === "thinking" && hideThinking
+    const last = runs.at(-1)
+    if (steps && last?.steps) last.blocks.push(block)
+    else runs.push({ steps, blocks: [block] })
+  }
+  return runs
 }
 
 function sameAssistantBlockDescriptor(
   left: AssistantBlockDescriptor,
   right: AssistantBlockDescriptor
 ) {
-  return left.key === right.key && left.blockType === right.blockType
+  return (
+    left.key === right.key &&
+    left.blockType === right.blockType &&
+    left.standsOut === right.standsOut
+  )
 }
 
-/**
- * The next descriptors, with the previous objects where they did not change,
- * and the previous array when nothing changed. So rows do not render again
- * while the message streams.
- */
 export function reconcileAssistantBlockDescriptors(
   previousGroups: Array<AssistantBlockDescriptor>,
   nextGroups: Array<AssistantBlockDescriptor>

@@ -17,6 +17,12 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import {
+  readRecentCommands,
+  rememberCommand,
+  withRecentGroup,
+} from "@/features/smith/recent-commands"
+import { searchGroups } from "@/features/smith/search-rank"
 import { SwitchIndicator } from "@/features/smith/settings-pages"
 import { useIsMobile } from "@/hooks/use-mobile"
 
@@ -26,14 +32,10 @@ export type AppCommand = {
   description: string
   group: string
   shortcut?: string
-  /** The current value of a setting, for example "On" or "Off". */
   valueLabel?: string
-  /**
-   * The state of an on/off setting. The row shows a switch, and choosing it
-   * flips the switch and keeps the palette open.
-   */
   toggled?: boolean
   keywords?: Array<string>
+  notInRecent?: boolean
   onSelect: () => void | Promise<void>
 }
 
@@ -42,7 +44,6 @@ type AppShellCommandPaletteProps = {
   onOpenChange: (open: boolean) => void
   commands: Array<AppCommand>
   onCommandError?: (error: unknown) => void
-  /** A command changed a setting: read the commands again. */
   onCommandsStale?: () => void
 }
 
@@ -58,16 +59,6 @@ function commandValue(command: AppCommand) {
   )
 }
 
-// Each search word must appear in the command text. The default fuzzy match
-// of cmdk matches almost every command for longer queries.
-function commandPaletteFilter(value: string, search: string) {
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return 1
-
-  const text = value.toLowerCase()
-  return words.every((word) => text.includes(word)) ? 1 : 0
-}
-
 function AppShellCommandPalette({
   open,
   onOpenChange,
@@ -76,6 +67,7 @@ function AppShellCommandPalette({
   onCommandsStale,
 }: AppShellCommandPaletteProps) {
   const [query, setQuery] = React.useState("")
+  const [recentIds, setRecentIds] = React.useState(readRecentCommands)
   const isMobile = useIsMobile()
   const groups = new Map<string, Array<AppCommand>>()
   for (const command of commands) {
@@ -86,20 +78,25 @@ function AppShellCommandPalette({
       groups.set(command.group, [command])
     }
   }
-  const commandGroups = Array.from(groups.entries())
+  const commandGroups = searchGroups(
+    query.trim()
+      ? Array.from(groups.entries())
+      : withRecentGroup(Array.from(groups.entries()), recentIds),
+    query,
+    ([, groupCommands]) => groupCommands,
+    (command) => command
+  )
 
-  // Clear the search when the palette opens, not when it closes: the list
-  // must not change while the palette fades out.
   const [wasOpen, setWasOpen] = React.useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open && query) setQuery("")
+    if (open) setRecentIds(readRecentCommands())
   }
 
   const handleSelect = (command: AppCommand) => {
+    if (!command.notInRecent) rememberCommand(command.id)
     if (command.toggled !== undefined) {
-      // Keep the palette open and read the commands again, so the switch
-      // and the next choice use the new value.
       void Promise.resolve(command.onSelect())
         .then(() => requestAnimationFrame(() => onCommandsStale?.()))
         .catch((error: unknown) => {
@@ -114,23 +111,18 @@ function AppShellCommandPalette({
   }
 
   const commandPaletteBody = (
-    <Command
-      shouldFilter
-      filter={commandPaletteFilter}
-      loop
-      className="min-h-0 flex-1"
-    >
+    <Command shouldFilter={false} loop className="min-h-0 flex-1">
       <CommandInput
         value={query}
         onValueChange={setQuery}
         placeholder="Search commands"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>No commands found.</CommandEmpty>
-        {commandGroups.map(([group, groupCommands]) => (
+        {commandGroups.map(({ group: [group], items }) => (
           <CommandGroup key={group} heading={group}>
-            {groupCommands.map((command) => (
+            {items.map((command) => (
               <CommandItem
                 key={command.id}
                 value={commandValue(command)}
@@ -144,7 +136,6 @@ function AppShellCommandPalette({
                 </div>
                 {command.toggled !== undefined ? (
                   <span
-                    // The command item hides its check mark next to a shortcut slot.
                     data-slot="command-shortcut"
                     className="flex shrink-0 items-center self-center pl-2"
                   >
@@ -255,8 +246,6 @@ export function AppShellCommandPaletteController({
     <AppShellCommandPalette
       open={open}
       onOpenChange={setOpenState}
-      // Keep the commands while the palette fades out, so it does not flash
-      // "No commands found".
       commands={openedCommands}
       onCommandsStale={() => {
         if (openRef.current) setOpenedCommands(readCommands())

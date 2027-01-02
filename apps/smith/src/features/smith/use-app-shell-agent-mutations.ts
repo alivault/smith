@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 import { thinkingLabel } from "@/features/smith/model-label"
 
-import type { AgentState } from "@/lib/smith"
+import type { AgentState, ModelOption } from "@/lib/smith"
 import type {
   CloneAgentResponse,
   DeleteAgentsResponse,
@@ -17,7 +17,16 @@ import type {
   ThinkingResponse,
 } from "@/lib/smith/api"
 
-import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import {
+  buildRequestUrl,
+  fetchJson,
+  sameModelArray,
+} from "@/features/smith/app-shell-utils"
+import {
+  modelKey,
+  providerLabel,
+  splitModelKey,
+} from "@/features/smith/model-picker"
 import {
   PINNED_AGENTS_STORAGE_KEY,
   machineLocalStorageSetItem,
@@ -25,6 +34,8 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
+import { pinId, replaceAgentKey } from "@/features/smith/agent-rows"
+import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 import {
   archivedAgentsMessage,
   restoredAgentsMessage,
@@ -313,27 +324,6 @@ function optimisticSelectionAfterDelete(
   }
 }
 
-function replaceAgentKey(
-  keys: Array<string>,
-  previousKey: string,
-  nextKey: string
-) {
-  if (!previousKey || !nextKey || previousKey === nextKey) return keys
-
-  let changed = false
-  const seen = new Set<string>()
-  const nextKeys: Array<string> = []
-  for (const key of keys) {
-    const nextValue = key === previousKey ? nextKey : key
-    if (nextValue !== key) changed = true
-    if (!nextValue || seen.has(nextValue)) continue
-    seen.add(nextValue)
-    nextKeys.push(nextValue)
-  }
-
-  return changed ? nextKeys : keys
-}
-
 type UseAppShellAgentMutationsOptions = {
   viewerContextId: string
   activeAgentId?: string
@@ -349,7 +339,6 @@ type UseAppShellAgentMutationsOptions = {
   optimisticallyClearActiveDeletedAgent?: (
     targetPath: string
   ) => (() => void) | undefined
-  /** Open an agent again after Undo restored it. */
   reopenAgent?: (agentId: string, agentPath: string) => void
   setSelectedSidebarAgentKeys: React.Dispatch<
     React.SetStateAction<Array<string>>
@@ -396,10 +385,15 @@ export function useAppShellAgentMutations({
 
   const setModel = async (value: string) => {
     if (!viewerContextId) return
-    const [provider, modelId] = value.split("/")
-    if (!provider || !modelId) return
+    const choice = splitModelKey(value)
+    if (!choice) return
     const requestId = ++modelRequestIdRef.current
     const targetAgent = agentStateRef.current
+    const previousModel = targetAgent.model
+    const nextModel = targetAgent.availableModels.find(
+      (model) => modelKey(model) === value
+    )
+    if (nextModel) setAgentState({ ...targetAgent, model: nextModel })
     const settled = await settle(
       fetchJson<ModelResponseData>(
         buildRequestUrl("/api/model", {
@@ -411,12 +405,21 @@ export function useAppShellAgentMutations({
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ provider, modelId }),
+          body: JSON.stringify(choice),
         }
       )
     )
     if (!settled.ok) {
       const error = settled.error
+      const currentState = agentStateRef.current
+      if (
+        nextModel &&
+        modelRequestIdRef.current === requestId &&
+        currentState.model === nextModel &&
+        sameAgentMutationTarget(targetAgent, currentState)
+      ) {
+        setAgentState({ ...currentState, model: previousModel })
+      }
       toast.error(
         error instanceof Error ? error.message : "Failed to update model"
       )
@@ -427,8 +430,6 @@ export function useAppShellAgentMutations({
     const currentState = agentStateRef.current
     if (!sameAgentMutationTarget(targetAgent, currentState)) return
 
-    // A fresh draft's SSE connection may predate its Pi runtime/agent ID.
-    // Publish the acknowledged model even if that scoped event is missed.
     setAgentState({
       ...currentState,
       model: response.model ?? currentState.model,
@@ -437,6 +438,44 @@ export function useAppShellAgentMutations({
         response.availableThinkingLevels ??
         currentState.availableThinkingLevels,
     })
+  }
+
+  const refreshModels = async (force: boolean) => {
+    const { availableModels } = agentStateRef.current
+    const settled = await settle(
+      fetchJson<{ availableModels: ModelOption[]; errors: string[] }>(
+        buildRequestUrl("/api/models/refresh", {
+          machineId,
+          contextId: viewerContextId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ force }),
+        }
+      )
+    )
+    if (!settled.ok) {
+      if (force) toast.error("Could not refresh models")
+      return
+    }
+    const result = settled.value
+    const currentState = agentStateRef.current
+    if (
+      currentState.availableModels === availableModels &&
+      !sameModelArray(availableModels, result.availableModels)
+    ) {
+      setAgentState({
+        ...currentState,
+        availableModels: result.availableModels,
+      })
+    }
+    if (!force) return
+    if (result.errors.length)
+      toast.error(
+        `Could not refresh ${result.errors.map(providerLabel).join(", ")}`
+      )
+    else toast.success("Models refreshed")
   }
 
   const setThinkingLevel = async (level: string) => {
@@ -542,8 +581,7 @@ export function useAppShellAgentMutations({
     const nextLevel =
       levels[(safeIndex + direction + levels.length) % levels.length] ||
       levels[0]
-    // The level is not on the screen, so say what it is now.
-    toast(`Reasoning: ${thinkingLabel(nextLevel)}`, {
+    toast(`Effort: ${thinkingLabel(nextLevel)}`, {
       id: "reasoning-level",
       duration: 1500,
     })
@@ -583,8 +621,6 @@ export function useAppShellAgentMutations({
   const runCompact = async () => {
     if (!viewerContextId) return
     setCompactWorkingState(true)
-    // The request returns when compaction ends, so the working state shows
-    // for the whole compaction.
     const settled = await settle(
       fetchJson<{ compacted?: boolean }>(
         buildRequestUrl("/api/slash-command", {
@@ -934,6 +970,13 @@ export function useAppShellAgentMutations({
       setSidebarAgentSelectionAnchor((current) =>
         current === previousKey ? nextKey : current
       )
+      pinOrderStore().change((order) =>
+        replaceAgentKey(
+          order,
+          pinId({ machineId, key: previousKey }),
+          pinId({ machineId, key: nextKey })
+        )
+      )
       setPinnedSidebarAgentKeys((current) => {
         const next = replaceAgentKey(current, previousKey, nextKey)
         if (next !== current) {
@@ -991,10 +1034,6 @@ export function useAppShellAgentMutations({
     },
   })
 
-  /**
-   * Undo an archive. `reopen` is the agent that was open: it opens again
-   * when no other agent was opened since.
-   */
   const restoreAgents = async (
     targets: Array<AgentListEntry>,
     reopen?: { agentId: string; agentPath: string }
@@ -1195,6 +1234,7 @@ export function useAppShellAgentMutations({
     cycleThinkingLevel,
     deleteAgents,
     moveAgentPath,
+    refreshModels,
     renameAgentPath,
     restoreAgents,
     runClone,

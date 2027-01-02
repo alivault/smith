@@ -1,11 +1,3 @@
-/**
- * Links from the conversation to the file viewer. Paths in inline code, in
- * markdown links, and in tool cards become links when the file exists: a
- * path from the agent's folder, or an absolute or `~` path to any file of
- * the machine. The checks go to the server in batches
- * (`/api/files/exists`), and the query cache keeps the answers, so a long
- * conversation sends few requests.
- */
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
@@ -22,7 +14,6 @@ import { useOptionalMachineId } from "@/lib/smith/machine-context"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { cn } from "@/lib/utils"
 
-/** The agent whose folder the paths are relative to. */
 export type FileLinkScope = {
   machineId: string
   viewerContextId: string
@@ -30,7 +21,6 @@ export type FileLinkScope = {
   cwd: string
 }
 
-/** The scope of the conversation that shows, or undefined outside one. */
 export function useFileLinkScope(): FileLinkScope | undefined {
   const machineId = useOptionalMachineId()
   const { viewerContextId, agentId, cwd } = useToolRenderContext()
@@ -44,12 +34,7 @@ export function useFileLinkScope(): FileLinkScope | undefined {
   )
 }
 
-// -----------------------------------------------------------------------------
-// Batched checks
-
-/** The most paths in one request; the server refuses more. */
 const BATCH_LIMIT = 200
-/** Paths that ask in this time go in one request. */
 const BATCH_DELAY_MS = 30
 
 type Waiter = {
@@ -99,7 +84,6 @@ async function sendBatch(batch: Batch) {
   }
 }
 
-/** The file that `path` names in the scope's folder, or null. */
 function checkFile(scope: FileLinkScope, path: string) {
   const key = scopeKey(scope)
   let batch = batches.get(key)
@@ -120,11 +104,6 @@ function checkFile(scope: FileLinkScope, path: string) {
   })
 }
 
-/**
- * The file that `path` names, as a path from the agent's folder (or its
- * absolute path when it is outside the folder), once the server says it
- * exists. Undefined before that, and for no file.
- */
 export function useExistingFile(
   scope: FileLinkScope | undefined,
   path: string | undefined,
@@ -148,13 +127,6 @@ export function useExistingFile(
   return query.data ?? undefined
 }
 
-// -----------------------------------------------------------------------------
-// Opening files
-
-/**
- * Open a file of an agent in the file viewer and show its lines. The shell
- * that shows the agent opens it. `pin` opens a pinned tab.
- */
 export function openFileInViewer(
   scope: Pick<FileLinkScope, "machineId" | "agentId">,
   reference: FileReference,
@@ -170,16 +142,10 @@ export function openFileInViewer(
   })
 }
 
-/** Cmd-click (Ctrl-click) opens a pinned tab. */
 function pinOf(event: React.MouseEvent | React.KeyboardEvent) {
   return event.metaKey || event.ctrlKey
 }
 
-/**
- * Props that make an element a link to a file, or none when the file does
- * not exist (yet). The element stays the same, so the text does not move
- * when the link appears.
- */
 export function useFileLinkProps(
   reference: FileReference | undefined,
   options: { enabled?: boolean; stopPropagation?: boolean } = {}
@@ -205,11 +171,9 @@ export function useFileLinkProps(
   } as const
 }
 
-/** The classes of a file link: the text keeps its style. */
 export const FILE_LINK_CLASS =
   "cursor-pointer underline-offset-2 decoration-current/60 hover:underline focus-visible:underline focus-visible:outline-none"
 
-/** Text that becomes a link to a file when the file exists. */
 export function FileLinkText({
   reference,
   className,
@@ -229,10 +193,6 @@ export function FileLinkText({
   )
 }
 
-/**
- * Tool output with links on the paths of its lines, as `path:line:` of grep
- * and rg, and lines that are only a path.
- */
 export function LinkifiedOutput({
   text,
   base,

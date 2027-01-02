@@ -4,8 +4,10 @@ import type { AppShellConversationFrameHandle } from "@/features/smith/app-shell
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
 import type { ConversationItemsStore } from "@/features/smith/app-shell-conversation-store"
 import type { AgentState, PromptImage } from "@/lib/smith"
+import { pinId, replaceAgentKey } from "@/features/smith/agent-rows"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { serializeComposerDraft } from "@/features/smith/composer-utils"
+import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 import { batch } from "@/features/smith/tanstack-store-utils"
 import {
   conversationView,
@@ -14,12 +16,12 @@ import {
   type ConversationView,
 } from "@/features/smith/user-message-edit"
 import { settle } from "@/lib/settle"
-import { normalizePromptImage } from "@/lib/smith"
+import { agentListEntryKey, normalizePromptImage } from "@/lib/smith"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
 type TreeMoveAnswer = {
-  /** The replacement agent; older servers leave it out. */
   agentId?: string
   editorImages?: Array<{ mimeType: string; data: string }>
 }
@@ -30,11 +32,6 @@ type ComposerContent = {
   images: Array<PromptImage>
 }
 
-/**
- * The Edit button of a user message. The click puts the message in the
- * composer and cuts the conversation before it in the same frame; the
- * server's move of the agent follows (see `user-message-edit.ts`).
- */
 export function useUserMessageEdit({
   viewerContextId,
   agentStateRef,
@@ -68,11 +65,23 @@ export function useUserMessageEdit({
 }) {
   const machineId = useMachineId()
   const [pendingEdits] = React.useState(() => new PendingUserMessageEdits())
-  // One move at a time: a second edit starts from the first one's agent.
   const queueRef = React.useRef<Promise<void>>(Promise.resolve())
 
-  const requestMove = (agentId: string, entryId: string, client: boolean) =>
-    settle(
+  const keepPinPlace = (agentId: string, nextAgentId: string | undefined) => {
+    if (machineId === LOCAL_MACHINE_ID || !nextAgentId) return
+    const place = (id: string) =>
+      pinId({ machineId, key: agentListEntryKey({ path: `smith:${id}` }) })
+    pinOrderStore().change((order) =>
+      replaceAgentKey(order, place(agentId), place(nextAgentId))
+    )
+  }
+
+  const requestMove = async (
+    agentId: string,
+    entryId: string,
+    client: boolean
+  ) => {
+    const result = await settle(
       fetchJson<TreeMoveAnswer>(
         buildRequestUrl("/api/agent/tree", {
           machineId,
@@ -89,6 +98,9 @@ export function useUserMessageEdit({
         }
       )
     )
+    if (result.ok) keepPinPlace(agentId, result.value.agentId)
+    return result
+  }
 
   const showView = (view: ConversationView) => {
     const next = { ...agentStateRef.current, ...view }
@@ -110,7 +122,6 @@ export function useUserMessageEdit({
     composer: ComposerContent,
     editText: string
   ) => {
-    // An earlier edit failed, or the page shows another agent.
     if (!pendingEdits.active) return
     const agentId = agentStateRef.current.agentId
     if (!agentId) return
@@ -120,7 +131,6 @@ export function useUserMessageEdit({
         pendingEdits.clear()
         batch(() => {
           const restored = showView(before)
-          // Give the composer back, unless the user changed it.
           if (composerTextRef.current === editText) {
             replaceComposerDraftRef.current(
               serializeComposerDraft({
@@ -148,7 +158,6 @@ export function useUserMessageEdit({
     if (latest && fillImages) setComposerImages(images)
   }
 
-  /** An edit when the page does not have the message: the server's way. */
   const editFromServer = async (agentId: string, entryId: string) => {
     const result = await requestMove(agentId, entryId, false)
     if (!result.ok) {
@@ -178,7 +187,6 @@ export function useUserMessageEdit({
     const frame = conversationFrameRef.current
     batch(() => {
       const next = { ...agentStateRef.current, ...view }
-      // A cut in the tail can go in steps; see `cutConversation`.
       if (frame && cut.headItems === state.headItems) {
         frame.cutConversation(view.items, source)
       } else {

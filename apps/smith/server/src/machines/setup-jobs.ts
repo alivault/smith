@@ -1,16 +1,3 @@
-/**
- * Machine setup from the web: `smith machine add` and `reconnect` as jobs
- * of the hub, without a terminal. A job runs the shared setup
- * (`setup.ts`) with SSH in batch mode, so SSH never asks for input. The
- * questions of the setup (an unknown host key, an install, an update)
- * become prompts that the dialog answers with buttons. A client follows a
- * job with `GET /api/machines/setup/<id>/events`.
- *
- * When SSH needs a password or a passphrase, the dialog can run the same
- * command in a terminal of the hub. The hub builds that command itself
- * from the job (its own launcher, `machine add` or `reconnect`, and the
- * values of the job); a client only names the job.
- */
 import { randomBytes } from "node:crypto"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
@@ -62,15 +49,9 @@ export type SetupJobStep = {
 
 export type SetupJobPrompt = SetupQuestion & { id: string }
 
-/**
- * The job waits for an approval in a browser: SSH waits for a Tailscale SSH
- * check. The job continues by itself after the approval. It goes away when
- * the step ends.
- */
 export type SetupJobApproval = {
   reason: "tailscale-check"
   message: string
-  /** The page that approves the connection. */
   url?: string
 }
 
@@ -84,12 +65,9 @@ export type SetupJob = {
   state: SetupJobState
   steps: SetupJobStep[]
   prompt?: SetupJobPrompt
-  /** While `state` is `running`: the job waits for this approval. */
   approval?: SetupJobApproval
   error?: SetupFailure
-  /** The profile is in `machines.json` (an add that got that far). */
   added?: boolean
-  /** The lines that the terminal would print. */
   log: string[]
   startedAt: number
   endedAt?: number
@@ -99,7 +77,6 @@ export type SetupRequest =
   | { kind: "add"; target: string; label?: string; dataDir?: string }
   | { kind: "repair"; id: string }
 
-/** What the jobs need of the machine manager. */
 export type SetupHost = {
   reload(): void
   retry(idOrLabel: string): void
@@ -107,7 +84,6 @@ export type SetupHost = {
   subscribe(listener: () => void): () => void
 }
 
-/** What the jobs need of the terminals. */
 export type SetupTerminals = {
   spawnJob(
     jobId: string,
@@ -124,23 +100,16 @@ export type SetupTerminals = {
 export type SetupJobsOptions = {
   machinesFile: string
   machinesDir: string
-  /** The data directory of the hub (`--hub-dir` of the terminal command). */
   hubDir: string
   host: SetupHost
-  /** The transport of a setup; tests use a fake. Never interactive. */
   transport?: (profile: MachineProfile) => SetupTransport
   terminals?: SetupTerminals
-  /** The command that starts this Smith: node and its script. */
   launcher?: string[]
-  /** How long the hub may take to connect after the setup. */
   connectTimeoutMs?: number
-  /** How long a prompt waits for an answer. */
   promptTimeoutMs?: number
-  /** The version that an install puts on the machine. */
   version?: string
 }
 
-/** Jobs that ended stay this long, so a dialog can read the result. */
 const KEEP_ENDED_MS = 30 * 60_000
 const MAX_JOBS = 20
 
@@ -179,7 +148,6 @@ export class SetupJobs {
     }
   }
 
-  /** Start a setup. Throws a `MachineError` for a bad request. */
   start(request: SetupRequest): SetupJob {
     this.#prune()
     let profile: MachineProfile
@@ -283,7 +251,6 @@ export class SetupJobs {
   ) {
     const step = entry.job.steps.find((item) => item.id === id)
     if (!step) return
-    // The step that waited for an approval moved on.
     delete entry.job.approval
     step.state = state
     if (detail !== undefined) step.detail = detail
@@ -323,7 +290,6 @@ export class SetupJobs {
     })
   }
 
-  /** SSH waits for a Tailscale SSH check: show its URL in the step. */
   #approval(entry: Running, label: string, check: TailscaleCheck) {
     if (entry.job.endedAt) return
     entry.job.approval = {
@@ -362,7 +328,6 @@ export class SetupJobs {
       if (entry.abort.signal.aborted) throw new SetupCanceled("Canceled.")
       this.#step(entry, "connect", "running")
       if (job.kind === "add") {
-        // Read again: the file can have changed while the setup ran.
         const latest = this.#profiles()
         if (findProfile(latest, profile.label))
           throw new Error(
@@ -387,13 +352,11 @@ export class SetupJobs {
       delete job.approval
       entry.answer = undefined
       job.endedAt = Date.now()
-      // Keep the SSH master: the hub uses it without asking again.
       await transport.close().catch(() => undefined)
       this.#emit(entry)
     }
   }
 
-  /** Wait until the hub's connection is online, or fails after the setup. */
   #waitOnline(entry: Running, profile: MachineProfile) {
     const started = Date.now()
     return new Promise<void>((resolve, reject) => {
@@ -432,8 +395,6 @@ export class SetupJobs {
           info.state === "attention" &&
           info.problem?.reason === "tailscale-check"
         ) {
-          // The hub's SSH waits for an approval and continues after it.
-          // Show the approval, and give the user the time of the check.
           if (!waiting) {
             waiting = true
             clearTimeout(timer)
@@ -526,7 +487,6 @@ export class SetupJobs {
     return entry
   }
 
-  /** Answer the open prompt of a job. */
   answer(id: string, promptId: string, yes: boolean) {
     const entry = this.#require(id)
     if (!entry.answer || entry.job.prompt?.id !== promptId)
@@ -535,7 +495,6 @@ export class SetupJobs {
     return this.#snapshot(entry.job)
   }
 
-  /** Stop a job. An ended job stays as it is. */
   cancel(id: string) {
     const entry = this.#require(id)
     if (!entry.job.endedAt) entry.abort.abort()
@@ -550,10 +509,6 @@ export class SetupJobs {
     }
   }
 
-  /**
-   * The command that does the same setup in a terminal, so that SSH can
-   * ask for a password. Only values of the job go into it, each quoted.
-   */
   terminalCommand(id: string) {
     const { job } = this.#require(id)
     const launcher = this.#options.launcher
@@ -575,10 +530,6 @@ export class SetupJobs {
       .join(" ")
   }
 
-  /**
-   * Run the command of a failed job in a terminal job of the hub. Returns
-   * the ID of the terminal job: the client shows its tab.
-   */
   async openTerminal(id: string) {
     const entry = this.#require(id)
     if (entry.job.state !== "failed")
@@ -588,32 +539,26 @@ export class SetupJobs {
       throw new MachineError(501, "This hub has no terminals for this")
     const command = this.terminalCommand(id)
     const terminalJob = `msetup${randomBytes(5).toString("hex")}`
-    // Show the command first, so the user sees what runs.
     const shown = `printf '%s\\n' ${shellQuote(`$ ${command}`)}; ${command}`
     await terminals.spawnJob(terminalJob, shown, homedir(), {
       label: `smith machine ${entry.job.kind === "add" && !entry.job.added ? "add" : "reconnect"} ${entry.job.label}`,
       onOutput: () => {},
       onExit: () => {
-        // A terminal add writes machines.json; read it now.
         try {
           this.#options.host.reload()
           this.#options.host.retry(entry.job.machineId)
-        } catch {
-          // The command failed before it added the machine.
-        }
+        } catch {}
       },
     })
     entry.terminalJob = terminalJob
     return { jobId: terminalJob, command }
   }
 
-  /** Stop all jobs (the server stops). */
   close() {
     for (const entry of this.#jobs.values()) entry.abort.abort()
   }
 }
 
-/** The command that starts this Smith server's CLI: node and its script. */
 export function currentLauncher() {
   const script = process.argv[1]
   return script ? [process.execPath, resolve(script)] : []

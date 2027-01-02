@@ -1,9 +1,3 @@
-/**
- * Files that the user edits in the right sidebar. There is one store for each
- * machine, so a draft stays when its tab or shell is not shown. A file is in
- * edit mode while it has an entry. The entry is dirty while its draft is not
- * the same as the content that the editor started from.
- */
 import {
   createSmithStore,
   setStoreState,
@@ -15,12 +9,9 @@ import {
 export type ProjectFileEdit = {
   cwd: string
   path: string
-  /** The file content on disk when the edit started or was last saved. */
   baseContent: string
-  /** The server version of `baseContent`. A save sends it to see conflicts. */
   baseVersion: string
   draft: string
-  /** Changes when the draft is replaced from outside the editor. */
   revision: number
 }
 
@@ -37,7 +28,6 @@ function editStore(machineId: string) {
   return store
 }
 
-// The browser asks before it closes or reloads the page with unsaved files.
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", (event) => {
     if (hasDirtyProjectFiles()) event.preventDefault()
@@ -66,7 +56,6 @@ export function getProjectFileEdit(
   return editStore(machineId).state[editKey(cwd, path)]
 }
 
-/** The paths in `cwd` that have unsaved changes. */
 export function useDirtyProjectFilePaths(machineId: string, cwd: string) {
   return useSelector(editStore(machineId), (state) => dirtyPaths(state, cwd), {
     compare: shallow,
@@ -84,7 +73,6 @@ export function getDirtyProjectFilePaths(machineId: string, cwd: string) {
   return dirtyPaths(editStore(machineId).state, cwd)
 }
 
-/** True when any file on any machine has unsaved changes. */
 export function hasDirtyProjectFiles() {
   for (const store of stores.values())
     if (Object.values(store.state).some(isProjectFileEditDirty)) return true
@@ -141,10 +129,6 @@ export function setProjectFileDraft(
   )
 }
 
-/**
- * Set a new base after a save or a reload. With `replaceDraft`, the draft
- * becomes the new content and the editor shows it.
- */
 export function rebaseProjectFileEdit(
   machineId: string,
   file: { cwd: string; path: string; content: string; version: string },
@@ -176,7 +160,6 @@ export function endProjectFileEdit(
   updateEdit(machineId, cwd, path, () => undefined)
 }
 
-/** End the edits of these paths in `cwd`, for example when their tabs close. */
 export function endProjectFileEdits(
   machineId: string,
   cwd: string,

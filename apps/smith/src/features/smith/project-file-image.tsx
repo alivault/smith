@@ -3,7 +3,6 @@ import * as React from "react"
 import { ImageLightbox } from "@/features/smith/image-lightbox"
 import { cn } from "@/lib/utils"
 
-/** Images that the file viewer shows as images. */
 const IMAGE_EXTENSIONS = new Set([
   "apng",
   "avif",
@@ -29,10 +28,6 @@ export function isSvgFilePath(path: string) {
   return /\.svg$/i.test(path.split(/[?#]/)[0] ?? "")
 }
 
-/**
- * An image file of the project, on a checkerboard so that transparent parts
- * show. It fits the panel; a click opens it in the lightbox, which can zoom.
- */
 export function ProjectFileImage({
   src,
   path,
@@ -72,9 +67,8 @@ export function ProjectFileImage({
           type="button"
           aria-label={`Open ${name} in a lightbox`}
           className={cn(
-            "flex max-h-full max-w-full cursor-zoom-in items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-            // An SVG scales without loss: show a small one larger.
-            svg && "size-full max-h-128 max-w-128"
+            "flex size-full cursor-zoom-in items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            svg && "max-h-128 max-w-128"
           )}
           onClick={() => setLightboxOpen(true)}
         >
@@ -101,9 +95,9 @@ export function ProjectFileImage({
           onOpenChange={setLightboxOpen}
           imageSrc={src}
           imageAlt={path}
+          downloadName={name}
           title={name}
           description={`Expanded preview of ${path}.`}
-          // An SVG scales without loss: let it fill the lightbox.
           imageClassName={svg ? "size-full" : undefined}
         />
       ) : null}

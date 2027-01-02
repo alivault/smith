@@ -1,18 +1,3 @@
-/**
- * Terminals for the workspace panel: login shells in pseudo-terminals.
- *
- * Output is numbered and kept in a bounded backlog, so a client that
- * reconnects gets what it missed, or a reset when the backlog no longer
- * covers it. Input carries sequence numbers, so a retried send is written once.
- * Each viewer (a tab in one client) has its own sequence numbers, so two
- * viewers of one terminal never drop each other's input.
- *
- * A background job that exited keeps no backlog in memory: viewers get the
- * end of its log file instead.
- *
- * The processes run in a `PtyBackend`: the pty-host (so they survive a
- * server restart; see `start`), or this process.
- */
 import { userInfo } from "node:os"
 import { basename } from "node:path"
 
@@ -45,7 +30,6 @@ const DEFAULT_ROWS = 30
 const KEY_MAX_LENGTH = 256
 const VIEWER_MAX_LENGTH = 64
 const MAX_VIEWERS = 64
-/** How much of an exited job's log a new viewer gets. */
 const JOB_REPLAY_BYTES = BACKLOG_MAX_BYTES
 
 export type TerminalEvent =
@@ -56,7 +40,6 @@ export type TerminalEvent =
       cwd: string
       shell: string
       nextInputSeq: number
-      /** Output up to this seq is replay: its queries are old. */
       replayUntilSeq: number
       label?: string
       jobId?: string
@@ -76,36 +59,26 @@ type Terminal = {
   lookupKey?: string
   cwd: string
   shell: string
-  /** Undefined for a finished job from before a restart. */
   process?: PtyHandle
   backlog: Array<Extract<TerminalEvent, { type: "output" }>>
   backlogBytes: number
   nextOutputSeq: number
-  /** The last input sequence of each viewer, the least recent first. */
   lastInputSeq: Map<string, number>
   cols: number
   rows: number
   exited?: { exitCode: number; signal?: number }
   lastUsed: number
-  /** The last input or viewer change, for idle shells. */
   lastInput: number
   listeners: Set<Listener>
-  /** A background job: every viewer may attach; closing a tab does not stop it. */
   shared?: boolean
   jobId?: string
   label?: string
-  /** The end of an exited job's output, read from its log file. */
   replay?: () => string
-  /** The size each viewer asks for, the least recent first. */
   viewerSizes: Map<string, { cols: number; rows: number }>
-  /** The viewer that the user used last. */
   activeViewer?: string
-  /** The headless screen, while an agent reads this terminal. */
   screen?: TerminalScreen
   onInput?: (data: string) => void
-  /** The job's handlers (see `spawnJob` and `adoptJob`). */
   jobHandlers?: JobHandlers
-  /** The job runs in its own systemd scope. */
   scoped?: boolean
 }
 
@@ -113,16 +86,13 @@ export type JobHandlers = {
   label?: string
   onOutput: (data: string) => void
   onExit: (exit: PtyEnd) => void
-  /** Input from a viewer, after it is written. */
   onInput?: (data: string) => void
 }
 
-/** A viewer ID from a client; an empty string for clients without one. */
 function viewerKey(viewer: string | undefined) {
   return viewer?.trim().slice(0, VIEWER_MAX_LENGTH) ?? ""
 }
 
-/** The client key of the terminal tab that shows a background job. */
 export function jobClientKey(jobId: string) {
   return `job:${jobId}`
 }
@@ -145,19 +115,10 @@ export function loginShell() {
   try {
     const shell = userInfo().shell
     if (shell) return shell
-  } catch {
-    // Fall through to $SHELL.
-  }
+  } catch {}
   return process.env.SHELL?.trim() || "/bin/sh"
 }
 
-/**
- * The environment of a terminal tab or a job: the user's (see
- * `child-env.ts`: the login shell's PATH, no launcher variables), without
- * the variables of the terminal that started Smith. A job also gets
- * `SMITH_JOB=1` and the ID of its agent, so shell setup can tell it from a
- * user's tab.
- */
 async function shellEnvironment(job?: { agentId?: string | undefined }) {
   const env = await childEnvironment()
   for (const key of [
@@ -189,7 +150,6 @@ export class Terminals {
   readonly #cleanup: NodeJS.Timeout
   #backend: PtyBackend
   readonly #dataDir: string | undefined
-  /** Why the ptys run in this process although a pty-host was asked for. */
   #fallback: string | undefined
   readonly #idleShellMs: number
   readonly #commandPrefix: () => string | undefined
@@ -198,13 +158,7 @@ export class Terminals {
     options: {
       backend?: PtyBackend
       dataDir?: string
-      /** Close a shell that nobody used for this long (default 12 h). */
       idleShellMs?: number
-      /**
-       * The shell code before each job's command: pi's `shellCommandPrefix`,
-       * as the bash tool uses it. Read at each spawn, so a change applies to
-       * the next job.
-       */
       commandPrefix?: () => string | undefined
     } = {}
   ) {
@@ -219,15 +173,10 @@ export class Terminals {
     this.#cleanup.unref()
   }
 
-  /** Where the ptys run: "host" (they survive a restart) or "local". */
   get backendKind() {
     return this.#backend.kind
   }
 
-  /**
-   * The pty-host cannot start: run new ptys in this process until the
-   * server restarts (the next start tries the host again).
-   */
   useLocalBackend(reason: string) {
     if (this.#backend.kind === "local") return
     console.warn(
@@ -238,7 +187,6 @@ export class Terminals {
     this.#backend = new LocalPtyBackend(this.#dataDir)
   }
 
-  /** Spawn in the backend; a host that cannot be reached means local ptys. */
   async #spawn(request: SpawnRequest, sink: PtySink) {
     try {
       return await this.#backend.spawn(request, sink)
@@ -386,10 +334,6 @@ export class Terminals {
     }
   }
 
-  /**
-   * Find the ptys that the pty-host kept while the server was down. Shells
-   * come back as they were; jobs wait for `adoptJob`.
-   */
   async start() {
     const recovered = await this.#backend.recover()
     for (const item of recovered) {
@@ -409,7 +353,6 @@ export class Terminals {
         cols: info.cols || 120,
         rows: info.rows || 30,
       })
-      // The same ID as before the restart: open tabs reconnect to it.
       if (info.meta.terminalId && !this.#terminals.has(info.meta.terminalId))
         terminal.id = info.meta.terminalId
       if (info.meta.kind === "job") {
@@ -432,10 +375,6 @@ export class Terminals {
     return recovered.length
   }
 
-  /**
-   * Take over a job that the pty-host kept: its handlers get its output and
-   * exit from now on. Undefined when this server has no such job.
-   */
   adoptJob(jobId: string, handlers: JobHandlers) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
@@ -451,10 +390,6 @@ export class Terminals {
     }
   }
 
-  /**
-   * After the jobs are taken over: end and drop the job ptys that no job
-   * record took (their records are gone, or lost).
-   */
   dropUnadoptedJobs() {
     let dropped = 0
     for (const [id, terminal] of this.#terminals) {
@@ -462,9 +397,7 @@ export class Terminals {
       if (!terminal.exited && terminal.process) {
         try {
           terminal.process.kill("SIGKILL", true)
-        } catch {
-          // Gone.
-        }
+        } catch {}
         void killScope(terminal.jobId, "SIGKILL")
       }
       terminal.process?.forget()
@@ -475,7 +408,6 @@ export class Terminals {
     return dropped
   }
 
-  /** The server recorded a job's end: the pty-host may drop it. */
   forgetJob(jobId: string) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
@@ -483,7 +415,6 @@ export class Terminals {
     terminal?.process?.forget()
   }
 
-  /** The pid of a running job's process. */
   jobPid(jobId: string) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
@@ -491,10 +422,6 @@ export class Terminals {
     return terminal && !terminal.exited ? terminal.process?.pid : undefined
   }
 
-  /**
-   * Free memory under pressure: drop exited terminals that nobody views,
-   * and the agents' screens (they come back at the next read).
-   */
   trimMemory() {
     let freed = 0
     for (const [id, terminal] of this.#terminals) {
@@ -513,16 +440,11 @@ export class Terminals {
     return freed
   }
 
-  /**
-   * Close shells that nobody viewed or used for `idleShellMs`, and that run
-   * nothing but the shell (the shell is the terminal's foreground group).
-   */
   async closeIdleShells(now = Date.now()) {
     let closed = 0
     for (const terminal of this.#terminals.values()) {
       if (terminal.shared || terminal.exited || !terminal.process) continue
       if (terminal.listeners.size > 0) continue
-      // Output (a clock in the prompt) does not count as use.
       if (now - terminal.lastInput < this.#idleShellMs) continue
       const foreground = await foregroundGroup(terminal.process.pid)
       if (foreground !== terminal.process.pid) continue
@@ -532,7 +454,6 @@ export class Terminals {
     return closed
   }
 
-  /** Numbers for the resource view. */
   async stats() {
     const all = [...this.#terminals.values()]
     return {
@@ -549,7 +470,6 @@ export class Terminals {
 
   #publishOutput(terminal: Terminal, data: string, seq?: number) {
     if (!data) return
-    // The pty-host numbers output; a local pty does not.
     const event = {
       type: "output" as const,
       data,
@@ -572,11 +492,9 @@ export class Terminals {
     terminal.jobHandlers?.onOutput(data)
   }
 
-  /** The screen of a running terminal; made at the first read. */
   #screen(terminal: Terminal) {
     if (!terminal.screen) {
       terminal.screen = new TerminalScreen(terminal.cols, terminal.rows)
-      // The backlog is what the terminal shows now, as far as it goes back.
       terminal.screen.write(
         terminal.backlog.map((event) => event.data).join("")
       )
@@ -591,23 +509,16 @@ export class Terminals {
     void screen.flush().finally(() => screen.dispose())
   }
 
-  /** A terminal by ID, for the agent tools (no scope check). */
   #byId(id: string) {
     const terminal = this.#terminals.get(id)
     if (!terminal) throw new Error("No such terminal.")
     return terminal
   }
 
-  /** The terminal ID of a job in this server, if any. */
   jobTerminalId(jobId: string) {
     return this.#lookup.get(JOB_LOOKUP_PREFIX + jobId)
   }
 
-  /**
-   * Read a terminal as text: `visible` is the screen a person sees now,
-   * `recent` the last lines with scrollback. An exited terminal reads the
-   * end of its output.
-   */
   async readText(id: string, source: "visible" | "recent", lines: number) {
     const terminal = this.#byId(id)
     terminal.lastUsed = Date.now()
@@ -633,7 +544,6 @@ export class Terminals {
     return { lines: await screen.recent(lines) }
   }
 
-  /** Write input for an agent: no input hooks, and no sequence numbers. */
   writeForAgent(id: string, data: string) {
     const terminal = this.#byId(id)
     if (terminal.exited || !terminal.process)
@@ -642,12 +552,10 @@ export class Terminals {
     terminal.process.write(data)
   }
 
-  /** The device of a terminal (Unix only), to read its mode. */
   device(id: string) {
     return this.#terminals.get(id)?.process?.device
   }
 
-  /** The user's shell terminals of an agent (its terminal panel tabs). */
   agentShells(agentId: string) {
     return [...this.#terminals.values()]
       .filter(
@@ -673,12 +581,6 @@ export class Terminals {
     }
   }
 
-  /**
-   * Run a command in a shared pseudo-terminal, for a background job. The
-   * user's login shell runs it, so PATH matches an interactive terminal.
-   * The command gets the shell prefix first (see `commandPrefix`), as a
-   * bash call does.
-   */
   async spawnJob(
     jobId: string,
     command: string,
@@ -686,13 +588,9 @@ export class Terminals {
     handlers: JobHandlers,
     options: {
       scope?: ScopeLimits | undefined
-      /** The agent that started the job: `SMITH_AGENT_ID`. */
       agentId?: string | undefined
     } = {}
   ) {
-    // Jobs run commands that models write, so they need a POSIX shell. A POSIX
-    // login shell keeps the user's PATH; other shells get bash, with the
-    // server's environment.
     const login = loginShell()
     const shell = posixShell(login)
     const terminal = this.#newTerminal({
@@ -711,7 +609,6 @@ export class Terminals {
     const prefix = this.#commandPrefix()
     const script = prefix ? `${prefix}\n${command}` : command
     const args = shell === login ? ["-l", "-c", script] : ["-c", script]
-    // In its own systemd scope, when the machine has one (see containment.ts).
     const line = options.scope
       ? wrapInScope(jobId, shell, args, options.scope)
       : { file: shell, args }
@@ -753,10 +650,6 @@ export class Terminals {
     }
   }
 
-  /**
-   * Drop the in-memory backlog of a job that exited; viewers then get the
-   * end of its log. Call it when the log has all the output.
-   */
   releaseJobOutput(jobId: string, replay: (maxBytes: number) => string) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
@@ -767,15 +660,10 @@ export class Terminals {
     terminal.replay = () => replay(JOB_REPLAY_BYTES)
   }
 
-  /** Whether this server has a terminal for a job, running or not. */
   hasJob(jobId: string) {
     return this.#lookup.has(JOB_LOOKUP_PREFIX + jobId)
   }
 
-  /**
-   * A terminal for a finished job that has no terminal in this server any
-   * more (for example after a restart): it shows the end of the job's log.
-   */
   addFinishedJob(
     jobId: string,
     info: {
@@ -815,7 +703,6 @@ export class Terminals {
     return id
   }
 
-  /** Whether a job still runs in this server. */
   jobRunning(jobId: string) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
@@ -823,15 +710,12 @@ export class Terminals {
     return Boolean(terminal && !terminal.exited)
   }
 
-  /** Stop a job: SIGTERM, then SIGKILL when it is still alive after `graceMs`. */
   stopJob(jobId: string, graceMs = 3000) {
     const terminal = this.#terminals.get(
       this.#lookup.get(JOB_LOOKUP_PREFIX + jobId) ?? ""
     )
     if (!terminal?.process || terminal.exited) return false
     const process = terminal.process
-    // The whole process group, and the whole scope when the job has one:
-    // a stop leaves no orphans.
     try {
       process.kill("SIGTERM", true)
     } catch {
@@ -847,9 +731,7 @@ export class Terminals {
       if (terminal.exited) return
       try {
         process.kill("SIGKILL", true)
-      } catch {
-        // Already gone.
-      }
+      } catch {}
     }, graceMs).unref()
     return true
   }
@@ -863,10 +745,6 @@ export class Terminals {
     return terminal
   }
 
-  /**
-   * Attach to a terminal: the ready event, what the client missed after
-   * `lastSeq`, and later events through `listener`.
-   */
   subscribe(
     scopeKey: string,
     id: string,
@@ -892,7 +770,6 @@ export class Terminals {
     ]
     const lastOutput = terminal.nextOutputSeq - 1
     if (terminal.replay) {
-      // An exited job: the end of its log stands for all of its output.
       if (lastSeq === undefined || lastSeq < lastOutput) {
         if (lastSeq !== undefined && lastSeq > 0)
           initial.push({
@@ -942,7 +819,6 @@ export class Terminals {
     }
   }
 
-  /** Write input; returns the sequence to acknowledge, if the client sent one. */
   write(
     scopeKey: string,
     id: string,
@@ -958,7 +834,6 @@ export class Terminals {
       const key = viewerKey(viewer)
       const last = terminal.lastInputSeq.get(key) ?? 0
       if (inputSeq <= last) return inputSeq
-      // Keep the most recent viewers first out of the map's order.
       terminal.lastInputSeq.delete(key)
       terminal.lastInputSeq.set(key, inputSeq)
       if (terminal.lastInputSeq.size > MAX_VIEWERS) {
@@ -977,10 +852,6 @@ export class Terminals {
     return inputSeq !== undefined && inputSeq > 0 ? inputSeq : undefined
   }
 
-  /**
-   * Record a viewer's size. The terminal takes the size of the viewer that
-   * the user used last (see `focus`), not of the last resize.
-   */
   resize(
     scopeKey: string,
     id: string,
@@ -1006,13 +877,11 @@ export class Terminals {
     if (terminal.activeViewer === key) this.#applySize(terminal, size)
   }
 
-  /** The size of a terminal now. */
   size(id: string) {
     const terminal = this.#byId(id)
     return { cols: terminal.cols, rows: terminal.rows }
   }
 
-  /** The user works in a viewer (focus or input): its size counts now. */
   focus(scopeKey: string, id: string, viewer?: string) {
     this.#activate(this.#record(scopeKey, id), viewerKey(viewer))
   }
@@ -1034,7 +903,6 @@ export class Terminals {
 
   close(scopeKey: string, id: string) {
     const terminal = this.#record(scopeKey, id)
-    // A tab that shows a job only detaches; terminal stop stops the job.
     if (terminal.shared) return
     terminal.screen?.dispose()
     this.#terminals.delete(id)
@@ -1042,17 +910,11 @@ export class Terminals {
     if (!terminal.exited) {
       try {
         terminal.process?.kill()
-      } catch {
-        // Already gone.
-      }
+      } catch {}
     }
     terminal.process?.forget()
   }
 
-  /**
-   * Stop using the terminals. Local ptys end; ptys in the pty-host keep
-   * running for the next server.
-   */
   shutdown() {
     clearInterval(this.#cleanup)
     for (const terminal of this.#terminals.values()) terminal.screen?.dispose()
@@ -1072,7 +934,6 @@ export class Terminals {
   }
 }
 
-/** Numbers clients send as numbers, strings, or booleans. */
 export function looseNumber(value: unknown): number | undefined {
   if (typeof value === "number")
     return Number.isFinite(value) ? value : undefined

@@ -1,6 +1,5 @@
 import { buildHubRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 
-/** Web Push needs a service worker, the Push API, and HTTPS or localhost. */
 export function pushSupported() {
   return (
     typeof window !== "undefined" &&
@@ -23,21 +22,6 @@ async function registration() {
   return navigator.serviceWorker.register("/sw.js")
 }
 
-/**
- * Whether this browser has a push subscription. It checks only the browser,
- * so it does not register the service worker or ask the server.
- */
-export async function hasPushSubscription() {
-  if (!pushSupported()) return false
-  try {
-    const worker = await navigator.serviceWorker.getRegistration()
-    return Boolean(await worker?.pushManager.getSubscription())
-  } catch {
-    return false
-  }
-}
-
-/** Whether this browser gets push notifications from this server. */
 export async function pushEnabled(viewerContextId: string) {
   if (!pushSupported()) return false
   const existing = await (await registration()).pushManager.getSubscription()
@@ -51,7 +35,6 @@ export async function pushEnabled(viewerContextId: string) {
   return Boolean(status.subscribed)
 }
 
-/** A short name for a browser, for example "Chrome on Linux". */
 export function browserLabel(userAgent: string) {
   const browser = /Edg\//.test(userAgent)
     ? "Edge"
@@ -83,7 +66,6 @@ export type PushDevice = {
   addedAt: number
 }
 
-/** A device of the native iOS app: the hub shows only the token's end. */
 export type ApnsDevice = {
   id: string
   label?: string
@@ -93,7 +75,6 @@ export type ApnsDevice = {
   tokenSuffix: string
 }
 
-/** The devices that get push notifications from the hub. */
 export async function listPushDevices(viewerContextId: string) {
   const { devices, apnsDevices } = await fetchJson<{
     devices: PushDevice[]
@@ -111,14 +92,12 @@ export type ApnsStatus = {
   devices: number
 }
 
-/** Whether the hub has an APNs key for the iOS app. */
 export async function apnsStatus(viewerContextId: string) {
   return fetchJson<ApnsStatus>(
     buildHubRequestUrl("/api/push/apns/status", { contextId: viewerContextId })
   )
 }
 
-/** Stop push notifications to an iOS device. */
 export async function removeApnsDevice(viewerContextId: string, id: string) {
   await fetchJson(
     buildHubRequestUrl("/api/push/apns/unregister", {
@@ -132,12 +111,12 @@ export async function removeApnsDevice(viewerContextId: string, id: string) {
   )
 }
 
-/** Whether a computer is active now (server/src/services/presence.ts). */
+export type PushTopic = "done" | "question"
+
 export type PresenceStatus = {
-  /** The computers (pages) that are active now. */
   active: number
-  /** When a computer was last active; 0 for never. */
   lastActiveAt: number
+  pushes?: Record<PushTopic, boolean>
 }
 
 export async function presenceStatus(viewerContextId: string) {
@@ -146,7 +125,6 @@ export async function presenceStatus(viewerContextId: string) {
   )
 }
 
-/** The answer of `/api/push/test`: the counts of each channel. */
 export type PushTestResult = {
   delivered: number
   webPush: { sent: number; failed: number; removed: number }
@@ -154,7 +132,6 @@ export type PushTestResult = {
   ntfy?: { sent: number; error?: string }
 }
 
-/** Send a test notification to every device. */
 export async function sendTestPush(viewerContextId: string) {
   return fetchJson<PushTestResult>(
     buildHubRequestUrl("/api/push/test", { contextId: viewerContextId }),
@@ -162,7 +139,6 @@ export async function sendTestPush(viewerContextId: string) {
   )
 }
 
-/** The endpoint of this browser's subscription, if it has one. */
 export async function currentPushEndpoint() {
   if (!pushSupported()) return undefined
   try {
@@ -173,7 +149,6 @@ export async function currentPushEndpoint() {
   }
 }
 
-/** Stop push notifications to a device. */
 export async function removePushDevice(
   viewerContextId: string,
   endpoint: string
@@ -215,7 +190,6 @@ export async function enablePush(viewerContextId: string) {
         subscription: subscription.toJSON(),
         label: browserLabel(navigator.userAgent),
         origin: window.location.origin,
-        // The server keeps one subscription for each browser.
         userAgent: navigator.userAgent,
       }),
     }

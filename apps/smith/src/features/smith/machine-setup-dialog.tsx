@@ -1,13 +1,3 @@
-/**
- * The dialog that adds a machine or repairs its connection, without a
- * terminal. The hub runs the setup of `smith machine add` (or `reconnect`)
- * as a job; this dialog shows its steps, asks its questions with buttons,
- * and shows errors with a Retry. When SSH needs a password, the dialog
- * runs the same command in a terminal of the hub.
- *
- * Window level: `MachineSetupController` opens it on `smith:add-machine`
- * and `smith:repair-machine`.
- */
 import * as React from "react"
 import {
   CheckIcon,
@@ -67,7 +57,6 @@ type Mode =
   | { kind: "add"; target?: string }
   | { kind: "repair"; machineId: string }
 
-/** Open Add Machine; `target` fills the SSH target, as `ali@macbook-air`. */
 export function openAddMachine(target?: string) {
   emitSmithEvent("smith:add-machine", target ? { target } : {})
 }
@@ -76,7 +65,6 @@ export function openRepairMachine(machineId: string) {
   emitSmithEvent("smith:repair-machine", { machineId })
 }
 
-/** Mounted once in the window: the setup dialog. */
 export function MachineSetupController() {
   const [mode, setMode] = React.useState<Mode & { key: number }>()
   useSmithEvent("smith:add-machine", ({ target }) =>
@@ -103,7 +91,6 @@ async function post<T>(path: string, body: unknown = {}) {
   })
 }
 
-/** The job, live from its event stream. */
 function useSetupJob(job: SetupJob | undefined) {
   const [live, setLive] = React.useState(job)
   const id = job?.id
@@ -119,9 +106,7 @@ function useSetupJob(job: SetupJob | undefined) {
         if (data.job?.id !== id) return
         setLive(data.job)
         if (data.job.endedAt) source.close()
-      } catch {
-        // Skip a bad event.
-      }
+      } catch {}
     }
     return () => source.close()
   }, [id])
@@ -175,8 +160,6 @@ function MachineSetupDialog({
     }
   }
 
-  // A repair starts at once. The ref keeps a second effect run from
-  // starting a second job.
   const startedRepair = React.useRef(false)
   React.useEffect(() => {
     if (mode.kind !== "repair" || startedRepair.current) return
@@ -185,7 +168,6 @@ function MachineSetupDialog({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Success closes the dialog.
   const reported = React.useRef<string | undefined>(undefined)
   React.useEffect(() => {
     if (job?.state !== "done" || reported.current === job.id) return
@@ -250,6 +232,7 @@ function MachineSetupDialog({
   return (
     <Dialog
       open
+      drawerLocked={running}
       focusPromptOnClose={false}
       onOpenChange={(open) => {
         if (!open) close()
@@ -440,10 +423,6 @@ type TailnetState =
   | { kind: "done"; data: Extract<TailscaleDevicesResponse, { ok: true }> }
   | { kind: "failed" }
 
-/**
- * The online computers of the tailnet that are not machines yet. A click
- * puts the name into the SSH target.
- */
 function TailnetDevices({ onPick }: { onPick: (name: string) => void }) {
   const { machines } = useMachines()
   const [state, setState] = React.useState<TailnetState>({ kind: "loading" })
@@ -456,7 +435,6 @@ function TailnetDevices({ onPick }: { onPick: (name: string) => void }) {
         if (!active) return
         setState(data.ok ? { kind: "done", data } : { kind: "failed" })
       })
-      // An older hub has no such route: show nothing.
       .catch(() => active && setState({ kind: "failed" }))
     return () => {
       active = false
@@ -487,7 +465,7 @@ function TailnetDevices({ onPick }: { onPick: (name: string) => void }) {
           <li key={device.id}>
             <button
               type="button"
-              className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-hover focus-visible:bg-muted focus-visible:outline-none"
               title={device.dnsName || device.name}
               onClick={() => onPick(device.name)}
             >
@@ -624,7 +602,6 @@ function SetupPromptCard({
   )
 }
 
-/** SSH waits for a Tailscale SSH check; the setup continues after it. */
 function SetupApprovalCard({
   approval,
 }: {

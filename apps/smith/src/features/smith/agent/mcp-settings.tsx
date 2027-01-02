@@ -75,7 +75,6 @@ function useMcpServers(viewerContextId: string) {
       name: string
       kind: "auth" | "signout" | "reconnect"
     }) => {
-      // Open the window first: browsers block windows opened after an await.
       const popup = kind === "auth" ? window.open("", "_blank") : null
       const settled = await settle(
         fetchJson<{

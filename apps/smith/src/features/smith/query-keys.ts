@@ -26,15 +26,20 @@ export const smithQueryKeys = {
     ["smith", "git-files", viewerContextId, cwd] as const,
   gitFileDiffs: (viewerContextId: string, cwd: string) =>
     ["smith", "git-file-diffs", viewerContextId, cwd] as const,
-  gitFileDiff: (viewerContextId: string, cwd: string, path: string) =>
-    ["smith", "git-file-diffs", viewerContextId, cwd, path] as const,
+  gitFileDiff: (
+    viewerContextId: string,
+    cwd: string,
+    path: string,
+    base = ""
+  ) => ["smith", "git-file-diffs", viewerContextId, cwd, path, base] as const,
   gitFileReviews: (viewerContextId: string, cwd: string) =>
     ["smith", "git-file-reviews", viewerContextId, cwd] as const,
   gitFileReview: (
     viewerContextId: string,
     cwd: string,
     path: string,
-    previousPath = ""
+    previousPath = "",
+    base = ""
   ) =>
     [
       "smith",
@@ -43,6 +48,15 @@ export const smithQueryKeys = {
       cwd,
       path,
       previousPath,
+      base,
+    ] as const,
+  gitBranchFiles: (viewerContextId: string, cwd: string) =>
+    [
+      "smith",
+      "git-file-reviews",
+      viewerContextId,
+      cwd,
+      { list: "branch" },
     ] as const,
   gitBranches: (viewerContextId: string, cwd: string) =>
     ["smith", "git-branches", viewerContextId, cwd] as const,
@@ -135,8 +149,6 @@ export const smithQueryKeys = {
     ["smith", "gh-runs", viewerContextId, cwd, "list", branch] as const,
   ghRun: (viewerContextId: string, cwd: string, id: number) =>
     ["smith", "gh-runs", viewerContextId, cwd, "run", id] as const,
-  // Not under "gh-runs": a job log does not change, so a `github_changed`
-  // event does not load it again.
   ghRunLog: (viewerContextId: string, cwd: string, id: number, job: number) =>
     ["smith", "gh-run-logs", viewerContextId, cwd, id, job] as const,
   gitCommitFiles: (viewerContextId: string, cwd: string, commit: string) =>
@@ -146,10 +158,12 @@ export const smithQueryKeys = {
   gitAction: (
     viewerContextId: string,
     cwd: string,
-    action: "push" | "force-push" | "pull"
+    action: "push" | "force-push" | "pull" | "fetch"
   ) => ["smith", "git-action", viewerContextId, cwd, action] as const,
   projectFileTree: (viewerContextId: string, cwd: string) =>
     ["smith", "project-file-tree", viewerContextId, cwd] as const,
+  projectFileLists: (viewerContextId: string) =>
+    ["smith", "project-file-list", viewerContextId] as const,
   projectFileList: (viewerContextId: string, dir: string) =>
     ["smith", "project-file-list", viewerContextId, dir] as const,
   projectFileRead: (viewerContextId: string, cwd: string, path: string) =>
@@ -158,6 +172,9 @@ export const smithQueryKeys = {
     ["smith", "agent-tree", viewerContextId, agentScopeKey] as const,
   forkableMessages: (viewerContextId: string, agentScopeKey: string) =>
     ["smith", "forkable-messages", viewerContextId, agentScopeKey] as const,
+  agentContexts: () => ["smith", "agent-context"] as const,
+  agentContext: (viewerContextId: string, agentId: string) =>
+    ["smith", "agent-context", viewerContextId, agentId] as const,
   providerUsageAll: () => ["smith", "provider-usage"] as const,
   providerUsage: (viewerContextId: string, agentId: string, provider: string) =>
     ["smith", "provider-usage", viewerContextId, agentId, provider] as const,

@@ -12,21 +12,12 @@ import {
 } from "@/lib/smith/server-connection"
 import { cn } from "@/lib/utils"
 
-/** The command that starts Smith (`bin/smith.mjs`; `serve` is its default). */
 const START_COMMAND = "smith"
-/** How long "Connected" shows before it fades. */
 const CONNECTED_MS = 1000
 const FADE_MS = 300
 
 type Shown = Exclude<ServerConnectionState, "unknown" | "online"> | "connected"
 
-/**
- * The status of the Smith server while it does not answer (see
- * `lib/smith/server-connection.ts`): a small pill at the top of the page.
- * The page stays usable below it; only server actions wait. After
- * `DOWN_AFTER_MS` the pill grows into a card that tells how to start Smith.
- * When the server answers again, it shows "Connected" for a moment.
- */
 export function ServerConnectionPill() {
   const state = useServerConnection()
   const shown = useShownState(state)
@@ -38,8 +29,6 @@ export function ServerConnectionPill() {
       aria-live="polite"
       className={cn(
         "pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 transition-opacity duration-300 ease-out motion-reduce:transition-none",
-        // The pill sits in the header row; the larger card goes below the
-        // header, so that it does not cover the agent's title.
         shown.value === "down"
           ? "top-[calc(var(--header-height,3rem)+0.75rem)]"
           : "top-[calc(env(safe-area-inset-top)+0.375rem)]",
@@ -68,7 +57,6 @@ const PILL_TEXT = {
   connected: "Connected",
 } as const satisfies Record<Exclude<Shown, "down">, string>
 
-/** What the pill shows: the lost state, then "Connected" for a moment. */
 function useShownState(state: ServerConnectionState) {
   const [shown, setShown] = React.useState<{
     value: Shown | undefined

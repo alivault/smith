@@ -72,6 +72,7 @@ function providerDescription(provider: AuthProviderOption) {
 }
 
 function AuthSurface({
+  loading,
   open,
   isMobile,
   title,
@@ -79,6 +80,7 @@ function AuthSurface({
   children,
   onOpenChange,
 }: {
+  loading?: boolean
   open: boolean
   isMobile: boolean
   title: string
@@ -105,6 +107,7 @@ function AuthSurface({
   return (
     <CommandDialog
       open={open}
+      loading={loading}
       onOpenChange={onOpenChange}
       title={title}
       description={description}
@@ -238,7 +241,6 @@ function useAppShellAuthDialogControllerView({
   const apiKeyOpen = state.mode === "apiKey"
   const openRef = React.useRef(false)
   const returnOnCloseRef = React.useRef<(() => void) | null>(null)
-  // Mirrors `returnOnCloseRef` for render: Esc goes back when it is set.
   const [hasReturnOnClose, setHasReturnOnClose] = React.useState(false)
 
   const authDialogOpen = loginOpen || logoutOpen || apiKeyOpen
@@ -334,7 +336,6 @@ function useAppShellAuthDialogControllerView({
       )
     },
     onSuccess: async (_response, variables) => {
-      // Replaces the progress toast of the login (same ID as the server's).
       toast.success(`Logged in to ${variables.provider}`, {
         id: `auth:${variables.provider}`,
       })
@@ -427,7 +428,7 @@ function useAppShellAuthDialogControllerView({
         placeholder="Search login providers"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>
           {providersQuery.isLoading
             ? "Loading providers…"
@@ -488,7 +489,7 @@ function useAppShellAuthDialogControllerView({
         placeholder="Search logged-in providers"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>
           {providersQuery.isLoading
             ? "Loading providers…"
@@ -617,6 +618,7 @@ function useAppShellAuthDialogControllerView({
     <>
       <AuthSurface
         open={loginOpen}
+        loading={providersQuery.isLoading}
         isMobile={isMobile}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closeAndReturnToOrigin()
@@ -629,6 +631,7 @@ function useAppShellAuthDialogControllerView({
       </AuthSurface>
       <AuthSurface
         open={logoutOpen}
+        loading={providersQuery.isLoading}
         isMobile={isMobile}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closeAndReturnToOrigin()

@@ -4,26 +4,19 @@ import { isInShownMachineShell } from "@/lib/smith/machine-context"
 
 import { agentNumberModifier } from "./keyboard-shortcuts"
 
-// The number of sidebar agents that Alt+1…9 can open.
 export const SIDEBAR_AGENT_NUMBER_COUNT = 9
 
-// The agent rows that the sidebar shows, in sidebar order. Rows in a
-// collapsed group are not shown, so they are skipped.
-export function getShownSidebarAgentItems(root: ParentNode = document) {
+export function getShownSidebarAgentItems() {
   return Array.from(
-    root.querySelectorAll<HTMLElement>("[data-sidebar-agent-item]")
+    document.querySelectorAll<HTMLElement>("[data-sidebar-agent-item]")
   ).filter(
     (element) =>
       isInShownMachineShell(element) && element.getClientRects().length > 0
   )
 }
 
-// How long Alt must be held before the numbers show. A quick
-// chord such as Alt+Q is shorter, so it does not make the numbers flash.
 const SHOW_NUMBERS_DELAY_MS = 400
 
-// While the numbers show, the rows that Alt+1…9 open. Empty when they do
-// not show. One shared set of window listeners keeps it.
 let numberedItems: Array<HTMLElement> = []
 let numbersShown = false
 let showNumbersTimer: ReturnType<typeof setTimeout> | undefined
@@ -62,8 +55,6 @@ function handleModifierKeyEvent(event: KeyboardEvent) {
     return
   }
 
-  // While the numbers show, keep them in step with the sidebar. For
-  // example, Alt+3 can open an agent that moves the rows.
   if (numbersShown) {
     updateNumberedItems()
     return
@@ -71,8 +62,6 @@ function handleModifierKeyEvent(event: KeyboardEvent) {
 
   if (event.type !== "keydown") return
 
-  // Another key with the modifier is a chord: do not show the numbers
-  // until the modifier is pressed again.
   if (event.key !== agentNumberModifier) {
     clearShowNumbersTimer()
     return
@@ -112,10 +101,6 @@ function subscribeNumberedItems(listener: () => void) {
   }
 }
 
-/**
- * The Alt+1…9 number of the agent row in `rowRef`, while Alt
- * is held. 0 when the modifier is not held or the row has no number.
- */
 export function useSidebarAgentNumber(
   rowRef: React.RefObject<HTMLElement | null>
 ) {

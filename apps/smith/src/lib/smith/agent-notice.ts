@@ -1,50 +1,21 @@
-/**
- * Notices that the server puts into a conversation as user messages: the
- * reports and messages of other agents, and the notices of background jobs.
- * The model reads them as text; the web client shows them as compact cards.
- *
- * The formats come from the server: `reportMessage` and the `agents send`
- * action (`server/src/extensions/agents.ts`), `stallMessage`
- * (`server/src/core/bash-calls.ts`), and the job notices
- * (`server/src/extensions/jobs.ts`), the messages of watches and timers
- * (`watchMessage`, `timerMessage`), and the reminder to ask with ask_user
- * that older versions sent. The parser is strict: only these exact
- * headers match, so a normal prompt that starts with `[` stays a prompt.
- * `server/test/agent-notice.test.ts` checks it against the server text.
- *
- * Keep this file free of imports: the server tests load it directly.
- */
-
-/** The color of the state: amber for a question, red for a failure. */
 export type AgentNoticeTone = "default" | "attention" | "muted" | "error"
 
 export type AgentNotice = {
   kind: "agent" | "job" | "watch" | "timer" | "reminder"
-  /**
-   * The first word of the summary: "Subagent", "Agent", "Job", "Watch",
-   * "Timer", or "Smith".
-   */
   label: string
-  /** The agent that sent it, for example `s12` or `workbox:s12`. */
   agentId?: string
   jobId?: string
-  /** For example "done", "question", "finished", "failed". */
   state: string
   tone: AgentNoticeTone
-  /** The rest of the summary line: a title, or a job name and its exit. */
   summary: string
-  /** The body. Markdown when `markdown` is true, otherwise plain text. */
+  duration?: string
   body: string
   markdown: boolean
-  /** The instruction line for the model, shown muted. */
   hint?: string
-  /** The command of a job, or what a watch checks. */
   command?: string
-  /** The last output of a job, for a monospace block. */
   output?: string
 }
 
-/** A local agent ID that the client can open, as `agentIdOf` makes it. */
 export function isLocalAgentId(id: string) {
   return /^s\d+$/.test(id)
 }
@@ -72,7 +43,6 @@ function splitFirstLine(text: string) {
 const REPORT_HEAD =
   /^\[(Subagent|Agent) (\S(?:.*\S)?): (done|done, stopped|question)\](?: (.*))?$/
 
-/** `[Subagent s12: done] Title`, then the answer, then maybe a hint. */
 function parseAgentReport(text: string): AgentNotice | null {
   const { first, rest } = splitFirstLine(text)
   const head = REPORT_HEAD.exec(first)
@@ -84,10 +54,10 @@ function parseAgentReport(text: string): AgentNotice | null {
     const hints = [
       `It waits for the user in its ask_user question. You can also answer with agents send (id ${agentId}).`,
       `Answer it with agents send (id ${agentId}). To give it a tool, use agents send with add.`,
+      QUESTION_FOR_USER,
     ]
     const lines = body.split("\n")
     const last = lines.at(-1) ?? ""
-    // The report of an `ask_user` question ends with how to answer it.
     const guidance = `Answer it with agents send (id ${agentId}): your message answers its question.`
     if (hints.includes(last) || last.startsWith(guidance)) {
       hint = last
@@ -112,9 +82,19 @@ function parseAgentReport(text: string): AgentNotice | null {
   }
 }
 
-const MESSAGE_HEAD = /^\[Message from agent (\S+)( on the hub)?\] /
+export const NO_REPLY_NOTE = ", a notice: no reply expected"
 
-/** `[Message from agent s12] text`, from `agents send`. */
+export const QUESTION_FOR_USER =
+  "Only the user or its parent agent can answer. A message from you waits in its queue until then."
+
+const MESSAGE_HEAD = new RegExp(
+  `^\\[Message from agent ([^\\s,\\]]+)( on the hub)?(${NO_REPLY_NOTE})?\\] `
+)
+
+export function agentMessageSender(text: string) {
+  return MESSAGE_HEAD.exec(text)?.[1]
+}
+
 function parseAgentMessage(text: string): AgentNotice | null {
   const head = MESSAGE_HEAD.exec(text)
   if (!head) return null
@@ -123,7 +103,7 @@ function parseAgentMessage(text: string): AgentNotice | null {
     kind: "agent",
     label: "Agent",
     agentId: head[1],
-    state: head[2] ? "message, on the hub" : "message",
+    state: `${head[3] ? "notice" : "message"}${head[2] ? ", on the hub" : ""}`,
     tone: "default",
     summary: splitFirstLine(body).first.trim(),
     body,
@@ -134,7 +114,6 @@ function parseAgentMessage(text: string): AgentNotice | null {
 const STALL_HEAD =
   /^Agent (s\d+)(?: \((.*)\))? may hang: one bash call has run for (.+?), with no new output for (.+?)(?: and almost no CPU or I\/O)?\.$/
 
-/** A subagent's bash call seems to hang (`stallMessage`). */
 function parseStall(text: string): AgentNotice | null {
   const lines = text.split("\n")
   const head = STALL_HEAD.exec(lines[0] ?? "")
@@ -185,8 +164,6 @@ function parseJobNotice(text: string): AgentNotice | null {
 
   const exit = JOB_EXIT_HEAD.exec(first)
   if (exit) {
-    // The command can have new lines: the output starts after the last
-    // "Last output:" line that follows the job line.
     const marker = rest.indexOf(")\nLast output:\n")
     if (marker === -1) return null
     const line = JOB_LINE.exec(rest.slice(0, marker + 1))
@@ -198,9 +175,9 @@ function parseJobNotice(text: string): AgentNotice | null {
       summary: [
         name,
         `exit ${code}`,
-        duration + (restarted ? ", during a server restart" : ""),
+        ...(restarted ? ["during a server restart"] : []),
       ].join(" · "),
-      // The summary has all of the first line.
+      duration,
       body: "",
       output: rest.slice(marker + ")\nLast output:\n".length),
     })
@@ -256,7 +233,6 @@ const WATCH_LINE = /^\(watch (\S+): ([\s\S]*), (\d+) check\(s\)\)$/
 const WATCH_TIMEOUT_HEAD =
   /^\[Watch timed out\] (.*): the condition did not come true\.$/
 
-/** `[Watch] message` or `[Watch timed out] label: …`, from `watchMessage`. */
 function parseWatch(text: string): AgentNotice | null {
   if (!text.startsWith("[Watch")) return null
   const marker = text.indexOf(")\nLast check:\n")
@@ -288,7 +264,6 @@ function parseWatch(text: string): AgentNotice | null {
 const TIMER_HEAD = /^\[Timer(?:, run (\d+))?\] /
 const TIMER_LINE = /\n\(timer (\S+)(?:: [^\n]*)?\)$/
 
-/** `[Timer] message` or `[Timer, run 3] message`, from `timerMessage`. */
 function parseTimer(text: string): AgentNotice | null {
   const head = TIMER_HEAD.exec(text)
   const line = TIMER_LINE.exec(text)
@@ -309,10 +284,6 @@ function parseTimer(text: string): AgentNotice | null {
 const REMINDER_HEAD =
   "[Plain-text question] Your last message ends with a question to the user in plain text."
 
-/**
- * Smith asked the agent to ask with ask_user. Smith no longer sends it, but
- * older conversations have it.
- */
 function parseReminder(text: string): AgentNotice | null {
   if (!text.startsWith(REMINDER_HEAD)) return null
   return {

@@ -1,12 +1,3 @@
-/**
- * Sonner's toast, with two changes:
- * - Toasts about an offline machine merge into one toast. Each change to an
- *   offline machine fails with the same message, so without this a page that
- *   sends many changes shows many equal toasts.
- * - Toasts about an unreachable Smith server merge into one toast, and the
- *   page shows no such toast while it shows the "reconnecting" pill.
- * Import `toast` from here, not from "sonner".
- */
 import { toast as sonnerToast, type ExternalToast } from "sonner"
 
 import { findMachineOfflineMessage } from "@/lib/smith/machine"
@@ -17,9 +8,10 @@ import {
   serverConnectionState,
 } from "@/lib/smith/server-connection"
 
+export const PRIMARY_ACTION_TOAST = "toast-primary-action"
+
 const SERVER_UNREACHABLE_TOAST_ID = "server-unreachable"
 
-// The pill replaces the toast; a reconnect makes the toast old news.
 onServerConnectionChange(() => {
   sonnerToast.dismiss(SERVER_UNREACHABLE_TOAST_ID)
 })
@@ -59,7 +51,6 @@ function dedupeOffline(show: ShowToast): ShowToast {
     }
     const offline = offlineMessage(message, data)
     if (!offline) return show(message, data)
-    // The same ID replaces the toast that is open, instead of adding one.
     return sonnerToast.error(offline, {
       ...data,
       description: undefined,

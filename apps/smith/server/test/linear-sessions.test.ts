@@ -1,8 +1,3 @@
-/**
- * The Linear agent session bridge with a fake backend and a fake Linear
- * service: events become agent actions, and agent states become
- * activities.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -70,7 +65,6 @@ function event(
   }
 }
 
-/** A scripted agent: each wait returns the next state. */
 function fakeAgent(states: Array<Partial<WaitResult>>) {
   const calls: Array<{ op: string; input?: unknown }> = []
   const base = { agentId: "s1", title: "", cwd: "/repo", busy: false }
@@ -159,7 +153,6 @@ async function bridge(backend: AgentBackend, mapped = true) {
   }
 }
 
-/** Wait until `check` is true; the bridge works in the background. */
 async function until(check: () => boolean) {
   for (let i = 0; i < 400 && !check(); i++)
     await new Promise((done) => setTimeout(done, 5))
@@ -241,7 +234,6 @@ void test("created starts an agent; a question and the answer go to Linear", asy
   ])
   const { sessions, activities, urls, file } = await bridge(backend)
   await sessions.handle(event("created"))
-  // The thought comes first.
   assert.deepEqual(activities[0], {
     type: "thought",
     body: "Starting a Smith agent…",
@@ -253,7 +245,6 @@ void test("created starts an agent; a question and the answer go to Linear", asy
   assert.match(spawn.goal, /@Smith please fix/)
   assert.equal(urls[0]?.url, "https://hub/?agent=s1&m=local")
   await until(() => activities.some((a) => a.type === "response"))
-  // One elicitation for one question.
   assert.deepEqual(
     activities.filter((a) => a.type === "elicitation").map((a) => a.body),
     ["Which retry count?\n\nReply here to answer."]
@@ -265,9 +256,7 @@ void test("created starts an agent; a question and the answer go to Linear", asy
   assert.ok(urls.some((u) => u.url === "https://github.com/acme/app/pull/7"))
   assert.equal(sessions.get("session-1")?.state, "done")
   assert.equal(sessions.get("session-1")?.agentId, "s1")
-  // The same delivery again does nothing.
   assert.equal(sessions.handle(event("created")), undefined)
-  // The map survives a restart.
   const again = new LinearSessions({
     file,
     service: {

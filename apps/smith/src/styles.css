@@ -4,20 +4,53 @@
 @import "@fontsource-variable/inter";
 @import "@xterm/xterm/css/xterm.css";
 @import "./styles/themes/default.css";
-@import "./styles/themes/flexoki.css";
-@import "./styles/themes/shiki-bundled.css";
+@import "./styles/themes/shared.css";
 
 @plugin "@tailwindcss/typography";
-@custom-variant dark (&:is(.dark *, .flexoki-dark *, [data-smith-theme-mode="dark"] *));
+@custom-variant dark (&:is(.dark *, html[class*="-dark"] *, [data-smith-theme-mode="dark"] *));
 
 @theme {
-  /* The compact (mobile) layout starts below this width. It is the minimum
-     width of the left sidebar plus the minimum width of the center column.
-     Keep it the same as SHELL_COMPACT_MAX_WIDTH in hooks/use-shell-layout.ts. */
   --breakpoint-md: 42.5rem;
 }
 
+@theme {
+  --animate-line-in: line-in 300ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  --animate-line-out: line-out 300ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+
+  @keyframes line-in {
+    from {
+      opacity: 0;
+      transform: translateY(100%);
+    }
+  }
+  @keyframes line-out {
+    to {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+  }
+}
+
+:root {
+  --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+:root:is(.dark, [class*="-dark"], [data-smith-theme-mode="dark"]) {
+  --hover: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+:root {
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+}
+
+:root:is(.dark, [class*="-dark"], [data-smith-theme-mode="dark"]) {
+  --tooltip: color-mix(in oklab, var(--popover), var(--foreground) 14%);
+  --tooltip-foreground: var(--popover-foreground);
+}
+
 @theme inline {
+  --text-color-primary: var(--primary-text);
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;
   --font-mono:
@@ -53,6 +86,9 @@
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip: var(--tooltip);
+  --color-hover: var(--hover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-foreground: var(--foreground);
@@ -67,20 +103,7 @@
 }
 
 @layer base {
-  /*
-   * Sidebar spacing grid. The header toggle, sidebar icons, sidebar text, and
-   * the right content edge all come from these values.
-   *
-   *   icon column  = gutter + item-pad        (sidebar edge to row icon)
-   *   text inset   = item-pad + icon + gap    (row edge to row text)
-   *   right edge   = gutter + item-pad        (sidebar edge to row end)
-   *
-   * item-pad centers an icon in an item-size box. This is why a size-8 icon
-   * button needs no extra padding to put its icon on the grid.
-   */
   :root {
-    /* The home indicator area of a phone. Read it through
-       --pane-safe-bottom (see safe-bottom-pane below). */
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --sidebar-gutter: 0.5rem;
     --sidebar-item-size: 2rem;
@@ -92,16 +115,8 @@
     --sidebar-text-inset: calc(
       var(--sidebar-item-pad) + var(--sidebar-icon) + var(--sidebar-gap)
     );
-    /* Agent rows: status icon offset from the row top, and tree lines. */
     --sidebar-row-icon-top: 0.625rem;
-    /* Agent rows: the space on each side of the status slot (from the
-       highlight edge to the slot, and from the slot to the title). */
     --sidebar-agent-gap: 0.25rem;
-    /* One tree level: the highlight starts 0.25rem after its parent's line,
-       then the gap, then half the slot to the next line. */
-    --sidebar-tree-step: calc(
-      0.25rem + var(--sidebar-agent-gap) + var(--sidebar-icon) / 2
-    );
   }
 
   * {
@@ -115,22 +130,14 @@
   }
 }
 
-/*
- * The home indicator area of a phone (iOS behavior).
- *
- * A pane that reaches the bottom edge of the screen sets safe-bottom-pane.
- * It does not pad itself: its lists scroll to the screen edge, under the
- * home indicator. In the pane:
- *   - a scroll container at the bottom gets safe-scroll-end: a spacer at the
- *     end of its content, so its last row can scroll above the indicator;
- *   - a bar that does not scroll at the bottom (a footer, a form) gets
- *     pb-safe-N: its own bottom padding plus the inset.
- * Outside such a pane, --pane-safe-bottom is not set, and both add nothing.
- * safe-bottom-none stops it for a part that is not at the bottom.
- */
-/* The shimmer (shadcn/tailwind.css) moves a background, so the browser
-   draws the text again in each frame. On a layer of its own, it draws only
-   the text, not the whole conversation around it. */
+@utility cutout {
+  mask-image: radial-gradient(
+    circle at var(--cutout-at),
+    transparent calc(var(--cutout-r) - 0.25px),
+    black calc(var(--cutout-r) + 0.25px)
+  );
+}
+
 @utility shimmer {
   will-change: transform;
 }
@@ -139,18 +146,45 @@
   --pane-safe-bottom: var(--safe-bottom);
 }
 
-@utility safe-bottom-none {
-  --pane-safe-bottom: 0px;
-}
-
-/* An edit of a user message hides the rows from the message on at once, and
-   removes them in steps (`cutConversation` in app-shell-conversation.tsx). */
 [data-smith-cut] {
   display: none !important;
 }
 
-/* A spacer, not padding: WebKit does not always add the end padding of a
-   flex or grid scroll container to its scroll area. */
+@media (hover: hover) and (pointer: fine) {
+  [data-queue-handle] {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  [data-queue-handle] [data-slot="trace-collapsible-content"] {
+    cursor: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-queue-drag]
+    :is([data-queue-row], [data-queue-line]):not([data-queue-dragged]) {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+[data-queue-dragged] {
+  z-index: 1;
+}
+
+[data-queue-dragged] [data-queue-handle] {
+  opacity: 0.9;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 22%));
+}
+
+[data-queue-drag],
+[data-queue-drag] * {
+  cursor: grabbing !important;
+}
+
 @utility safe-scroll-end {
   &::after {
     content: "";
@@ -167,22 +201,6 @@
   );
 }
 
-/*
- * Corner smoothing (continuous corners, as on Apple platforms), the
- * Tailwind way.
- * - corner-*: the CSS corner-shape keywords as utilities (corner-round,
- *   corner-squircle, …). Tailwind has no core utility yet
- *   (tailwindlabs/tailwindcss#19298).
- * - Every rounded box gets smooth corners by default (base layer), so the
- *   rounded-* utilities need no second class. A box without a radius is
- *   unchanged. superellipse(1.5) is between round (1) and squircle (2).
- * - A smooth corner looks smaller than a round one of the same radius, so
- *   the theme radii grow by --corner-scale where smoothing works.
- * - Circles stay circles: rounded-full keeps the round shape. A traced shape
- *   that must keep its arc (the message bubble) uses corner-round.
- * Browsers without corner-shape (Safari for now) keep round corners and the
- *   old radii.
- */
 @utility corner-* {
   corner-shape: --value(
     "round",
@@ -194,17 +212,49 @@
   );
 }
 
-@supports (corner-shape: superellipse(1.5)) {
+@supports (corner-shape: superellipse(1.7)) {
   @layer base {
     :root {
-      --corner-scale: 1.25;
+      --corner-scale: 1.528;
     }
 
     *,
     ::before,
     ::after {
-      corner-shape: superellipse(1.5);
+      corner-shape: superellipse(1.7);
     }
+  }
+}
+
+:root {
+  --line-width: 1px;
+}
+
+@media (min-resolution: 1.5dppx) {
+  :root {
+    --line-width: 0.5px;
+  }
+}
+
+@utility border-t {
+  border-top-width: var(--line-width);
+}
+
+@utility border-r {
+  border-right-width: var(--line-width);
+}
+
+@utility border-b {
+  border-bottom-width: var(--line-width);
+}
+
+@utility border-l {
+  border-left-width: var(--line-width);
+}
+
+@utility divide-y {
+  :where(& > :not(:last-child)) {
+    border-bottom-width: var(--line-width);
   }
 }
 
@@ -227,9 +277,6 @@
     transparent;
 }
 
-/* The server's Shiki output colors tokens with `--sh-*` variables
-   (server/src/services/highlight.ts). Map them to the theme's code colors,
-   as SMITH_SHIKI_VARIABLE_DEFAULTS in lib/smith/themes.ts does for diffs. */
 .shiki {
   --sh-foreground: var(--code-fg);
   --sh-token-comment: var(--code-comment);
@@ -248,7 +295,7 @@
   --sh-ansi-red: var(--danger);
   --sh-ansi-green: var(--success);
   --sh-ansi-yellow: var(--warning);
-  --sh-ansi-blue: var(--primary);
+  --sh-ansi-blue: var(--primary-text);
   --sh-ansi-magenta: var(--code-keyword);
   --sh-ansi-cyan: var(--code-meta);
   --sh-ansi-white: var(--foreground);
@@ -256,7 +303,7 @@
   --sh-ansi-bright-red: var(--danger);
   --sh-ansi-bright-green: var(--success);
   --sh-ansi-bright-yellow: var(--warning);
-  --sh-ansi-bright-blue: var(--primary);
+  --sh-ansi-bright-blue: var(--primary-text);
   --sh-ansi-bright-magenta: var(--code-keyword);
   --sh-ansi-bright-cyan: var(--code-meta);
   --sh-ansi-bright-white: var(--foreground);
@@ -268,8 +315,6 @@
   background: var(--code-selection);
 }
 
-/* Markdown in the user message bubble. The bubble uses the primary color, so
-   all prose colors follow the bubble text color. */
 .user-markdown {
   --tw-prose-body: currentColor;
   --tw-prose-headings: currentColor;
@@ -289,8 +334,6 @@
   color: inherit;
 }
 
-/* The bubble padding sets the space around the text. Remove the outer margins
-   of the first and last blocks, like iMessage. */
 .user-markdown > :first-child {
   margin-top: 0;
 }
@@ -309,13 +352,6 @@
   color: var(--foreground);
 }
 
-/*
- * The mobile sidebar follows the finger during a swipe. The swipe sets the
- * attribute on the root element, and the place of the sidebar and of its
- * backdrop in their inline styles (sidebar-swipe.ts). When the finger
- * lifts, they go away and the sheet's own transition takes the sidebar to
- * its end. The opening rules hold until the script places the sidebar.
- */
 html[data-sidebar-drag] [data-sidebar="sidebar"][data-mobile="true"] {
   transition: none !important;
   will-change: translate;
@@ -330,13 +366,6 @@ html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
   opacity: 0 !important;
 }
 
-/*
- * The blink of the CodeMirror cursor. CodeMirror's base theme has these
- * rules too, but codemirror-styles.ts keeps them out of the style sheet
- * that CodeMirror adds when the first editor opens: in WebKit, a new
- * @keyframes rule makes the browser compute the style of the whole page
- * again (about 550 ms with a long conversation).
- */
 @keyframes cm-blink {
   50% {
     opacity: 0;
@@ -345,5 +374,14 @@ html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
 @keyframes cm-blink2 {
   50% {
     opacity: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  [data-sidebar="sidebar"],
+  [aria-roledescription="sortable"],
+  [aria-roledescription="draggable"] {
+    -webkit-touch-callout: none;
+    user-select: none;
   }
 }

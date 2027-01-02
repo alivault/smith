@@ -2,18 +2,12 @@ import * as React from "react"
 import { toast } from "@/lib/smith/toast"
 
 import {
-  doneEventLabel,
   getCurrentAgentTitleFromState,
   agentNotificationKey,
   shallowRecordEqual,
 } from "@/features/smith/app-shell-common"
 import type { AppShellNotificationState } from "@/features/smith/app-shell-types"
-import {
-  playAgentDoneSound,
-  prepareAgentDoneSound,
-  primeAgentDoneSound,
-  showAgentDoneDesktopNotification,
-} from "@/features/smith/agent-done-notifications"
+import { playSound, prepareSounds, primeSounds } from "@/features/smith/sounds"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import {
   setStoreField,
@@ -22,41 +16,41 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import type { AgentDoneEvent } from "@/lib/smith/api"
+import { doneNotice } from "@/lib/smith/notice-text"
 import { whenIdle } from "@/lib/when-idle"
-import { hasPushSubscription } from "@/features/smith/agent/push"
+import { showDesktopNotice } from "@/features/smith/desktop-notice"
+import {
+  LOCAL_MACHINE_ID,
+  machinePageUrl,
+  openAgent,
+} from "@/lib/smith/machine"
+import { useMachineId } from "@/lib/smith/machine-context"
 
-/**
- * Shows the desktop notification for a finished agent. Web Push already
- * tells this browser about a finished agent turn, so skip those to show only
- * one notification.
- */
-function showDoneNotification(
+function playSoundOf(event: AgentDoneEvent) {
+  void playSound(event.outcome === "error" ? "error" : "done")
+}
+
+function showDoneNotice(
   event: AgentDoneEvent,
-  notification: { title: string; body: string; tag: string }
+  machineId: string,
+  { title, body }: { title: string; body: string }
 ) {
-  if (event.reason !== "agent") {
-    showAgentDoneDesktopNotification(notification)
-    return
-  }
-  void hasPushSubscription().then((subscribed) => {
-    if (!subscribed) showAgentDoneDesktopNotification(notification)
+  const { agentId } = event
+  const machine = machineId === LOCAL_MACHINE_ID ? "" : `${machineId}-`
+  void showDesktopNotice({
+    title,
+    body,
+    ...(agentId && event.reason === "agent"
+      ? { tag: `done-${machine}${agentId}`, topic: "done" }
+      : { tag: event.id }),
+    url: machinePageUrl(machineId, agentId),
+    onClick: () => {
+      if (agentId) openAgent({ machineId, agentId })
+    },
   })
 }
 
-/**
- * What the agents of the shown machine do, for one symbol in front of the
- * window title. The most urgent state wins:
- * - "question" (❓): an agent waits for the user's answer. Only this needs
- *   the user, so it shows also while other agents work.
- * - "working" (a moon that goes through its phases): an agent runs a turn.
- * - "waiting" (⏳): an agent waits on a job, a timer, or a watch, and no
- *   agent works: work continues later by itself.
- * - "idle": no symbol.
- */
 export type TitleActivity = "question" | "working" | "waiting" | "idle"
-
-const TITLE_WORKING_FRAMES = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"]
-const TITLE_WORKING_INTERVAL_MS = 500
 
 export function titleActivity(
   agents: ReadonlyArray<{
@@ -74,14 +68,13 @@ export function titleActivity(
   return "idle"
 }
 
-function titleActivityPrefix(activity: TitleActivity, frameIndex: number) {
+function titleActivityPrefix(activity: TitleActivity) {
   switch (activity) {
     case "question":
       return "❓ "
-    case "working":
-      return `${TITLE_WORKING_FRAMES[frameIndex]} `
     case "waiting":
       return "⏳ "
+    case "working":
     case "idle":
       return ""
   }
@@ -113,15 +106,13 @@ function setSmithDocumentTitle({
   currentPageTitle,
   activity,
   sidebarUnreadVersion,
-  titleWorkingFrameIndex,
 }: {
   backgroundCurrentAgentUnreadKey: string
   currentPageTitle: string
   activity: TitleActivity
   sidebarUnreadVersion: string
-  titleWorkingFrameIndex: number
 }) {
-  const nextTitle = `${titleActivityPrefix(activity, titleWorkingFrameIndex)}${currentPageTitle}`
+  const nextTitle = `${titleActivityPrefix(activity)}${currentPageTitle}`
   const unreadAgentCount = getWindowTitleUnreadCount(
     sidebarUnreadVersion,
     backgroundCurrentAgentUnreadKey
@@ -154,9 +145,7 @@ export function AppShellWindowEffectsHost({
         agentId: agentState.agentId,
         agentFile: agentState.agentFile,
       }),
-      agentCwd: agentState.cwd,
       agentName: agentState.agentName,
-      // A question to the user keeps the turn open, but the agent waits.
       agentQuestion: Boolean(agentState.uiRequest),
       agentWorking: agentState.streaming && !agentState.uiRequest,
       firstMessage: agentState.firstMessage,
@@ -169,10 +158,10 @@ export function AppShellWindowEffectsHost({
     if (!notificationState.agentDoneSoundEnabled) return
 
     const handleInteraction = () => {
-      void primeAgentDoneSound()
+      void primeSounds()
     }
 
-    const cancelPrepare = whenIdle(prepareAgentDoneSound)
+    const cancelPrepare = whenIdle(prepareSounds)
     window.addEventListener("pointerdown", handleInteraction, true)
     window.addEventListener("keydown", handleInteraction, true)
 
@@ -200,7 +189,6 @@ export function AppShellWindowEffectsHost({
       activeAgentKey={agentWindowState.activeAgentKey}
       activeAgentNotificationKey={agentWindowState.activeAgentNotificationKey}
       currentPageTitle={currentPageTitle}
-      agentCwd={agentWindowState.agentCwd}
       agentDoneDesktopNotificationsEnabled={
         notificationState.agentDoneDesktopNotificationsEnabled
       }
@@ -219,7 +207,6 @@ function AppShellWindowEffects({
   activeAgentKey,
   activeAgentNotificationKey,
   currentPageTitle,
-  agentCwd,
   agentDoneDesktopNotificationsEnabled,
   agentDoneSoundEnabled,
   agentDoneEvents,
@@ -232,7 +219,6 @@ function AppShellWindowEffects({
   activeAgentKey?: string
   activeAgentNotificationKey: string
   currentPageTitle: string
-  agentCwd?: string
   agentDoneDesktopNotificationsEnabled: boolean
   agentDoneSoundEnabled: boolean
   agentDoneEvents: Array<AgentDoneEvent>
@@ -242,11 +228,10 @@ function AppShellWindowEffects({
   onConsumeAgentDoneEvents: (ids: Array<string>) => void
   onSelectAgent: (nextAgentId?: string) => void
 }) {
+  const machineId = useMachineId()
   const sidebarUnreadVersion = useSelector(sidebarStore, (snapshot) =>
     snapshot.derived.sidebarAgents
       .flatMap((agent) => {
-        // Count only what the sidebar shows as unread: its row shows one
-        // state, and a question, work, or a wait hides the unread dot.
         if (
           !agent.unread ||
           agent.needsInput ||
@@ -260,17 +245,14 @@ function AppShellWindowEffects({
       .sort()
       .join("\n")
   )
-  // The open agent's own state counts too, so its symbol changes at once.
   const activity = useSelector(sidebarStore, (snapshot) =>
     titleActivity(snapshot.derived.sidebarAgents, {
       question: currentAgentQuestion,
       working: currentAgentWorking,
     })
   )
-  const agentWorking = activity === "working"
   const isPageForegroundRef = React.useRef(getIsPageForeground())
   const backgroundCurrentAgentUnreadKeyRef = React.useRef("")
-  const titleWorkingFrameIndexRef = React.useRef(0)
   const titleSnapshotRef = React.useRef({
     currentPageTitle,
     activity,
@@ -283,7 +265,6 @@ function AppShellWindowEffects({
       ...titleSnapshotRef.current,
       backgroundCurrentAgentUnreadKey:
         backgroundCurrentAgentUnreadKeyRef.current,
-      titleWorkingFrameIndex: titleWorkingFrameIndexRef.current,
     })
   }
 
@@ -295,24 +276,6 @@ function AppShellWindowEffects({
     }
     updateDocumentTitle()
   }, [currentPageTitle, activity, sidebarUnreadVersion])
-
-  React.useEffect(() => {
-    if (!agentWorking) {
-      titleWorkingFrameIndexRef.current = 0
-      updateDocumentTitle()
-      return
-    }
-
-    const intervalId = window.setInterval(() => {
-      titleWorkingFrameIndexRef.current =
-        (titleWorkingFrameIndexRef.current + 1) % TITLE_WORKING_FRAMES.length
-      updateDocumentTitle()
-    }, TITLE_WORKING_INTERVAL_MS)
-
-    return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [agentWorking])
 
   React.useEffect(() => {
     const syncPageForeground = () => {
@@ -351,14 +314,12 @@ function AppShellWindowEffects({
     if (agentDoneEvents.length === 0) return
 
     const consumedIds: Array<string> = []
-    let playedSound = false
 
     for (const event of agentDoneEvents) {
       consumedIds.push(event.id)
       if (processedAgentDoneEventIdsRef.current.has(event.id)) continue
       processedAgentDoneEventIdsRef.current.add(event.id)
-      // The agent goes on when its timer, watch, or job fires.
-      if (event.waiting) continue
+      if (event.waiting || event.parent) continue
 
       const key = agentNotificationKey({
         agentId: event.agentId,
@@ -370,9 +331,9 @@ function AppShellWindowEffects({
           key === activeAgentNotificationKey) ||
         (event.agentKey && activeAgentKey && event.agentKey === activeAgentKey)
       )
-      const label = doneEventLabel(event)
-      const body = event.cwd || agentCwd || "Open Smith to continue"
-      const tag = event.agentPath || event.agentId || event.id
+      const notice = doneNotice(event)
+      const showToast = event.outcome === "error" ? toast.error : toast.success
+      const description = <span className="line-clamp-2">{notice.body}</span>
       const isPageForeground = isPageForegroundRef.current
 
       if (matchesCurrentAgent) {
@@ -382,12 +343,11 @@ function AppShellWindowEffects({
         }
 
         if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-          showDoneNotification(event, { title: label, body, tag })
+          showDoneNotice(event, machineId, notice)
         }
 
-        if (agentDoneSoundEnabled && !isPageForeground && !playedSound) {
-          playedSound = true
-          void playAgentDoneSound()
+        if (agentDoneSoundEnabled && !isPageForeground) {
+          playSoundOf(event)
         }
         continue
       }
@@ -396,13 +356,14 @@ function AppShellWindowEffects({
         const agentId = event.agentId
         const toastId = event.id
 
-        toast.success(label, {
+        showToast(notice.title, {
           id: toastId,
+          description,
           className: "cursor-pointer",
           action: (
             <button
               type="button"
-              aria-label={`Open ${label}`}
+              aria-label={`Open ${notice.title}`}
               className="absolute inset-0 z-10 cursor-pointer rounded-[var(--border-radius)] bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
               onClick={() => {
                 toast.dismiss(toastId)
@@ -412,16 +373,15 @@ function AppShellWindowEffects({
           ),
         })
       } else {
-        toast.success(label)
+        showToast(notice.title, { description })
       }
 
       if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-        showDoneNotification(event, { title: label, body, tag })
+        showDoneNotice(event, machineId, notice)
       }
 
-      if (agentDoneSoundEnabled && !playedSound) {
-        playedSound = true
-        void playAgentDoneSound()
+      if (agentDoneSoundEnabled) {
+        playSoundOf(event)
       }
     }
 
@@ -431,10 +391,10 @@ function AppShellWindowEffects({
     activeAgentNotificationKey,
     onConsumeAgentDoneEvents,
     onSelectAgent,
-    agentCwd,
     agentDoneDesktopNotificationsEnabled,
     agentDoneEvents,
     agentDoneSoundEnabled,
+    machineId,
   ])
 
   return null

@@ -41,23 +41,20 @@ event on its window stream, **`GET /api/machines/events`**, next to the
 - `machineId`: the machine of the agent or project (`local` is the hub).
 - `agentId` (optional): open this agent on that machine.
 - `project` (optional): the sidebar project. With `agentId`, it is the agent's
-  project (only when it is in the sidebar). Without `agentId`, open the
-  project's section: expand it, scroll to it, and highlight it for a moment.
+  project (only when it is in the sidebar). Without `agentId`, show
+  the project in the way of the client (see below).
 - The result of `show` gives `clients`: the number of open window streams that
   got the event.
 
 ### What the web does
 
 `features/smith/ui-show.ts` and `ui-show-follower.tsx`: with `agentId`, the
-route goes to that agent (on its machine). With only `project`, the page stays;
-the sidebar opens the machine's group and the project, scrolls the project into
-view, and highlights it. On a phone it opens the sidebar sheet first.
+route goes to that agent (on its machine). With only `project`, the New agent
+page of that machine opens with the project chosen, because the sidebar has no
+projects.
 
-### What the iOS app needs (not built)
+### What the iPhone app does
 
-- Read `ui_show` on the `/api/machines/events` stream that `MachinesStore`
-  already reads.
-- With `agentId`: select `AgentRef(machine: machineId, path: "smith:<agentId>")`.
-- With only `project`: in the agent list, expand that project's section of
-  that machine, scroll to it, and highlight it briefly.
-- Skip an `id` that it already followed.
+With `agentId`, it opens that agent. With only `project`, it goes back to the
+list, expands the project's section of that machine, scrolls to it, and
+highlights it for a moment. The code is on the `ios-list` branch.

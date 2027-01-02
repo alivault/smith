@@ -1,10 +1,3 @@
-/**
- * The server of a machine: its version, a newer build on disk, and a
- * restart that loads it. A restart is at once: turns that it cuts off
- * continue after it,
- * and terminals and jobs run on in the pty-host. With the `self-update`
- * feature, the server also finds new releases and installs them.
- */
 import {
   useQuery,
   useQueryClient,
@@ -12,11 +5,13 @@ import {
 } from "@tanstack/react-query"
 import {
   ArrowUpCircleIcon,
+  BugIcon,
   CopyIcon,
   DownloadIcon,
   FlaskConicalIcon,
   RefreshCwIcon,
   RotateCwIcon,
+  SparklesIcon,
 } from "lucide-react"
 
 import {
@@ -32,6 +27,7 @@ import {
   SettingsListPage,
   type SettingsItem,
 } from "@/features/smith/settings-pages"
+import { REPOSITORY_URL, whatsNewUrl } from "@/features/smith/release-links"
 import { useMachineFeatureCheck } from "@/features/smith/machine-store"
 import { isRemoteMachine, machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -42,10 +38,8 @@ export type ServerHealth = {
   version: string
   pid?: number
   startedAt?: string
-  /** Not set when the server cannot restart itself. */
   restart?: object
   update?: { available: boolean; version?: string }
-  /** A newer release on the update channel (`self-update`). */
   release?: {
     available: boolean
     installing: boolean
@@ -55,7 +49,6 @@ export type ServerHealth = {
   webBuild?: string
 }
 
-/** What `/api/system/update` reports (server/src/services/self-update.ts). */
 export type UpdateStatus = {
   current: string
   installed: string
@@ -81,7 +74,6 @@ function fetchHealth(machineId: string) {
   return fetchJson<ServerHealth>(machineApiUrl(machineId, "/api/system/health"))
 }
 
-/** The health of the machine's server; it checks again each minute. */
 export function useServerHealth(machineId: string) {
   const hasFeature = useMachineFeatureCheck()
   const query = useQuery({
@@ -94,7 +86,6 @@ export function useServerHealth(machineId: string) {
   return query.data?.ok ? query.data : undefined
 }
 
-/** A short state for the settings list: an update or the version. */
 export function serverStatusLabel(health: ServerHealth | undefined) {
   if (!health) return ""
   if (health.update?.available) return "Update ready"
@@ -104,7 +95,6 @@ export function serverStatusLabel(health: ServerHealth | undefined) {
   return `v${health.version}`
 }
 
-/** Wait until a new server process answers, and give its health. */
 async function waitForNewServer(machineId: string, before: ServerHealth) {
   const deadline = Date.now() + 2 * 60_000
   while (Date.now() < deadline) {
@@ -118,14 +108,11 @@ async function waitForNewServer(machineId: string, before: ServerHealth) {
       const health = (await response.json()) as ServerHealth
       if (health.pid !== before.pid || health.startedAt !== before.startedAt)
         return health
-    } catch {
-      // The server is down for the restart.
-    }
+    } catch {}
   }
   return undefined
 }
 
-/** Restart the machine's server at once, and wait until it is back. */
 export async function restartServer({
   machineId,
   queryClient,
@@ -141,7 +128,6 @@ export async function restartServer({
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        // An older server waits for active turns without `now`.
         body: JSON.stringify({ now: true }),
       }
     )
@@ -158,18 +144,20 @@ export async function restartServer({
     queryClient.setQueryData(serverHealthKey(machineId), after)
     void queryClient.invalidateQueries({ queryKey: updateStatusKey(machineId) })
     const updated = after.version !== before.version
-    // This page comes from the local server. Load its new web client too.
     if (
       !isRemoteMachine(machineId) &&
       after.webBuild &&
       after.webBuild !== before.webBuild
     ) {
-      // Tell the reloaded page to show what is new.
-      if (updated) sessionStorage.setItem(UPDATED_KEY, after.version)
+      if (updated)
+        sessionStorage.setItem(
+          UPDATED_KEY,
+          `${before.version} ${after.version}`
+        )
       window.location.reload()
       return
     }
-    showRunning(after.version, updated, toastId)
+    showRunning(after.version, updated ? before.version : undefined, toastId)
   } catch (error) {
     toast.error("Could not restart Smith", {
       id: toastId,
@@ -180,23 +168,18 @@ export async function restartServer({
 
 const UPDATED_KEY = "smith:updated-to"
 
-function releaseNotesUrl(version: string) {
-  return `https://github.com/alivault/smith/releases/tag/v${version}`
-}
-
-/** The toast after a restart; after an update, it links the release notes. */
-function showRunning(version: string, updated: boolean, id?: string) {
+function showRunning(version: string, from?: string, id?: string) {
   toast.success(
-    updated ? `Smith is updated to ${version}` : `Smith ${version} is running`,
+    from ? `Smith is updated to ${version}` : `Smith ${version} is running`,
     {
       ...(id ? { id } : {}),
       description: undefined,
-      ...(updated
+      ...(from
         ? {
             action: {
               label: "What’s new",
               onClick: () =>
-                window.open(releaseNotesUrl(version), "_blank", "noopener"),
+                window.open(whatsNewUrl(version, from), "_blank", "noopener"),
             },
           }
         : {}),
@@ -204,12 +187,11 @@ function showRunning(version: string, updated: boolean, id?: string) {
   )
 }
 
-// A page that an update reloaded shows the toast that the old page could not.
 if (typeof window !== "undefined") {
-  const version = sessionStorage.getItem(UPDATED_KEY)
+  const [from, version] = (sessionStorage.getItem(UPDATED_KEY) ?? "").split(" ")
   if (version) {
     sessionStorage.removeItem(UPDATED_KEY)
-    setTimeout(() => showRunning(version, true), 500)
+    setTimeout(() => showRunning(version, from), 500)
   }
 }
 
@@ -220,7 +202,6 @@ function updateUrl(machineId: string, path = "") {
   return machineApiUrl(machineId, `/api/system/update${path}`)
 }
 
-/** The update state of the machine's server, while a page shows it. */
 export function useUpdateStatus(machineId: string) {
   const hasFeature = useMachineFeatureCheck()
   const query = useQuery({
@@ -278,7 +259,6 @@ export async function changeUpdateSettings({
   try {
     const status = await postUpdate(machineId, "/settings", change)
     queryClient.setQueryData(updateStatusKey(machineId), status)
-    // A new channel has its own newest version.
     if (change.channel) await checkForUpdate({ machineId, queryClient })
   } catch (error) {
     toast.error("Could not change the update settings", {
@@ -287,7 +267,6 @@ export async function changeUpdateSettings({
   }
 }
 
-/** Install the newest release, then restart, so the server runs it. */
 export async function updateServer({
   machineId,
   queryClient,
@@ -323,14 +302,6 @@ export async function updateServer({
   }
 }
 
-/**
- * A row in the sidebar footer when a new release is available or installs.
- */
-/**
- * Whether the machine's server has something for the user: a newer build on
- * disk that a restart runs, or a release that it can install. The sidebar's
- * More button shows a dot for it.
- */
 export function useServerUpdateReady(machineId: string) {
   const health = useServerHealth(machineId)
   const release = health?.release
@@ -343,17 +314,45 @@ export function useServerUpdateReady(machineId: string) {
   )
 }
 
-/**
- * The end of the sidebar's More menu: the version of the shown machine's
- * Smith, and the update, when there is one. A newer build on disk needs a
- * restart; a newer release needs an install (which restarts too).
- */
-export function SmithVersionMenuItems() {
+function openPage(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer")
+}
+
+async function checkForUpdateFromMenu(target: {
+  machineId: string
+  queryClient: QueryClient
+}) {
+  const id = toast.loading("Checking for updates…")
+  try {
+    const status = await checkForUpdate(target)
+    toast.dismiss(id)
+    const { available, command, install, latest } = status
+    if (status.error || !available || !latest) return
+    toast.info(
+      `Smith ${latest} is available`,
+      install === "npm"
+        ? {
+            action: {
+              label: "Update",
+              onClick: () => void updateServer(target),
+            },
+          }
+        : { description: command ? `To update, run: ${command}` : undefined }
+    )
+  } catch (error) {
+    toast.error("Could not check for updates", {
+      id,
+      description: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+export function SmithMenuItems() {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
+  const hasFeature = useMachineFeatureCheck()
   const health = useServerHealth(machineId)
-  if (!health) return null
-  const release = health.release
+  const release = health?.release
   const canInstall = Boolean(
     release?.latest &&
     release.canInstall &&
@@ -361,15 +360,15 @@ export function SmithVersionMenuItems() {
   )
   return (
     <>
-      <DropdownMenuSeparator />
-      {health.update?.available && health.restart ? (
+      {health?.update?.available && health.restart ? (
         <DropdownMenuItem
           onClick={() => void restartServer({ machineId, queryClient })}
         >
           <RotateCwIcon />
           {health.update.version
             ? `Restart to run ${health.update.version}`
-            : "Restart to run the new build"}
+            : "Restart to update"}
+          <UpdateMark />
         </DropdownMenuItem>
       ) : canInstall && release?.latest ? (
         release.installing ? (
@@ -383,22 +382,65 @@ export function SmithVersionMenuItems() {
           >
             <ArrowUpCircleIcon />
             {`Update to Smith ${release.latest}`}
+            <UpdateMark />
           </DropdownMenuItem>
         )
       ) : null}
-      <DropdownMenuItem
-        onClick={() =>
-          window.open(
-            releaseNotesUrl(health.version),
-            "_blank",
-            "noopener,noreferrer"
-          )
-        }
-      >
-        <SmithMark className="h-2.75 w-5" />
-        <span className="text-muted-foreground">Smith {health.version}</span>
+      {hasFeature(SELF_UPDATE_FEATURE) ? (
+        <DropdownMenuItem
+          disabled={release?.installing}
+          onClick={() =>
+            void checkForUpdateFromMenu({ machineId, queryClient })
+          }
+        >
+          <RefreshCwIcon />
+          Check for updates
+        </DropdownMenuItem>
+      ) : null}
+      {health ? (
+        <DropdownMenuItem onClick={() => openPage(whatsNewUrl(health.version))}>
+          <SparklesIcon />
+          What’s new
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuItem onClick={() => openPage(REPOSITORY_URL)}>
+        <GitHubMark />
+        View on GitHub
       </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={() => openPage(`${REPOSITORY_URL}/issues/new`)}
+      >
+        <BugIcon />
+        Report a problem
+      </DropdownMenuItem>
+      {health ? (
+        <>
+          <DropdownMenuSeparator />
+          <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+            <SmithMark className="h-2 w-4 shrink-0" />
+            Smith {health.version}
+          </div>
+        </>
+      ) : null}
     </>
+  )
+}
+
+function UpdateMark() {
+  return (
+    <span
+      aria-hidden="true"
+      data-update-mark
+      className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+    />
+  )
+}
+
+function GitHubMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
   )
 }
 
@@ -460,7 +502,6 @@ function ServerPage() {
   )
 }
 
-/** The update items of the Server page. */
 function updateSettingsItems({
   status,
   machineId,

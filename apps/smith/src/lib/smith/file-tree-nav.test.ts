@@ -11,7 +11,6 @@ import {
   followFile,
   goBack,
   goForward,
-  parentFolder,
   pushFileTreeRoot,
   treeBreadcrumbs,
   type FileTreeHistory,
@@ -109,12 +108,6 @@ describe("follow the opened file", () => {
 })
 
 describe("folder paths", () => {
-  it("finds the parent folder", () => {
-    expect(parentFolder("/Users/ali")).toBe("/Users")
-    expect(parentFolder("/Users")).toBe("/")
-    expect(parentFolder("/")).toBeNull()
-  })
-
   it("finds a folder in the agent's folder", () => {
     expect(folderInCwd(CWD, CWD)).toBe("")
     expect(folderInCwd(`${CWD}/src/lib`, CWD)).toBe("src/lib/")

@@ -22,7 +22,6 @@ function sample(cpuMs: number, io: number, at = 0): ProcessSample {
   }
 }
 
-/** A host with a parent `s1` and a subagent `s2`; `followUp` records messages. */
 function fakeHost(
   sent: Array<{ id: string; message: string; requestId: string }>
 ) {
@@ -84,12 +83,10 @@ void test("the watchdog tells the parent about an idle, silent call one time", a
     )
   }
   try {
-    // Too early: not silent for long enough.
     assert.deepEqual(
       await checkBashCalls(host, { now: start + 60_000, sample: sampler }),
       []
     )
-    // One interval before the limit: the first sample, no report.
     assert.deepEqual(
       await checkBashCalls(host, {
         now: start + STALL_MS - 60_000,
@@ -109,7 +106,6 @@ void test("the watchdog tells the parent about an idle, silent call one time", a
     assert.match(sent[0]!.message, /git rebase -i HEAD~3/)
     assert.match(sent[0]!.message, /10 min/)
     assert.match(sent[0]!.message, /PIDs: 100 \(nvim\)/)
-    // One report per call.
     await checkBashCalls(host, { now: start + STALL_MS * 2, sample: sampler })
     assert.equal(sent.length, 1)
   } finally {

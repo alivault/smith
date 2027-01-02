@@ -3,54 +3,78 @@ import { GlobeIcon, XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-/**
- * The parts of a tab that the strip of the right sidebar and the tab row of
- * the mobile layout share.
- */
+type TabMouseHandlers = Pick<
+  React.DOMAttributes<HTMLDivElement>,
+  "onAuxClick" | "onMouseDown"
+>
 
-// The close button of a tab shows on hover (and keyboard focus) only. Its
-// space stays, so the tab does not change width.
+export function closeOnMiddleClick(
+  onClose: (() => void) | undefined,
+  others: TabMouseHandlers = {}
+): TabMouseHandlers {
+  const closes = (event: React.MouseEvent<HTMLDivElement>) =>
+    event.button === 1 && event.currentTarget.contains(event.target as Node)
+  return {
+    onMouseDown: (event) => {
+      others.onMouseDown?.(event)
+      if (closes(event)) event.preventDefault()
+    },
+    onAuxClick: (event) => {
+      others.onAuxClick?.(event)
+      if (!closes(event)) return
+      event.preventDefault()
+      onClose?.()
+    },
+  }
+}
+
 export const TAB_CLOSE_BUTTON_CLASS =
   "mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-hover/tab:opacity-100 group-hover/file-tab:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
 
-// In the mobile row, the pill stays 32 px high and the tap area is 44 px.
-// For a tab that is one button:
+export function tabStateClass(active: boolean) {
+  return active
+    ? "bg-muted text-foreground"
+    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+}
+
 const TAB_TOUCH_CLASS =
   "relative before:absolute before:inset-x-0 before:-inset-y-1.5"
-// For the select button and the close button inside a tab:
 export const TAB_TOUCH_SELECT_CLASS =
   "relative h-full before:absolute before:inset-x-0 before:-inset-y-[7px]"
 export const TAB_TOUCH_CLOSE_CLASS =
   "relative opacity-100 before:absolute before:-inset-x-1 before:-inset-y-3.5"
 
-// The mobile tab row: the element that scrolls.
 const TAB_ROW_SELECTOR = "[data-tab-row]"
-// The "+" button sticks to the right end of the row and covers this much.
 const TAB_ROW_END_COVER = 48
-const TAB_ROW_START_GAP = 8
+const TAB_ROW_START_GAP = 56
+const STRIP_START_FADE = 32
 
-/** Scroll the row so that the tab shows, and the "+" does not cover it. */
-function revealTabInRow(tab: HTMLElement) {
-  const row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR)
+export function revealTabInRow(
+  tab: HTMLElement,
+  row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR),
+  startGap = TAB_ROW_START_GAP
+) {
   if (!row) return
   const rowRect = row.getBoundingClientRect()
   const tabRect = tab.getBoundingClientRect()
-  const start = rowRect.left + TAB_ROW_START_GAP
+  const start = rowRect.left + startGap
   const end = rowRect.right - TAB_ROW_END_COVER
   const delta =
     tabRect.left < start
       ? tabRect.left - start
       : tabRect.right > end
-        ? // A tab wider than the row shows its start.
-          Math.min(tabRect.right - end, tabRect.left - start)
+        ? Math.min(tabRect.right - end, tabRect.left - start)
         : 0
   if (Math.abs(delta) >= 1) row.scrollBy({ left: delta, behavior: "smooth" })
 }
 
-/**
- * A ref for a tab of the mobile row. The row scrolls to the tab when the tab
- * becomes the selected one, also when a new tab starts as the selected one.
- */
+export function revealTabInStrip(strip: HTMLElement, item: string) {
+  const tab = [...strip.querySelectorAll<HTMLElement>("[data-tab-item]")].find(
+    (candidate) => candidate.dataset.tabItem === item
+  )
+  if (tab) revealTabInRow(tab, strip, STRIP_START_FADE)
+}
+
 export function useRevealTabInRow(active: boolean, enabled: boolean) {
   const ref = React.useRef<HTMLElement | null>(null)
   React.useEffect(() => {
@@ -59,7 +83,6 @@ export function useRevealTabInRow(active: boolean, enabled: boolean) {
   return ref
 }
 
-/** The icon of the Browser tab: the icon of the page, or a globe. */
 export function BrowserTabIcon({ favicon }: { favicon?: string }) {
   return favicon ? (
     <img
@@ -72,22 +95,32 @@ export function BrowserTabIcon({ favicon }: { favicon?: string }) {
   )
 }
 
-function PaneTabIndicator({ label }: { label?: string }) {
-  return label ? (
-    <span
-      role="img"
-      aria-label={label}
-      className="ml-1.5 size-1.5 rounded-full bg-primary"
-    />
-  ) : null
+export type TabIndicator = {
+  label: string
+  count?: number
+  dot?: "blue" | "green" | false
 }
 
-/**
- * A tab with an icon and a label, for example "± Changes". With `onClose`
- * it has a close button. `touch` is for the mobile row: a 44 px tap area,
- * and the close button shows on the selected tab only (there is no hover).
- * The other props go to the root element (a context menu uses them).
- */
+function PaneTabIndicator({ label, count, dot = "blue" }: TabIndicator) {
+  return (
+    <span role="img" aria-label={label} className="flex items-center">
+      {count ? (
+        <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+          {count}
+        </span>
+      ) : null}
+      {dot ? (
+        <span
+          className={cn(
+            "ml-1.5 size-1.5 rounded-full",
+            dot === "green" ? "bg-success" : "bg-primary"
+          )}
+        />
+      ) : null}
+    </span>
+  )
+}
+
 export function PaneTab({
   active,
   extra,
@@ -101,12 +134,9 @@ export function PaneTab({
   ...rootProps
 }: {
   active: boolean
-  /** Shown after the label, for example the changed file count. */
   extra?: React.ReactNode
-  /** A 16 px icon before the label. */
   icon?: React.ReactNode
-  /** A dot after the label. The text is for screen readers. */
-  indicator?: string
+  indicator?: TabIndicator
   label: string
   onClose?: () => void
   onSelect: () => void
@@ -123,7 +153,7 @@ export function PaneTab({
       {icon}
       {label}
       {extra}
-      <PaneTabIndicator label={indicator} />
+      {indicator ? <PaneTabIndicator {...indicator} /> : null}
     </>
   )
   const showClose = Boolean(onClose) && (!touch || active)
@@ -135,8 +165,8 @@ export function PaneTab({
         type="button"
         aria-pressed={active}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0",
-          active && "bg-muted text-foreground",
+          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium transition-colors select-none [&_svg]:size-4 [&_svg]:shrink-0",
+          tabStateClass(active),
           touch && TAB_TOUCH_CLASS
         )}
         onClick={onSelect}
@@ -149,10 +179,11 @@ export function PaneTab({
   return (
     <div
       {...rootProps}
+      {...closeOnMiddleClick(onClose, rootProps)}
       ref={ref}
       className={cn(
-        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors",
+        tabStateClass(active),
         touch && "select-none",
         rootProps.className
       )}

@@ -1,11 +1,3 @@
-/**
- * The hub's list of forwarded ports, for the Machines dialog
- * (`GET /api/preview/forwards`): the reverse forwards to client machines
- * (`preview-reverse.ts`) and the open tunnels of `smith forward`
- * (`preview-tunnel.ts`). It tells its listeners about a change, at most
- * one time in the throttle time, so that the page can load the list again
- * (the `preview_forwards` event on `/api/machines/events`).
- */
 import { basename } from "node:path"
 
 import type { ReverseForwardInfo, ReverseForwards } from "./preview-reverse.ts"
@@ -17,7 +9,6 @@ import {
   type PreviewTunnels,
 } from "./preview-tunnel.ts"
 
-/** The event that tells the page to load the list again. */
 export const PREVIEW_FORWARDS_EVENT = "preview_forwards"
 const DEFAULT_THROTTLE_MS = 1000
 
@@ -43,9 +34,7 @@ export class PreviewForwardsStatus {
   constructor(options: {
     reverse: Pick<ReverseForwards, "list" | "onChange">
     tunnels: Pick<PreviewTunnels, "helperTunnels" | "onChange" | "serversOf">
-    /** The hub's own dev servers. */
     servers: Pick<PreviewServers, "get">
-    /** The label of a machine. */
     label: (machineId: string) => string
     throttleMs?: number
   }) {
@@ -61,7 +50,6 @@ export class PreviewForwardsStatus {
     ]
   }
 
-  /** The forwards now, with the project of each dev server when known. */
   async list(): Promise<ForwardsList> {
     const reverse = this.#reverse.list()
     const helper = this.#tunnels.helperTunnels()
@@ -69,11 +57,9 @@ export class PreviewForwardsStatus {
       ...reverse.map((forward) => forward.targetId),
       ...helper.map((tunnel) => tunnel.machineId),
     ])
-    // The project of each port: the hub's list, or the machine's.
     const projects = new Map<string, Map<number, string>>()
     await Promise.all(
       [...targets].map(async (machineId) => {
-        // The hub's own list needs no listen check.
         const ports = [
           ...reverse
             .filter((forward) => forward.targetId === machineId)
@@ -116,10 +102,6 @@ export class PreviewForwardsStatus {
     }
   }
 
-  /**
-   * Called after a change: at once, then at most one time in the throttle
-   * time (the last change always comes).
-   */
   subscribe(listener: () => void) {
     this.#listeners.add(listener)
     return () => {

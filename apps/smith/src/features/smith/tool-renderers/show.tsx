@@ -6,6 +6,7 @@ import { ExternalLinkIcon } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
 import {
+  imageBoxStyle,
   detailsImageId,
   toolImageLabel,
 } from "@/features/smith/conversation-images"
@@ -32,6 +33,8 @@ type ShowDetails = {
   kind: "mermaid" | "chart" | "table" | "html" | "markdown" | "image" | "diff"
   title?: string
   data: unknown
+  width?: number
+  height?: number
 }
 
 type Table = {
@@ -121,7 +124,6 @@ function HtmlView({ html, title }: { html: string; title?: string }) {
     <div className="space-y-1">
       <iframe
         title={title ?? "HTML preview"}
-        // Scripts run, but without the Smith origin: no same-origin access.
         sandbox="allow-scripts allow-forms allow-popups"
         srcDoc={html}
         className="h-96 w-full resize-y rounded-md border bg-white"
@@ -148,8 +150,6 @@ function parsePatchFileDiffs(patch: string) {
 
 export function DiffView({ patch }: { patch: string }) {
   const themeOptions = useSmithDiffThemeOptions()
-  // An agent can send a patch with more than one file, or text that is not a
-  // patch. PatchDiff throws on both, so parse here and show each file.
   const fileDiffs = parsePatchFileDiffs(patch)
   if (fileDiffs.length === 0) {
     return (
@@ -185,15 +185,16 @@ export function DiffView({ patch }: { patch: string }) {
 function ImageView({
   callId,
   src: data,
+  size,
   title,
   toolName,
 }: {
   callId?: string
   src: string
+  size: { width?: number; height?: number }
   title?: string
   toolName?: string
 }) {
-  // The server gives a saved image as a path on its machine.
   const src = machineApiUrl(useMachineId(), data)
   const openerProps = useConversationImageOpener()
   return (
@@ -202,7 +203,6 @@ function ImageView({
       aria-label={`Show ${title ?? "the image"} larger`}
       className="rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       {...openerProps({
-        // Without a call ID, the gallery finds the image by its URL.
         id: callId ? detailsImageId(callId) : `url:${data}`,
         url: data,
         alt: title ?? "Image",
@@ -220,6 +220,7 @@ function ImageView({
         loading="lazy"
         decoding="async"
         className="max-h-96 max-w-full rounded-md border object-contain"
+        style={imageBoxStyle(size, 24)}
       />
     </button>
   )
@@ -231,7 +232,6 @@ export function ShowContent({
   toolName,
 }: {
   details: ShowDetails
-  /** The tool call, so an image opens the conversation's gallery at it. */
   callId?: string
   toolName?: string
 }) {
@@ -264,6 +264,7 @@ export function ShowContent({
       return (
         <ImageView
           callId={callId}
+          size={details}
           src={String(data)}
           title={title}
           toolName={toolName}

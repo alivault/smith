@@ -1,8 +1,3 @@
-/**
- * The sidebar layout that all devices share, in `~/.smith/sidebar.json`: the
- * added projects in order, the pinned agents, and the collapsed projects.
- * Each change increases `revision`.
- */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
@@ -10,22 +5,19 @@ export type SidebarStateData = {
   projects: string[]
   pinnedAgentKeys: string[]
   collapsedProjects: Record<string, true>
+  pinOrder: string[]
 }
 
-/**
- * The fields in `sidebar.json`. Stored names: do not change. They are the
- * names from before the rename of agents to agents.
- */
 type StoredSidebarState = {
   directories?: unknown
   pinnedSessionKeys?: unknown
   collapsedDirectories?: unknown
+  pinOrder?: unknown
   revision?: unknown
 }
 
 export type SidebarStateSnapshot = SidebarStateData & {
   revision: number
-  /** False until a client has saved or merged a state. */
   initialized: boolean
 }
 
@@ -33,9 +25,9 @@ export type SidebarStateChange = Partial<{
   projects: unknown
   pinnedAgentKeys: unknown
   collapsedProjects: unknown
+  pinOrder: unknown
 }>
 
-/** Trimmed, unique, non-empty strings in their first order. */
 export function normalizeStringList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
@@ -49,7 +41,6 @@ export function normalizeStringList(value: unknown): string[] {
   return result
 }
 
-/** Only the collapsed projects; a false value is the same as absent. */
 export function normalizeCollapsed(value: unknown): Record<string, true> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {}
   const result: Record<string, true> = {}
@@ -69,10 +60,6 @@ function sameList(a: string[], b: string[]) {
   return a.length === b.length && a.every((entry, index) => entry === b[index])
 }
 
-/**
- * Put `entry` into `list` after the nearest entry before it in `order` that
- * `list` has; with none, at the start.
- */
 function insertAfterPredecessor(
   list: string[],
   entry: string,
@@ -88,13 +75,6 @@ function insertAfterPredecessor(
   list.unshift(entry)
 }
 
-/**
- * Apply a device's change of a list to the current list. The device made
- * `next` from `base`, the list it last had from the server. Only its own
- * operations go in: the entries it added and removed, and its new order
- * when it moved entries. Entries that only the current list has (added by
- * another device or the CLI after `base`) stay.
- */
 export function rebaseList(base: string[], next: string[], current: string[]) {
   const inBase = new Set(base)
   const inNext = new Set(next)
@@ -104,14 +84,11 @@ export function rebaseList(base: string[], next: string[], current: string[]) {
   const shared = (list: string[]) =>
     list.filter((entry) => inBase.has(entry) && inNext.has(entry))
   if (sameList(shared(base), shared(next))) {
-    // No move: add the new entries at their places of `next`.
     const result = [...kept]
     for (const entry of added)
       if (!result.includes(entry)) insertAfterPredecessor(result, entry, next)
     return result
   }
-  // A move: the order of `next`, and the entries that only the current
-  // list has after their predecessors there.
   const inKept = new Set(kept)
   const result = next.filter((entry) => inKept.has(entry) || !inBase.has(entry))
   for (const entry of kept)
@@ -119,7 +96,6 @@ export function rebaseList(base: string[], next: string[], current: string[]) {
   return result
 }
 
-/** `rebaseList` for the collapsed projects. */
 function rebaseCollapsed(
   base: Record<string, true>,
   next: Record<string, true>,
@@ -142,9 +118,7 @@ export class SidebarState {
     let stored: StoredSidebarState | undefined
     try {
       stored = JSON.parse(readFileSync(file, "utf8")) as typeof stored
-    } catch {
-      // No shared sidebar yet.
-    }
+    } catch {}
     this.#initialized = Boolean(stored)
     this.#revision =
       typeof stored?.revision === "number" && stored.revision >= 0
@@ -154,6 +128,7 @@ export class SidebarState {
       projects: normalizeStringList(stored?.directories),
       pinnedAgentKeys: normalizeStringList(stored?.pinnedSessionKeys),
       collapsedProjects: normalizeCollapsed(stored?.collapsedDirectories),
+      pinOrder: normalizeStringList(stored?.pinOrder),
     }
   }
 
@@ -162,17 +137,12 @@ export class SidebarState {
       projects: [...this.#data.projects],
       pinnedAgentKeys: [...this.#data.pinnedAgentKeys],
       collapsedProjects: { ...this.#data.collapsedProjects },
+      pinOrder: [...this.#data.pinOrder],
       revision: this.#revision,
       initialized: this.#initialized,
     }
   }
 
-  /**
-   * Change the given fields. With `base` (the values that the device made
-   * its change from), only the device's own operations go in (see
-   * `rebaseList`), so a device never removes what it did not see. Without
-   * `base` (older pages), the fields are replaced.
-   */
   update(change: SidebarStateChange, base: SidebarStateChange = {}) {
     const next = { ...this.#data }
     if (change.projects !== undefined) {
@@ -204,13 +174,16 @@ export class SidebarState {
               next.collapsedProjects
             )
     }
+    if (change.pinOrder !== undefined) {
+      const value = normalizeStringList(change.pinOrder)
+      next.pinOrder =
+        base.pinOrder === undefined
+          ? value
+          : rebaseList(normalizeStringList(base.pinOrder), value, next.pinOrder)
+    }
     return this.#save(next)
   }
 
-  /**
-   * Add a device's own lists to the shared state: the shared order comes
-   * first, then the entries that only the device has.
-   */
   merge(change: SidebarStateChange) {
     return this.#save({
       projects: appendMissing(
@@ -225,20 +198,19 @@ export class SidebarState {
         ...normalizeCollapsed(change.collapsedProjects),
         ...this.#data.collapsedProjects,
       },
+      pinOrder: appendMissing(
+        this.#data.pinOrder,
+        normalizeStringList(change.pinOrder)
+      ),
     })
   }
 
-  /**
-   * Change the current state in one step: `change` gets a copy of the
-   * current data and returns the next data, or undefined for no change. It
-   * runs synchronously, so no other change comes between the read and the
-   * save. Returns the snapshot after the change, and whether it changed.
-   */
   apply(change: (current: SidebarStateData) => SidebarStateData | undefined) {
     const next = change({
       projects: [...this.#data.projects],
       pinnedAgentKeys: [...this.#data.pinnedAgentKeys],
       collapsedProjects: { ...this.#data.collapsedProjects },
+      pinOrder: [...this.#data.pinOrder],
     })
     if (!next) return { state: this.snapshot(), changed: false }
     return {
@@ -246,6 +218,7 @@ export class SidebarState {
         projects: normalizeStringList(next.projects),
         pinnedAgentKeys: normalizeStringList(next.pinnedAgentKeys),
         collapsedProjects: normalizeCollapsed(next.collapsedProjects),
+        pinOrder: normalizeStringList(next.pinOrder),
       }),
       changed: true,
     }
@@ -261,6 +234,7 @@ export class SidebarState {
       directories: this.#data.projects,
       pinnedSessionKeys: this.#data.pinnedAgentKeys,
       collapsedDirectories: this.#data.collapsedProjects,
+      pinOrder: this.#data.pinOrder,
       revision: this.#revision,
     }
     writeFileSync(temporary, JSON.stringify(stored, null, 2))

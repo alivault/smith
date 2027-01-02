@@ -1,20 +1,3 @@
-/**
- * Update Smith on the machines of a hub: `smith machine update` and
- * `POST /api/machines/update`.
- *
- * For each machine, in parallel:
- * 1. An online machine with the `self-update` feature installs the version
- *    with its own update route (its own install location and channel), and
- *    restarts.
- * 2. Otherwise, or when the route fails, the hub runs `smith update` over
- *    SSH (`remote.ts`).
- * 3. The hub waits (up to two minutes) until the machine is online again,
- *    and reads its version.
- *
- * The default version is the hub's own, so that after a release and an
- * update of the hub, all machines run the same version. `latest` is the
- * newest version on each machine's channel.
- */
 import { VERSION } from "../config.ts"
 import {
   compareVersions,
@@ -30,18 +13,13 @@ import {
   type ProblemReason,
 } from "./remote.ts"
 
-/** The remote server can update itself (`/api/system/update/*`). */
 export const SELF_UPDATE_FEATURE = "self-update"
-/** Its install route takes a `version`. */
 export const SELF_UPDATE_VERSION_FEATURE = "self-update-version"
 
 export type UpdateRequest = {
-  /** Machine IDs or labels. */
   ids?: string[]
   all?: boolean
-  /** The version to install; the hub's version by default. */
   version?: string
-  /** The newest version on each machine's channel. */
   latest?: boolean
 }
 
@@ -51,22 +29,15 @@ export type UpdateStep =
   | "restarting"
   | "reconnecting"
 
-/** The last update of a machine, in the hub's machine list. */
 export type MachineUpdateStatus = {
   state: "updating" | "done" | "failed"
   step?: UpdateStep
-  /** The version before the update, when known. */
   from?: string
-  /** The version to install; unknown at first with `latest`. */
   target?: string
-  /** The version that runs after the update. */
   version?: string
   via?: "route" | "ssh"
-  /** What happened, or the error. */
   message?: string
-  /** A failed update: `tailscale-check` when SSH waited for an approval. */
   reason?: ProblemReason
-  /** A URL to open, for example the approval of a Tailscale SSH check. */
   url?: string
   startedAt: number
   endedAt?: number
@@ -76,13 +47,11 @@ export type UpdatePlan = {
   id: string
   label: string
   action: "update" | "skip"
-  /** Why the machine is skipped. */
   reason?: string
   from?: string
   target?: string
 }
 
-/** A machine that the updater can work on: a `MachineConnection`. */
 export type UpdatableMachine = {
   info(): MachineInfo
   request(
@@ -94,34 +63,22 @@ export type UpdatableMachine = {
   sshUpdate(version: string | undefined): Promise<{ upToDate?: string }>
 }
 
-/** The machines of a hub: a `MachineManager`. */
 export type UpdateHost = {
   list(): MachineInfo[]
   get(id: string): UpdatableMachine | undefined
 }
 
 export type UpdateTiming = {
-  /** How long npm may take on the machine. */
   installMs: number
-  /** How long the machine may take to come back after the restart. */
   reconnectMs: number
   pollMs: number
-  /** How long npm may take to serve the package file of a new release. */
   publishMs: number
   publishPollMs: number
-  /**
-   * Whether npm serves the package file of `version`: false while it does
-   * not yet, undefined when the check itself failed.
-   */
   published(version: string): Promise<boolean | undefined>
   now(): number
   sleep(ms: number): Promise<void>
 }
 
-/**
- * npm lists a new version some minutes before its package file can be
- * downloaded; an install in that time fails with a 404.
- */
 async function npmPublished(version: string) {
   const name = PACKAGE_NAME.split("/").at(-1)
   const url = `https://registry.npmjs.org/${PACKAGE_NAME}/-/${name}-${version}.tgz`
@@ -156,12 +113,26 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The version of a machine, from its manifest or its summary. */
+function errorLines(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.includes("A complete log of this run"))
+}
+
+function bothErrors(sshError: string, routeError: string | undefined) {
+  if (!routeError) return sshError
+  const ssh = errorLines(sshError)
+  const route = errorLines(routeError)
+  if (ssh.every((line) => route.includes(line))) return routeError
+  if (route.every((line) => ssh.includes(line))) return sshError
+  return `${sshError} (the update route failed first: ${routeError})`
+}
+
 export function machineVersion(info: MachineInfo) {
   return info.version || info.summary?.version || undefined
 }
 
-/** `v3.1.3` → `3.1.3`; throws for anything that is not a version. */
 export function normalizeVersion(value: string) {
   const version = value.trim().replace(/^v/, "")
   if (!isVersion(version))
@@ -169,7 +140,6 @@ export function normalizeVersion(value: string) {
   return version
 }
 
-/** The body of `POST /api/machines/update`. */
 export function parseUpdateRequest(body: unknown): UpdateRequest {
   const value = isRecord(body) ? body : {}
   const ids = Array.isArray(value.ids)
@@ -190,10 +160,6 @@ export function parseUpdateRequest(body: unknown): UpdateRequest {
   }
 }
 
-/**
- * Which machines to update, and which to skip and why. Unknown machines
- * and the hub itself are errors.
- */
 export function planUpdates(
   machines: MachineInfo[],
   request: UpdateRequest,
@@ -235,7 +201,6 @@ export function planUpdates(
       const order = compareVersions(from, target)
       if (order === 0)
         return { ...base, action: "skip", reason: `already at ${target}` }
-      // Without a version, only machines behind the hub update.
       if (order > 0 && !request.version)
         return {
           ...base,
@@ -257,7 +222,6 @@ type RemoteUpdateStatus = {
   error?: string
 }
 
-/** An error after which the SSH way cannot help either. */
 class FinalError extends Error {}
 
 type RouteResult =
@@ -265,7 +229,6 @@ type RouteResult =
   | { kind: "current"; version: string }
   | { kind: "restarting"; target: string }
 
-/** Install with the machine's own update route, and restart it. */
 async function updateWithRoute(
   machine: UpdatableMachine,
   target: string | undefined,
@@ -304,7 +267,6 @@ async function updateWithRoute(
         return { kind: "current", version: status.current ?? status.latest }
       wanted = status.latest
     } else if (status.latest !== wanted)
-      // An older server installs only the newest version of its channel.
       return {
         kind: "unsupported",
         reason: `Smith on ${info.label} can install only ${status.latest} by itself`,
@@ -334,10 +296,6 @@ async function updateWithRoute(
   return { kind: "restarting", target: wanted }
 }
 
-/**
- * Wait until the machine is online with the new version. Without a
- * target, until it was offline (the restart) and is online again.
- */
 async function waitUntilBack(
   machine: UpdatableMachine,
   target: string | undefined,
@@ -360,8 +318,6 @@ async function waitUntilBack(
       throw new Error(
         `${info.label} is not back${target ? ` with ${target}` : ""} after ${Math.round(timing.reconnectMs / 1000)} s (it is ${info.state}${version ? ` with ${version}` : ""})`
       )
-    // Not while SSH waits for a Tailscale approval: a new attempt would
-    // need a new approval.
     if (
       (info.state === "offline" || info.state === "attention") &&
       info.problem?.reason !== "tailscale-check"
@@ -371,7 +327,6 @@ async function waitUntilBack(
   }
 }
 
-/** Update one machine. Never throws: the result has the error. */
 export async function updateMachine(
   machine: UpdatableMachine,
   plan: UpdatePlan,
@@ -449,14 +404,11 @@ export async function updateMachine(
       })
     return finish({
       state: "failed",
-      message: routeError
-        ? `${message(error)} (the update route failed first: ${routeError})`
-        : message(error),
+      message: bothErrors(message(error), routeError),
     })
   }
 }
 
-/** Wait until npm serves the package file of `version`. */
 async function waitUntilPublished(
   version: string,
   timing: UpdateTiming,
@@ -465,7 +417,6 @@ async function waitUntilPublished(
   const deadline = timing.now() + timing.publishMs
   for (;;) {
     const published = await timing.published(version)
-    // A failed check does not stop the update: the install tells.
     if (published !== false) return
     if (timing.now() >= deadline)
       throw new FinalError(
@@ -476,10 +427,6 @@ async function waitUntilPublished(
   }
 }
 
-/**
- * The updates of a hub. It keeps the last update of each machine for the
- * machine list, and tells its listeners about each change.
- */
 export class MachineUpdater {
   readonly #host: UpdateHost
   readonly #hubVersion: string
@@ -504,7 +451,6 @@ export class MachineUpdater {
     return this.#statuses.get(id)
   }
 
-  /** The machine list with the update of each machine. */
   withStatus(machines: MachineInfo[]) {
     return machines.map((machine) => {
       const update = this.#statuses.get(machine.id)
@@ -512,10 +458,6 @@ export class MachineUpdater {
     })
   }
 
-  /**
-   * Plan the updates and start them. The plan comes back at once; `done`
-   * ends when all updates end.
-   */
   start(request: UpdateRequest) {
     const plan = planUpdates(
       this.#host.list(),

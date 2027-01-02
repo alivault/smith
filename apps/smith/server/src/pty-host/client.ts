@@ -1,7 +1,3 @@
-/**
- * The server's side of the pty-host: find or start the host of a data
- * directory, and send it requests over its socket.
- */
 import { spawn as spawnProcess } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
@@ -23,19 +19,13 @@ import {
   type HostRequest,
 } from "./protocol.ts"
 
-/** How long a connect waits for a host to start (tests make it short). */
 function connectTimeout() {
   return Number(process.env.SMITH_PTY_HOST_CONNECT_MS) || 8000
 }
 
-/**
- * Whether this process runs in a systemd service's cgroup. A stop of that
- * service kills every process in its cgroup, also detached ones.
- */
 export function inServiceCgroup() {
   if (process.platform !== "linux") return false
   try {
-    // The cgroup v2 line ("0::/path"); the first line with cgroup v1.
     const lines = readFileSync("/proc/self/cgroup", "utf8").trim().split("\n")
     const line = lines.find((item) => item.startsWith("0::")) ?? lines[0]
     const path = line?.split(":").at(-1) ?? ""
@@ -51,12 +41,6 @@ function systemdRun() {
   return undefined
 }
 
-/**
- * Start the host, detached in its own session: a signal to the server's
- * process group, a Ctrl+C, or the end of an SSH session does not reach it.
- * In a systemd service, it also gets its own scope (cgroup), so a stop of
- * the service does not kill it.
- */
 export function startPtyHost(dataDir: string, script: string) {
   const paths = ptyHostPaths(dataDir)
   mkdirSync(paths.dir, { recursive: true, mode: 0o700 })
@@ -86,9 +70,6 @@ export function startPtyHost(dataDir: string, script: string) {
   })
   child.unref()
   if (useScope) {
-    // systemd-run fails at once when it cannot make the scope (no user
-    // manager): start the host without a scope then. With a scope, its exit
-    // is the host's exit, so a later exit is not that.
     const started = Date.now()
     child.once("exit", (code) => {
       if (code !== 0 && code !== null && Date.now() - started < 2000) {
@@ -104,10 +85,6 @@ export function startPtyHost(dataDir: string, script: string) {
   return child
 }
 
-/**
- * Stop the pty-host of a data directory (its terminals and jobs end with
- * it). Returns its pid, or undefined when none runs.
- */
 export async function stopPtyHost(dataDir: string) {
   let pid = 0
   try {
@@ -123,22 +100,17 @@ export async function stopPtyHost(dataDir: string) {
   return pid
 }
 
-/** Remove the socket and the pid file of a host that is gone. */
 function removeStale(dataDir: string) {
   const paths = ptyHostPaths(dataDir)
   try {
     const pid = Number(readFileSync(paths.pidFile, "utf8").trim())
     if (isPtyHost(pid)) return false
     unlinkSync(paths.pidFile)
-  } catch {
-    // No pid file.
-  }
+  } catch {}
   if (process.platform !== "win32")
     try {
       unlinkSync(paths.socket)
-    } catch {
-      // No socket.
-    }
+    } catch {}
   return true
 }
 
@@ -167,7 +139,6 @@ export class PtyHostClient {
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
   >()
   #closing = false
-  /** The pid of the host, from its hello. */
   hostPid = 0
 
   constructor(options: {
@@ -188,7 +159,6 @@ export class PtyHostClient {
     return Boolean(this.#socket && !this.#socket.destroyed)
   }
 
-  /** Connect to the host; start it when none runs. */
   connect() {
     if (this.connected) return Promise.resolve()
     this.#connecting ??= this.#connect().finally(() => {
@@ -273,7 +243,6 @@ export class PtyHostClient {
     })
   }
 
-  /** Send a request and do not wait; errors go to the log. */
   send(request: HostRequest) {
     void this.request(request).catch((error: unknown) => {
       if (!this.#closing)
@@ -281,7 +250,6 @@ export class PtyHostClient {
     })
   }
 
-  /** Disconnect; the host and its ptys keep running. */
   close() {
     this.#closing = true
     this.#socket?.end()

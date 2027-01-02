@@ -11,7 +11,6 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { AgentMetaDoc, publicId } from "../src/core/agents.ts"
 import { tempDir } from "./support.ts"
 
-// A 1×1 PNG.
 const IMAGE =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
@@ -23,10 +22,6 @@ type StateSync = {
   uiState?: { editorText?: string; editorImages?: unknown[] }
 }
 
-// The web puts an edited message in its composer itself (`clientEditor`):
-// the answer names the replacement and carries the images, and the
-// replacement's first state names the agent that it replaces and has no
-// editor content that could overwrite what the user typed.
 void test("an edit with the client's editor answers with the replacement", async () => {
   const data = await tempDir("smith-tree-edit-test-")
   const harness = await Harness.open(
@@ -112,9 +107,7 @@ void test("an edit with the client's editor answers with the replacement", async
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (server.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -156,6 +149,16 @@ void test("an edit with the client's editor answers with the replacement", async
     ).json()) as { nodes: Array<{ entry: { id: string } }> }
     const targetId = tree.nodes.at(-1)?.entry.id
     assert.ok(targetId, JSON.stringify(tree))
+    const pin = (id: string) => `path:smith:${id}`
+    const pinned = await fetch(`${url}/api/sidebar-state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        pinnedAgentKeys: [pin("s900"), pin(agentId), pin("s901")],
+        pinOrder: [`m_x\n${pin(agentId)}`, `local\n${pin(agentId)}`],
+      }),
+    })
+    assert.equal(pinned.status, 200)
     const navigated = await fetch(
       `${url}/api/agent/tree?context=browser&agent=${agentId}`,
       {
@@ -171,6 +174,25 @@ void test("an edit with the client's editor answers with the replacement", async
       editorImages?: Array<{ mimeType: string; data: string }>
     }
     assert.ok(answer.agentId && answer.agentId !== agentId)
+    const sidebar = (await (
+      await fetch(`${url}/api/sidebar-state`)
+    ).json()) as { pinnedAgentKeys: string[]; pinOrder: string[] }
+    assert.deepEqual(sidebar.pinnedAgentKeys, [
+      pin("s900"),
+      pin(answer.agentId),
+      pin("s901"),
+    ])
+    assert.deepEqual(sidebar.pinOrder, [
+      `m_x\n${pin(agentId)}`,
+      `local\n${pin(answer.agentId)}`,
+    ])
+    const { agents } = (await (
+      await fetch(`${url}/api/machine/summary`)
+    ).json()) as { agents: Array<{ id: string; family?: string }> }
+    assert.equal(
+      agents.find(({ id }) => id === answer.agentId)?.family,
+      agentId
+    )
     assert.equal(answer.editorText, "Second")
     assert.deepEqual(answer.editorImages, [
       { mimeType: "image/png", data: IMAGE },

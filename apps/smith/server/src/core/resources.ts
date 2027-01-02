@@ -1,9 +1,3 @@
-/**
- * Pi resources per working directory: skills, prompt templates, and context
- * files (AGENTS.md), loaded the way the Pi coding agent loads them. Pi
- * extensions are not loaded. Results are cached briefly, so a new run sees
- * files the user changed a moment ago.
- */
 import { readFileSync } from "node:fs"
 
 import {
@@ -21,9 +15,7 @@ export type PiResources = {
   agentsFiles: Array<{ path: string; content: string }>
   appendSystemPrompt: string[]
   customSystemPrompt: string | undefined
-  /** The SYSTEM.md file of `customSystemPrompt`, if any. */
   systemPromptPath: string | undefined
-  /** The APPEND_SYSTEM.md files of `appendSystemPrompt`. */
   appendSystemPromptPaths: string[]
 }
 
@@ -56,8 +48,6 @@ export class ResourceCache {
       noExtensions: true,
       noThemes: true,
     })
-    // Smith opens a project on the user's request, and loads no extensions, so
-    // its project skills, prompts, and context files are trusted.
     await loader.reload({ resolveProjectTrust: async () => true })
     return {
       skills: loader.getSkills().skills,
@@ -80,7 +70,6 @@ function stripFrontmatter(content: string) {
   return content.slice(content.indexOf("\n", end + 4) + 1)
 }
 
-/** Expand `/skill:name args` to the skill's content, as Pi does. */
 export function expandSkillCommand(
   text: string,
   skills: readonly Skill[]
@@ -157,7 +146,6 @@ function substituteArgs(content: string, args: string[]) {
   )
 }
 
-/** Expand `/template args` with a prompt template, as Pi does. */
 export function expandPromptTemplate(
   text: string,
   templates: readonly PromptTemplate[]

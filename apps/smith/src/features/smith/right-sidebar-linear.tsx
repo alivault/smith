@@ -1,10 +1,3 @@
-/**
- * The Linear tab of the right sidebar: My issues (assigned to the user, and
- * delegated to Smith), filters by team and status, a search, and an issue
- * view with Start agent. Linear is hub data (`linear-data.ts`), so the tab
- * shows the same issues on every machine; Start agent creates the agent on
- * the machine of the issue's mapping.
- */
 import * as React from "react"
 import { useMutation } from "@tanstack/react-query"
 import {

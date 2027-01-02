@@ -1,10 +1,7 @@
-/**
- * The notifications for agent events: a turn finished or failed, the agent
- * asks a question, a job needs the user. The hub sends them for its own
- * agents (`fromEvent`) and for the agents of remote machines (`fromRemote`).
- * The notifier decides the channels: while the user works in Smith on a
- * computer, it sends no push (notify.ts, presence.ts).
- */
+import {
+  doneNotice,
+  questionNotice,
+} from "../../../src/lib/smith/notice-text.ts"
 import type { RemoteEvent } from "../machines/manager.ts"
 import type { Notification, SendOptions } from "./notify.ts"
 
@@ -17,23 +14,28 @@ export type EventNotifierDeps = {
     notifyNeedsInput: boolean
     publicUrl: string
   }
-  /** The title of a local agent; undefined when there is none. */
-  agentTitle: (agentId: string) => string | undefined
-  /** The machine ID of the hub's own agents. */
+  agent: (agentId: string) => { title: string; parent?: string } | undefined
   localMachineId: string
 }
 
 type Payload = { type: string; [key: string]: unknown }
 
-/** The words of a notification for a job that needs the user. */
-function jobNotice(payload: Payload) {
-  if (payload.reason !== "job") return undefined
-  const name = typeof payload.jobName === "string" ? payload.jobName : "job"
-  const prompt =
-    typeof payload.prompt === "string" && payload.prompt.trim()
-      ? payload.prompt.trim()
-      : "Type in its terminal"
-  return { title: `${name} needs you`, body: prompt }
+function textField(value: unknown) {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+function eventText(payload: Payload, title: string) {
+  if (payload.type === "agent_done")
+    return doneNotice({
+      title,
+      text: textField(payload.text),
+      outcome: textField(payload.outcome),
+    })
+  if (payload.reason !== "job")
+    return questionNotice({ title, question: textField(payload.question) })
+  const job = textField(payload.jobName) || "job"
+  const prompt = textField(payload.prompt) || "Type in its terminal"
+  return questionNotice({ title, question: `${job}: ${prompt}` })
 }
 
 export function eventNotifications(deps: EventNotifierDeps) {
@@ -46,24 +48,20 @@ export function eventNotifications(deps: EventNotifierDeps) {
     return base ? `${base}${path}` : path
   }
 
-  /** A notification for a remote agent; the title names the machine. */
   const fromRemote = ({ machine, payload }: RemoteEvent) => {
     const settings = deps.settings()
     const id = typeof payload.agentId === "string" ? payload.agentId : ""
+    const agent = machine.summary?.agents.find((entry) => entry.id === id)
+    if (payload.parent || agent?.parent) return
     const title =
       (typeof payload.title === "string" ? payload.title : undefined) ??
-      machine.summary?.agents.find((agent) => agent.id === id)?.title ??
-      "Agent"
+      agent?.title ??
+      ""
     if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
       if (!settings.notifyTurnDone || payload.waiting) return
       void deps.notifier.send(
         {
-          title:
-            payload.outcome === "error"
-              ? `Smith (${machine.label}): turn failed`
-              : `Smith (${machine.label}): turn finished`,
-          body: title,
+          ...eventText(payload, title),
           url: agentLink(id || undefined, machine.id),
           tag: `done-${machine.id}-${id}`,
           level: payload.outcome === "error" ? "error" : "success",
@@ -74,13 +72,9 @@ export function eventNotifications(deps: EventNotifierDeps) {
       )
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
       if (!settings.notifyNeedsInput) return
-      const job = jobNotice(payload)
       void deps.notifier.send(
         {
-          title: job
-            ? `Smith (${machine.label}): ${job.title}`
-            : `Smith (${machine.label}): the agent asks a question`,
-          body: job ? `${job.body} · ${title}` : title,
+          ...eventText(payload, title),
           url: agentLink(id || undefined, machine.id),
           tag: `ask-${machine.id}-${id}`,
           level: "warning",
@@ -92,18 +86,13 @@ export function eventNotifications(deps: EventNotifierDeps) {
     }
   }
 
-  /** A notification for an agent of the hub. */
   const fromEvent = (payload: Payload) => {
     const settings = deps.settings()
+    const id = typeof payload.agentId === "string" ? payload.agentId : ""
     if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
-      if (!settings.notifyTurnDone || payload.waiting) return
+      if (!settings.notifyTurnDone || payload.waiting || payload.parent) return
       void deps.notifier.send({
-        title:
-          payload.outcome === "error"
-            ? "Smith: turn failed"
-            : "Smith: turn finished",
-        body: typeof payload.title === "string" ? payload.title : "Agent",
+        ...eventText(payload, textField(payload.title)),
         url: agentLink(payload.agentId),
         tag: `done-${String(payload.agentId)}`,
         level: payload.outcome === "error" ? "error" : "success",
@@ -113,13 +102,10 @@ export function eventNotifications(deps: EventNotifierDeps) {
           : {}),
       })
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const id = typeof payload.agentId === "string" ? payload.agentId : ""
-      const title = (id && deps.agentTitle(id)) || "Agent"
-      const job = jobNotice(payload)
+      const agent = deps.agent(id)
+      if (!settings.notifyNeedsInput || agent?.parent) return
       void deps.notifier.send({
-        title: job ? `Smith: ${job.title}` : "Smith: the agent asks a question",
-        body: job ? `${job.body} · ${title}` : title,
+        ...eventText(payload, agent?.title ?? ""),
         url: agentLink(payload.agentId),
         tag: `ask-${id}`,
         level: "warning",

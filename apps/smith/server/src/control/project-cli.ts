@@ -1,19 +1,3 @@
-/**
- * `smith project …` and `smith open`: manage the projects of the sidebar of
- * a running Smith from a shell (see `services/sidebar.ts`).
- *
- *   project list [--json]
- *   project add PATH [--top | --to N | --before P | --after P]
- *   project remove PATH
- *   project move PATH (--to N | --top | --bottom | --before P | --after P)
- *   project collapse|expand PATH
- *   project pin|unpin AGENT
- *   open AGENT|PATH [--open]
- *
- * All take --machine M (another machine of the hub), --url URL (or
- * SMITH_URL), and --json. Like `smith agent`, the command finds the server
- * in `<data>/server.json`.
- */
 import type { SidebarResult } from "../services/sidebar.ts"
 import { formatSidebarResult } from "../services/sidebar-format.ts"
 import {
@@ -47,12 +31,10 @@ smith open AGENT|PATH [--open]        Show an agent or a project in the open
   --machine M: another machine of the hub. --json prints JSON.
   --url URL (or SMITH_URL) talks to another Smith server.`
 
-/** An agent ID such as `s12`, `smith:s12`, or `workbox:s12`. */
 export function looksLikeAgentId(value: string) {
   return /^(?:[^:\s/]+:)?s\d+$/.test(value.trim())
 }
 
-/** `smith project …` (or `smith open …` with `open`). Returns the exit code. */
 export async function projectCommand(
   argv: string[],
   dataDir: string,
@@ -85,7 +67,6 @@ export async function projectCommand(
       urlOption?.replace(/\/+$/, "") ?? readServerUrl(dataDir)
     )
     const machine = stringOption(options, "machine")
-    // A relative path is from this directory, when the server is here.
     const local = !machine && !explicitUrl
     const target = rest[0]
     const need = (what: string) => {

@@ -5,10 +5,7 @@ import { test } from "node:test"
 
 import { Viewers } from "../src/core/viewers.ts"
 import { EventHub, eventMatches } from "../src/events.ts"
-import {
-  cleanupCandidate,
-  heuristicAgentName,
-} from "../src/extensions/auto-name.ts"
+import { cleanupCandidate, heuristicAgentName } from "../src/core/auto-name.ts"
 import {
   messageImages,
   messageText,
@@ -123,6 +120,9 @@ void test("local requests reject foreign hosts and origins", () => {
   )
 })
 
+const PNG_3_BY_2 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAAAAAC4HznGAAAAC0lEQVR4nGNggAAAAAgAAbdYc5UAAAAASUVORK5CYII="
+
 void test("tool results keep their images as URLs", () => {
   const items = itemsFromEntries(
     [
@@ -152,12 +152,12 @@ void test("tool results keep their images as URLs", () => {
             toolCallId: "call",
             content: [
               { type: "text", text: "Read image file [image/png]" },
-              { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+              { type: "image", data: PNG_3_BY_2, mimeType: "image/png" },
             ],
             details: {
               kind: "image",
               title: "a.png",
-              data: "data:image/png;base64,aGVsbG8=",
+              data: `data:image/png;base64,${PNG_3_BY_2}`,
             },
           },
         ],
@@ -170,12 +170,19 @@ void test("tool results keep their images as URLs", () => {
   const block = item?.kind === "assistant" ? item.blocks[0] : undefined
   assert.equal(block?.type, "tool")
   assert.deepEqual(block?.type === "tool" ? block.images : undefined, [
-    { mimeType: "image/png", url: "/api/agent-image/abc/2/0" },
+    {
+      mimeType: "image/png",
+      url: "/api/agent-image/abc/2/0",
+      width: 3,
+      height: 2,
+    },
   ])
   assert.deepEqual(block?.type === "tool" ? block.details : undefined, {
     kind: "image",
     title: "a.png",
     data: "/api/agent-image/abc/2/details",
+    width: 3,
+    height: 2,
   })
   assert.deepEqual(
     detailsImage({ kind: "image", data: "data:image/png;base64,aGVsbG8=" }),
@@ -193,11 +200,9 @@ void test("read state is global and an open tab keeps its agent read", async () 
   viewers.selectAgent("tab-a", "s1")
   viewers.markDone("s2")
   assert.deepEqual([...viewers.unread()], ["s2"])
-  // Read in one tab: read in all of them.
   viewers.selectAgent("tab-b", "s2")
   assert.equal(viewers.isUnread("s2"), false)
 
-  // A closed tab that showed s1 does not keep it read; an open one does.
   viewers.markDone("s1")
   assert.equal(viewers.isUnread("s1"), true)
   viewers.setRead("s1", true)
@@ -218,7 +223,6 @@ void test("read state is global and an open tab keeps its agent read", async () 
   viewers.flush()
   assert.deepEqual([...new Viewers(file).unread()], ["s1"])
   assert.equal(new Viewers(file).get("tab-b")?.selectedAgent, "s2")
-  // The file keeps the stored names.
   const stored = JSON.parse(await readFile(file, "utf8")) as {
     contexts: Record<string, { selectedSession?: string }>
   }

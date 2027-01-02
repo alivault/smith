@@ -1,9 +1,3 @@
-/**
- * The user's commands (bash calls, jobs, terminal tabs) get the login
- * shell's PATH and none of the launcher's variables; jobs get the shell
- * prefix and the job markers. Each test file runs in its own process, so
- * this file sets up the environment of a server that pnpm started.
- */
 import assert from "node:assert/strict"
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -28,19 +22,16 @@ import {
 const FAKE_LOGIN_PATH = "/fake/login/bin:/usr/bin:/bin"
 
 const root = await tempDir()
-// A fake login shell: it prints a known PATH, whatever the real profile is.
 const fakeShell = join(root, "fake-shell")
 await writeFile(
   fakeShell,
   `#!/bin/sh\nprintf 'motd from a profile\\n__SMITH_LOGIN_PATH__=%s\\n' '${FAKE_LOGIN_PATH}'\n`
 )
 await chmod(fakeShell, 0o755)
-// A login shell that never answers.
 const slowShell = join(root, "slow-shell")
 await writeFile(slowShell, "#!/bin/sh\nexec sleep 30\n")
 await chmod(slowShell, 0o755)
 
-// The server as pnpm starts it: launcher variables and its own PATH folders.
 const extraDir = join(root, "smith", "node_modules", ".bin")
 await mkdir(extraDir, { recursive: true })
 const launcher: Record<string, string> = {
@@ -57,11 +48,9 @@ const launcher: Record<string, string> = {
 Object.assign(process.env, launcher)
 process.env.PATH = `${extraDir}:${process.env.PATH ?? ""}`
 process.env.SHELL = fakeShell
-// Jobs and tabs run /bin/sh, not the real login shell of this account.
 process.env.SMITH_TERMINAL_SHELL = "/bin/sh"
 resetLoginPath()
 
-/** `env` output as a map. */
 function parseEnv(text: string) {
   const env = new Map<string, string>()
   for (const line of text.split(/\r?\n/)) {
@@ -73,7 +62,6 @@ function parseEnv(text: string) {
 
 function assertClean(env: Map<string, string>, where: string) {
   for (const key of Object.keys(launcher))
-    // A job sets its own SMITH_JOB (checked by the job test).
     if (!(where === "job" && key === "SMITH_JOB"))
       assert.equal(env.get(key), undefined, `${where} has no ${key}`)
   const path = env.get("PATH") ?? ""
@@ -119,7 +107,6 @@ void test("a login shell that does not answer falls back to the server's PATH", 
     fallback: `${extraDir}:/pnpm/dist/node-gyp-bin:/opt/tools/bin:/usr/bin`,
   })
   assert.ok(Date.now() - started < 5000)
-  // Without the package manager's folders.
   assert.equal(path, "/opt/tools/bin:/usr/bin")
   assert.equal(
     await resolveLoginPath({ shell: join(root, "no-such-shell") }),
@@ -198,7 +185,6 @@ void test("a job gets the prefix, read at each spawn, and the job markers", asyn
     assert.equal(env.get("SMITH_JOB"), "1")
     assert.equal(env.get("SMITH_AGENT_ID"), "agent-42")
 
-    // A changed setting applies to the next job, without a restart.
     prefix = "set -u; export SMITH_TEST_PREFIX=two"
     const second = join(root, "job-2.env")
     assert.equal(
@@ -210,7 +196,6 @@ void test("a job gets the prefix, read at each spawn, and the job markers", asyn
       "two"
     )
 
-    // The job's exit code is the command's, after the prefix; set -u works.
     assert.equal(await run("jexit", "exit 7"), 7)
     assert.notEqual(await run("junset", 'echo "$NOT_SET_ANYWHERE"'), 0)
   } finally {

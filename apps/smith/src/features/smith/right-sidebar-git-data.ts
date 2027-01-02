@@ -6,9 +6,11 @@ import { smithQueryKeys } from "@/features/smith/query-keys"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import type { GitStatusValue } from "@/features/smith/right-sidebar-types"
 import type {
+  GitBranchFilesResponse,
   GitChangeFile,
   GitChangesResponse,
   GitCommitMessageResponse,
+  GitCommitRef,
   GitCommitSearchMode,
   GitCommitsSearchResponse,
   GitFileDiffResponse,
@@ -27,6 +29,7 @@ export type GitCommitsSearchData = Extract<
   GitCommitsSearchResponse,
   { ok: true }
 >
+export type GitBranchFilesData = Extract<GitBranchFilesResponse, { ok: true }>
 export type GitFileDiffData = Extract<GitFileDiffResponse, { ok: true }>
 export type GitFileReviewData = Extract<GitFileReviewResponse, { ok: true }>
 const GIT_QUERY_STALE_TIME_MS = 1000 * 30
@@ -56,9 +59,6 @@ export function gitStatusQueryOptions({
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,
-    // The server stops watching a repository that no client asked about for
-    // ten minutes. Asking each minute keeps the live updates on while the
-    // status shows.
     refetchInterval: GIT_STATUS_KEEP_WATCHING_MS,
   }
 }
@@ -141,29 +141,25 @@ export function gitCommitsSearchQueryOptions({
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,
-    // A bad query (for example a path outside the repository) does not get
-    // better on a retry.
     retry: false,
   }
 }
 
-export function gitFileDiffQueryOptions({
+export function gitBranchFilesQueryOptions({
   machineId,
   viewerContextId,
   cwd,
-  path,
 }: {
   machineId: string
   viewerContextId: string
   cwd: string
-  path: string
 }) {
   return {
-    queryKey: smithQueryKeys.gitFileDiff(viewerContextId, cwd, path),
+    queryKey: smithQueryKeys.gitBranchFiles(viewerContextId, cwd),
     queryFn: () =>
-      fetchJson<GitFileDiffData>(
+      fetchJson<GitBranchFilesData>(
         buildRequestUrl(
-          `/api/git-diff?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`,
+          `/api/git-branch-files?cwd=${encodeURIComponent(cwd)}`,
           { machineId, contextId: viewerContextId }
         )
       ),
@@ -172,36 +168,54 @@ export function gitFileDiffQueryOptions({
   }
 }
 
-export function gitFileReviewQueryOptions({
-  machineId,
-  viewerContextId,
-  cwd,
-  path,
-  previousPath,
-}: {
+type GitFileQuery = {
   machineId: string
   viewerContextId: string
   cwd: string
   path: string
   previousPath?: string
-}) {
-  const previousPathParam = previousPath
-    ? `&previousPath=${encodeURIComponent(previousPath)}`
-    : ""
+  base?: string
+}
 
+function gitFileSearch({ cwd, path, previousPath, base }: GitFileQuery) {
+  const search = new URLSearchParams({ cwd, path })
+  if (previousPath) search.set("previousPath", previousPath)
+  if (base) search.set("base", base)
+  return search
+}
+
+export function gitFileDiffQueryOptions(file: GitFileQuery) {
+  const { machineId, viewerContextId, cwd, path, base } = file
+  return {
+    queryKey: smithQueryKeys.gitFileDiff(viewerContextId, cwd, path, base),
+    queryFn: () =>
+      fetchJson<GitFileDiffData>(
+        buildRequestUrl(`/api/git-diff?${gitFileSearch(file)}`, {
+          machineId,
+          contextId: viewerContextId,
+        })
+      ),
+    staleTime: GIT_QUERY_STALE_TIME_MS,
+    gcTime: GIT_QUERY_GC_TIME_MS,
+  }
+}
+
+export function gitFileReviewQueryOptions(file: GitFileQuery) {
+  const { machineId, viewerContextId, cwd, path, previousPath, base } = file
   return {
     queryKey: smithQueryKeys.gitFileReview(
       viewerContextId,
       cwd,
       path,
-      previousPath
+      previousPath,
+      base
     ),
     queryFn: () =>
       fetchJson<GitFileReviewData>(
-        buildRequestUrl(
-          `/api/git-review?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}${previousPathParam}`,
-          { machineId, contextId: viewerContextId }
-        )
+        buildRequestUrl(`/api/git-review?${gitFileSearch(file)}`, {
+          machineId,
+          contextId: viewerContextId,
+        })
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,
@@ -499,7 +513,7 @@ export function gitRemoteBranchParts(name: string | undefined) {
   }
 }
 
-function gitCommitEntryCount(commits: Array<string>) {
+export function gitCommitEntryCount(commits: Array<string>) {
   return commits.reduce(
     (count, line) => count + (line.includes("\t") ? 1 : 0),
     0
@@ -508,18 +522,27 @@ function gitCommitEntryCount(commits: Array<string>) {
 
 export function gitCommitsSummaryText(
   commits: Array<string>,
-  total?: number | null,
-  searching = false
+  total?: number | null
 ) {
   const count = total ?? gitCommitEntryCount(commits)
-  const noun = searching ? "match" : "commit"
-  const plural = searching ? "matches" : "commits"
   if (count <= 0) return ""
-  return `${count.toLocaleString()} ${count === 1 ? noun : plural}`
+  return `${count.toLocaleString()} ${count === 1 ? "commit" : "commits"}`
+}
+
+export function gitCommitRefsToShow(refs: ReadonlyArray<GitCommitRef>) {
+  const local = new Set(
+    refs
+      .filter((ref) => ref.kind === "head" || ref.kind === "branch")
+      .map((ref) => ref.name)
+  )
+  return refs.filter(
+    (ref) =>
+      ref.kind !== "remote" ||
+      !local.has(ref.name.slice(ref.name.indexOf("/") + 1))
+  )
 }
 
 const GIT_COMMIT_FIELD_SEPARATOR = "\u001f"
-// Newer servers end the row with the author email in angle brackets.
 const GIT_COMMIT_EMAIL_FIELD = /^<([^<>\s]*)>$/
 
 export function parseGitCommitGraphLine(line: string) {
@@ -557,8 +580,6 @@ export function parseGitCommitGraphLine(line: string) {
     const hasFullDate = /^\d{4}-\d{2}-\d{2}T/.test(maybeFullDate)
     const fullDate = hasFullDate ? maybeFullDate : ""
     const fields = hasFullDate ? rest : [maybeFullDate, ...rest]
-    // The email is a last field after the subject. Rows of older servers
-    // have no email; a stats field never has angle brackets.
     const emailMatch =
       fields.length > 1
         ? GIT_COMMIT_EMAIL_FIELD.exec(fields[fields.length - 1] ?? "")
@@ -667,9 +688,7 @@ export async function copyRightSidebarTextToClipboard(text: string) {
     try {
       await navigator.clipboard.writeText(text)
       return
-    } catch {
-      // Fall through to the textarea fallback below.
-    }
+    } catch {}
   }
 
   const textarea = document.createElement("textarea")

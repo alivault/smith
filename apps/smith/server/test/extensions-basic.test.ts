@@ -17,7 +17,7 @@ import {
   createTodoExtension,
   TodoDoc,
   type TodoState,
-} from "../src/extensions/todo.ts"
+} from "../src/plugins/builtin/todo.ts"
 import {
   ctx,
   lastToolResult,
@@ -209,7 +209,6 @@ void test("a final answer that ends with a question ends the turn", async () => 
     await conversation.submit({ type: "input", content: "fix it" }, ctx)
     await conversation.waitForIdle(ctx)
     const context = await conversation.context(ctx)
-    // The agent decides when to use ask_user: Smith does not ask it again.
     assert.equal(
       context.entries.filter((entry) => entry.kind === "pi.assistant").length,
       1

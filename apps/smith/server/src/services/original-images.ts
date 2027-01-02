@@ -1,19 +1,3 @@
-/**
- * Full-size originals of the images that Smith shrinks for the model.
- *
- * The transcript keeps the image that the model gets (a browser screenshot
- * at CSS size, a pasted image fitted to 2000 px), so the session size and
- * the token cost do not change. The original goes here, in
- * `<data>/images/<key>.<ext>`, for the user's image viewer. The key is the
- * SHA-256 of the model image's bytes: a lookup needs only the image of the
- * transcript, so the entries hold no reference, and a fork or a replay finds
- * the same original. A file is written one time and never changes.
- *
- * The folder has a size cap (`DEFAULT_MAX_BYTES`): after a write that goes
- * over it, the files that were used least recently (by modification time; a
- * read touches the file) go until the folder is at 90 % of the cap. A
- * missing original is not an error: the viewer shows the model image.
- */
 import { createHash, randomBytes } from "node:crypto"
 import {
   mkdir,
@@ -28,7 +12,6 @@ import { join } from "node:path"
 
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools"
 
-/** 1 GiB: about 500 retina screenshots of a 1280×800 page. */
 export const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024
 
 const EXTENSIONS: Record<string, string> = {
@@ -37,9 +20,6 @@ const EXTENSIONS: Record<string, string> = {
   "image/gif": "gif",
   "image/webp": "webp",
 }
-const MIME_TYPES = Object.fromEntries(
-  Object.entries(EXTENSIONS).map(([mime, ext]) => [ext, mime])
-)
 
 export type OriginalImage = {
   path: string
@@ -47,7 +27,6 @@ export type OriginalImage = {
   size: number
 }
 
-/** The key of a model image: the SHA-256 of its bytes. */
 export function imageKey(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex")
 }
@@ -55,25 +34,24 @@ export function imageKey(bytes: Uint8Array) {
 export class OriginalImages {
   readonly dir: string
   readonly #maxBytes: number
-  /** The bytes in the folder; unknown until the first write scans it. */
+  readonly #extensions: Record<string, string>
   #total: number | undefined
   #pruning: Promise<void> | undefined
 
-  constructor(dir: string, options: { maxBytes?: number } = {}) {
+  constructor(
+    dir: string,
+    options: { maxBytes?: number; extensions?: Record<string, string> } = {}
+  ) {
     this.dir = dir
     this.#maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
+    this.#extensions = options.extensions ?? EXTENSIONS
   }
 
-  /**
-   * Keep `original` as the full-size version of the model image `model`
-   * (base64). Never throws: without the original, the viewer shows the
-   * model image.
-   */
   async keep(
     model: { data: string },
     original: { bytes: Uint8Array; mimeType: string }
   ) {
-    const ext = EXTENSIONS[original.mimeType.toLowerCase()]
+    const ext = this.#extensions[original.mimeType.toLowerCase()]
     if (!ext) return
     try {
       const key = imageKey(Buffer.from(model.data, "base64"))
@@ -95,17 +73,18 @@ export class OriginalImages {
     }
   }
 
-  /** The original of the model image `modelBytes`, if the folder has it. */
-  async find(modelBytes: Uint8Array): Promise<OriginalImage | undefined> {
-    const key = imageKey(modelBytes)
-    for (const ext of Object.values(EXTENSIONS)) {
+  async find(modelBytes: Uint8Array) {
+    return this.findKey(imageKey(modelBytes))
+  }
+
+  async findKey(key: string): Promise<OriginalImage | undefined> {
+    for (const [mimeType, ext] of Object.entries(this.#extensions)) {
       const path = join(this.dir, `${key}.${ext}`)
       const info = await stat(path).catch(() => undefined)
       if (!info?.isFile()) continue
-      // Used now: the pruning keeps it longer.
       const now = new Date()
       void utimes(path, now, now).catch(() => undefined)
-      return { path, mimeType: MIME_TYPES[ext]!, size: info.size }
+      return { path, mimeType, size: info.size }
     }
     return undefined
   }
@@ -119,7 +98,6 @@ export class OriginalImages {
     await this.#pruning
   }
 
-  /** Delete the least recently used files until the folder is at 90 % of the cap. */
   async prune() {
     const files = await this.#files()
     let total = files.reduce((sum, file) => sum + file.size, 0)
@@ -152,10 +130,6 @@ export class OriginalImages {
   }
 }
 
-/**
- * `images` (the image processor of the `read` tool), but an image that it
- * shrinks or converts keeps its original in `originals`.
- */
 export function keepingOriginals(
   images: ImageProcessor,
   originals: OriginalImages

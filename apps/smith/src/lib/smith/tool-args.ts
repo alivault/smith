@@ -163,11 +163,6 @@ function formatToolArg(key: string, value: string | number | undefined) {
   return `${key}=${value}`
 }
 
-/**
- * The one-line summary of a search, a file list, or a shell call: what it
- * looks for and where. Empty for other tools and for calls that have no
- * arguments yet.
- */
 export function searchToolSummary(name: string | undefined, args: unknown) {
   const parsed = normalizeToolArgs(args)
   const text = (key: string) => getToolArgText(parsed, key)

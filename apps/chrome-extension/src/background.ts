@@ -1,17 +1,25 @@
-/**
- * The service worker: the connection to the Smith hub (`HubClient`), the
- * Chrome APIs for the shared tabs, and the answers to the popup and the
- * options page.
- *
- * Chrome stops an idle service worker. The connection sends a ping every
- * 20 seconds, which keeps it alive while it is connected. An alarm each
- * minute starts a stopped worker again, and the worker connects again.
- */
 import { HubClient, type SocketLike, type StoredConfig } from "./hub-client.ts"
 import type { PageReply, PageRequest, StatusChanged } from "./messages.ts"
 import type { DebuggerApi } from "./tab-session.ts"
 
-const api: DebuggerApi & { waitingBadge(tabId: number, on: boolean): void } = {
+import type { RemoteApi } from "./remote-tabs.ts"
+
+const api: DebuggerApi &
+  RemoteApi & { waitingBadge(tabId: number, on: boolean): void } = {
+  queryTabs: () =>
+    chrome.tabs.query({ windowType: "normal", status: "complete" }),
+  getTab: (id) => chrome.tabs.get(id),
+  async documentId(id, url) {
+    const frame = await chrome.webNavigation.getFrame({ tabId: id, frameId: 0 })
+    if (
+      !frame ||
+      frame.errorOccurred ||
+      frame.documentLifecycle !== "active" ||
+      frame.url !== url
+    )
+      return
+    return frame.documentId
+  },
   async attach(tabId) {
     await chrome.debugger.attach({ tabId }, "1.3")
   },
@@ -69,34 +77,37 @@ function setBadge(tabId: number, state: "on" | "waiting" | "off") {
                 : "Smith: this tab waits for an agent",
           }),
         ]
-  // The tab can be closed already.
   void Promise.all(updates).catch(() => undefined)
 }
 
 const store = {
   async get(): Promise<StoredConfig> {
-    return (await chrome.storage.local.get([
+    const config = await chrome.storage.local.get([
       "hubUrl",
       "token",
       "extensionId",
       "name",
-    ])) as StoredConfig
+      "remoteDevices",
+    ])
+    return Object.fromEntries(
+      Object.entries(config).filter(([, value]) => value != null)
+    ) as StoredConfig
   },
   async set(config: StoredConfig) {
-    await chrome.storage.local.remove([
-      "hubUrl",
-      "token",
-      "extensionId",
-      "name",
-    ])
-    await chrome.storage.local.set(config)
+    await chrome.storage.local.set({
+      hubUrl: null,
+      token: null,
+      extensionId: null,
+      name: null,
+      remoteDevices: null,
+      ...config,
+    })
   },
 }
 
 const client = new HubClient({
   api,
   store,
-  // The browser WebSocket has the shape of `SocketLike`.
   openSocket: (url) => new WebSocket(url) as unknown as SocketLike,
   userAgent: navigator.userAgent,
   version: chrome.runtime.getManifest().version,
@@ -104,7 +115,6 @@ const client = new HubClient({
 
 client.subscribe((status) => {
   const message: StatusChanged = { type: "status-changed", status }
-  // No page is open: nobody listens.
   chrome.runtime.sendMessage(message).catch(() => undefined)
 })
 
@@ -117,7 +127,20 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 })
 chrome.tabs.onCreated.addListener((tab) => client.tabCreated(tab))
 chrome.tabs.onRemoved.addListener((tabId) => client.tabRemoved(tabId))
+chrome.tabs.onReplaced.addListener((_, removed) => client.tabRemoved(removed))
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) client.tabNavigating(tabId)
+})
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) client.tabNavigating(tabId)
+})
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (
+    change.status === "loading" ||
+    change.url !== undefined ||
+    change.discarded
+  )
+    client.tabNavigating(tabId)
   if (change.title !== undefined || change.url !== undefined)
     client.tabUpdated(tabId, {
       ...(tab.title !== undefined ? { title: tab.title } : {}),
@@ -126,7 +149,15 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 })
 
 async function handle(request: PageRequest): Promise<PageReply> {
+  await ready
   switch (request.type) {
+    case "remote-enabled":
+      await client.setRemoteEnabled(request.enabled)
+      break
+    case "remote-code": {
+      const code = client.generateCode()
+      return { ok: true, status: client.status(), code }
+    }
     case "status":
       break
     case "share":
@@ -148,7 +179,18 @@ async function handle(request: PageRequest): Promise<PageReply> {
   return { ok: true, status: client.status() }
 }
 
-chrome.runtime.onMessage.addListener((message: PageRequest, _sender, reply) => {
+chrome.runtime.onMessage.addListener((message: PageRequest, sender, reply) => {
+  const page = sender.url?.split(/[?#]/)[0]
+  if (
+    page !== chrome.runtime.getURL("options.html") &&
+    page !== chrome.runtime.getURL("popup.html")
+  )
+    return false
+  if (
+    (message?.type === "remote-enabled" || message?.type === "remote-code") &&
+    sender.url !== chrome.runtime.getURL("options.html")
+  )
+    return false
   if (!message || typeof message.type !== "string") return false
   if ((message as { type: string }).type === "status-changed") return false
   handle(message).then(reply, (error: unknown) =>
@@ -161,14 +203,8 @@ chrome.runtime.onMessage.addListener((message: PageRequest, _sender, reply) => {
 })
 
 chrome.alarms.create("smith-keepalive", { periodInMinutes: 1 })
-chrome.alarms.onAlarm.addListener(() => {
-  // The worker runs again: `start` below connected already.
-})
+chrome.alarms.onAlarm.addListener(() => {})
 
-/**
- * A new worker has no shares: detach the debuggers that a stopped worker
- * left. The debugger of another tool stays attached (its detach fails).
- */
 async function detachLeftovers() {
   const targets = await chrome.debugger.getTargets()
   await Promise.all(
@@ -182,6 +218,6 @@ async function detachLeftovers() {
   )
 }
 
-void detachLeftovers()
+const ready = detachLeftovers()
   .catch(() => undefined)
   .then(() => client.start())

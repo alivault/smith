@@ -1,12 +1,3 @@
-/**
- * Notifications to the user's devices: Web Push (VAPID) to browsers that
- * subscribed in the settings, APNs to the native iOS app (see apns.ts), and
- * optionally an ntfy topic URL.
- *
- * Keys, subscriptions, and iOS devices live in `<data>/push.json`. Browsers allow Web Push
- * only on HTTPS or localhost; over Tailscale, use Tailscale Serve for HTTPS.
- * On iOS, the web app must be on the home screen.
- */
 import {
   existsSync,
   mkdirSync,
@@ -28,35 +19,27 @@ import {
 
 type StoredSubscription = PushSubscription & {
   addedAt: number
-  /** A short name for the device, for example "Chrome on Linux". */
   label?: string
-  /** The page origin that subscribed, for example "http://localhost:3141". */
   origin?: string
-  /** The full user agent. It identifies the browser across origins. */
   userAgent?: string
 }
 
 type StoredApnsDevice = {
-  /** A random ID, so that the web can remove a device without its token. */
   id: string
   token: string
   environment: ApnsEnvironment
   addedAt: number
-  /** A short name, for example "Ali's iPhone". */
   label?: string
   bundleId?: string
-  /** The sound file in the app (e.g. "smile.caf"), "default", or "none". */
   sound?: string
 }
 
 type PushFile = {
   vapid: { publicKey: string; privateKey: string }
   subscriptions: StoredSubscription[]
-  /** The devices of the native iOS app. */
   apns?: StoredApnsDevice[]
 }
 
-/** An iOS device as the API shows it: never the full token. */
 export type ApnsDevice = {
   id: string
   label?: string
@@ -64,7 +47,6 @@ export type ApnsDevice = {
   bundleId?: string
   sound?: string
   addedAt: number
-  /** The last 6 characters of the device token. */
   tokenSuffix: string
 }
 
@@ -76,7 +58,6 @@ export type ApnsRegistration = {
   sound?: string
 }
 
-/** The result of one send, for each channel. */
 export type SendResult = {
   delivered: number
   webPush: { sent: number; failed: number; removed: number }
@@ -102,23 +83,11 @@ export type SubscribeOptions = {
   userAgent?: string
 }
 
-/** The options of one send. */
 export type SendOptions = {
-  /** False skips ntfy, for example for a remote machine that has its own. */
   ntfy?: boolean
-  /**
-   * False sends nothing: no Web Push, APNs, or ntfy. True sends to every
-   * device always (a test notification). Without it, the notifier asks its
-   * `silencePush` option: true while the user works in Smith on a computer,
-   * where the page shows its own notice.
-   */
   push?: boolean
 }
 
-/**
- * Whether a stored subscription comes from the browser with this user agent.
- * Older entries kept only the first 80 characters of the user agent as label.
- */
 function sameBrowser(item: StoredSubscription, userAgent: string) {
   if (item.userAgent) return item.userAgent === userAgent
   return !item.origin && item.label === userAgent.slice(0, 80)
@@ -127,35 +96,20 @@ function sameBrowser(item: StoredSubscription, userAgent: string) {
 export type Notification = {
   title: string
   body: string
-  /** The page to open when the user clicks the notification. */
   url?: string
-  /** Replaces an earlier notification with the same tag. */
   tag?: string
   level?: "info" | "success" | "warning" | "error"
-  /** The machine of the agent: "local" for the hub's own agents. */
   machineId?: string
-  /** The agent to open. */
   agentId?: string
-  /** The app icon badge; only when Smith has a count. */
   badge?: number
 }
 
 type PushSender = typeof webpush.sendNotification
 
 export type NotifierOptions = {
-  /** Replaces Web Push delivery, for tests. */
   sendPush?: PushSender
-  /** The APNs sender; tests give one with a local APNs server. */
   apns?: ApnsSender
-  /**
-   * Whether to skip phones and tablets now (see `SendOptions.phones`). The
-   * server asks the setting and the presence of a computer (presence.ts).
-   */
   silencePush?: () => boolean
-  /**
-   * Why push goes out or stays silent now, for the log line of each send
-   * (for example "no computer active; last active 16:02:11").
-   */
   pushNote?: () => string
 }
 
@@ -169,7 +123,6 @@ export class Notifier {
   readonly #pushNote: (() => string) | undefined
   #data: PushFile
 
-  /** A function as third argument replaces Web Push delivery, for tests. */
   constructor(
     dataDir: string,
     ntfyUrl: () => string,
@@ -199,9 +152,7 @@ export class Notifier {
             apns: data.apns ?? [],
           }
       }
-    } catch {
-      // Make new keys below.
-    }
+    } catch {}
     const keys = webpush.generateVAPIDKeys()
     const data: PushFile = { vapid: keys, subscriptions: [], apns: [] }
     this.#save(data)
@@ -219,6 +170,10 @@ export class Notifier {
     return this.#data.vapid.publicKey
   }
 
+  get isPushSilenced() {
+    return this.#silencePush()
+  }
+
   get subscriptionCount() {
     return this.#data.subscriptions.length
   }
@@ -232,12 +187,6 @@ export class Notifier {
     }))
   }
 
-  /**
-   * Add a subscription. A browser keeps one subscription for each origin
-   * (localhost, a dev port, a Tailscale URL), and each one shows its own
-   * notification. So a new subscription replaces the older ones from the
-   * same browser: the same user agent.
-   */
   subscribe(
     subscription: PushSubscription,
     { label, origin, userAgent }: SubscribeOptions = {}
@@ -273,10 +222,6 @@ export class Notifier {
     return this.#data.subscriptions.some((item) => item.endpoint === endpoint)
   }
 
-  // -------------------------------------------------------------------------
-  // APNs: the native iOS app
-
-  /** The APNs config as the API may show it (never the key). */
   get apnsStatus(): ApnsStatus & { devices: number } {
     return {
       ...readApnsConfig(this.#dataDir).status,
@@ -300,10 +245,6 @@ export class Notifier {
     }))
   }
 
-  /**
-   * Add an iOS device. It replaces the same token, and the device with the
-   * same label and bundle ID: iOS can give the app a new token.
-   */
   registerApns({
     token,
     environment,
@@ -351,7 +292,6 @@ export class Notifier {
     return this.apnsDevices.find((item) => item.id === device.id)!
   }
 
-  /** Remove an iOS device by its token or its ID; true if it was there. */
   unregisterApns({ token, id }: { token?: string; id?: string }) {
     const clean = token?.trim().toLowerCase()
     const before = this.#apnsDevices.length
@@ -368,17 +308,15 @@ export class Notifier {
     return this.#apnsDevices.some((item) => item.token === clean)
   }
 
-  /** Send to every device (see `SendOptions`); returns how many received it. */
   async send(notification: Notification, options: SendOptions = {}) {
     return (await this.sendDetailed(notification, options)).delivered
   }
 
-  /** Like `send`, with the counts and errors of each channel. */
   async sendDetailed(
     notification: Notification,
     options: SendOptions = {}
   ): Promise<SendResult> {
-    const push = options.push ?? !this.#silencePush()
+    const push = options.push ?? !this.isPushSilenced
     if (this.#pushNote && options.push === undefined)
       console.log(
         `[smith] notification ${push ? "pushed" : "in-app only"}: ${notification.title} (${this.#pushNote()})`
@@ -412,8 +350,6 @@ export class Notifier {
         try {
           await this.#sendPush(subscription, payload, {
             vapidDetails: {
-              // Apple's push service refuses a subject with localhost
-              // (403 BadJwtToken), so use the project's public site.
               subject: "https://smith.aliabbas.net",
               publicKey: this.#data.vapid.publicKey,
               privateKey: this.#data.vapid.privateKey,
@@ -509,7 +445,7 @@ export class Notifier {
         method: "POST",
         body: notification.body,
         headers: {
-          Title: notification.title.replace(/[^\x20-\x7e]/g, "?"),
+          Title: headerText(notification.title),
           ...(notification.url ? { Click: notification.url } : {}),
           ...(notification.level === "error" ? { Priority: "high" } : {}),
         },
@@ -528,7 +464,12 @@ export class Notifier {
   }
 }
 
-/** The host of a push endpoint, for logs: the endpoint itself is a secret. */
+function headerText(text: string) {
+  return /^[\x20-\x7e]*$/.test(text)
+    ? text
+    : `=?UTF-8?B?${Buffer.from(text).toString("base64")}?=`
+}
+
 function pushHost(endpoint: string) {
   try {
     return new URL(endpoint).host

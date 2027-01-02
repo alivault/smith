@@ -1,10 +1,3 @@
-/**
- * Linear agent sessions end to end: a Smith server with a fake model (it
- * never calls a real model), a fake Linear, and signed webhooks to the
- * webhook listener. It checks the activities that reach Linear, the
- * answers to the agent's question, the stop signal, the listener's checks,
- * and that the session map survives a restart.
- */
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { readFile } from "node:fs/promises"
@@ -63,9 +56,7 @@ async function startSmith(data: string, env: NodeJS.ProcessEnv) {
         await readFile(join(data, "server.json"), "utf8")
       )
       if (state.pid === child.pid) port = state.port
-    } catch {
-      // Not yet.
-    }
+    } catch {}
     if (!port) {
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
@@ -137,7 +128,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
     return json
   }
   try {
-    // Set up and connect, as Settings → Linear does.
     await post("/api/linear/settings", {
       clientId: "client-1",
       clientSecret: "secret-1",
@@ -168,7 +158,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
     }
     assert.equal(status.webhook.listener?.listening, true)
 
-    // The listener answers only signed, fresh POSTs to its one path.
     const issue = fake.issues.find((item) => item.identifier === "ENG-15")!
     issue.description = "ASK which retry count. Then open a PR."
     const created = agentSessionEvent({
@@ -197,8 +186,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
     )
     assert.equal(fake.mutations.length, 0)
 
-    // created: a thought at once, the agent's URL, its question, and after
-    // the reply in Linear, its answer and the pull request.
     const started = Date.now()
     assert.equal((await postWebhook(webhook, SECRET, created)).status, 200)
     await fake.waitFor(activity("thought", /Starting a Smith agent/))
@@ -231,14 +218,12 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
         JSON.stringify(m.variables).includes(FAKE_PR_URL),
       30_000
     )
-    // Smith never changes an issue: only activities and session links.
     assert.ok(
       fake.mutations.every((m) =>
         ["SmithActivity", "SmithSessionUrls"].includes(m.operation)
       )
     )
 
-    // No mapping for DES: an elicitation says to set one.
     const design = fake.issues.find((item) => item.identifier === "DES-3")!
     await postWebhook(
       webhook,
@@ -256,7 +241,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
       15_000
     )
 
-    // The stop signal.
     await postWebhook(
       webhook,
       SECRET,
@@ -271,7 +255,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
     )
     await fake.waitFor(activity("response", /^Stopped/), 15_000)
 
-    // The map survives a restart: a reply goes to the same agent.
     const before = JSON.parse(
       await readFile(join(data, "linear-sessions.json"), "utf8")
     ) as { sessions: Record<string, { agentId?: string }> }
@@ -279,7 +262,6 @@ void test("Linear agent sessions drive Smith agents through the webhook", async 
     assert.ok(agentId)
     await smith.stop()
     smith = await startSmith(data, env)
-    // The listener is back after the restart.
     for (let i = 0; i < 50; i++) {
       const status = (await (
         await fetch(`${smith.url}/api/linear/status`)

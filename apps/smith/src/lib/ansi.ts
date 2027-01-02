@@ -1,10 +1,5 @@
 import type * as React from "react"
 
-/**
- * Parses terminal output with ANSI escape sequences into styled text
- * segments: SGR colors and styles (16, 256, and true colors) apply, other
- * control sequences drop out.
- */
 export type AnsiStyleState = {
   bold: boolean
   dim: boolean
@@ -50,7 +45,6 @@ function defaultAnsiStyle(): AnsiStyleState {
     dim: false,
     italic: false,
     underline: false,
-    // Set, so a reset (ESC [0m) clears the colors too.
     foreground: undefined,
     background: undefined,
   }

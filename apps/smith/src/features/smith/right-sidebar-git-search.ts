@@ -3,12 +3,12 @@ import type { GitCommitSearchMode } from "@/lib/smith/api"
 export const GIT_COMMIT_SEARCH_MODES: Array<{
   value: GitCommitSearchMode
   label: string
-  placeholder: string
+  suffix: string
 }> = [
-  { value: "message", label: "Message", placeholder: "Search messages" },
-  { value: "code", label: "Code", placeholder: "Search code changes" },
-  { value: "author", label: "Author", placeholder: "Search authors" },
-  { value: "file", label: "File", placeholder: "Search a file’s history" },
+  { value: "message", label: "Message", suffix: "" },
+  { value: "code", label: "Code", suffix: " by code" },
+  { value: "author", label: "Author", suffix: " by author" },
+  { value: "file", label: "File", suffix: " by file" },
 ]
 
 export const GIT_COMMIT_SEARCH_MAX_LENGTH = 200
@@ -20,10 +20,6 @@ export function isGitCommitSearchMode(
   return GIT_COMMIT_SEARCH_MODES.some((mode) => mode.value === value)
 }
 
-/**
- * The ranges of `text` that contain `query`, ignoring case, in order and
- * without overlap. Each range is `[start, end)`.
- */
 export function gitSearchHighlightRanges(
   text: string,
   query: string
@@ -31,8 +27,6 @@ export function gitSearchHighlightRanges(
   const needle = query.trim().toLowerCase()
   if (!needle || !text) return []
   const haystack = text.toLowerCase()
-  // Lowercase can change the length of some characters (for example "İ").
-  // Then the indexes do not fit the text, so show no highlight.
   if (haystack.length !== text.length) return []
   const ranges: Array<[number, number]> = []
   let index = haystack.indexOf(needle)
@@ -43,7 +37,6 @@ export function gitSearchHighlightRanges(
   return ranges
 }
 
-/** `text` cut into parts, with `match` true for the parts that match. */
 export function gitSearchHighlightParts(text: string, query: string) {
   const parts: Array<{ text: string; match: boolean }> = []
   let last = 0
@@ -59,11 +52,6 @@ export function gitSearchHighlightParts(text: string, query: string) {
 
 const FIELD_SEPARATOR = "\u001f"
 
-/**
- * Search results skip commits, so their real parents are mostly not in the
- * list, and the graph would start a new lane for each row. This makes each
- * row's parent the next row, so the graph is one straight line.
- */
 export function linearizeGitCommitLines(lines: Array<string>) {
   const fullHashes = lines.map((line) => {
     const tab = line.indexOf("\t")

@@ -7,8 +7,6 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>Smith</title>
-    <!-- A black mark on a light tab strip, a white one on a dark strip. The
-         browser checks media itself, also when the system scheme changes. -->
     <link
       rel="icon"
       href="/favicon-light.svg"
@@ -21,7 +19,6 @@
       type="image/svg+xml"
       media="(prefers-color-scheme: dark)"
     />
-    <!-- The iPhone status bar color until the app sets the theme's own. -->
     <meta
       name="theme-color"
       content="#ffffff"
@@ -32,6 +29,40 @@
       content="#000000"
       media="(prefers-color-scheme: dark)"
     />
+    <script>
+      ;(function () {
+        try {
+          var root = document.documentElement
+          var dark = matchMedia("(prefers-color-scheme: dark)").matches
+          var theme = localStorage.getItem("smith-applied-theme")
+          var auto =
+            (localStorage.getItem("smith-theme-color-mode") || "auto") ===
+            "auto"
+          if (!theme || theme === "system") theme = dark ? "dark" : "light"
+          if (auto)
+            theme = theme.replace(/(light|dark)$/, dark ? "dark" : "light")
+          root.classList.add(theme)
+          var css = localStorage.getItem("smith-applied-theme-css")
+          if (css) {
+            var style = document.createElement("style")
+            style.id = "smith-custom-themes"
+            style.textContent = css
+            document.head.appendChild(style)
+          }
+          root.style.colorScheme = /dark$/.test(theme) ? "dark" : "light"
+          var paint = (
+            localStorage.getItem("smith-applied-theme-color") || ""
+          ).split(" ")
+          if (paint[0] !== theme || !paint[1]) return
+          root.style.backgroundColor = paint[1]
+          document
+            .querySelectorAll('meta[name="theme-color"]')
+            .forEach(function (tag) {
+              tag.content = paint[1]
+            })
+        } catch (error) {}
+      })()
+    </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
   </head>

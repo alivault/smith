@@ -1,3 +1,5 @@
+import type { ListUpdate } from "@/lib/smith/list-changes"
+import type { TabsChange } from "@/features/smith/tabs-request"
 import type {
   ConversationItem,
   ConversationDeltaEvent,
@@ -21,12 +23,10 @@ export type AgentHistoryResponse =
   | {
       ok: true
       offset: number
-      /** The index after the last item. Older servers do not send it. */
       end?: number
       limit: number
       totalCount: number
       hasMoreBefore: boolean
-      /** Older servers do not send it. */
       hasMoreAfter?: boolean
       items: Array<ConversationItem>
     }
@@ -49,25 +49,19 @@ export type TailscaleSmith = { url: string; version?: string }
 
 export type TailscaleDevice = {
   id: string
-  /** The short MagicDNS name (the first label), or the host name. */
   name: string
-  /** The MagicDNS name without the trailing dot. */
   dnsName: string
   os: string
   online: boolean
-  /** ISO time; offline devices only. */
   lastSeen?: string
   ips: Array<string>
-  /** Smith over Tailscale Serve at `https://<dnsName>`, if it answers. */
   smith: TailscaleSmith | null
 }
 
-/** `GET /api/tailscale/devices`. */
 export type TailscaleDevicesResponse =
   | {
       ok: true
       available: boolean
-      /** Why Tailscale cannot list devices, when `available` is false. */
       reason?: string
       self?: {
         name: string
@@ -112,7 +106,6 @@ export type CompletionItem = {
   isDirectory: boolean
 }
 
-/** `POST /api/directory/resolve` with `{ path, create? }`. */
 export type DirectoryResolveResponse =
   | {
       ok: true
@@ -120,10 +113,6 @@ export type DirectoryResolveResponse =
     }
   | ApiErrorResponse
 
-/**
- * `POST /api/directory/resolve` with `{ path, check: true }`. It makes
- * nothing. `canCreate` is true only for a missing folder that Smith can make.
- */
 export type DirectoryCheckResponse =
   | {
       ok: true
@@ -161,19 +150,20 @@ export type FileCompletionsResponse =
     }
   | ApiErrorResponse
 
+export type ModelFormat = "3mf" | "fbx" | "gltf" | "obj" | "ply" | "stl"
+
 export type ProjectFileTreeResponse =
   | {
       ok: true
       cwd: string
       totalCount: number
       paths: Array<string>
+      emptyFolders?: Array<string>
     }
   | ApiErrorResponse
 
-/** One entry of a folder, from `GET /api/files/list`. */
 export type ProjectFileListEntry = {
   name: string
-  /** The kind of the entry, after symbolic links. */
   kind: "file" | "directory" | "other"
   size?: number
   mtime?: number
@@ -181,14 +171,12 @@ export type ProjectFileListEntry = {
   broken?: true
 }
 
-/** One folder of the file tree outside the agent's folder. */
 export type ProjectFileListResponse =
   | {
       ok: true
       dir: string
       entries: Array<ProjectFileListEntry>
       total: number
-      /** Entries over the limit, not in `entries`. */
       truncated: number
     }
   | ApiErrorResponse
@@ -199,18 +187,11 @@ export type ProjectFileReadResponse =
       cwd: string
       path: string
       content: string
-      /** A hash of the content. A save sends it back to see changes. */
       version: string
-      /**
-       * An image (not SVG, which is text): `content` is empty, and the
-       * viewer loads the bytes from /api/files/raw.
-       */
       image?: { mimeType: string; size: number }
-      /** A video or audio file: the viewer plays it from /api/files/raw. */
       media?: { mimeType: string; size: number; kind: "video" | "audio" }
-      /** The real absolute path of the file. */
+      model?: { size: number; format: ModelFormat }
       resolved?: string
-      /** The file is outside `cwd` (an absolute or `~` path). */
       outside?: true
     }
   | ApiErrorResponse
@@ -277,6 +258,11 @@ export type GitRemoteBranch = {
   committerDate?: string
 }
 
+export type GitCommitRef = {
+  kind: "head" | "branch" | "remote" | "tag"
+  name: string
+}
+
 export type GitChangesResponse =
   | {
       ok: true
@@ -286,10 +272,10 @@ export type GitChangesResponse =
       remoteBranches: Array<GitRemoteBranch> | null
       commits: Array<string> | null
       commitsHasMore: boolean
-      /** All the commits (or matches). Null when git could not count. */
       commitsTotal?: number | null
       commitsLimit: number
       unpushedCommitHashes: Array<string> | null
+      commitRefs?: Record<string, Array<GitCommitRef>>
     }
   | ApiErrorResponse
 
@@ -303,10 +289,10 @@ export type GitCommitsSearchResponse =
       query: string
       commits: Array<string> | null
       commitsHasMore: boolean
-      /** All the commits (or matches). Null when git could not count. */
       commitsTotal?: number | null
       commitsLimit: number
       unpushedCommitHashes: Array<string> | null
+      commitRefs?: Record<string, Array<GitCommitRef>>
     }
   | ApiErrorResponse
 
@@ -317,13 +303,10 @@ export type GhRepo =
       available: true
       nameWithOwner: string
       url: string
-      /** The GitHub login of `gh`; empty when unknown. */
       viewerLogin: string
       viewerCanWrite: boolean
-      /** False when the repository has its issues off. */
       issuesEnabled?: boolean
       defaultBranch?: string
-      /** Open issues and open pull requests; missing on older servers. */
       openIssues?: number
       openPullRequests?: number
     }
@@ -349,9 +332,7 @@ export type GhPrSummary = {
   baseRefName: string
   updatedAt: string
   url: string
-  /** APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty. */
   reviewDecision: string
-  /** MERGEABLE, CONFLICTING, or UNKNOWN. */
   mergeable: string
   checks: GhCheckSummary
   commentCount: number
@@ -360,7 +341,6 @@ export type GhPrSummary = {
 
 export type GhPrCheck = {
   name: string
-  /** pass, fail, pending, skipping, or cancel. */
   bucket: string
   state: string
   link: string
@@ -421,9 +401,7 @@ export type GhPr = GhPrSummary & {
   checkRuns: Array<GhPrCheck>
   threads: Array<GhPrThread>
   files: Array<GhPrFile>
-  /** Logins; absent from an older server. */
   assignees?: Array<string>
-  /** Logins of users and `org/team` of teams; absent from an older server. */
   reviewRequests?: Array<string>
 }
 
@@ -472,15 +450,11 @@ export type GhBranchPrsResponse =
   | { ok: true; cwd: string; prs: Record<string, GhBranchPr | null> }
   | ApiErrorResponse
 
-/** A GitHub Actions workflow run (server `github-actions.ts`). */
 export type GhRun = {
   databaseId: number
   name: string
-  /** The commit or pull request title. */
   displayTitle: string
-  /** queued, in_progress, completed, waiting, requested, or pending. */
   status: string
-  /** success, failure, cancelled, skipped, timed_out, ...; empty while it runs. */
   conclusion: string
   event: string
   headBranch: string
@@ -609,7 +583,6 @@ export type GhCleanupInfoResponse =
       cwd: string
       info: GhCleanupInfo
       keepLocalReason: string
-      /** Why the branch stays, remote and local (a long-lived branch). */
       keepBranchReason?: string
       agents: Array<{
         id: string
@@ -689,7 +662,6 @@ export type GhCheckoutResponse =
     }
   | ApiErrorResponse
 
-/** What wakes an agent on its pull request (server github-watch.ts). */
 export type GhWakeEvents = { ci: boolean; comments: boolean; state: boolean }
 
 export type GhWakeResponse =
@@ -796,7 +768,6 @@ export type GitCommitBodyResponse =
       ok: true
       cwd: string
       commit: string
-      /** The full message: the subject and the body. */
       message: string
     }
   | ApiErrorResponse
@@ -807,6 +778,17 @@ export type GitCommitRemoteUrlResponse =
       cwd: string
       commit: string
       remoteUrl: string
+    }
+  | ApiErrorResponse
+
+export type GitBranchBase = { commit: string; name: string }
+
+export type GitBranchFilesResponse =
+  | {
+      ok: true
+      cwd: string
+      base: GitBranchBase | null
+      files: Array<GitChangeFile> | null
     }
   | ApiErrorResponse
 
@@ -857,18 +839,31 @@ export type ProjectAgentsIndexSnapshot = {
   project: string
   totalCount: number
   revision: string
+  cursor?: string
   agents: Array<AgentListEntry>
 }
+
+export type ProjectAgentsIndexUpdate = Pick<
+  ProjectAgentsIndexSnapshot,
+  "project" | "totalCount" | "revision"
+> &
+  ListUpdate<AgentListEntry>
 
 export type ProjectAgentsIndexesResponse =
   | {
       ok: true
       projects: Array<string>
       projectIndexes: Record<string, ProjectAgentsIndexSnapshot>
+      lists?: undefined
+    }
+  | {
+      ok: true
+      projects: Array<string>
+      projectIndexes?: undefined
+      lists: Record<string, ProjectAgentsIndexUpdate>
     }
   | ApiErrorResponse
 
-/** A match of the search across agents (`/api/machine/agent/search`). */
 export type AgentSearchMatch = {
   agentId: string
   title: string
@@ -880,7 +875,6 @@ export type AgentSearchMatch = {
     entryId: number
     kind: "user" | "assistant" | "tool" | "summary"
     ts?: number
-    /** The match is between U+E000 and U+E001. */
     snippet: string
   }>
 }
@@ -888,7 +882,6 @@ export type AgentSearchMatch = {
 export type AgentSearchResponse = {
   ok: true
   agents: Array<AgentSearchMatch>
-  /** Present while the server still builds its index. */
   indexing?: { lastEntry: number; newestEntry: number }
 }
 
@@ -910,22 +903,17 @@ export type DeleteOldProjectAgentsResponse =
     }
   | ApiErrorResponse
 
-/**
- * A job of an agent, as a dot on its sidebar row: a running process, a
- * process that waits for input, or a process that ended with an error and
- * did not report its exit to the agent.
- */
 export type AgentJob = {
   id: string
   name: string
   state: "running" | "input" | "failed"
-  /** When a failed job ended. */
   endedAt?: number
 }
 
 export type AgentListEntry = {
   path?: string
   id?: string
+  family?: string
   cwd?: string
   name?: string
   title: string
@@ -934,21 +922,16 @@ export type AgentListEntry = {
   lastMessageAt?: string
   lastMessagePreview?: string
   messageCount?: number
-  /** While the agent works: when its current run started. */
   turnStartedAt?: string
   contextUsage?: AgentState["contextUsage"]
   streaming?: boolean
   unread?: boolean
   optimistic?: boolean
-  /** The agent waits for an answer from the user. */
   needsInput?: boolean
-  /** What an idle agent waits on: timers, watches, or jobs. */
+  question?: string
   waiting?: string
-  /** The agent's jobs that the sidebar shows as dots. */
   jobs?: Array<AgentJob>
-  /** The agent that spawned this one. */
   parent?: string
-  /** The git branch of the agent's own worktree. */
   worktreeBranch?: string
 }
 
@@ -969,9 +952,11 @@ export type AgentStatusEvent = {
   streaming?: boolean
   unread?: boolean
   needsInput?: boolean
-  /** What the agent waits on; an empty string when it waits on nothing. */
+  question?: string
+  lastMessageAt?: string
+  lastMessagePreview?: string
+  turnStartedAt?: string
   waiting?: string
-  /** The jobs that the sidebar shows; an empty list when there are none. */
   jobs?: Array<AgentJob>
 }
 
@@ -991,10 +976,11 @@ export type AgentDoneEvent = {
   agentPath?: string
   cwd?: string
   title?: string
+  text?: string
   reason: "agent" | "manual_compaction"
   outcome?: "success" | "error"
   completedAt: string
-  /** The turn ended, but the agent waits on a timer, a watch, or a job. */
+  parent?: string
   waiting?: string
 }
 
@@ -1004,7 +990,6 @@ export type PromptResponse =
       queued: boolean
       pendingId?: string
       canceled?: boolean
-      /** The agent that got the prompt. Older servers do not send it. */
       agentId?: string
       agentPath?: string
     }
@@ -1092,7 +1077,6 @@ export type TerminalCreateResponse =
       cwd: string
       shell: string
       reused: boolean
-      /** The job's name, for a tab that shows a background job. */
       label?: string
       jobId?: string
     }
@@ -1106,7 +1090,6 @@ export type TerminalEvent =
       cwd: string
       shell: string
       nextInputSeq?: number
-      /** Output up to this seq is replay: its queries are old. */
       replayUntilSeq?: number
       label?: string
       jobId?: string
@@ -1144,7 +1127,6 @@ export type AgentTreeResponse =
       ok: true
       leafId: string | null
       streamingEntryId?: string | null
-      /** Parents before children; `entry.parentId` links them. */
       nodes: Array<Omit<TreeNode, "children">>
     }
   | ApiErrorResponse
@@ -1233,7 +1215,6 @@ export type DeleteAgentsResponse =
   | ApiErrorResponse
 
 export type ArchivedAgentEntry = AgentListEntry & {
-  /** The sidebar project the agent returns to on restore. */
   project: string
   archivedAt?: string
 }
@@ -1314,7 +1295,6 @@ export type ExtensionUiEvent = UiRequest & {
   type: "extension_ui_request"
 }
 
-/** The server no longer waits for the request: close its dialog. */
 export type ExtensionUiDismissEvent = {
   type: "extension_ui_dismiss"
   id: string
@@ -1362,13 +1342,11 @@ export type GitChangedEvent = {
   scopes?: Array<GitChangedScope>
 }
 
-/** The pull requests of a repository changed on GitHub (server github-watch.ts). */
 export type GitHubChangedEvent = {
   type: "github_changed"
   root: string
   cwds?: Array<string>
   changedAt: number
-  /** An agent whose wake subscription changed. */
   wake?: string
 }
 
@@ -1378,23 +1356,23 @@ export type AgentExtensionsEvent = {
   kind?: string
 }
 
-/** An agent started or opened a dev server (server dev-server-url.ts). */
+export type PluginsChangedEvent = { type: "plugins_changed" }
+
+export type PluginDataEvent = { type: "plugin_data"; pluginId: string }
+
 export type PreviewAvailableEvent = {
   type: "preview_available"
   agentId: string
   cwd: string
   port: number
   path: string
-  /** What found it: a job's output, or the agent's browser. */
   source?: { kind: "job"; name: string } | { kind: "browser" }
 }
 
-/** An agent called `open_file` (server extensions/open-file.ts). */
 export type OpenFileEvent = {
   type: "open_file"
   agentId: string
   cwd: string
-  /** Relative to `cwd`, or absolute for a file outside it. */
   path: string
   line?: number
   endLine?: number
@@ -1402,22 +1380,27 @@ export type OpenFileEvent = {
   callId: string
 }
 
-/** The sidebar layout that all devices share. */
+export type TabsRequestEvent = {
+  type: "tabs_request"
+  id: string
+  agentId: string
+  changes?: Array<TabsChange>
+}
+
 export type SidebarStateSnapshot = {
   projects: Array<string>
   pinnedAgentKeys: Array<string>
   collapsedProjects: Record<string, boolean>
+  pinOrder?: Array<string>
   revision: number
   initialized: boolean
 }
 
 export type SidebarStateEvent = SidebarStateSnapshot & {
   type: "sidebar_state"
-  /** The page that made the change. */
   clientId: string
 }
 
-/** The server restarts now (server `SERVER_RESTARTING_EVENT`). */
 export type ServerRestartingEvent = { type: "server_restarting" }
 
 export type SmithServerEvent =
@@ -1435,8 +1418,11 @@ export type SmithServerEvent =
   | GitChangedEvent
   | AgentExtensionsEvent
   | SidebarStateEvent
+  | PluginsChangedEvent
+  | PluginDataEvent
   | PreviewAvailableEvent
   | OpenFileEvent
+  | TabsRequestEvent
   | ServerRestartingEvent
 
 export function isApiErrorResponse(value: unknown): value is ApiErrorResponse {

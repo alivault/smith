@@ -20,11 +20,6 @@ function hostName(url: string) {
   }
 }
 
-/**
- * Sources, the AI Elements pattern
- * (https://ui.shadcn.com/docs/ai-elements/base/sources): "Used 3 sources",
- * open to a link for each source.
- */
 function Sources({ sources }: { sources: Array<WebSource> }) {
   return (
     <TraceCollapsible data-slot="sources" defaultOpen className="mb-2">

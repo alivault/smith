@@ -1,7 +1,3 @@
-/**
- * The pull request of the agent's branch in the agent header, for example
- * "#123 · ✗ CI · 2 threads". A click opens it in the GitHub tab.
- */
 import { MessageSquareIcon } from "lucide-react"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -9,7 +5,7 @@ import { useGitHubLive, useWake, WakeMenu } from "@/features/smith/github-live"
 import { ChecksIcon, PrStateIcon } from "@/features/smith/right-sidebar-prs"
 import {
   checksTitle,
-  openGitHubPullRequest,
+  openGitHubItem,
   useCurrentBranchPr,
 } from "@/features/smith/right-sidebar-prs-data"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
@@ -53,10 +49,8 @@ export function HeaderPrChip({
   className,
 }: {
   viewerContextId: string
-  /** The agent of the header, for the wake bell; absent for a draft. */
   agentId?: string
   cwd?: string
-  /** The branch of the agent's own worktree; else the branch of `cwd`. */
   worktreeBranch?: string
   className?: string
 }) {
@@ -79,36 +73,34 @@ export function HeaderPrChip({
     enabled: Boolean(pr && pr.state === "OPEN"),
   })
   if (!pr) return null
-  const failed = pr.checks.state === "failure"
   const wakeOn =
     wake.data?.number === pr.number &&
     (wake.data.events.ci || wake.data.events.comments || wake.data.events.state)
   return (
     <span
       className={cn(
-        "group/pr-chip inline-flex shrink-0 items-center gap-1",
+        "group/pr-chip inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground",
         className
       )}
     >
       <TitleTooltip title={chipTitle(pr)}>
         <button
           type="button"
+          aria-label={chipTitle(pr)}
+          data-header-pr=""
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-sm text-xs whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           )}
-          onClick={() => openGitHubPullRequest(machineId, pr.number)}
+          onClick={() =>
+            openGitHubItem(machineId, { kind: "pr", number: pr.number })
+          }
         >
-          <PrStateIcon pr={pr} className="size-3" />
-          <span className="tabular-nums">#{pr.number}</span>
           {pr.state === "OPEN" && pr.checks.state !== "none" ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <ChecksIcon checks={pr.checks} className="size-3" />
-              <span className={cn(failed && "text-red-600 dark:text-red-400")}>
-                CI
-              </span>
-            </>
-          ) : null}
+            <ChecksIcon checks={pr.checks} className="size-3" />
+          ) : (
+            <PrStateIcon pr={pr} className="size-3" />
+          )}
+          <span className="tabular-nums">#{pr.number}</span>
           {pr.state === "OPEN" && pr.unresolvedThreads > 0 ? (
             <>
               <span aria-hidden="true">·</span>
@@ -126,7 +118,6 @@ export function HeaderPrChip({
           viewerContextId={viewerContextId}
           agentId={agentId}
           number={pr.number}
-          // Off: only on hover or focus, so the header stays calm.
           className={cn(
             !wakeOn &&
               "opacity-0 group-hover/pr-chip:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"

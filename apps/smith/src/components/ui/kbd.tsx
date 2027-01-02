@@ -57,7 +57,6 @@ function ShortcutArrowIcon({ arrow }: { arrow: ShortcutArrow }) {
 }
 
 function ShortcutText({ value }: { value: string }) {
-  // Off macOS, the modifiers are words: "Alt+Shift+1".
   if (!kbdUsesSymbols) {
     const text = formatShortcutText(value, false)
     return text ? <span>{text}</span> : null
@@ -67,8 +66,6 @@ function ShortcutText({ value }: { value: string }) {
 
   if (tokens.length === 0) return null
 
-  // A shortcut can repeat a token, for example "Esc Esc", so the keys hold
-  // the position. The list is fixed for one value.
   return tokens.map((token, index) => {
     if (token.type === "modifier") {
       return (
@@ -133,7 +130,7 @@ function Kbd({ className, children, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
       className={cn(
-        "inline-flex items-center rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground data-[active=true]:border-primary/40 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground",
+        "inline-flex items-center rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground in-data-[slot=tooltip-content]:border-transparent in-data-[slot=tooltip-content]:bg-tooltip-foreground/20 in-data-[slot=tooltip-content]:text-tooltip-foreground data-[active=true]:border-primary/40 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground dark:in-data-[slot=tooltip-content]:bg-tooltip-foreground/10",
         className
       )}
       {...props}

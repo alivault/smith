@@ -1,16 +1,8 @@
-/**
- * The live view of an agent's browser, for the Browser tab of the web
- * client. It sends the active tab as JPEG frames (a CDP screencast) and the
- * list of tabs, and it does what the user does in the view: mouse, wheel,
- * keys, text, and navigation. The agent and the user use the same tabs, so
- * a login of the user is also a login of the agent.
- */
 import type { CDPSession, Page } from "playwright-core"
 
 import type { BrowserHandoff, BrowserManager, BrowserTab } from "./browser.ts"
 import type { UserTabs } from "./user-tab.ts"
 
-/** What the server sends to the view. */
 export type BrowserViewEvent =
   | {
       type: "state"
@@ -18,22 +10,17 @@ export type BrowserViewEvent =
       tabs: BrowserTab[]
       active?: string
       handoff?: BrowserHandoff
-      /** A page opened a file dialog: the view asks the user for files. */
       fileChooser?: { multiple: boolean }
-      /** The agent drives a tab of the user's Chrome (`user-tab.ts`). */
       userTab?: { title: string; url: string }
     }
   | {
       type: "frame"
-      /** A JPEG image, in base64. */
       data: string
-      /** The size of the page's viewport, in CSS pixels. */
       width: number
       height: number
     }
   | { type: "error"; error: string }
 
-/** What the view sends to the server. */
 export type BrowserViewInput =
   | {
       type: "mouse"
@@ -44,7 +31,6 @@ export type BrowserViewInput =
       clickCount?: number
     }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number }
-  /** A key with modifiers, as Playwright names it, for example `Control+a`. */
   | { type: "key"; key: string }
   | { type: "text"; text: string }
   | { type: "navigate"; url: string }
@@ -53,27 +39,19 @@ export type BrowserViewInput =
   | { type: "reload" }
   | { type: "switch_tab"; id: string }
   | { type: "close_tab"; id: string }
-  /** Open the context again, with the tabs it had. */
   | { type: "start" }
-  /**
-   * Files from the user: for the open file dialog, or, with a point, a
-   * drop on the page there.
-   */
   | {
       type: "files"
       files: Array<{ name: string; mimeType: string; data: string }>
       x?: number
       y?: number
     }
-  /** Close the open file dialog with no files. */
   | { type: "cancel_files" }
-  /** Stop the agent's use of the user's tab. */
   | { type: "stop_user_tab" }
 
 const NAVIGATION_TIMEOUT_MS = 30_000
 const ATTACH_RETRY_MS = 300
 const MAX_ATTACH_RETRIES = 10
-/** Save the cookies a short time after the user stops. */
 const PERSIST_DELAY_MS = 2000
 
 export class BrowserView {
@@ -89,14 +67,12 @@ export class BrowserView {
   #stopped = false
   #attachFailures = 0
   #persistTimer: ReturnType<typeof setTimeout> | undefined
-  /** One update at a time: tab changes come in bursts. */
   #updating: Promise<void> = Promise.resolve()
 
   constructor(options: {
     browser: BrowserManager
     userTabs?: UserTabs
     conversationId: number
-    /** The tabs of the conversation's document, to open them again. */
     savedTabs: () => Promise<BrowserTab[]>
     send: (event: BrowserViewEvent, done?: () => void) => void
   }) {
@@ -164,10 +140,6 @@ export class BrowserView {
     }
   }
 
-  /**
-   * A page that navigates while the screencast starts can refuse it ("Not
-   * attached to an active page"): try again a short time later.
-   */
   async #attachOrRetry(page: Page) {
     try {
       await this.#attach(page)
@@ -196,8 +168,6 @@ export class BrowserView {
           .catch(() => undefined)
       }
       if (this.#cdp !== cdp) return
-      // The next frame comes after the view got this one, so a slow
-      // network gets fewer frames, not a queue.
       this.#send(
         {
           type: "frame",
@@ -208,8 +178,6 @@ export class BrowserView {
         ack
       )
     })
-    // Frames at CSS size, as before the browser rendered at 2x: the view
-    // streams them, and 2x frames would be four times the pixels.
     const viewport = page.viewportSize()
     await cdp.send("Page.startScreencast", {
       format: "jpeg",
@@ -219,8 +187,6 @@ export class BrowserView {
         ? { maxWidth: viewport.width, maxHeight: viewport.height }
         : {}),
     })
-    // The screencast sends a frame only when the page paints, so a page
-    // that does not change would show nothing: send it one time first.
     const image = await page
       .screenshot({ type: "jpeg", quality: 70, scale: "css" })
       .catch(() => undefined)
@@ -257,7 +223,6 @@ export class BrowserView {
     }, PERSIST_DELAY_MS)
   }
 
-  /** Do what the user did in the view. */
   async input(message: BrowserViewInput) {
     const conversation = this.#conversationId
     this.#browser.touch(conversation)
@@ -355,17 +320,11 @@ export class BrowserView {
   }
 }
 
-/**
- * Drop files on the element at a point, as a drag from the desktop does:
- * `dragenter`, `dragover`, and `drop`, with the files in the events'
- * `dataTransfer`. A file input there gets the files directly.
- */
 async function dropFiles(
   page: Page,
   point: { x: number; y: number },
   files: Array<{ name: string; mimeType: string; data: string }>
 ) {
-  // A script in text: the server's TypeScript has no DOM types.
   await page.evaluate(
     `(${DROP_SCRIPT})(${JSON.stringify({ ...point, files })})`
   )

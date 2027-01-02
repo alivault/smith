@@ -14,7 +14,7 @@ import {
   type ResolvedThemeMode,
 } from "@/lib/smith"
 
-const SMITH_DIFF_THEME_PAIR = {
+export const SMITH_DIFF_THEME_PAIR = {
   light: SMITH_DIFF_SHIKI_THEMES.light,
   dark: SMITH_DIFF_SHIKI_THEMES.dark,
 } satisfies ThemesType

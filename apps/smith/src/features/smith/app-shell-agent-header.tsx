@@ -1,17 +1,16 @@
 import * as React from "react"
-import { ProfileMenuSub } from "@/features/smith/agent/profiles"
 import {
-  AgentLineage,
+  ConversationSearch,
+  FIND_SHORTCUT,
+  type SearchHit,
+} from "./conversation-search"
+import { ProfileMenuSub } from "@/features/smith/agent/profiles"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
+import {
+  ParentAgentButton,
   useAgentInfo,
 } from "@/features/smith/agent/agent-lineage"
-import {
-  ArchiveIcon,
-  EllipsisIcon,
-  PanelRightIcon,
-  PencilIcon,
-  SquarePenIcon,
-  SquareTerminalIcon,
-} from "lucide-react"
+import { ArchiveIcon, EllipsisIcon, SquarePenIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -36,7 +35,14 @@ import {
   appShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
+import {
+  ConversationDragHandle,
+  PaneRowStart,
+  PaneViewButton,
+  useConversationRow,
+} from "@/features/smith/pane-row"
 import { HeaderGitStatusText } from "@/features/smith/right-sidebar-git-header-actions"
+import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import { HeaderPrChip } from "@/features/smith/header-pr-chip"
 import { HeaderLinearChip } from "@/features/smith/linear-issue-link"
 import {
@@ -45,11 +51,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import { cn } from "@/lib/utils"
-import {
-  useActiveMachine,
-  useMachineFeature,
-  useMachines,
-} from "@/features/smith/machine-store"
+import { useActiveMachine, useMachines } from "@/features/smith/machine-store"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
 import {
   machineHasBusyAgents,
@@ -61,7 +63,12 @@ export type AppShellAgentHeaderActions = {
   createAgent: (cwdOverride?: string) => void | Promise<unknown>
   onDeleteCurrentAgent: (options?: { removeWorktree?: boolean }) => void
   onForkAgent: () => void | Promise<unknown>
-  onOpenRightSidebarTab: (tab: "review" | "history") => void
+  onSearchHit: (
+    hit: SearchHit,
+    query: string,
+    signal: AbortSignal
+  ) => Promise<void>
+  onOpenRightSidebarTab: (tab: RightSidebarPluginTabId) => void
   onRenameAgent: () => void
   onRestoreCurrentAgent: () => void
   onRunCompact: () => void | Promise<unknown>
@@ -70,17 +77,44 @@ export type AppShellAgentHeaderActions = {
   onTreeAgent: () => void | Promise<unknown>
 }
 
-type AppShellAgentHeaderProps = {
+export function NewAgentButton({
+  actionsRef,
+  defaultNewAgentProject,
+}: {
   actionsRef: React.RefObject<AppShellAgentHeaderActions>
   defaultNewAgentProject: string
+}) {
+  return (
+    <TitleTooltip
+      title={
+        defaultNewAgentProject
+          ? `Create a new agent in ${formatDisplayPath(defaultNewAgentProject)}`
+          : "Create a new agent"
+      }
+      kbd={formatShortcutLabel(appShortcut("N"))}
+    >
+      <Button
+        size="icon"
+        variant="ghost"
+        className="shrink-0"
+        aria-label="Create a new agent"
+        onClick={() => {
+          void actionsRef.current.createAgent()
+        }}
+      >
+        <SquarePenIcon />
+      </Button>
+    </TitleTooltip>
+  )
+}
+
+type AppShellAgentHeaderProps = {
+  actionsRef: React.RefObject<AppShellAgentHeaderActions>
   displayAgentCwd?: string
-  gitPanelOpen: boolean
-  terminalPanelOpen: boolean
   loadingDisplayAgentTitle: string
   displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
   isAgentViewLoading: boolean
-  onToggleGitPanel: () => void
-  onToggleTerminalPanel: () => void
+  newAgentButton: React.ReactNode
   agentStore: SmithStore<AgentState>
   sidebarStore: AppShellSidebarStore
   viewerContextId: string
@@ -88,23 +122,18 @@ type AppShellAgentHeaderProps = {
 
 export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   actionsRef,
-  defaultNewAgentProject,
   displayAgentCwd,
-  gitPanelOpen,
-  terminalPanelOpen,
   loadingDisplayAgentTitle,
   displaySettingsStore,
   isAgentViewLoading,
-  onToggleGitPanel,
-  onToggleTerminalPanel,
+  newAgentButton,
   agentStore,
   sidebarStore,
   viewerContextId,
 }: AppShellAgentHeaderProps) {
-  const terminalsAvailable = useMachineFeature("native-pty")
+  const { isMobile } = useSidebar()
   const hasMachineGroups = useHasMachineGroups()
   const activeMachine = useActiveMachine()
-  const sidebarAgentStatus = useSidebarAgentStatus(sidebarStore)
   const agentHeaderState = useSelector(
     agentStore,
     (agentState) => ({
@@ -118,6 +147,10 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     }),
     { compare: shallowRecordEqual }
   )
+  const sidebarAgentStatus = useSidebarAgentStatus(
+    sidebarStore,
+    agentHeaderState.agentId
+  )
   const hideToolBlocks = useSelector(
     displaySettingsStore,
     (settings) => settings.hideToolBlocks
@@ -126,11 +159,10 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     ? loadingDisplayAgentTitle
     : getCurrentAgentTitleFromState(agentHeaderState)
   const agentInfo = useAgentInfo(viewerContextId, agentHeaderState.agentId)
-  // A worktree folder has the branch name, so the branch text covers it.
   const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
-  // "machine:folder", like ssh and scp, when the hub has more machines.
+  const elsewhere = activeMachine && activeMachine.id !== LOCAL_MACHINE_ID
   const locationLabel = [
-    hasMachineGroups ? (activeMachine?.label ?? "This machine") : "",
+    elsewhere ? activeMachine.label : "",
     showFolderName && displayAgentCwd ? formatFolderName(displayAgentCwd) : "",
   ]
     .filter(Boolean)
@@ -150,40 +182,184 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         .filter(Boolean)
         .join(" ")
     : ""
-  // z-25: above the conversation (up to z-20), below the left sidebar (z-30),
-  // so the sidebar rail's hover line is not cut where it meets the header.
-  return (
-    <div className="sticky top-0 z-25 flex h-[var(--header-height)] w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]">
-      <div className="flex w-full min-w-0 items-center gap-1">
-        <SidebarTrigger
-          className="shrink-0"
-          busy={sidebarAgentStatus.busy}
-          dot={sidebarAgentStatus.unread}
-        />
-        <TitleTooltip
-          title={
-            defaultNewAgentProject
-              ? `Create a new agent in ${formatDisplayPath(
-                  defaultNewAgentProject
-                )}`
-              : "Create a new agent"
+  const searchableAgentId = isAgentViewLoading
+    ? undefined
+    : agentHeaderState.agentId
+  const [searchedAgentId, setSearchedAgentId] = React.useState<string>()
+  const agentMenu = (
+    <DropdownMenu>
+      <TitleTooltip title="Agent menu">
+        <DropdownMenuTrigger
+          render={
+            <Button size="icon" variant="ghost" aria-label="Agent menu" />
           }
-          kbd={formatShortcutLabel(appShortcut("N"))}
         >
-          <Button
-            size="icon"
-            variant="ghost"
-            className="shrink-0"
-            aria-label="Create a new agent"
+          <EllipsisIcon />
+        </DropdownMenuTrigger>
+      </TitleTooltip>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem
+          disabled={!searchableAgentId}
+          aria-keyshortcuts={FIND_SHORTCUT}
+          onClick={() => setSearchedAgentId(searchableAgentId)}
+        >
+          <span>Search conversation</span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(FIND_SHORTCUT)}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <ProfileMenuSub
+          cwd={displayAgentCwd || agentHeaderState.cwd}
+          agentId={agentHeaderState.agentId}
+          viewerContextId={viewerContextId}
+        />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => {
+            void actionsRef.current.onRunCompact()
+          }}
+        >
+          <span>Compact conversation</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            void actionsRef.current.onTreeAgent()
+          }}
+        >
+          <span>Tree</span>
+          <DropdownMenuShortcut>Esc Esc</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            void actionsRef.current.onForkAgent()
+          }}
+        >
+          <span>Fork</span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(appShortcut("F"))}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => {
+            void actionsRef.current.onToggleHideThinking()
+          }}
+        >
+          <span>
+            {agentHeaderState.hideThinkingBlock
+              ? "Show thinking"
+              : "Hide thinking"}
+          </span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(appShortcut("T"))}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            actionsRef.current.onToggleHideToolBlocks()
+          }}
+        >
+          <span>{hideToolBlocks ? "Show tools" : "Hide tools"}</span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(appShortcut("H"))}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={!agentHeaderState.agentHasFile}
+          onClick={() => {
+            actionsRef.current.onRenameAgent()
+          }}
+        >
+          <span>Rename agent</span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(appShortcut("E"))}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        {agentHeaderState.agentId ? (
+          <DropdownMenuItem
             onClick={() => {
-              void actionsRef.current.createAgent()
+              if (agentHeaderState.agentId)
+                void copyAgentId(agentHeaderState.agentId)
             }}
           >
-            <SquarePenIcon />
-          </Button>
-        </TitleTooltip>
-        <div className="ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left">
-          <div className="group/title flex max-w-full min-w-0 items-center gap-1">
+            <span>Copy agent ID</span>
+          </DropdownMenuItem>
+        ) : null}
+        {agentHeaderState.archived ? (
+          <DropdownMenuItem
+            disabled={!agentHeaderState.agentHasFile}
+            onClick={() => {
+              actionsRef.current.onRestoreCurrentAgent()
+            }}
+          >
+            <span>Restore agent</span>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={!agentHeaderState.agentHasFile}
+            onClick={() => {
+              actionsRef.current.onDeleteCurrentAgent()
+            }}
+          >
+            <span>Archive agent</span>
+            <DropdownMenuShortcut>
+              {formatShortcutLabel(appShortcut("X"))}
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {agentInfo?.worktree && !agentHeaderState.archived ? (
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={!agentHeaderState.agentHasFile}
+            onClick={() => {
+              actionsRef.current.onDeleteCurrentAgent({
+                removeWorktree: true,
+              })
+            }}
+          >
+            <span>Archive and remove worktree…</span>
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+  const row = useConversationRow()
+  const TitleBox = row ? ConversationDragHandle : "div"
+  return (
+    <div
+      className={cn(
+        "sticky top-0 z-25 flex w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter)",
+        isMobile
+          ? "h-[var(--header-height)] pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]"
+          : "h-12"
+      )}
+    >
+      <div className="@container flex w-full min-w-0 items-center gap-1">
+        {isMobile ? (
+          <>
+            <SidebarTrigger
+              className="shrink-0"
+              busy={sidebarAgentStatus.busy}
+              dot={sidebarAgentStatus.unread}
+            />
+            {newAgentButton}
+          </>
+        ) : row ? (
+          <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
+        ) : null}
+        {agentInfo?.parent && !isAgentViewLoading ? (
+          <ParentAgentButton parent={agentInfo.parent} />
+        ) : null}
+        <TitleBox
+          className={cn(
+            "ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left",
+            row && "select-none"
+          )}
+        >
+          <div className="flex max-w-full min-w-0 items-center gap-1">
             <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
               <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
                 {displayAgentTitle}
@@ -195,23 +371,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                   <ArchiveIcon className="size-3" />
                   Archived
                 </span>
-              </TitleTooltip>
-            ) : null}
-            {agentHeaderState.agentHasFile ? (
-              <TitleTooltip
-                title={`Rename agent (${formatShortcutLabel(appShortcut("E"))})`}
-              >
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Rename agent"
-                  className="size-4 shrink-0 rounded-sm text-muted-foreground opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 [&_svg:not([class*='size-'])]:size-2.5"
-                  onClick={() => {
-                    actionsRef.current.onRenameAgent()
-                  }}
-                >
-                  <PencilIcon />
-                </Button>
               </TitleTooltip>
             ) : null}
           </div>
@@ -227,6 +386,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               viewerContextId={viewerContextId}
               className={cn(locationLabel && "before:content-['·']")}
               cwd={displayAgentCwd}
+              worktreePath={agentInfo?.worktree?.path}
               onOpenTab={(tab) => {
                 actionsRef.current.onOpenRightSidebarTab(tab)
               }}
@@ -243,197 +403,35 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               agentId={agentHeaderState.agentId}
               className="before:content-['·']"
             />
-            <span className="ml-1 inline-flex shrink-0 items-center gap-x-2 empty:hidden">
-              <AgentLineage
-                agentId={agentHeaderState.agentId}
-                viewerContextId={viewerContextId}
-              />
-            </span>
           </div>
-        </div>
+        </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
-          <DropdownMenu>
-            <TitleTooltip title="Agent menu">
-              <DropdownMenuTrigger
-                render={
-                  <Button size="icon" variant="ghost" aria-label="Agent menu" />
-                }
-              >
-                <EllipsisIcon />
-              </DropdownMenuTrigger>
-            </TitleTooltip>
-            <DropdownMenuContent align="end" className="w-64">
-              <ProfileMenuSub
-                cwd={displayAgentCwd || agentHeaderState.cwd}
-                agentId={agentHeaderState.agentId}
-                viewerContextId={viewerContextId}
-              />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  void actionsRef.current.onRunCompact()
-                }}
-              >
-                <span>Compact conversation</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  void actionsRef.current.onTreeAgent()
-                }}
-              >
-                <span>Tree</span>
-                <DropdownMenuShortcut>Esc Esc</DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  void actionsRef.current.onForkAgent()
-                }}
-              >
-                <span>Fork</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("F"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  void actionsRef.current.onToggleHideThinking()
-                }}
-              >
-                <span>
-                  {agentHeaderState.hideThinkingBlock
-                    ? "Show thinking"
-                    : "Hide thinking"}
-                </span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("T"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  actionsRef.current.onToggleHideToolBlocks()
-                }}
-              >
-                <span>{hideToolBlocks ? "Show tools" : "Hide tools"}</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("O"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={!agentHeaderState.agentHasFile}
-                onClick={() => {
-                  actionsRef.current.onRenameAgent()
-                }}
-              >
-                <span>Rename agent</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("E"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              {agentHeaderState.agentId ? (
-                <DropdownMenuItem
-                  onClick={() => {
-                    if (agentHeaderState.agentId)
-                      void copyAgentId(agentHeaderState.agentId)
-                  }}
-                >
-                  <span>Copy agent ID</span>
-                </DropdownMenuItem>
-              ) : null}
-              {agentHeaderState.archived ? (
-                <DropdownMenuItem
-                  disabled={!agentHeaderState.agentHasFile}
-                  onClick={() => {
-                    actionsRef.current.onRestoreCurrentAgent()
-                  }}
-                >
-                  <span>Restore agent</span>
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={!agentHeaderState.agentHasFile}
-                  onClick={() => {
-                    actionsRef.current.onDeleteCurrentAgent()
-                  }}
-                >
-                  <span>Archive agent</span>
-                  <DropdownMenuShortcut>
-                    {formatShortcutLabel(appShortcut("X"))}
-                  </DropdownMenuShortcut>
-                </DropdownMenuItem>
-              )}
-              {agentInfo?.worktree && !agentHeaderState.archived ? (
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={!agentHeaderState.agentHasFile}
-                  onClick={() => {
-                    actionsRef.current.onDeleteCurrentAgent({
-                      removeWorktree: true,
-                    })
-                  }}
-                >
-                  <span>Archive and remove worktree…</span>
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator
-                className={cn("md:hidden", !terminalsAvailable && "hidden")}
-              />
-              <DropdownMenuItem
-                className={cn("md:hidden", !terminalsAvailable && "hidden")}
-                onClick={onToggleTerminalPanel}
-              >
-                <span>Terminal</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("J"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <TitleTooltip
-            title="Toggle terminal"
-            kbd={formatShortcutLabel(appShortcut("J"))}
-          >
-            <Button
-              size="icon"
-              variant="ghost"
-              className={cn("hidden", terminalsAvailable && "md:inline-flex")}
-              aria-pressed={terminalPanelOpen}
-              aria-label="Toggle terminal panel"
-              onClick={onToggleTerminalPanel}
-            >
-              <SquareTerminalIcon />
-            </Button>
-          </TitleTooltip>
-          <TitleTooltip
-            title="Toggle right sidebar"
-            kbd={formatShortcutLabel(appShortcut("\\"))}
-          >
-            <Button
-              size="icon"
-              variant="ghost"
-              className="hidden md:inline-flex"
-              aria-pressed={gitPanelOpen}
-              aria-label="Toggle right sidebar"
-              onClick={onToggleGitPanel}
-            >
-              <PanelRightIcon />
-            </Button>
-          </TitleTooltip>
+          {searchableAgentId ? (
+            <ConversationSearch
+              key={searchableAgentId}
+              agentId={searchableAgentId}
+              contextId={viewerContextId}
+              open={searchedAgentId === searchableAgentId}
+              onOpenChange={(open) =>
+                setSearchedAgentId(open ? searchableAgentId : undefined)
+              }
+              onJump={(hit, query, signal) =>
+                actionsRef.current.onSearchHit(hit, query, signal)
+              }
+            />
+          ) : null}
+          {agentMenu}
+          {row ? <PaneViewButton row={row} /> : null}
         </div>
       </div>
     </div>
   )
 })
 
-/**
- * On mobile, the sidebar is hidden, so its toggle shows the agent status in
- * its corner: a small spinner when an agent works, a dot when an agent is
- * done and not read, and the spinner around the dot for both. Agents on the shown machine and on the other machines of the hub
- * count.
- */
-function useSidebarAgentStatus(sidebarStore: AppShellSidebarStore) {
+function useSidebarAgentStatus(
+  sidebarStore: AppShellSidebarStore,
+  openAgentId: string | undefined
+) {
   const { isMobile } = useSidebar()
   const activeMachine = useActiveMachine()
   const { machines } = useMachines()
@@ -444,7 +442,10 @@ function useSidebarAgentStatus(sidebarStore: AppShellSidebarStore) {
   )
   const shownMachineBusy = useSelector(sidebarStore, (snapshot) =>
     snapshot.derived.sidebarAgents.some(
-      (agent) => Boolean(agent.streaming) && !agent.needsInput
+      (agent) =>
+        agent.id !== openAgentId &&
+        Boolean(agent.streaming) &&
+        !agent.needsInput
     )
   )
   if (!isMobile) return { busy: false, unread: false }

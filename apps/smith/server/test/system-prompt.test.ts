@@ -13,10 +13,9 @@ import { executionEnv } from "../src/core/env.ts"
 import { ResourceCache } from "../src/core/resources.ts"
 import { systemPromptOf } from "../src/core/system-prompt.ts"
 import { createPromptExtension } from "../src/extensions/prompt.ts"
-import { createTodoExtension } from "../src/extensions/todo.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
-/** A project folder with an AGENTS.md, and an agent folder with one. */
 async function folders() {
   const dir = await tempDir("smith-prompt-test-")
   const project = join(dir, "project")
@@ -69,11 +68,9 @@ void test("the system prompt lists the sections the model gets, in order", async
       })
     }
 
-    // Before the first request: rendered as the request will render it.
     const preview = await promptOf()
     assert.equal(preview.sent, false)
     const ids = preview.sections.map((section) => section.id)
-    // Skills of the machine may come in; the order of the others is fixed.
     assert.deepEqual(
       ids.filter((id) => id !== "skills"),
       ["preamble", "rules", "project_context", "cwd", "instructions"]
@@ -106,7 +103,6 @@ void test("the system prompt lists the sections the model gets, in order", async
       preview.sections.map((section) => section.text).join("\n\n")
     )
 
-    // After a request: replayed from the transcript, exactly as sent.
     await (
       await conversation.submit({ type: "input", content: "hello" }, ctx)
     ).wait(ctx)
@@ -120,7 +116,6 @@ void test("the system prompt lists the sections the model gets, in order", async
     )
     assert.equal(sent.text, preview.text)
 
-    // A changed section is sent again as an update; the list shows it.
     await conversation.configure({ instructions: "Be very kind." }, ctx)
     await (
       await conversation.submit({ type: "input", content: "again" }, ctx)
@@ -205,9 +200,7 @@ void test("GET /api/agent/system-prompt returns the sections and one section", a
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (child.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -234,7 +227,6 @@ void test("GET /api/agent/system-prompt returns the sections and one section", a
     assert.equal(ids[0], "preamble")
     assert.ok(ids.indexOf("rules") < ids.indexOf("project_context"))
     assert.ok(ids.indexOf("project_context") < ids.indexOf("cwd"))
-    // The sections of other extensions come after the smith extension's.
     assert.ok(
       prompt.sections
         .slice(ids.indexOf("cwd") + 1)
@@ -253,8 +245,6 @@ void test("GET /api/agent/system-prompt returns the sections and one section", a
       prompt.text,
       prompt.sections.map((section) => section.text).join("\n\n")
     )
-    // Token counts: estimates without Anthropic credentials, and the tool
-    // definitions with them; the schemas themselves stay on the server.
     const tokens = (
       prompt as unknown as {
         tokens: {
@@ -293,8 +283,6 @@ void test("GET /api/agent/system-prompt returns the sections and one section", a
     }
     assert.equal(one.text, `<cwd>\n${project}\n</cwd>`)
     assert.equal((await fetch(`${url}&section=nothing`)).status, 404)
-    // An open file viewer sends the version it has: no content while the
-    // file is the same.
     const readUrl = `http://127.0.0.1:${port}/api/files/read?cwd=${encodeURIComponent(project)}&path=AGENTS.md`
     const read = (await (await fetch(readUrl)).json()) as {
       content: string
@@ -310,7 +298,6 @@ void test("GET /api/agent/system-prompt returns the sections and one section", a
       content: string
     }
     assert.equal(other.content, read.content)
-    // The global and the project rows show only their own files.
     const scoped = async (scope: string) =>
       (
         (await (

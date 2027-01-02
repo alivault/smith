@@ -5,7 +5,6 @@ import { extname, join, normalize, resolve, sep } from "node:path"
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
-/** An error with an HTTP status; its message goes to the client as `{ ok: false, error }`. */
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -38,7 +37,6 @@ type Route = {
   handler: Handler
 }
 
-/** Marker a handler returns when it wrote the response itself. */
 export const HANDLED = Symbol("handled")
 
 export class Router {
@@ -68,7 +66,6 @@ export class Router {
     return this
   }
 
-  /** Whether a route matches the path for any method. */
   matches(path: string) {
     return this.#routes.some((route) => route.pattern.test(path))
   }
@@ -151,7 +148,6 @@ async function readJsonBody(raw: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** A server-sent event stream with keepalives. */
 export class SseStream {
   readonly #response: ServerResponse
   readonly #keepalive: NodeJS.Timeout
@@ -225,10 +221,10 @@ const MIME_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
 }
 
-/**
- * Serve the built single-page app. Unknown paths fall back to `index.html`, except
- * API and event routes, which must never answer with the app shell.
- */
+export function contentTypeOf(file: string) {
+  return MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream"
+}
+
 export async function serveStatic(
   webDir: string,
   raw: IncomingMessage,
@@ -255,8 +251,7 @@ export async function serveStatic(
   }
   const immutable = file.includes(`${sep}assets${sep}`)
   response.writeHead(200, {
-    "content-type":
-      MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+    "content-type": contentTypeOf(file),
     "content-length": info.size,
     "cache-control": immutable
       ? "public, max-age=31536000, immutable"
@@ -270,7 +265,6 @@ export async function serveStatic(
   return true
 }
 
-/** Read a string field, trimmed; empty strings count as absent. */
 export function stringField(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined
   const trimmed = value.trim()

@@ -1,7 +1,3 @@
-/**
- * The file viewer's tree outside the agent's folder: `listDirectory` and
- * `GET /api/files/list` return the entries of one folder.
- */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { chmod, mkdir, readFile, symlink, writeFile } from "node:fs/promises"
@@ -11,7 +7,6 @@ import { test } from "node:test"
 import { listDirectory } from "../src/services/files.ts"
 import { tempDir } from "./support.ts"
 
-/** A home folder with files, folders, a link, and a hidden file. */
 async function setup() {
   const root = await tempDir("smith-files-list-")
   const home = join(root, "home")
@@ -27,7 +22,6 @@ async function setup() {
   return { root, home, dir }
 }
 
-/** Run `body` with HOME set to `home`, so `~` never names the real home. */
 async function withHome<T>(home: string, body: () => Promise<T>) {
   const previous = process.env.HOME
   process.env.HOME = home
@@ -72,7 +66,6 @@ void test("listDirectory returns one folder: kinds, links, hidden entries last",
   assert.equal(byName.get("broken-link")?.symlink, true)
   assert.equal(byName.get("broken-link")?.broken, true)
   assert.equal(byName.get(".env")?.kind, "file")
-  // One level only: the files of src are not in the answer.
   assert.equal(
     listing.entries.some((entry) => entry.name.includes("/")),
     false

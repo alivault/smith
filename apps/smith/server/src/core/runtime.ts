@@ -1,13 +1,10 @@
-/**
- * The agent runtime: one durable Harness on Smith's SQLite database, with Pi's
- * model catalog and credentials, and the extensions every agent runs with.
- */
 import { mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai"
 import {
   getAgentDir,
   ModelRuntime,
@@ -29,31 +26,31 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 import type { ServerPaths } from "../config.ts"
 import type { HostBridge } from "../extensions/host.ts"
-import {
-  createSmithExtensions,
-  type SmithExtensionServices,
-} from "../extensions/index.ts"
-import { createMcpExtension, type McpExtension } from "../extensions/mcp.ts"
+import { createSmithExtensions } from "../extensions/index.ts"
 import { createPromptExtension } from "../extensions/prompt.ts"
-import { createWebAccessExtension } from "../extensions/web-access.ts"
-import { deferTools } from "../extensions/deferred.ts"
+import { deferTools } from "./deferred.ts"
 import { createSmithCodingTools } from "./coding-tools.ts"
 import { executionEnv } from "./env.ts"
 import { compactionSettings, modelCompactionPolicy } from "./compaction.ts"
 import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
+import { SmithPluginHost } from "../plugins/host.ts"
+import { builtinPlugins, pluginEnabled } from "../plugins/index.ts"
+import { LivePlugins } from "../plugins/external/live.ts"
+import type { InstalledPlugin } from "../plugins/installed.ts"
 import {
   keepingOriginals,
   OriginalImages,
 } from "../services/original-images.ts"
+import { Thumbnails } from "../services/thumbnails.ts"
 
-/**
- * Tokens of tool declarations in the `codemode` prompt section. Zero: the
- * model already has every tool's schema as a tool definition, and scripts
- * look up the others with `api()`.
- */
 const CODEMODE_INLINE_BUDGET = 0
+
+export type PiDefaults = {
+  model?: { provider: string; modelId: string }
+  thinkingLevel?: ModelThinkingLevel
+}
 
 export type Runtime = {
   readonly harness: Harness
@@ -61,24 +58,19 @@ export type Runtime = {
   readonly registry: Registry
   readonly resources: ResourceCache
   readonly settings: SmithSettings
-  /** The sidebar layout that all devices share. */
   readonly sidebar: SidebarState
   readonly agentDir: string
-  readonly mcp: McpExtension
-  readonly extensions: SmithExtensionServices
-  /** Full-size originals of the images that the model gets smaller. */
+  readonly plugins: SmithPluginHost
+  readonly builtinPlugins: readonly InstalledPlugin[]
+  readonly livePlugins: LivePlugins
   readonly originals?: OriginalImages
-  /** Pi's global settings: default model, thinking level, compaction, retry. */
+  readonly thumbnails?: Thumbnails
   piSettings(): SettingsManager
-  /** The compaction policy that the harness uses for a model. */
+  savePiDefaults(change: PiDefaults): Promise<void>
   compactionPolicy(model: {
     provider: string
     modelId: string
   }): CompactionPolicy
-  /**
-   * A Harness like `harness`, but in memory and empty: for a preview of a new
-   * agent, without a write to the database. Close it after use.
-   */
   openPreviewHarness(): Promise<Harness>
   close(): Promise<void>
 }
@@ -95,12 +87,25 @@ export async function openRuntime(
   let piSettings = SettingsManager.create(homedir(), agentDir)
   let piSettingsLoadedAt = Date.now()
   const currentPiSettings = () => {
-    // Pi's settings file may change while Smith runs; reread it now and then.
     if (Date.now() - piSettingsLoadedAt > 10_000) {
       piSettings = SettingsManager.create(homedir(), agentDir)
       piSettingsLoadedAt = Date.now()
     }
     return piSettings
+  }
+  const savePiDefaults = async (change: PiDefaults) => {
+    const next = SettingsManager.create(homedir(), agentDir)
+    if (change.model)
+      next.setDefaultModelAndProvider(
+        change.model.provider,
+        change.model.modelId
+      )
+    if (change.thinkingLevel) next.setDefaultThinkingLevel(change.thinkingLevel)
+    await next.flush()
+    const [failed] = next.drainErrors()
+    if (failed) throw failed.error
+    piSettings = next
+    piSettingsLoadedAt = Date.now()
   }
 
   const models = await ModelRuntime.create({
@@ -108,7 +113,6 @@ export async function openRuntime(
     modelsPath: join(agentDir, "models.json"),
     allowModelNetwork: true,
   })
-  void models.refresh({ allowNetwork: true }).catch(() => undefined)
 
   const resources = new ResourceCache(agentDir)
   const registry = createRegistry()
@@ -124,12 +128,7 @@ export async function openRuntime(
       host,
     })
   )
-  // The prompt extension comes before the extensions with prompt sections,
-  // so the preamble starts the system prompt.
   registry.install(createPromptExtension(resources))
-  registry.install(deferTools(createWebAccessExtension()))
-  const mcp = createMcpExtension(agentDir, paths.dataDir)
-  registry.install(mcp.extension)
   registry.install(
     deferTools(
       createCodemodeExtension({
@@ -141,14 +140,9 @@ export async function openRuntime(
   const smith = createSmithExtensions({
     host,
     dataDir: paths.dataDir,
-    originals,
   })
   for (const extension of smith.extensions)
     registry.install(deferTools(extension))
-  // MCP tools bring their own code mode namespaces, so the codemode
-  // extension does not change with them.
-  mcp.onChange(() => registry.install(mcp.extension))
-
   const harnessSettings: HarnessSettings = {
     get stream() {
       const data = settings.data
@@ -178,14 +172,9 @@ export async function openRuntime(
       return currentPiSettings().getFollowUpMode()
     },
     toolExecution: "parallel",
-    // Smith follows live answers and tool output through `observeCommits()`,
-    // which sees a commit only once it is stored. Store progress at once, as
-    // before pi-durable 1.5, so streaming stays live in the client.
     progress: { persistWithinMs: 0 },
   }
 
-  // The settings have an override for each model, so build them again only
-  // when an input changes, or now and then for changes in the model catalog.
   let compaction:
     | {
         value: CompactionSettings
@@ -229,6 +218,35 @@ export async function openRuntime(
     harnessOptions,
     BACKGROUND_CONTEXT
   )
+  const plugins = new SmithPluginHost({
+    harness,
+    registry,
+    settings: () => ({ ...settings.data }),
+    dataDir: paths.dataDir,
+    database: paths.database,
+    agentDir,
+    host,
+  })
+  const livePlugins = new LivePlugins({
+    dataDir: paths.dataDir,
+    host: plugins,
+    builtinIds: builtinPlugins.map(({ manifest }) => manifest.id),
+    isEnabled: (id) => settings.data.enabledExternalPlugins.includes(id),
+  })
+  try {
+    await plugins.load(
+      builtinPlugins
+        .filter((entry) => pluginEnabled(entry, settings.data))
+        .map((entry) => entry.plugin)
+    )
+    await livePlugins.open()
+    await plugins.start()
+  } catch (error) {
+    livePlugins.close()
+    await plugins.close().catch(() => {})
+    await harness.close(BACKGROUND_CONTEXT).catch(() => {})
+    throw error
+  }
 
   return {
     harness,
@@ -238,16 +256,25 @@ export async function openRuntime(
     settings,
     sidebar,
     agentDir,
-    mcp,
-    extensions: smith.services,
+    plugins,
+    builtinPlugins,
+    livePlugins,
     originals,
+    ...(images
+      ? {
+          thumbnails: new Thumbnails(images, join(paths.dataDir, "thumbnails")),
+        }
+      : {}),
     piSettings: currentPiSettings,
+    savePiDefaults,
     compactionPolicy: (model) =>
       modelCompactionPolicy(currentCompaction(), model),
     openPreviewHarness: () =>
       Harness.open(new MemoryStorage(), harnessOptions, BACKGROUND_CONTEXT),
     async close() {
-      await mcp.close()
+      livePlugins.close()
+      await livePlugins.settled()
+      await plugins.close()
       await harness.close(BACKGROUND_CONTEXT)
     },
   }

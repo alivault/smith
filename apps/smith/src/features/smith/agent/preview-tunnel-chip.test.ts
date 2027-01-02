@@ -10,7 +10,6 @@ describe("previewTunnelChip", () => {
     expect(previewTunnelChip({ opened: null, targetLabel: "x" })).toBe(
       undefined
     )
-    // The hub's listener, or localhost on this device.
     expect(
       previewTunnelChip({
         opened: { src: "http://localhost:3000/", port: 3000 },

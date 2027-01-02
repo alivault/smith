@@ -1,13 +1,14 @@
 import * as React from "react"
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   CheckIcon,
   ChevronsUpDownIcon,
-  DownloadIcon,
+  GitBranchIcon,
   GitCommitIcon,
-  UploadIcon,
+  RefreshCwIcon,
 } from "lucide-react"
 import {
-  useIsFetching,
   useIsMutating,
   useMutation,
   useQuery,
@@ -20,6 +21,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useGitErrorToast } from "./use-git-error-toast"
+import { useGitFetch } from "./use-git-fetch"
+import { useGitRefreshing } from "./use-git-refreshing"
+import { useGitPull } from "./use-git-pull"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import {
   appShortcut,
@@ -40,7 +45,6 @@ import {
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
   formatDisplayPath,
-  formatFolderName,
   getErrorMessage,
   normalizeCwd,
 } from "@/features/smith/right-sidebar-shared"
@@ -51,16 +55,8 @@ import type {
 import type { GitActionResponse } from "@/lib/smith/api"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-// Hide a button label when the git toolbar is narrow. The label stays for
-// screen readers.
-/** Below this width, the action buttons show only their icons. */
 const NARROW_TOOLBAR_PX = 320
 
-/**
- * Whether the element is narrower than `px`. A CSS container query did this
- * before, but Chrome kept the container 0 px high (blank) after a switch back
- * to an agent, when React shows its hidden shell again.
- */
 function useNarrowerThan(px: number) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = React.useState(false)
@@ -69,7 +65,6 @@ function useNarrowerThan(px: number) {
     if (!element) return
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0
-      // A hidden shell measures 0: keep the last value.
       if (width > 0) setNarrow(width < px)
     })
     observer.observe(element)
@@ -78,77 +73,32 @@ function useNarrowerThan(px: number) {
   return [ref, narrow] as const
 }
 
-export function GitPanelErrorToasts({
+export function GitChangesErrorToast({
   viewerContextId,
   cwd,
   active,
 }: GitScopedProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
+  const options = { machineId, viewerContextId, cwd: normalizedCwd }
   const enabled = Boolean(active && viewerContextId && normalizedCwd)
-  const statusErrorQuery = useQuery({
-    ...gitStatusQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-    }),
+  const status = useQuery({
+    ...gitStatusQueryOptions(options),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const filesErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "files",
-    }),
+  const files = useQuery({
+    ...gitChangesQueryOptions({ ...options, scope: "files" }),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const branchesErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "branches",
-    }),
+  const branches = useQuery({
+    ...gitChangesQueryOptions({ ...options, scope: "branches" }),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const commitsErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "commits",
-    }),
-    enabled,
-    notifyOnChangeProps: ["error", "errorUpdatedAt"],
-  })
-
-  React.useEffect(() => {
-    if (!active) return
-
-    const error =
-      filesErrorQuery.error ||
-      branchesErrorQuery.error ||
-      commitsErrorQuery.error ||
-      statusErrorQuery.error
-    if (!error) return
-
-    toast.error(getErrorMessage(error, "Failed to load git view"))
-  }, [
-    active,
-    branchesErrorQuery.error,
-    branchesErrorQuery.errorUpdatedAt,
-    commitsErrorQuery.error,
-    commitsErrorQuery.errorUpdatedAt,
-    filesErrorQuery.error,
-    filesErrorQuery.errorUpdatedAt,
-    statusErrorQuery.error,
-    statusErrorQuery.errorUpdatedAt,
-  ])
-
+  const failed = [files, branches, status].find((query) => query.error)
+  useGitErrorToast(active, failed?.error ?? null, failed?.errorUpdatedAt)
   return null
 }
 
@@ -158,11 +108,12 @@ function GitRepositorySummary({
   active,
   onBranchClick,
 }: GitScopedProps & {
-  onBranchClick?: () => void
+  onBranchClick: () => void
 }) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const enabled = Boolean(active && viewerContextId && normalizedCwd)
+  const isMobile = useIsMobile()
   const statusQuery = useQuery({
     ...gitStatusQueryOptions({
       machineId,
@@ -207,62 +158,43 @@ function GitRepositorySummary({
     ? `Detached HEAD${gitStatus.revision ? ` (${gitStatus.revision})` : ""}`
     : gitStatus.branch || gitStatus.label
 
-  const folderName = formatFolderName(normalizedCwd)
-  const synced = gitStatus.ahead === 0 && gitStatus.behind === 0
   const title = [formatDisplayPath(normalizedCwd), gitStatus.title]
     .filter(Boolean)
     .join(" · ")
 
   return (
-    <div
-      className="flex min-w-0 items-center gap-1.5 text-xs leading-5"
-      title={title}
-    >
-      {synced ? (
-        <CheckIcon className="size-3 shrink-0 text-emerald-500" />
-      ) : null}
-      {gitStatus.behind > 0 ? (
-        <span className="shrink-0 font-medium text-sky-500 tabular-nums">
-          ↓{gitStatus.behind}
-        </span>
-      ) : null}
-      {gitStatus.ahead > 0 ? (
-        <span className="shrink-0 font-medium text-amber-500 tabular-nums">
-          ↑{gitStatus.ahead}
-        </span>
-      ) : null}
-      <span className="min-w-0 truncate font-medium">
-        {folderName || "No cwd"}
-      </span>
-      {branchLabel ? (
-        <>
-          <span className="shrink-0 text-muted-foreground">→</span>
-          {onBranchClick ? (
-            <button
-              type="button"
-              aria-label="Switch branch"
-              className="-mx-1 inline-flex min-w-0 items-center gap-1 rounded-md px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              onClick={onBranchClick}
-            >
-              <span className="min-w-0 truncate">{branchLabel}</span>
-              <ChevronsUpDownIcon className="size-3 shrink-0" />
-            </button>
-          ) : (
-            <span className="min-w-0 truncate text-muted-foreground">
-              {branchLabel}
-            </span>
-          )}
-        </>
-      ) : null}
+    <div className="flex min-w-0 items-center gap-1.5 text-sm" title={title}>
+      <Button
+        type="button"
+        variant="ghost"
+        size={isMobile ? "default" : "sm"}
+        aria-label="Switch branch"
+        className="-ml-1 min-w-0 shrink text-sm text-foreground"
+        onClick={onBranchClick}
+      >
+        <GitBranchIcon className="text-muted-foreground" />
+        <span className="min-w-0 truncate">{branchLabel}</span>
+        <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+      </Button>
     </div>
   )
+}
+
+const commits = (count: number) =>
+  `${count} ${count === 1 ? "commit" : "commits"}`
+
+function CommitCount({ value }: { value: number }) {
+  return <span className="text-muted-foreground tabular-nums">{value}</span>
 }
 
 export function GitPanelToolbar({
   viewerContextId,
   cwd,
   active,
-}: GitScopedProps) {
+  canCommit = true,
+}: GitScopedProps & {
+  canCommit?: boolean
+}) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
   const isMobile = useIsMobile()
@@ -290,46 +222,23 @@ export function GitPanelToolbar({
     select: selectGitFiles,
     notifyOnChangeProps: ["data"],
   })
-  const statusFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitStatus(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const filesFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitFiles(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const branchesFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitBranches(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const commitsFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitCommits(viewerContextId, normalizedCwd),
-    exact: false,
-  })
-  const refreshing =
-    statusFetchCount +
-      filesFetchCount +
-      branchesFetchCount +
-      commitsFetchCount >
-    0
+  const refreshing = useGitRefreshing(viewerContextId, normalizedCwd)
 
   const gitStatus = statusQuery.data
   const files = Array.isArray(filesQuery.data) ? filesQuery.data : []
   const hasRepository = Boolean(gitStatus)
   const hasChanges = Boolean(gitStatus?.dirty || files.length > 0)
-  const canPush = Boolean(
-    hasRepository && !gitStatus?.detached && (gitStatus?.ahead || 0) > 0
-  )
-  const canForcePush = gitStatusHasDiverged(gitStatus)
-  const canPull = Boolean(
-    hasRepository && !gitStatus?.detached && (gitStatus?.behind || 0) > 0
-  )
+  const ahead = gitStatus?.detached ? 0 : (gitStatus?.ahead ?? 0)
+  const behind = gitStatus?.detached ? 0 : (gitStatus?.behind ?? 0)
+  const diverged = gitStatusHasDiverged(gitStatus)
 
   const gitActionMutation = useMutation({
-    mutationFn: async (action: GitRemoteAction) => {
-      const endpoint = action === "pull" ? "/api/git-pull" : "/api/git-push"
+    mutationFn: async (action: Exclude<GitRemoteAction, "pull">) => {
       return await fetchJson<GitActionResponse>(
-        buildRequestUrl(endpoint, { machineId, contextId: viewerContextId }),
+        buildRequestUrl("/api/git-push", {
+          machineId,
+          contextId: viewerContextId,
+        }),
         {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -351,22 +260,15 @@ export function GitPanelToolbar({
         viewerContextId,
         cwd: normalizedCwd,
       })
-      if (action !== "pull") {
-        showGitPushSuccessToast({
-          response,
-          force: action === "force-push",
-        })
-      }
+      showGitPushSuccessToast({ response, force: action === "force-push" })
     },
     onError: (error, action) => {
       toast.error(
         getErrorMessage(
           error,
-          action === "pull"
-            ? "Failed to pull changes"
-            : action === "force-push"
-              ? "Failed to force push changes"
-              : "Failed to push changes"
+          action === "force-push"
+            ? "Failed to force push changes"
+            : "Failed to push changes"
         )
       )
     },
@@ -386,13 +288,6 @@ export function GitPanelToolbar({
       "force-push"
     ),
   })
-  const shortcutPullMutatingCount = useIsMutating({
-    mutationKey: smithQueryKeys.gitAction(
-      viewerContextId,
-      normalizedCwd,
-      "pull"
-    ),
-  })
   const pushing =
     (gitActionMutation.isPending && gitActionMutation.variables === "push") ||
     shortcutPushMutatingCount > 0
@@ -400,25 +295,23 @@ export function GitPanelToolbar({
     (gitActionMutation.isPending &&
       gitActionMutation.variables === "force-push") ||
     shortcutForcePushMutatingCount > 0
-  const pulling =
-    (gitActionMutation.isPending && gitActionMutation.variables === "pull") ||
-    shortcutPullMutatingCount > 0
+  const { pulling, pullChanges } = useGitPull(viewerContextId, normalizedCwd)
+  const { fetching, fetchChanges } = useGitFetch(viewerContextId, normalizedCwd)
   const gitActionBusy =
-    gitActionMutation.isPending || pushing || forcePushing || pulling
+    fetching ||
+    gitActionMutation.isPending ||
+    pushing ||
+    forcePushing ||
+    pulling
   const showCommitAction = Boolean(
-    viewerContextId && normalizedCwd && hasChanges
+    canCommit && viewerContextId && normalizedCwd && hasChanges
   )
-  const showPushAction = Boolean(
-    viewerContextId && normalizedCwd && canPush && (!gitActionBusy || pushing)
-  )
-  const showForcePushAction = Boolean(
-    viewerContextId &&
-    normalizedCwd &&
-    canForcePush &&
-    (!gitActionBusy || forcePushing)
-  )
-  const showPullAction = Boolean(
-    viewerContextId && normalizedCwd && canPull && (!gitActionBusy || pulling)
+  const ready = Boolean(viewerContextId && normalizedCwd)
+  const showPushAction = ready && ahead > 0 && !diverged
+  const showForcePushAction = ready && diverged
+  const showPullAction = ready && behind > 0
+  const showFetchAction = Boolean(
+    viewerContextId && normalizedCwd && hasRepository
   )
   const showActions =
     showCommitAction || showPushAction || showForcePushAction || showPullAction
@@ -426,13 +319,11 @@ export function GitPanelToolbar({
   const narrowLabelClassName = narrow ? "sr-only" : undefined
 
   return (
-    // In a narrow sidebar, the action buttons show only their icons, so they
-    // stay on one row with the branch.
     <div
       ref={toolbarRef}
       className="flex flex-wrap items-center justify-between gap-2"
     >
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 basis-32 items-center gap-1">
         <GitRepositorySummary
           viewerContextId={viewerContextId}
           cwd={normalizedCwd}
@@ -441,8 +332,29 @@ export function GitPanelToolbar({
             setBranchDialogOpen(true)
           }}
         />
-        {active && refreshing ? (
-          <Spinner size="xs" className="shrink-0 text-primary" />
+        {showFetchAction ? (
+          <TitleTooltip title="Fetch remote changes without merging">
+            <Button
+              variant="ghost"
+              size={isMobile ? "icon" : "icon-sm"}
+              aria-label="Fetch"
+              className="shrink-0 text-muted-foreground"
+              disabled={gitActionBusy}
+              onClick={() => fetchChanges(normalizedCwd)}
+            >
+              {fetching || (active && refreshing) ? (
+                <Spinner />
+              ) : (
+                <RefreshCwIcon />
+              )}
+            </Button>
+          </TitleTooltip>
+        ) : null}
+        {gitStatus?.ahead === 0 && gitStatus.behind === 0 ? (
+          <CheckIcon
+            aria-label="Up to date"
+            className="size-3 shrink-0 text-emerald-500"
+          />
         ) : null}
       </div>
 
@@ -467,7 +379,7 @@ export function GitPanelToolbar({
           ) : null}
           {showPushAction ? (
             <TitleTooltip
-              title="Push"
+              title={`Push ${commits(ahead)}`}
               kbd={formatShortcutLabel(appShortcut("P"))}
             >
               <Button
@@ -478,14 +390,15 @@ export function GitPanelToolbar({
                   gitActionMutation.mutate("push")
                 }}
               >
-                {pushing ? <Spinner /> : <UploadIcon />}
-                <span className={narrowLabelClassName}>Push</span>
+                {pushing ? <Spinner /> : <ArrowUpIcon />}
+                <span className={narrowLabelClassName}>Push</span>{" "}
+                <CommitCount value={ahead} />
               </Button>
             </TitleTooltip>
           ) : null}
           {showForcePushAction ? (
             <TitleTooltip
-              title="Force push"
+              title={`Force push ${commits(ahead)}`}
               kbd={formatShortcutLabel(appShortcut("Shift+P"))}
             >
               <Button
@@ -496,23 +409,25 @@ export function GitPanelToolbar({
                   gitActionMutation.mutate("force-push")
                 }}
               >
-                {forcePushing ? <Spinner /> : <UploadIcon />}
-                <span className={narrowLabelClassName}>Force Push</span>
+                {forcePushing ? <Spinner /> : <ArrowUpIcon />}
+                <span>Force Push</span> <CommitCount value={ahead} />
               </Button>
             </TitleTooltip>
           ) : null}
           {showPullAction ? (
-            <TitleTooltip title="Pull" kbd={formatShortcutLabel(pullShortcut)}>
+            <TitleTooltip
+              title={`Pull ${commits(behind)}`}
+              kbd={formatShortcutLabel(pullShortcut)}
+            >
               <Button
                 variant="outline"
                 size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
-                onClick={() => {
-                  gitActionMutation.mutate("pull")
-                }}
+                onClick={() => void pullChanges(normalizedCwd)}
               >
-                {pulling ? <Spinner /> : <DownloadIcon />}
-                <span className={narrowLabelClassName}>Pull</span>
+                {pulling ? <Spinner /> : <ArrowDownIcon />}
+                <span className={narrowLabelClassName}>Pull</span>{" "}
+                <CommitCount value={behind} />
               </Button>
             </TitleTooltip>
           ) : null}

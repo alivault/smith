@@ -1,16 +1,3 @@
-/**
- * Apple Push Notifications (APNs) to the native iOS app.
- *
- * The hub keeps the APNs auth key (a `.p8` file from the Apple developer
- * account) and the config in `<data>/apns.json`:
- * `{ keyId, teamId, keyPath, bundleId }`. `smith push apns --key-id X --key
- * AuthKey_X.p8` copies the key to `<data>/apns/` and writes the config.
- *
- * Auth is token based: an ES256 JWT signed with the key. Apple refuses a
- * token older than 60 minutes, and one renewed more often than every 20
- * minutes, so a token is kept for 50 minutes. One HTTP/2 session for each
- * APNs host stays open; it connects again after an error.
- */
 import { createPrivateKey, sign, type KeyObject } from "node:crypto"
 import {
   chmodSync,
@@ -40,24 +27,20 @@ export const APNS_ORIGINS: Record<ApnsEnvironment, string> = {
   development: "https://api.sandbox.push.apple.com",
 }
 
-/** How long a provider token stays in use (Apple: 20 to 60 minutes). */
 export const APNS_TOKEN_TTL_MS = 50 * 60_000
 
 export type ApnsConfig = {
   keyId: string
   teamId: string
   bundleId: string
-  /** The absolute path of the `.p8` key. */
   keyPath: string
 }
 
-/** What the API may show about the config. It never has the key. */
 export type ApnsStatus = {
   configured: boolean
   keyId?: string
   teamId: string
   bundleId: string
-  /** Why the config cannot be used, for example a missing key file. */
   error?: string
 }
 
@@ -74,10 +57,6 @@ function text(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
 
-/**
- * Read `<data>/apns.json`. The result has `config` when the key file is
- * there; else `status.error` tells why not.
- */
 export function readApnsConfig(dataDir: string): {
   config?: ApnsConfig
   status: ApnsStatus
@@ -121,7 +100,6 @@ export function readApnsConfig(dataDir: string): {
   }
 }
 
-/** Load a `.p8` key and make sure it is a P-256 key, as APNs needs. */
 export function loadApnsKey(pem: string | Buffer): KeyObject {
   const key = createPrivateKey(pem)
   if (
@@ -132,11 +110,6 @@ export function loadApnsKey(pem: string | Buffer): KeyObject {
   return key
 }
 
-/**
- * `smith push apns`: copy the key into `<data>/apns/AuthKey_<id>.p8` (mode
- * 600) and write `apns.json`. Without `keyId`, the key ID comes from the
- * file name `AuthKey_<id>.p8`.
- */
 export function installApnsKey(
   dataDir: string,
   options: {
@@ -180,7 +153,6 @@ function base64url(value: string | Buffer) {
   return Buffer.from(value).toString("base64url")
 }
 
-/** An APNs provider token: an ES256 JWT with `kid` and `iss`. */
 export function apnsJwt(
   config: Pick<ApnsConfig, "keyId" | "teamId">,
   key: KeyObject,
@@ -203,23 +175,17 @@ export function apnsJwt(
 export type ApnsAlert = {
   title: string
   body: string
-  /** Replaces an earlier notification with the same ID (max 64 bytes). */
   collapseId?: string
-  /** Groups notifications, for example one thread for each agent. */
   threadId?: string
   badge?: number
-  /** Keys next to `aps`, for the app to open the right agent. */
   data?: Record<string, unknown>
-  /** Seconds until APNs drops an undelivered notification. */
   ttlSeconds?: number
 }
 
 export type ApnsDeviceTarget = {
   token: string
   environment: ApnsEnvironment
-  /** The app's bundle ID (the `apns-topic`); else the config's. */
   bundleId?: string
-  /** A sound file in the app, "default" (also when missing), or "none". */
   sound?: string
 }
 
@@ -229,12 +195,10 @@ export type ApnsResult =
       ok: false
       status?: number
       reason: string
-      /** APNs says the token is no longer valid: remove the device. */
       gone: boolean
       host: string
     }
 
-/** Cut a string to at most `bytes` UTF-8 bytes, at a character boundary. */
 function clipBytes(value: string, bytes: number) {
   let result = ""
   let size = 0
@@ -247,7 +211,6 @@ function clipBytes(value: string, bytes: number) {
   return result
 }
 
-/** The request headers and the JSON body of one notification. */
 export function apnsRequest(
   config: Pick<ApnsConfig, "bundleId">,
   device: ApnsDeviceTarget,
@@ -275,14 +238,11 @@ export function apnsRequest(
 }
 
 export type ApnsSenderOptions = {
-  /** The APNs origins; tests use a local HTTP/2 server. */
   origins?: Partial<Record<ApnsEnvironment, string>>
   now?: () => number
-  /** How long one request may take. */
   timeoutMs?: number
 }
 
-/** Sends notifications to APNs over one HTTP/2 session for each host. */
 export class ApnsSender {
   readonly #origins: Record<ApnsEnvironment, string>
   readonly #now: () => number
@@ -297,7 +257,6 @@ export class ApnsSender {
     this.#timeoutMs = options.timeoutMs ?? 10_000
   }
 
-  /** The provider token; a new one only after 50 minutes or a 403. */
   token(config: ApnsConfig) {
     const id = `${config.teamId}/${config.keyId}/${config.keyPath}`
     const now = this.#now()
@@ -319,7 +278,6 @@ export class ApnsSender {
     return this.#key.key
   }
 
-  /** The host of an environment, for logs. */
   host(environment: ApnsEnvironment) {
     try {
       return new URL(this.#origins[environment]).host
@@ -332,7 +290,6 @@ export class ApnsSender {
     const open = this.#sessions.get(origin)
     if (open && !open.closed && !open.destroyed) return open
     const session = connect(origin)
-    // The session must not keep the process alive.
     session.unref()
     const forget = () => {
       if (this.#sessions.get(origin) === session) this.#sessions.delete(origin)
@@ -393,7 +350,6 @@ export class ApnsSender {
     } catch {
       reason = response.body.trim().slice(0, 200)
     }
-    // A token that APNs refuses: make a new one for the next request.
     if (response.status === 403 && /ProviderToken|BadJwtToken/i.test(reason))
       this.#token = undefined
     const gone =

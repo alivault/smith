@@ -1,0 +1,69 @@
+import { registerToolRenderer } from "@/features/smith/tool-renderers/registry"
+import type {
+  RightSidebarDocumentKind,
+  RightSidebarPluginTab,
+  SmithWebPlugin,
+} from "@/features/smith/plugins/contract"
+import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+
+const PLUGIN_ID = /^[a-z][a-z0-9-]*$/
+
+const installed = new Set<string>()
+const tabs = new Map<RightSidebarPluginTab["id"], RightSidebarPluginTab>()
+const documentKinds = new Map<string, RightSidebarDocumentKind>()
+
+export function installSmithWebPlugin(plugin: SmithWebPlugin) {
+  if (!PLUGIN_ID.test(plugin.id))
+    throw new Error(`Invalid Smith web plugin id: ${plugin.id}`)
+  if (installed.has(plugin.id))
+    throw new Error(`Duplicate Smith web plugin: ${plugin.id}`)
+  installed.add(plugin.id)
+
+  plugin.contribute({
+    toolRenderer: (name, renderer) => registerToolRenderer(name, renderer),
+    rightSidebarTab: (tab) => {
+      if (
+        tab.id !== `plugin:${plugin.id}` &&
+        !tab.id.startsWith(`plugin:${plugin.id}:`)
+      )
+        throw new Error(
+          `Plugin ${plugin.id} cannot add the sidebar tab ${tab.id}`
+        )
+      if (tabs.has(tab.id))
+        throw new Error(`Duplicate right sidebar plugin tab: ${tab.id}`)
+      tabs.set(tab.id, { ...tab, feature: tab.feature ?? plugin.id })
+    },
+    rightSidebarDocument: (kind) => {
+      if (!PLUGIN_ID.test(kind.kind))
+        throw new Error(`Invalid document kind: ${kind.kind}`)
+      if (documentKinds.has(kind.kind))
+        throw new Error(`Duplicate document kind: ${kind.kind}`)
+      documentKinds.set(kind.kind, {
+        ...kind,
+        feature: kind.feature ?? plugin.id,
+      })
+    },
+  })
+}
+
+export function rightSidebarPluginTabs(): ReadonlyArray<RightSidebarPluginTab> {
+  return [...tabs.values()]
+}
+
+export function rightSidebarDocumentKinds(): ReadonlyArray<RightSidebarDocumentKind> {
+  return [...documentKinds.values()]
+}
+
+export function leadingPluginTabIds() {
+  return rightSidebarPluginTabs().flatMap((tab) => (tab.leading ? tab.id : []))
+}
+
+export function preloadPluginTabs() {
+  return Promise.all(
+    rightSidebarPluginTabs().map(async (tab) => tab.preload?.())
+  )
+}
+
+export function phoneHomeTab(): RightSidebarTabValue {
+  return rightSidebarPluginTabs().find((tab) => tab.fixedOnPhone)?.id ?? "files"
+}

@@ -75,8 +75,6 @@ export function getSidebarResizeTargetMinimumSize() {
 export function installGlobalResizeCursor(cursor: GlobalResizeCursor) {
   const style = document.createElement("style")
   style.dataset.resizeCursor = "true"
-  // An iframe (for example the Preview) would take the pointer events while
-  // the pointer is over it, and the drag would stop following the pointer.
   style.textContent = `*, *:hover { cursor: ${cursor} !important; } iframe { pointer-events: none !important; }`
   document.head.append(style)
 
@@ -110,7 +108,6 @@ function getResizeSide(element: HTMLElement): SidebarResizeSide {
   return sidebar?.dataset.side === "right" ? "right" : "left"
 }
 
-/** The element with the sidebar's width variables (see `Sidebar`). */
 function getSidebarElement(element: HTMLElement) {
   return element.closest<HTMLElement>("[data-slot='sidebar']")
 }
@@ -153,7 +150,6 @@ function isExpandingDrag(dragState: SidebarDragState, clientX: number) {
 
 function useLatestRef<T>(value: T) {
   const ref = React.useRef(value)
-  // Set after render: the React Compiler does not allow ref writes in render.
   React.useLayoutEffect(() => {
     ref.current = value
   })

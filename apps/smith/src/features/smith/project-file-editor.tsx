@@ -1,13 +1,4 @@
-/**
- * The CodeMirror 6 view for project files, in read mode and in edit mode.
- * One engine for both modes keeps the syntax colors the same. The parent
- * loads this module lazily, so CodeMirror is not in the main bundle. The
- * editor keeps its own document: the parent gets each change through
- * `onChange`, and gives a new `docVersion` to replace the document (for
- * example after a reload, or when the file changes on disk).
- */
 import * as React from "react"
-// First: it changes how CodeMirror mounts its styles.
 import "@/features/smith/codemirror-styles"
 import { indentWithTab } from "@codemirror/commands"
 import {
@@ -39,17 +30,24 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view"
+import { openSearchPanel } from "@codemirror/search"
 import { styleTags, tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
 import { createPortal } from "react-dom"
 
 import { useLatestRef } from "@/features/smith/app-shell-common"
+import { FileFindBar } from "@/features/smith/file-find-bar"
+import {
+  fileFindExtension,
+  type FileFind,
+} from "@/features/smith/file-find-panel"
 import type { FileReveal } from "@/features/smith/file-reveal"
 import {
   fileLineCommentSnippet,
   formatComposerFileLineCommentReference,
 } from "@/features/smith/composer-utils"
 import { LineCommentForm } from "@/features/smith/line-comment-form"
+import { LineCommentNote } from "@/features/smith/line-comment-note"
 import {
   fileCommentsExtension,
   setFileCommentLayout,
@@ -57,10 +55,6 @@ import {
   type FileCommentRange,
 } from "@/features/smith/project-file-comments-extension"
 
-// Colors follow Shiki's CSS-variables theme (createCssVariablesTheme in
-// @shikijs/core) with Smith's values from SMITH_SHIKI_VARIABLE_DEFAULTS, so
-// files look like chat code blocks and diffs. Lezer tags are not TextMate
-// scopes, so some tokens still differ (for example primitive types).
 const code = {
   comment: "var(--code-comment)",
   constant: "var(--code-number)",
@@ -71,16 +65,11 @@ const code = {
   link: "var(--code-title)",
 }
 
-// Do not style propertyName or content here: the language styles below set
-// them for JSON, YAML, and CSS, and two styles for one token would conflict.
 const smithHighlightStyle = HighlightStyle.define([
-  // comment
   {
     tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment],
     color: code.comment,
   },
-  // keyword, storage.type, storage.modifier, keyword.operator,
-  // punctuation.definition.template-expression
   {
     tag: [
       tags.keyword,
@@ -105,7 +94,6 @@ const smithHighlightStyle = HighlightStyle.define([
     ],
     color: code.keyword,
   },
-  // string, string.regexp, string.template, entity.name.tag, markup.inline
   {
     tag: [
       tags.string,
@@ -120,8 +108,6 @@ const smithHighlightStyle = HighlightStyle.define([
     ],
     color: code.string,
   },
-  // constant.numeric, constant.language, variable.language.this,
-  // variable.other.constant (`const` names), support
   {
     tag: [
       tags.number,
@@ -138,8 +124,6 @@ const smithHighlightStyle = HighlightStyle.define([
     ],
     color: code.constant,
   },
-  // entity.name.function, meta.function-call, entity.name.type,
-  // entity.other.attribute-name, meta.instance.constructor
   {
     tag: [
       tags.function(tags.variableName),
@@ -149,7 +133,6 @@ const smithHighlightStyle = HighlightStyle.define([
       tags.definition(tags.typeName),
       tags.className,
       tags.definition(tags.className),
-      // entity.other.attribute-name.pseudo-class (CSS :root)
       tags.constant(tags.className),
       tags.namespace,
       tags.attributeName,
@@ -157,12 +140,8 @@ const smithHighlightStyle = HighlightStyle.define([
     ],
     color: code.function,
   },
-  // The "." of a method call (meta.function-call)
   { tag: tags.function(tags.derefOperator), color: code.function },
-  // punctuation.separator
   { tag: tags.separator, color: code.punctuation },
-  // Brackets and "." (keyword.operator.accessor) keep the text color. Their
-  // Lezer tags are children of punctuation and operator, so say it here.
   {
     tag: [
       tags.bracket,
@@ -174,7 +153,6 @@ const smithHighlightStyle = HighlightStyle.define([
     ],
     color: "inherit",
   },
-  // Markdown and diffs
   { tag: [tags.strong, tags.heading], fontWeight: "bold" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
@@ -185,54 +163,36 @@ const smithHighlightStyle = HighlightStyle.define([
   { tag: tags.changed, color: "var(--warning)" },
 ])
 
-// The JavaScript parser tags every declared name as a definition, and every
-// object name as a plain variable. Shiki tells more cases apart, so add rules
-// for them: parameters, catch variables, and imports are plain; objects
-// before "." are variable.other.object; the "." of a method call is part of
-// meta.function-call. The deepest matching rule wins.
 const javaScriptStyleTags = styleTags({
   "ParamList/VariableDefinition CatchClause/VariableDefinition ImportGroup/VariableDefinition ImportDeclaration/VariableDefinition":
     tags.variableName,
   "ParamList/ObjectPattern/PatternProperty/VariableDefinition ParamList/ArrayPattern/VariableDefinition":
     tags.variableName,
-  // constant.language.import-export-all
   "ImportDeclaration/Star": tags.atom,
-  // super() is meta.function-call; the base class is entity.other.inherited-class
   "CallExpression/super": tags.function(tags.variableName),
   "ClassDeclaration/VariableName": tags.className,
-  // keyword.operator.optional (name?: type)
   '"?"': tags.operator,
   "MemberExpression/VariableName MemberExpression/MemberExpression/PropertyName":
     tags.standard(tags.variableName),
   'CallExpression/MemberExpression/"."': tags.function(tags.derefOperator),
-  // punctuation.terminator.statement keeps the text color.
   '";"': tags.bracket,
 })
 
-// YAML: ":" is punctuation.separator.key-value (keyword color), "-" keeps the
-// text color, and "|" or ">" is keyword.control.flow.block-scalar.
 const yamlStyleTags = styleTags({
   '":"': tags.definitionOperator,
   '"-"': tags.bracket,
   BlockLiteralHeader: tags.keyword,
 })
 
-// CSS: ";" keeps the text color, functions such as var() are support.function,
-// pseudo-classes (with their ":") are entity.other.attribute-name, "*" is entity.name.tag, and
-// media feature names and values keep the text color.
 const cssStyleTags = styleTags({
   '";"': tags.bracket,
   Callee: tags.function(tags.variableName),
-  // Not attributeName: it is a child of propertyName, which the CSS style colors.
   'PseudoOp PseudoClassSelector/":"': tags.constant(tags.className),
   "ArgList/VariableName": tags.standard(tags.variableName),
   UniversalSelector: tags.tagName,
   "FeatureName FeatureQuery/ValueName": tags.variableName,
 })
 
-// Shiki colors TypeScript primitive types (support.type.primitive) and
-// ALL_CAPS names (variable.other.constant) as constants. Lezer gives them
-// the same tags as other names, so mark them by their text.
 const PRIMITIVE_TYPES = new Set([
   "any",
   "bigint",
@@ -249,8 +209,6 @@ const PRIMITIVE_TYPES = new Set([
 ])
 const ALL_CAPS_NAME = /^[A-Z][A-Z0-9_]*[A-Z0-9]$/
 const constantMark = Decoration.mark({ class: "cm-smith-constant" })
-// entity.name.function for `const f = () => …`, plain for `let` and `var`
-// names (Lezer tags them like `const` names), storage.type for constructor.
 const functionMark = Decoration.mark({ class: "cm-smith-function" })
 const plainMark = Decoration.mark({ class: "cm-smith-plain" })
 const keywordMark = Decoration.mark({ class: "cm-smith-keyword" })
@@ -326,7 +284,6 @@ const JAVASCRIPT_LANGUAGE_NAMES = new Set([
   "TSX",
 ])
 
-/** Add Smith's style rules to a language that CodeMirror loaded. */
 function withSmithStyleTags(
   description: LanguageDescription,
   support: LanguageSupport
@@ -353,13 +310,11 @@ function withSmithStyleTags(
   )
 }
 
-// support.type.property-name.json
 const jsonHighlightStyle = HighlightStyle.define(
   [{ tag: tags.propertyName, color: code.keyword }],
   { scope: jsonLanguage }
 )
 
-// entity.name.tag.yaml for keys, string.unquoted.plain.out.yaml for values
 const yamlHighlightStyle = HighlightStyle.define(
   [
     { tag: tags.propertyName, color: code.keyword },
@@ -368,7 +323,6 @@ const yamlHighlightStyle = HighlightStyle.define(
   { scope: yamlLanguage }
 )
 
-// meta.property-name
 const cssHighlightStyle = HighlightStyle.define(
   [{ tag: tags.propertyName, color: code.constant }],
   { scope: cssLanguage }
@@ -387,8 +341,6 @@ const smithEditorTheme = EditorView.theme({
     lineHeight: "1.25rem",
   },
   ".cm-content": {
-    // The bottom adds the home indicator area of a phone (safe-scroll-end
-    // in styles.css).
     padding: "1rem 0 calc(1rem + var(--pane-safe-bottom, 0px))",
     caretColor: "var(--foreground)",
   },
@@ -402,7 +354,6 @@ const smithEditorTheme = EditorView.theme({
     borderRight:
       "1px solid color-mix(in oklab, var(--border) 70%, transparent)",
   },
-  // Two classes, so the mark wins over the syntax class inside or around it.
   ".cm-content .cm-smith-constant, .cm-content .cm-smith-constant *": {
     color: code.constant,
   },
@@ -438,7 +389,13 @@ const smithEditorTheme = EditorView.theme({
     color: "var(--foreground)",
   },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--border)" },
-  ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "color-mix(in oklab, var(--warning) 65%, transparent)",
+  },
+  ".cm-panels.cm-panels-top": {
+    borderBottom:
+      "1px solid color-mix(in oklab, var(--border) 70%, transparent)",
+  },
   ".cm-tooltip": {
     backgroundColor: "var(--popover)",
     color: "var(--popover-foreground)",
@@ -446,8 +403,6 @@ const smithEditorTheme = EditorView.theme({
   },
 })
 
-// Lines that a link or the open_file tool asked to show. The highlight
-// stays until the user clicks in the file or new lines are asked for.
 const setRevealLines = StateEffect.define<{
   start: number
   end: number
@@ -477,7 +432,7 @@ const revealLinesField = StateField.define<DecorationSet>({
 })
 
 const revealLinesTheme = EditorView.theme({
-  ".cm-line.cm-smith-reveal-line": {
+  ".cm-line.cm-smith-reveal-line:not(.cm-smith-commented-line)": {
     backgroundColor: "color-mix(in oklab, var(--warning) 18%, transparent)",
   },
 })
@@ -488,7 +443,6 @@ function fileNameFromPath(path: string) {
 
 const readOnlyExtensions = (readOnly: boolean) => [
   EditorState.readOnly.of(readOnly),
-  // In read mode, show no active line until the user clicks in the file.
   readOnly
     ? EditorView.theme({
         ".cm-activeLine, .cm-activeLineGutter": {
@@ -498,7 +452,6 @@ const readOnlyExtensions = (readOnly: boolean) => [
     : [],
 ]
 
-/** A saved comment on lines of this file. */
 export type ProjectFileEditorComment = FileCommentRange & {
   id: string
   text: string
@@ -506,14 +459,12 @@ export type ProjectFileEditorComment = FileCommentRange & {
 
 export type ProjectFileEditorProps = {
   path: string
-  /** The document. The editor reads it at the start and on a new `docVersion`. */
   doc: string
   docVersion: string
   readOnly: boolean
   onChange: (doc: string) => void
   onSave: () => void
   comments: Array<ProjectFileEditorComment>
-  /** False hides the comment buttons, for example with unsaved changes. */
   canComment: boolean
   commentDisabledReason?: string
   onAddComment?: (
@@ -522,43 +473,12 @@ export type ProjectFileEditorProps = {
     snippet: string
   ) => void
   onRemoveComment?: (id: string) => void
-  /** Lines to scroll to and highlight. */
   reveal?: FileReveal
-  /** The editor showed the lines of `reveal`. */
   onRevealShown?: (nonce: number) => void
+  findAsked: boolean
+  onFindShown: () => void
 }
 
-function FileCommentNote({
-  text,
-  onRemove,
-}: {
-  text: string
-  onRemove?: () => void
-}) {
-  return (
-    <div className="my-1 ml-2 inline-flex max-w-[min(32rem,calc(100%_-_1rem))] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 py-0.5 pr-0.5 pl-2 font-sans text-[11px] text-amber-800 dark:text-amber-200">
-      <span className="shrink-0">💬</span>
-      <span className="truncate" title={text}>
-        {text}
-      </span>
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label="Remove comment"
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-amber-500/20"
-          onClick={onRemove}
-        >
-          ×
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-/**
- * One element for each comment widget; React draws into it. The same key
- * gives the same element until `keep` drops the key.
- */
 function createCommentContainers() {
   const elements = new Map<string, HTMLElement>()
   return {
@@ -571,7 +491,6 @@ function createCommentContainers() {
       }
       return element
     },
-    /** Drops the elements of the keys that are not in `keys`. */
     keep(keys: Set<string>) {
       for (const key of elements.keys())
         if (!keys.has(key)) elements.delete(key)
@@ -597,7 +516,10 @@ export default function ProjectFileEditor({
   onRemoveComment,
   reveal,
   onRevealShown,
+  findAsked,
+  onFindShown,
 }: ProjectFileEditorProps) {
+  const [find, setFind] = React.useState<FileFind | null>(null)
   const [pendingComment, setPendingComment] =
     React.useState<FileCommentRange | null>(null)
   const commentHandlers = useLatestRef<FileCommentHandlers>({
@@ -615,7 +537,6 @@ export default function ProjectFileEditor({
   const [readOnlyCompartment] = React.useState(() => new Compartment())
   const readOnlyRef = React.useRef(readOnly)
   const callbacks = useLatestRef({ onChange, onSave })
-  // The editor reads the document only on mount and on a new revision.
   const docRef = useLatestRef(doc)
 
   React.useEffect(() => {
@@ -627,6 +548,7 @@ export default function ProjectFileEditor({
         doc: docRef.current,
         extensions: [
           basicSetup,
+          fileFindExtension(setFind),
           keymap.of([
             indentWithTab,
             {
@@ -662,8 +584,6 @@ export default function ProjectFileEditor({
       view.destroy()
       viewRef.current = null
     }
-    // The editor is made one time: all dependencies are stable. Later
-    // changes go through transactions.
   }, [
     callbacks,
     commentHandlers,
@@ -672,7 +592,6 @@ export default function ProjectFileEditor({
     readOnlyCompartment,
   ])
 
-  // Load the language of the file, then turn it on.
   React.useEffect(() => {
     let cancelled = false
     const description = LanguageDescription.matchFilename(
@@ -698,7 +617,6 @@ export default function ProjectFileEditor({
     }
   }, [languageCompartment, path])
 
-  // Switch between read mode and edit mode. Edit mode takes the focus.
   React.useEffect(() => {
     if (readOnlyRef.current === readOnly) return
     readOnlyRef.current = readOnly
@@ -710,8 +628,6 @@ export default function ProjectFileEditor({
     if (!readOnly) view.focus()
   }, [readOnly, readOnlyCompartment])
 
-  // Replace the document when the parent gives a new version. The change is
-  // not in the undo history, so undo cannot go back to an older file.
   const appliedVersion = React.useRef(docVersion)
   React.useEffect(() => {
     if (appliedVersion.current === docVersion) return
@@ -726,8 +642,16 @@ export default function ProjectFileEditor({
     })
   }, [docVersion])
 
-  // Scroll to the asked lines and highlight them. Wait one frame, so the
-  // editor has its size when it opens with the file.
+  const showFind = React.useEffectEvent(() => {
+    const view = viewRef.current
+    if (!view) return
+    openSearchPanel(view)
+    onFindShown()
+  })
+  React.useEffect(() => {
+    if (findAsked) showFind()
+  }, [findAsked])
+
   const onRevealShownRef = useLatestRef(onRevealShown)
   React.useEffect(() => {
     if (!reveal) return
@@ -741,7 +665,6 @@ export default function ProjectFileEditor({
         effects: [
           setRevealLines.of({ start, end }),
           EditorView.scrollIntoView(doc.line(start).from, {
-            // A long range starts at the top; a short one is in the middle.
             y: end - start > 10 ? "start" : "center",
             yMargin: 48,
           }),
@@ -752,13 +675,11 @@ export default function ProjectFileEditor({
     return () => window.cancelAnimationFrame(frame)
   }, [onRevealShownRef, reveal])
 
-  // Comments are off with unsaved changes: close an open form.
   const commentsOn = canComment && Boolean(onAddComment)
   React.useEffect(() => {
     if (!commentsOn) setPendingComment(null)
   }, [commentsOn])
 
-  // Give CodeMirror the layout of the notes and the open form.
   React.useEffect(() => {
     const view = viewRef.current
     if (!view) return
@@ -776,7 +697,6 @@ export default function ProjectFileEditor({
           : null,
       }),
     })
-    // Drop the elements of comments that are gone.
     commentContainers.keep(
       new Set([...comments.map((comment) => comment.id), pendingKey])
     )
@@ -810,6 +730,7 @@ export default function ProjectFileEditor({
   return (
     <>
       <div ref={containerRef} className="h-full min-h-0 overflow-hidden" />
+      {find ? createPortal(<FileFindBar find={find} />, find.dom) : null}
       {pendingComment
         ? createPortal(
             <LineCommentForm
@@ -824,7 +745,7 @@ export default function ProjectFileEditor({
         : null}
       {comments.map((comment) =>
         createPortal(
-          <FileCommentNote
+          <LineCommentNote
             text={comment.text}
             onRemove={
               onRemoveComment ? () => onRemoveComment(comment.id) : undefined

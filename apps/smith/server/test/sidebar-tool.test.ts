@@ -1,8 +1,3 @@
-/**
- * The sidebar operations (`services/sidebar.ts`): each change is one step
- * on the shared state, so the changes of other clients stay; the `ui_show`
- * event; remote machines; and the profiles that may only list.
- */
 import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -11,7 +6,7 @@ import { test } from "node:test"
 import { actionRemoved, findProfile } from "../src/core/profiles.ts"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { SidebarState } from "../src/core/sidebar-state.ts"
-import { DEFERRED_TOOLS, summaryOf } from "../src/extensions/deferred.ts"
+import { DEFERRED_TOOLS, summaryOf } from "../src/core/deferred.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
   createSidebarExtension,
@@ -49,6 +44,34 @@ async function setup(agents: SidebarAgentInfo[] = []) {
   return { root, folders, state, events, service }
 }
 
+void test("pins follow replaced agents, and the old ones of an agent become one", async () => {
+  const { state, events, service } = await setup()
+  const pin = (id: string) => `path:smith:${id}`
+  const newest = new Map([
+    ["s1", "s3"],
+    ["s2", "s3"],
+    ["s3", "s3"],
+  ])
+  const follow = () => service.followReplacedAgents((id) => newest.get(id))
+  state.update({
+    pinnedAgentKeys: [pin("s2"), pin("s9"), pin("s1")],
+    pinOrder: [
+      `local\n${pin("s2")}`,
+      `other\n${pin("s1")}`,
+      `local\n${pin("s1")}`,
+    ],
+  })
+  follow()
+  assert.deepEqual(state.snapshot().pinnedAgentKeys, [pin("s3"), pin("s9")])
+  assert.deepEqual(state.snapshot().pinOrder, [
+    `local\n${pin("s3")}`,
+    `other\n${pin("s1")}`,
+  ])
+  assert.equal(events.length, 1)
+  follow()
+  assert.equal(events.length, 1)
+})
+
 void test("add checks the folder, keeps a listed project, and takes a place", async () => {
   const { root, folders, state, events, service } = await setup()
   const added = await service.add(folders.alpha!)
@@ -60,7 +83,6 @@ void test("add checks the folder, keeps a listed project, and takes a place", as
   assert.equal(events[0]!.clientId, "")
   assert.deepEqual(events[0]!.projects, [folders.alpha])
 
-  // A trailing slash and `..` are the same folder; listed is not an error.
   const again = await service.add(`${folders.beta}/../alpha/`)
   assert.equal(again.changed, false)
   assert.match(again.message, /in the sidebar already/)
@@ -68,7 +90,6 @@ void test("add checks the folder, keeps a listed project, and takes a place", as
 
   await service.add(folders.beta!, { top: true })
   await service.add(folders.gamma!, { to: 2 })
-  // A relative path is from cwd.
   await service.add("delta", { before: "alpha" }, root)
   assert.deepEqual(state.snapshot().projects, [
     folders.beta,
@@ -77,7 +98,6 @@ void test("add checks the folder, keeps a listed project, and takes a place", as
     folders.alpha,
   ])
 
-  // A listed project with a place moves.
   const moved = await service.add(folders.alpha!, { top: true })
   assert.equal(moved.changed, true)
   assert.equal(state.snapshot().projects[0], folders.alpha)
@@ -104,7 +124,6 @@ void test("move takes a place from 1, top, bottom, before, or after", async () =
   assert.deepEqual(order(), ["alpha", "beta", "gamma", "delta"])
   service.move(folders.alpha!, { to: 3 })
   assert.deepEqual(order(), ["beta", "gamma", "alpha", "delta"])
-  // A place after the end is the end.
   service.move("beta", { to: 99 })
   assert.deepEqual(order(), ["gamma", "alpha", "delta", "beta"])
   service.move("beta", { before: "alpha" })
@@ -174,7 +193,6 @@ void test("remove hides a project; collapse, expand, pin, and unpin change one e
     /1\. alpha .*\(collapsed\) {2}2 agents, 1 running, 1 waiting for the user/
   )
 
-  // Other forms of a pin key unpin too.
   state.update({ pinnedAgentKeys: ["id:s1", "path:smith:s2"] })
   service.setPinned("s1", false)
   assert.deepEqual(state.snapshot().pinnedAgentKeys, ["path:smith:s2"])
@@ -184,7 +202,6 @@ void test("remove hides a project; collapse, expand, pin, and unpin change one e
   assert.match(removed.message, /Its folder and agents stay/)
   assert.deepEqual(state.snapshot().projects, [folders.beta])
   assert.deepEqual(state.snapshot().collapsedProjects, {})
-  // Pins of its agents stay, as with Remove from List.
   assert.deepEqual(state.snapshot().pinnedAgentKeys, ["path:smith:s2"])
   assert.equal(service.remove(folders.alpha!).changed, false)
 })
@@ -192,7 +209,6 @@ void test("remove hides a project; collapse, expand, pin, and unpin change one e
 void test("each change keeps the changes that other clients made", async () => {
   const { folders, state, service } = await setup()
   await service.add(folders.alpha!)
-  // Another device adds a project, collapses one, and pins an agent.
   state.merge({
     projects: [folders.beta],
     collapsedProjects: { [folders.beta!]: true },
@@ -204,7 +220,6 @@ void test("each change keeps the changes that other clients made", async () => {
     folders.alpha,
     folders.beta,
   ])
-  // A page replaces its list in the meantime.
   state.update({ projects: [folders.beta, folders.alpha, folders.gamma] })
   service.remove("alpha")
   service.move("gamma", { top: true })
@@ -240,7 +255,6 @@ void test("show sends ui_show to the open pages and says how many got it", async
   )
   assert.equal(pages[0]![0]!.id, pages[1]![0]!.id)
 
-  // open: the project's most recent agent opens too.
   service.show({ action: "show", path: "alpha", open: true })
   assert.equal(pages[0]![1]!.agentId, "s5")
   assert.equal(pages[0]![1]!.project, folders.alpha)
@@ -303,7 +317,6 @@ void test("a hub sends operations to a remote machine and shows it in its pages"
   )
   assert.deepEqual(remote.state.snapshot().projects, [remote.folders.alpha])
   assert.deepEqual(hub.state.snapshot().projects, [])
-  // The hub's folder means nothing on the machine.
   assert.equal((calls[0]!.body as { cwd?: string }).cwd, undefined)
 
   remote.service.onShow(() => undefined)
@@ -313,7 +326,6 @@ void test("a hub sends operations to a remote machine and shows it in its pages"
   assert.equal(shown.length, 1)
   assert.equal(shown[0]!.machineId, "m-work")
   assert.equal(shown[0]!.agentId, "s4")
-  // One page on the machine and one on the hub.
   assert.equal(result.action === "show" ? result.clients : 0, 2)
   assert.match(
     result.action === "show" ? result.message : "",
@@ -364,7 +376,6 @@ void test("the sidebar tool is deferred, and reviewer and read-only may only lis
     assert.ok(actionRemoved(SIDEBAR_CHANGE_ACTION, findProfile(name)), name)
   for (const name of ["full", "builder"])
     assert.ok(!actionRemoved(SIDEBAR_CHANGE_ACTION, findProfile(name)), name)
-  // The researcher profile does not have the extension at all.
   assert.ok(!findProfile("researcher")?.extensions?.includes("sidebar"))
 
   const { folders, state, service } = await setup()
@@ -404,7 +415,6 @@ void test("the sidebar tool is deferred, and reviewer and read-only may only lis
   assert.deepEqual(state.snapshot().projects, [folders.alpha])
 
   profile = "full"
-  // A relative path is from the agent's folder.
   const added = await call({ action: "add", path: "../gamma", top: true })
   assert.ok(!added.isError, added.output[0]!.text)
   assert.deepEqual(state.snapshot().projects, [folders.gamma, folders.alpha])

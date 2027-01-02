@@ -1,19 +1,3 @@
-/**
- * Which of the hub's machines the browser runs on, for
- * `GET /api/preview/client`. Then the hub can forward dev servers to
- * `http://localhost:<port>` on that machine (`preview-reverse.ts`).
- *
- * - Same device (`same-device.ts`): the hub's own machine, `local`.
- * - Else the browser's address: the peer, or behind Tailscale Serve the
- *   `X-Forwarded-For` client. (The `Tailscale-User-*` headers name the
- *   user, not the device, so they do not help.)
- * - With Tailscale, `tailscale whois --json <ip>` gives the device's names
- *   and tailnet IPs.
- * - A machine matches when its own addresses (each machine tells them at
- *   `/api/preview/reverse/info`), the host of its SSH target, the IPs of
- *   that host, or its host name match the browser's device.
- * - A tailnet device that is not a machine is a candidate for Add Machine.
- */
 import { lookup } from "node:dns/promises"
 import type { IncomingMessage } from "node:http"
 import { isIP } from "node:net"
@@ -29,13 +13,9 @@ const FACTS_CACHE_MS = 5 * 60_000
 const WHOIS_TIMEOUT_MS = 3_000
 const LOOKUP_TIMEOUT_MS = 2_000
 
-/** A tailnet device from `tailscale whois --json`. */
 export type WhoisNode = {
-  /** The MagicDNS name without the tailnet, as `macbook-air`. */
   name: string
-  /** The full MagicDNS name, as `macbook-air.tail1234.ts.net`. */
   dnsName: string
-  /** The OS host name, as `Alis-MacBook-Air`. */
   hostName: string
   ips: string[]
 }
@@ -43,20 +23,15 @@ export type WhoisNode = {
 export type PreviewClient = {
   machineId?: string
   machineLabel?: string
-  /** A tailnet device that is not a machine: the target for Add Machine. */
   candidate?: { host: string; user: string }
 }
 
-/** What the hub knows of a machine, to match the browser's device. */
 export type MachineFacts = {
   id: string
   label: string
   target: string
-  /** The machine's OS host name. */
   hostname?: string
-  /** The machine's own addresses (tailnet and interfaces). */
   ips?: readonly string[]
-  /** The addresses of the SSH target's host. */
   resolved?: readonly string[]
 }
 
@@ -64,7 +39,6 @@ function text(value: unknown) {
   return typeof value === "string" ? value : ""
 }
 
-/** Parses `tailscale whois --json <ip>`. Undefined when it is not a node. */
 export function parseWhois(output: string): WhoisNode | undefined {
   let value: { Node?: Record<string, unknown> }
   try {
@@ -92,7 +66,6 @@ export function parseWhois(output: string): WhoisNode | undefined {
   return { name, dnsName, hostName: text(hostinfo.Hostname), ips }
 }
 
-/** The host of an SSH target: `ssh://ali@host:22` gives `host`. */
 export function targetHost(target: string) {
   return target
     .trim()
@@ -103,7 +76,6 @@ export function targetHost(target: string) {
     .toLowerCase()
 }
 
-/** A host name without `.local` or `.lan`, lower case. */
 function plainHostName(name: string) {
   return name
     .trim()
@@ -111,10 +83,6 @@ function plainHostName(name: string) {
     .replace(/\.(local|lan|home)$/, "")
 }
 
-/**
- * The machine of the browser's device, or undefined. `ip` is the
- * browser's address, `whois` its tailnet node when Tailscale knows it.
- */
 export function matchMachine(
   ip: string,
   whois: WhoisNode | undefined,
@@ -129,9 +97,7 @@ export function matchMachine(
   const hasIp = (list: readonly string[] | undefined) =>
     (list ?? []).some((entry) => deviceIps.has(normalizeIp(entry)))
   const rules: Array<(machine: MachineFacts) => boolean> = [
-    // The machine's own addresses: the surest.
     (machine) => hasIp(machine.ips),
-    // The SSH target is the device's address or MagicDNS name.
     (machine) => {
       const host = targetHost(machine.target)
       if (
@@ -140,7 +106,6 @@ export function matchMachine(
         names.has(plainHostName(host))
       )
         return true
-      // `macbook-air.tail1234.ts.net` and `macbook-air` are one device.
       return (
         Boolean(whois?.name) &&
         !isIP(host) &&
@@ -162,7 +127,6 @@ export function matchMachine(
 
 type Facts = { at: number; value: Promise<{ ips: string[]; hostname: string }> }
 
-/** Finds the browser's machine for a request; cached for a minute. */
 export class PreviewClients {
   readonly #sameDevice: Pick<SameDevice, "check">
   readonly #machines: Pick<MachineManager, "list" | "get">
@@ -180,12 +144,10 @@ export class PreviewClients {
   constructor(options: {
     sameDevice: Pick<SameDevice, "check">
     machines: Pick<MachineManager, "list" | "get">
-    /** The hub's own label now (`machines/local-label.ts`). */
     localLabel: () => string
     run?: TailscaleRunner
     lookup?: (host: string) => Promise<string[]>
     now?: () => number
-    /** The SSH user of a candidate; the hub's own user by default. */
     user?: string
   }) {
     this.#sameDevice = options.sameDevice
@@ -248,7 +210,6 @@ export class PreviewClients {
     }
   }
 
-  /** The machine's own addresses, from the machine; cached. */
   #ownFacts(info: MachineInfo) {
     const empty = { ips: [] as string[], hostname: "" }
     if (

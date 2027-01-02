@@ -1,27 +1,28 @@
-/**
- * The GitHub Actions runs of the GitHub tab: a list of workflow runs (of
- * the current branch or of all branches), and one run with its jobs, steps
- * and failed logs, with run again and cancel. The layout is that of the
- * pull requests: a split view when the panel is wide. The data is in
- * `right-sidebar-actions-data.ts`.
- */
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   ChevronDownIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   CircleSlashIcon,
   ExternalLinkIcon,
   GitBranchIcon,
+  ListFilterIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   WorkflowIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useGitHubLive } from "@/features/smith/github-live"
 import {
@@ -41,7 +42,12 @@ import {
 } from "@/features/smith/right-sidebar-actions-model"
 import { gitStatusQueryOptions } from "@/features/smith/right-sidebar-git-data"
 import {
+  GitHubBackButton,
+  GitHubListHeader,
+} from "@/features/smith/right-sidebar-github-header"
+import {
   EmptyState,
+  FilterToken,
   SPLIT_VIEW_MIN_WIDTH,
   ageText,
   formatAge,
@@ -58,7 +64,6 @@ import {
 } from "@/features/smith/right-sidebar-prs"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
-import { useIsMobile } from "@/hooks/use-mobile"
 import type { GhRun, GhRunDetail, GhRunJob } from "@/lib/smith/api"
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -73,9 +78,6 @@ function readFilter(): RunFilter {
     : "branch"
 }
 
-// ---------------------------------------------------------------------------
-// Small parts
-
 const STATE_BUCKETS: Record<RunState, string> = {
   queued: "pending",
   running: "pending",
@@ -85,7 +87,6 @@ const STATE_BUCKETS: Record<RunState, string> = {
   skipped: "skipping",
 }
 
-/** The icon of a run, job or step: the check icons, and a spinner while it runs. */
 export function RunStateIcon({
   state,
   className,
@@ -128,9 +129,6 @@ function StatePill({ state }: { state: RunState }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// The list
-
 function RunRow({
   run,
   selected,
@@ -143,8 +141,6 @@ function RunRow({
   const state = runState(run)
   return (
     <div
-      // The whole row opens the run; the title button stays the keyboard
-      // target.
       onClick={(event) => {
         if ((event.target as HTMLElement).closest("button, a")) return
         onOpen()
@@ -184,12 +180,11 @@ function RunRow({
             <span className="max-w-[50%] shrink-0 truncate">
               {run.workflowName}
             </span>
-            <span
-              className="min-w-0 truncate font-mono text-[11px]"
-              title={run.headBranch}
-            >
-              {run.headBranch}
-            </span>
+            <TitleTooltip onlyWhenTruncated title={run.headBranch}>
+              <span className="min-w-0 truncate font-mono text-[11px]">
+                {run.headBranch}
+              </span>
+            </TitleTooltip>
             <span className="ml-auto shrink-0">{eventTitle(run.event)}</span>
           </span>
         </button>
@@ -225,7 +220,6 @@ function RunList({
   onRefresh: () => void
   onOpen: (id: number) => void
 }) {
-  const isMobile = useIsMobile()
   const buttonSize = useToolbarButtonSize()
   const sorted = React.useMemo(
     () => (runs ? sortRuns(runs) : undefined),
@@ -283,60 +277,74 @@ function RunList({
   }
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
-        <ToggleGroup
-          variant="outline"
-          size={isMobile ? "default" : "sm"}
-          className="flex-1"
-          value={[filter]}
-          onValueChange={(values) => {
-            const value = values[0]
-            if (value === "branch" || value === "all") onFilterChange(value)
-          }}
-        >
-          <ToggleGroupItem
-            value="branch"
-            className="flex-1"
-            title={branch || undefined}
+      <GitHubListHeader
+        loading={loading && Boolean(sorted)}
+        filtered={filter === "all"}
+      >
+        <DropdownMenu>
+          <TitleTooltip title="Filter">
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Filter the runs"
+                  className={cn(
+                    buttonSize,
+                    filter === "all" &&
+                      "bg-primary/10 text-primary hover:text-primary"
+                  )}
+                />
+              }
+            >
+              <ListFilterIcon />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="min-w-52">
+            <DropdownMenuRadioGroup
+              value={filter}
+              onValueChange={(value) => onFilterChange(value as RunFilter)}
+            >
+              <DropdownMenuRadioItem value="branch" closeOnClick>
+                <span className="min-w-0 truncate">
+                  {branch || "This branch"}
+                </span>
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="all" closeOnClick>
+                All branches
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={noBranch} onClick={onRefresh}>
+              <RefreshCwIcon />
+              Refresh
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              render={
+                <a
+                  href={`${repo.url}/actions`}
+                  target="_blank"
+                  rel="noreferrer"
+                />
+              }
+            >
+              <ExternalLinkIcon />
+              Open on GitHub
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </GitHubListHeader>
+      {filter === "all" ? (
+        <div className="flex shrink-0 px-2 pt-2">
+          <FilterToken
+            label="All branches"
+            onRemove={() => onFilterChange("branch")}
           >
-            This Branch
-          </ToggleGroupItem>
-          <ToggleGroupItem value="all" className="flex-1">
-            All Branches
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <TitleTooltip title="Refresh">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Refresh"
-            className={buttonSize}
-            disabled={noBranch}
-            onClick={onRefresh}
-          >
-            {loading && sorted ? <Spinner size="xs" /> : <RefreshCwIcon />}
-          </Button>
-        </TitleTooltip>
-        <TitleTooltip title="Open on GitHub">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Open the workflow runs on GitHub"
-            className={buttonSize}
-            render={
-              <a
-                href={`${repo.url}/actions`}
-                target="_blank"
-                rel="noreferrer"
-              />
-            }
-          >
-            <ExternalLinkIcon />
-          </Button>
-        </TitleTooltip>
-      </div>
+            All branches
+          </FilterToken>
+        </div>
+      ) : null}
       <div
         className={cn(
           "safe-scroll-end min-h-0 flex-1 overflow-y-auto px-1 pb-2 transition-opacity [&>*:last-child_[data-row-separator]]:border-transparent",
@@ -348,9 +356,6 @@ function RunList({
     </section>
   )
 }
-
-// ---------------------------------------------------------------------------
-// The run
 
 function JobLog({
   viewerContextId,
@@ -549,7 +554,6 @@ function RunDetail({
   repo: AvailableRepo
   id: number
   active: boolean
-  /** The run from the list, while the full one loads. */
   summary?: GhRun
   onBack?: () => void
 }) {
@@ -563,16 +567,7 @@ function RunDetail({
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-1.5">
         {onBack ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={cn("gap-0.5 px-1.5 text-primary", buttonSize && "h-11")}
-            onClick={onBack}
-          >
-            <ChevronLeftIcon className="size-5" />
-            Actions
-          </Button>
+          <GitHubBackButton title="Back to the runs" onClick={onBack} />
         ) : null}
         <span
           className={cn(
@@ -627,12 +622,11 @@ function RunDetail({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {state ? <StatePill state={state} /> : null}
                 <span>{eventTitle(shown.event)}</span>
-                <span
-                  className="min-w-0 truncate font-mono text-[11px]"
-                  title={shown.headBranch}
-                >
-                  {shown.headBranch}
-                </span>
+                <TitleTooltip onlyWhenTruncated title={shown.headBranch}>
+                  <span className="min-w-0 truncate font-mono text-[11px]">
+                    {shown.headBranch}
+                  </span>
+                </TitleTooltip>
                 {shown.headSha ? (
                   <span className="font-mono text-[11px]">
                     {shown.headSha.slice(0, 7)}
@@ -690,9 +684,6 @@ function RunDetail({
   )
 }
 
-// ---------------------------------------------------------------------------
-// The panel
-
 export function ActionsPanel({
   viewerContextId,
   cwd,
@@ -704,7 +695,6 @@ export function ActionsPanel({
   cwd: string
   repo: AvailableRepo
   active: boolean
-  /** A run to open, from a check of a pull request. */
   requested: { id: number; at: number } | null
 }) {
   const machineId = useMachineId()

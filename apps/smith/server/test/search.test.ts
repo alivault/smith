@@ -15,7 +15,6 @@ void test("matchQuery quotes words and phrases", () => {
   assert.equal(matchQuery('"machine add" ssh'), '"machine add" "ssh"')
   assert.equal(matchQuery("foo bar", { prefix: true }), '"foo" "bar"*')
   assert.equal(matchQuery("foo bar", { any: true }), '"foo" OR "bar"')
-  // FTS5 syntax in the text is only text.
   assert.equal(matchQuery('a* OR "b'), '"a*" "OR" "b"')
   assert.equal(matchQuery("  ** -- "), undefined)
 })
@@ -105,7 +104,6 @@ void test("the index reads new entries of the durable database", async () => {
   assert.equal(hits.length, 1)
   assert.equal(hits[0]!.conversation, 7)
   assert.match(hits[0]!.snippet, /\uE000build\uE001/)
-  // The tool result is kept only in short.
   assert.ok(index.entry(2)!.text.length < 1100)
 
   add(3, 8, user("deploy the build"))
@@ -117,7 +115,6 @@ void test("the index reads new entries of the durable database", async () => {
   )
   index.close()
 
-  // A new index object goes on from where the last one stopped.
   const again = new SearchIndex(join(dir, "search.sqlite"), source)
   again.start()
   await again.catchUp()

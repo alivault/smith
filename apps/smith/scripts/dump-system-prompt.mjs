@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * Write the system prompt and the tools of one conversation as a Markdown
- * file. The prompt sections and tool changes are stored as `pi.system`
- * entries in Smith's database; this script merges them in order.
- *
- * Usage: node scripts/dump-system-prompt.mjs [conversationId] [out.md]
- * Without a conversation ID, it uses the newest conversation with a prompt.
- */
 import { writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -37,9 +29,7 @@ const rows = db
   )
   .all(Number(conversation))
 
-/** @type {Map<string, string>} */
 const sections = new Map()
-/** @type {Map<string, { name: string, description: string, parameters: unknown }>} */
 const tools = new Map()
 for (const row of rows) {
   for (const message of JSON.parse(String(row.record)).model ?? []) {

@@ -14,6 +14,19 @@ import type {
 import { resolveNewAgentCwd } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
+  agentExtensionsQueryKey,
+  type AgentExtensionState,
+} from "@/features/smith/agent/agent-extensions"
+import {
+  dropChatAnswer,
+  showChatAnswer,
+} from "@/features/smith/agent/chat-answer"
+import { openQuestionOf } from "@/features/smith/agent/subagent-question"
+import {
+  hasWaitingCard,
+  waitingCardKey,
+} from "@/features/smith/agent/waiting-cards"
+import {
   enqueueOfflinePrompt,
   readOfflinePrompts,
   removeOfflinePrompt,
@@ -31,6 +44,7 @@ import {
 import type { ComposerLineComment } from "@/features/smith/app-shell-composer-state"
 import {
   isHeldPendingId,
+  isOptimisticPendingId,
   type PendingQueueSaveRow,
 } from "@/features/smith/pending-queue"
 import { MachineOfflineError } from "@/lib/smith/machine"
@@ -45,10 +59,11 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { settle } from "@/lib/settle"
+import type { QueueSaveResult } from "@/features/smith/conversation-queue-state"
+import type { PendingQueueTarget } from "@/features/smith/app-shell-composer-state"
 
 type DirectoryResolveData = Extract<DirectoryResolveResponse, { ok: true }>
 
-/** `create` makes a missing folder (inside the home folder) first. */
 export type ProjectPathOptions = { create?: boolean }
 type AgentNewData = Extract<AgentNewResponse, { ok: true }>
 
@@ -105,16 +120,11 @@ function pendingMessagesFromResponse(
   }))
 }
 
-/**
- * Send the prompts of the offline queue of a machine, in order. Stop at the
- * first failure. Returns how many prompts were sent.
- */
 async function sendOfflinePrompts(
   machineId: string,
   contextId: string,
   failureToastIds: Set<string>
 ) {
-  // The prompts of a machine go only to that machine.
   const queuedPrompts = await readOfflinePrompts(machineId, contextId)
   let sentCount = 0
   for (const item of queuedPrompts) {
@@ -206,10 +216,6 @@ type UseAppShellPromptMutationsOptions = {
   setPendingMessages: React.Dispatch<
     React.SetStateAction<Array<PendingComposerMessage>>
   >
-  /**
-   * The count of queue saves that run. While it is not zero, the queue
-   * shows the saved rows, and server states do not replace them.
-   */
   pendingQueueSaveCountRef: React.RefObject<number>
   setAwaitingFirstTurn: React.Dispatch<React.SetStateAction<boolean>>
   setIsSubmitting: React.Dispatch<React.SetStateAction<boolean>>
@@ -286,12 +292,12 @@ function normalizeQueuedStreamingBehavior(
   return streamingBehavior === "followUp" ? "followUp" : "steer"
 }
 
-function promptSidebarPreview(message: string, images: Array<PromptImage>) {
+export function promptSidebarPreview(message: string, imageCount: number) {
   const text = message.replace(/\s+/g, " ").trim()
   if (text) return text
-  if (images.length === 0) return ""
+  if (imageCount === 0) return ""
 
-  return `${images.length.toLocaleString()} image${images.length === 1 ? "" : "s"}`
+  return `${imageCount.toLocaleString()} image${imageCount === 1 ? "" : "s"}`
 }
 
 function createLocalPendingId() {
@@ -324,7 +330,6 @@ function isOfflinePromptSubmissionError(error: unknown) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return true
   }
-  // The machine of the page is offline: keep the prompt until it is back.
   if (error instanceof MachineOfflineError) return true
 
   const message = error instanceof Error ? error.message.toLowerCase() : ""
@@ -364,9 +369,6 @@ function buildCurrentAgentRequestUrl(
     agentState.agentKey && !agentState.agentKey.startsWith("optimistic:")
       ? agentState.agentKey
       : undefined
-  // Drafts do not expose a stable agent id yet. During a new-agent
-  // transition, callbacks can still carry the previous route agent id as a
-  // fallback; never use that previous id while the current snapshot is a draft.
   const shouldUseAgentKey = Boolean(
     agentKey && (agentState.draft || !agentState.agentId)
   )
@@ -507,13 +509,12 @@ export function useAppShellPromptMutations({
     })
   }
 
-  const removeOptimisticPendingMessage = (pendingId: string) => {
+  const removePendingMessage = (pendingId: string) => {
     updatePendingMessages((current) =>
       current.filter((entry) => entry.pendingId !== pendingId)
     )
   }
 
-  /** Resolves a typed folder; with `create`, the server makes it first. */
   const resolveProjectDirectory = async (
     requestedPath: string,
     options?: ProjectPathOptions
@@ -726,7 +727,7 @@ export function useAppShellPromptMutations({
         ? pendingDraftPromptRef.current
         : null
 
-    const sidebarPreview = promptSidebarPreview(message, images)
+    const sidebarPreview = promptSidebarPreview(message, images.length)
 
     if (!currentPendingPrompt) {
       const optimisticId = addOptimisticUserMessage({
@@ -754,15 +755,6 @@ export function useAppShellPromptMutations({
       const queuedStreamingBehavior =
         normalizeQueuedStreamingBehavior(streamingBehavior)
       const optimisticId = createLocalPendingId()
-      updateOptimisticSidebarAgentPreview({
-        ...(currentPendingPrompt.optimisticSidebarAgentId
-          ? {
-              optimisticSidebarAgentId:
-                currentPendingPrompt.optimisticSidebarAgentId,
-            }
-          : {}),
-        preview: sidebarPreview,
-      })
       const nextFollowUps = [
         ...pendingDraftFollowUpsRef.current,
         {
@@ -782,6 +774,11 @@ export function useAppShellPromptMutations({
     lastSyncedEditorTextRef.current = ""
 
     return true
+  }
+
+  const editsQueueRef = React.useRef(false)
+  const setEditsQueue = (edits: boolean) => {
+    editsQueueRef.current = edits
   }
 
   const promptMutation = useMutation({
@@ -828,6 +825,7 @@ export function useAppShellPromptMutations({
             thinkingLevel,
             draftOwnerKey: draftTarget?.ownerKey,
             draftCwd: draftTarget?.cwd,
+            editsQueue: editsQueueRef.current,
           }),
         }
       )
@@ -952,10 +950,6 @@ export function useAppShellPromptMutations({
       currentAgentState.agentKey?.startsWith("optimistic:") &&
       !targetAgentKey
     ) {
-      // The server does not know this draft yet, and no request for it
-      // runs (the check above). Request it: the request holds the prompt,
-      // sends it when the draft is ready, or puts it back into the
-      // composer when it fails.
       void createAgent(currentAgentState.cwd)
       return queuePendingDraftPrompt(streamingBehavior)
     }
@@ -974,7 +968,7 @@ export function useAppShellPromptMutations({
       ...image,
     }))
     const shouldOptimisticallyClearComposer = true
-    const sidebarPreview = promptSidebarPreview(message, submittedImages)
+    const sidebarPreview = promptSidebarPreview(message, submittedImages.length)
     const queuedPendingId = treatAsQueuedPrompt
       ? createLocalPendingId()
       : undefined
@@ -1003,12 +997,42 @@ export function useAppShellPromptMutations({
           })
         : undefined)
 
-    updateOptimisticSidebarAgentPreview({
-      ...(optimisticSidebarAgentId ? { optimisticSidebarAgentId } : {}),
-      preview: sidebarPreview,
-    })
+    if (!treatAsQueuedPrompt) {
+      updateOptimisticSidebarAgentPreview({
+        ...(optimisticSidebarAgentId ? { optimisticSidebarAgentId } : {}),
+        preview: sidebarPreview,
+      })
+    }
 
-    if (queuedPendingId && normalizedStreamingBehavior) {
+    const openQuestion =
+      normalizedStreamingBehavior === "steer" &&
+      message &&
+      currentAgentState.agentId &&
+      !targetAgentKey
+        ? openQuestionOf(
+            queryClient.getQueryData<AgentExtensionState>(
+              agentExtensionsQueryKey(
+                viewerContextId,
+                currentAgentState.agentId
+              )
+            )
+          )
+        : undefined
+    const questionCardKey = openQuestion
+      ? waitingCardKey(
+          viewerContextId,
+          currentAgentState.agentId,
+          openQuestion.id
+        )
+      : undefined
+    const answeredCardKey =
+      questionCardKey && hasWaitingCard(questionCardKey)
+        ? questionCardKey
+        : undefined
+
+    if (answeredCardKey) {
+      showChatAnswer(answeredCardKey, message)
+    } else if (queuedPendingId && normalizedStreamingBehavior) {
       addOptimisticPendingMessage({
         pendingId: queuedPendingId,
         text: message,
@@ -1040,6 +1064,13 @@ export function useAppShellPromptMutations({
       })
     )
     setIsSubmitting(false)
+    if (
+      answeredCardKey &&
+      (!result.ok ||
+        ("queued" in result.value &&
+          (result.value.queued || result.value.canceled)))
+    )
+      dropChatAnswer(answeredCardKey)
     if (result.ok) {
       const response = result.value
       if (
@@ -1047,12 +1078,15 @@ export function useAppShellPromptMutations({
         "queued" in response &&
         (!response.queued || response.canceled)
       ) {
-        removeOptimisticPendingMessage(queuedPendingId)
+        removePendingMessage(queuedPendingId)
+        if (
+          !response.canceled &&
+          smithAgentScopeKey(agentStateRef.current) ===
+            smithAgentScopeKey(currentAgentState)
+        ) {
+          updateOptimisticSidebarAgentPreview({ preview: sidebarPreview })
+        }
       }
-      // The response names the agent that got the prompt. Move the
-      // sidebar placeholder to it now. The state sync can come late or
-      // not show the change from draft to agent, and then the
-      // placeholder stays next to the real entry.
       if (optimisticSidebarAgentId && "agentId" in response) {
         bindOptimisticSidebarAgent(optimisticSidebarAgentId, {
           agentId: response.agentId,
@@ -1109,7 +1143,7 @@ export function useAppShellPromptMutations({
         draftCwd: targetDraft?.cwd,
       })
       if (queuedPendingId) {
-        removeOptimisticPendingMessage(queuedPendingId)
+        removePendingMessage(queuedPendingId)
       }
       removeOptimisticUserMessage(optimisticId)
       removeOptimisticSidebarAgent(optimisticSidebarAgentId)
@@ -1123,7 +1157,7 @@ export function useAppShellPromptMutations({
     }
 
     if (queuedPendingId) {
-      removeOptimisticPendingMessage(queuedPendingId)
+      removePendingMessage(queuedPendingId)
     }
     removeOptimisticUserMessage(optimisticId)
     removeOptimisticSidebarAgent(optimisticSidebarAgentId)
@@ -1386,160 +1420,130 @@ export function useAppShellPromptMutations({
     })
   }
 
-  const savePendingQueueMutation = useMutation({
-    mutationFn: async ({
-      rows,
-      removedPendingIds,
-      resume,
-    }: {
-      rows: Array<PendingQueueSaveRow>
-      removedPendingIds: Array<string>
-      resume: boolean
-    }) => {
-      if (!viewerContextId) {
-        throw new Error("Viewer context unavailable")
-      }
-
-      return await fetchJson<PendingMessagesResponse & { missed?: number }>(
-        buildCurrentAgentRequestUrl("/api/pending-messages/reorder", {
-          machineId,
-          contextId: viewerContextId,
-          agentState: agentStateRef.current,
-          fallbackAgentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            pendingMessages: rows.map((row) =>
-              row.pendingId
-                ? {
-                    pendingId: row.pendingId,
-                    text: row.text,
-                    ...(row.imagesChanged
-                      ? {
-                          images: row.images.map(({ mimeType, data }) => ({
-                            mimeType,
-                            data,
-                          })),
-                        }
-                      : {}),
-                    streamingBehavior: row.streamingBehavior,
-                  }
-                : {
-                    text: row.text,
-                    images: row.images.map(({ mimeType, data }) => ({
-                      mimeType,
-                      data,
-                    })),
-                    streamingBehavior: row.streamingBehavior,
-                  }
-            ),
-            removedPendingIds,
-            resume,
-          }),
-        }
-      )
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: smithQueryKeys.agentTree(
-          viewerContextId,
-          smithAgentScopeKey(agentStateRef.current)
-        ),
-        refetchType: "active",
-      })
-    },
-  })
-
-  /** Save a whole queue edit: text, order, lanes, new rows, and removals. */
-  const savePendingQueue = async (
-    rows: Array<PendingQueueSaveRow>,
-    removedPendingIds: Array<string>,
-    resume: boolean | Promise<boolean>
-  ) => {
-    if (!viewerContextId) return
-    if (rows.length === 0 && removedPendingIds.length === 0 && !resume) {
-      return
-    }
-
-    const previous = pendingMessagesRef.current
-    updatePendingMessages(() =>
-      rows.map((row) => ({
-        pendingId: row.pendingId ?? createLocalPendingId(),
-        text: row.text,
-        images: row.images,
-        streamingBehavior: row.streamingBehavior,
-      }))
-    )
-
-    pendingQueueSaveCountRef.current += 1
-    const result = await settle(
-      // The hold can still run. The save must come after it.
-      Promise.resolve(resume).then((shouldResume) =>
-        savePendingQueueMutation.mutateAsync({
-          rows,
-          removedPendingIds,
-          resume: shouldResume,
-        })
-      )
-    )
-    pendingQueueSaveCountRef.current -= 1
-    if (!result.ok) {
-      updatePendingMessages(() => previous)
-      toast.error(
-        result.error instanceof Error
-          ? result.error.message
-          : "Failed to update the queue"
-      )
-      return
-    }
-    const response = result.value
-    const nextPendingMessages = pendingMessagesFromResponse(response)
-    if (nextPendingMessages) {
-      updatePendingMessages(() => nextPendingMessages)
-    }
-    const missed = "missed" in response ? (response.missed ?? 0) : 0
-    if (missed > 0) {
-      toast.warning(
-        missed === 1
-          ? "1 queued prompt was sent before the save."
-          : `${missed} queued prompts were sent before the save.`
-      )
-    }
-  }
-
-  /**
-   * Hold the queue for an edit. Resolves a function that resumes the held
-   * agent, also after a switch to another agent, or null when the queue
-   * must stay paused.
-   */
-  const holdPendingQueue = async (): Promise<(() => void) | null> => {
-    if (!viewerContextId) return null
-    const startUrl = () =>
-      buildCurrentAgentRequestUrl("/api/pending-messages/start", {
+  const pendingQueueTarget = (): PendingQueueTarget => {
+    const url = (path: string) =>
+      buildCurrentAgentRequestUrl(path, {
         machineId,
         contextId: viewerContextId,
         agentState: agentStateRef.current,
         fallbackAgentId: activeAgentId,
       })
-    const heldStartUrl = startUrl()
+    const startUrl = url("/api/pending-messages/start")
+    return {
+      saveUrl: url("/api/pending-messages/reorder"),
+      holdUrl: url("/api/pending-messages/hold"),
+      answerUrl: url("/api/pending-message/answer"),
+      startUrl,
+      isShown: () => url("/api/pending-messages/start") === startUrl,
+    }
+  }
+
+  const refreshAgentTree = () =>
+    queryClient.invalidateQueries({
+      queryKey: smithQueryKeys.agentTree(
+        viewerContextId,
+        smithAgentScopeKey(agentStateRef.current)
+      ),
+      refetchType: "active",
+    })
+
+  const savePendingQueue = async (
+    target: PendingQueueTarget,
+    rows: Array<PendingQueueSaveRow>,
+    removedPendingIds: Array<string>,
+    resume: boolean
+  ): Promise<QueueSaveResult | null> => {
+    if (rows.length === 0 && removedPendingIds.length === 0 && !resume) {
+      return { messages: [], missed: 0 }
+    }
+
+    const previous = pendingMessagesRef.current
+    const showsTarget = target.isShown()
+    if (showsTarget) {
+      pendingQueueSaveCountRef.current += 1
+      updatePendingMessages(() =>
+        rows.map((row) => ({
+          pendingId: row.pendingId,
+          text: row.text,
+          images: row.images,
+          streamingBehavior: row.streamingBehavior,
+        }))
+      )
+    }
+    const result = await settle(
+      fetchJson<PendingMessagesResponse & { missed?: number }>(target.saveUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pendingMessages: rows.map((row) => ({
+            pendingId: row.pendingId,
+            text: row.text,
+            ...(row.imagesChanged
+              ? {
+                  images: row.images.map(({ mimeType, data }) => ({
+                    mimeType,
+                    data,
+                  })),
+                }
+              : {}),
+            streamingBehavior: row.streamingBehavior,
+          })),
+          removedPendingIds,
+          resume,
+        }),
+      })
+    )
+    if (showsTarget) pendingQueueSaveCountRef.current -= 1
+    const messages = result.ok
+      ? pendingMessagesFromResponse(result.value)
+      : undefined
+    if (!messages) {
+      if (showsTarget && target.isShown()) {
+        updatePendingMessages((current) => [
+          ...previous,
+          ...current.filter(
+            (message) =>
+              !previous.some((entry) => entry.pendingId === message.pendingId)
+          ),
+        ])
+      }
+      toast.error(
+        !result.ok && result.error instanceof Error
+          ? result.error.message
+          : "Failed to update the queue"
+      )
+      return null
+    }
+    if (target.isShown()) {
+      updatePendingMessages((current) => [
+        ...messages,
+        ...current.filter(
+          (message) =>
+            isOptimisticPendingId(message.pendingId) &&
+            !rows.some((row) => row.pendingId === message.pendingId) &&
+            !messages.some((entry) => entry.text === message.text)
+        ),
+      ])
+      void refreshAgentTree()
+    }
+    const missed =
+      result.ok && "missed" in result.value ? (result.value.missed ?? 0) : 0
+    return { messages, missed }
+  }
+
+  const holdPendingQueue = async (
+    target: PendingQueueTarget
+  ): Promise<(() => Promise<void>) | null> => {
     const result = await settle(
       fetchJson<PendingMessagesResponse & { wasPaused?: boolean }>(
-        buildCurrentAgentRequestUrl("/api/pending-messages/hold", {
-          machineId,
-          contextId: viewerContextId,
-          agentState: agentStateRef.current,
-          fallbackAgentId: activeAgentId,
-        }),
+        target.holdUrl,
         { method: "POST" }
       )
     )
     if (!result.ok) return null
     const response = result.value
     const nextPendingMessages = pendingMessagesFromResponse(response)
-    // A save that waits for this hold shows its own rows.
-    if (nextPendingMessages && pendingQueueSaveCountRef.current === 0) {
+    if (nextPendingMessages && target.isShown()) {
       updatePendingMessages(() => nextPendingMessages)
     }
     const wasPaused = "wasPaused" in response && response.wasPaused === true
@@ -1548,22 +1552,47 @@ export function useAppShellPromptMutations({
         isHeldPendingId(message.pendingId)
       ) ?? false
     if (!held || wasPaused) return null
-    return () => {
-      void fetchJson<PendingMessagesResponse>(heldStartUrl, {
-        method: "POST",
-      })
-        .then((startResponse) => {
-          // Show the result only while the held agent is still shown.
-          if (startUrl() !== heldStartUrl) return
-          const startedMessages = pendingMessagesFromResponse(startResponse)
-          if (startedMessages) updatePendingMessages(() => startedMessages)
-        })
-        .catch((error: unknown) => {
-          toast.error(
-            error instanceof Error ? error.message : "Failed to start queue"
-          )
-        })
+    return async () => {
+      const started = await settle(
+        fetchJson<PendingMessagesResponse>(target.startUrl, { method: "POST" })
+      )
+      if (!started.ok) {
+        toast.error(
+          started.error instanceof Error
+            ? started.error.message
+            : "Failed to start queue"
+        )
+        return
+      }
+      const startedMessages = pendingMessagesFromResponse(started.value)
+      if (startedMessages && target.isShown()) {
+        updatePendingMessages(() => startedMessages)
+      }
     }
+  }
+
+  const answerWithPending = async (
+    target: PendingQueueTarget,
+    pendingId: string,
+    questionId: string
+  ) => {
+    const result = await settle(
+      fetchJson<SimpleOkResponse>(target.answerUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pendingId, questionId }),
+      })
+    )
+    if (!result.ok) {
+      toast.error(
+        result.error instanceof Error
+          ? result.error.message
+          : "Failed to answer the question"
+      )
+      return false
+    }
+    if (target.isShown()) removePendingMessage(pendingId)
+    return true
   }
 
   const startPendingQueueMutation = useMutation({
@@ -1616,10 +1645,13 @@ export function useAppShellPromptMutations({
 
   return {
     abortAgent,
+    answerWithPending,
     addProjectPath,
     resolveProjectDirectory,
     createAgent,
     holdPendingQueue,
+    setEditsQueue,
+    pendingQueueTarget,
     savePendingQueue,
     startPendingQueue,
     submitPrompt,

@@ -1,21 +1,3 @@
-/**
- * Token counts of an agent's system prompt and tool definitions.
- *
- * For an Anthropic model with credentials, the counts are exact: Anthropic's
- * free `POST /v1/messages/count_tokens` counts the system blocks and tools as
- * pi-ai builds them for the model request. pi-ai builds the request body,
- * and `onPayload` stops it before it is sent, so the counted text and tool
- * schemas are the real ones (with the OAuth identity block and tool names).
- *
- * The API counts a whole request, so each part is counted alone and the
- * fixed overhead of a minimal request is subtracted. A tool is counted as
- * the difference that it makes to a request with one small anchor tool:
- * the hidden tool-use prompt that any tools add is then not in each tool.
- *
- * Each count is cached by model and the SHA-256 of the exact request, in
- * memory and in a small JSON file, so the API sees a part again only when
- * its text changes. Other models, and errors, get pi-ai's estimate.
- */
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
@@ -35,28 +17,17 @@ import { scopeText, type SystemPromptSection } from "./system-prompt.ts"
 export type TokenCount = { tokens: number; exact: boolean }
 
 export type PromptTokens = {
-  /** How the counts are made for this model. */
   method: "exact" | "estimate"
-  /** Some exact counts are still missing; `wait` gets them. */
   pending: boolean
-  /** Why the counts are estimates, when the model could count exactly. */
   note?: string
   model?: { provider: string; id: string; contextWindow?: number }
-  /** Cache read price as a fraction of the input price. */
   cacheRead?: number
-  /** By section id, and `project_context:global` and `:project`. */
   parts: Record<string, TokenCount>
-  /** The whole system prompt as the request sends it. */
   prompt: TokenCount
   tools: {
     total: TokenCount
-    /** Tokens that the tools add beyond their definitions. */
     overhead?: TokenCount
     items: Array<{ name: string } & TokenCount>
-    /**
-     * Deferred tools that are not loaded: the request does not send their
-     * definitions; the `deferred_tools` section lists them.
-     */
     deferred?: string[]
   }
   total: TokenCount
@@ -65,11 +36,8 @@ export type PromptTokens = {
 export type TokenInput = {
   model: Model<Api> | undefined
   sections: readonly SystemPromptSection[]
-  /** The full system prompt text. */
   text: string
-  /** The tools that the request offers. */
   tools: readonly Tool[]
-  /** Deferred tools that the request does not offer yet. */
   deferred?: readonly string[]
 }
 
@@ -81,7 +49,6 @@ type Body = { system?: unknown[]; tools?: unknown[] }
 
 type Unit = { key: string; body: Body }
 
-/** A small tool: counts of other tools are relative to it. */
 const ANCHOR_TOOL = {
   name: "anchor",
   description: "Anchor.",
@@ -95,7 +62,6 @@ const MAX_ENTRIES = 5000
 const CONCURRENCY = 2
 const CALL_TIMEOUT_MS = 5000
 const WAIT_TIMEOUT_MS = 30_000
-/** After an error that is not a rate limit: estimates for a while. */
 const FAILURE_PAUSE_MS = 10 * 60_000
 
 function sha256(value: string) {
@@ -113,7 +79,6 @@ function sum(counts: readonly TokenCount[]): TokenCount {
   }
 }
 
-/** Remove `cache_control`: it does not change the count. */
 function withoutCacheControl(blocks: readonly unknown[]) {
   return blocks.map((block) => {
     if (!block || typeof block !== "object") return block
@@ -122,12 +87,10 @@ function withoutCacheControl(blocks: readonly unknown[]) {
   })
 }
 
-/** The texts to count: each section, and the project context split. */
 function partTexts(sections: readonly SystemPromptSection[]) {
   const texts: Array<[string, string]> = []
   for (const section of sections) {
     texts.push([section.id, section.text])
-    // The global and the project rows: the blocks of their own files.
     if (section.id !== "project_context" || !section.files?.length) continue
     for (const scope of ["global", "project"] as const) {
       const text = scopeText(section, scope)
@@ -143,7 +106,6 @@ function cacheReadOf(model: Model<Api> | undefined) {
   return Math.round((cost.cacheRead / cost.input) * 10_000) / 10_000
 }
 
-/** The counts by pi-ai's estimate: about 3.5 characters a token. */
 export function estimateTokens(input: TokenInput): PromptTokens {
   const parts: Record<string, TokenCount> = {}
   for (const [key, text] of partTexts(input.sections))
@@ -190,7 +152,6 @@ export function estimateTokens(input: TokenInput): PromptTokens {
   }
 }
 
-/** Whether count_tokens can count for the model. */
 export function canCountExactly(model: Model<Api> | undefined) {
   return (
     model !== undefined &&
@@ -200,10 +161,6 @@ export function canCountExactly(model: Model<Api> | undefined) {
   )
 }
 
-/**
- * The system blocks, tools, and betas of the model request, as pi-ai
- * builds them. The request stops in `onPayload`, before it is sent.
- */
 export async function anthropicPayload(
   model: Model<Api>,
   auth: ModelAuth,
@@ -234,7 +191,6 @@ export async function anthropicPayload(
     }
   )
   for await (const _ of events) {
-    /* The stream ends with the error of `stop`. */
   }
   if (!payload) throw new Error("pi-ai built no request")
   return {
@@ -252,7 +208,6 @@ export async function anthropicPayload(
 
 type Payload = Awaited<ReturnType<typeof anthropicPayload>>
 
-/** A count request, keyed by model and the SHA-256 of its exact body. */
 function unitOf(model: Model<Api>, betas: readonly string[], body: Body): Unit {
   const key = `${model.provider}/${model.id}\0${sha256(
     JSON.stringify({ betas: [...betas].sort(), body })
@@ -260,7 +215,6 @@ function unitOf(model: Model<Api>, betas: readonly string[], body: Body): Unit {
   return { key, body }
 }
 
-/** The count requests of a prompt and its tools. */
 export function countUnits(
   model: Model<Api>,
   payload: Payload,
@@ -275,8 +229,6 @@ export function countUnits(
   const toolsAll =
     payload.tools.length > 0 ? unit({ tools: payload.tools }) : undefined
   const anchor = unit({ tools: [ANCHOR_TOOL] })
-  // The tools of the request, in the order of `input.tools`; a placeholder
-  // that pi-ai adds is part of the total only.
   const definitions = payload.tools.filter(
     (tool) => !(tool as { name?: string }).name?.startsWith(PLACEHOLDER_PREFIX)
   )
@@ -302,29 +254,24 @@ type Units = ReturnType<typeof countUnits>
 class RateLimited extends Error {}
 
 export type PromptTokenCounterOptions = {
-  /** The JSON file of the cache. */
   file: string
   models: Auth
   fetch?: typeof fetch
   now?: () => number
 }
 
-/** Counts with Anthropic's count_tokens, cached; else estimates. */
 export class PromptTokenCounter {
   readonly #file: string
   readonly #models: Auth
   readonly #fetch: typeof fetch
   readonly #now: () => number
-  /** Input tokens of a request, by `model\0sha256`, oldest first. */
   readonly #cache = new Map<string, number>()
   readonly #inFlight = new Map<string, Promise<number>>()
   readonly #queue: Array<() => void> = []
   #running = 0
   #saveTimer: NodeJS.Timeout | undefined
-  /** No calls until this time: after a rate limit or an error. */
   #pausedUntil = 0
   #pauseNote: string | undefined
-  /** Requests sent to the API, for tests. */
   calls = 0
 
   constructor(options: PromptTokenCounterOptions) {
@@ -338,16 +285,9 @@ export class PromptTokenCounter {
       }
       for (const [key, value] of Object.entries(stored.counts ?? {}))
         if (typeof value === "number") this.#cache.set(key, value)
-    } catch {
-      /* No cache yet. */
-    }
+    } catch {}
   }
 
-  /**
-   * The counts of a prompt. Without `wait`, only cached exact counts are
-   * used, and the missing ones are counted in the background (`pending`).
-   * With `wait`, the missing ones are counted first.
-   */
   async count(
     input: TokenInput,
     options: { wait?: boolean } = {}
@@ -495,7 +435,6 @@ export class PromptTokenCounter {
     return promise
   }
 
-  /** Run `task` when fewer than `CONCURRENCY` calls run. */
   async #slot<T>(task: () => Promise<T>) {
     if (this.#running >= CONCURRENCY)
       await new Promise<void>((done) => this.#queue.push(done))
@@ -503,7 +442,6 @@ export class PromptTokenCounter {
     try {
       return await task()
     } finally {
-      // Hand the slot to the next call, or free it.
       const next = this.#queue.shift()
       if (next) next()
       else this.#running -= 1
@@ -585,7 +523,6 @@ export class PromptTokenCounter {
     this.#saveTimer.unref()
   }
 
-  /** Write the cache file now. */
   save() {
     try {
       mkdirSync(dirname(this.#file), { recursive: true })

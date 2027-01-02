@@ -7,14 +7,9 @@ import {
   AttachmentActions,
   AttachmentMedia,
 } from "@/components/ui/attachment"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-/**
- * An image attached to a prompt, from the Attachment part of Prompt Input
- * (https://ui.shadcn.com/docs/ai-elements/base/prompt-input): the image at
- * its own aspect ratio, with a round remove button in its corner. Sizes:
- * `lg` in the composer, `sm` in the queue editor and in answers.
- */
 function ImageAttachment({
   alt = "Attachment preview",
   disabled = false,
@@ -26,25 +21,31 @@ function ImageAttachment({
   alt?: string
   disabled?: boolean
   onRemove?: () => void
-  /** For a remove button that must not take the focus. */
   onRemoveMouseDown?: React.MouseEventHandler<HTMLButtonElement>
-  size?: "sm" | "md" | "lg"
+  size?: "sm" | "md" | "lg" | "xl"
   src: string
 }) {
+  const large = size === "lg" || size === "xl"
   return (
     <Attachment className="min-w-0 shrink-0 border-0 bg-transparent p-0! focus-within:ring-0">
       <AttachmentMedia
         variant="image"
         className={cn(
           "aspect-auto w-auto bg-transparent opacity-100 *:[img]:aspect-auto *:[img]:w-auto *:[img]:rounded-[inherit] *:[img]:border",
-          size === "lg" ? "rounded-lg" : "rounded-md"
+          large ? "rounded-lg" : "rounded-md"
         )}
       >
         <img
           src={src}
           alt={alt}
           className={
-            size === "lg" ? "h-20 max-w-60" : size === "md" ? "h-16" : "h-12"
+            size === "xl"
+              ? "h-28 max-w-full"
+              : size === "lg"
+                ? "h-20 max-w-60"
+                : size === "md"
+                  ? "h-16"
+                  : "h-12"
           }
         />
       </AttachmentMedia>
@@ -52,22 +53,24 @@ function ImageAttachment({
         <AttachmentActions
           className={cn(
             "absolute",
-            size === "lg" ? "top-1 right-1" : "top-0.5 right-0.5"
+            large ? "top-1 right-1" : "top-0.5 right-0.5"
           )}
         >
-          <AttachmentAction
-            aria-label="Remove image"
-            title="Remove image"
-            disabled={disabled}
-            className={cn(
-              "rounded-full bg-background/90 shadow-sm hover:bg-background disabled:cursor-not-allowed disabled:opacity-60",
-              size === "lg" ? "size-7" : "size-5"
-            )}
-            onMouseDown={onRemoveMouseDown}
-            onClick={onRemove}
-          >
-            <XIcon className="size-3" />
-          </AttachmentAction>
+          <TitleTooltip title="Remove image" side="top">
+            <AttachmentAction
+              aria-label="Remove image"
+              disabled={disabled}
+              className={cn(
+                "rounded-full border border-border bg-background shadow-sm disabled:cursor-not-allowed disabled:opacity-60",
+                "hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)]",
+                large ? "size-7" : "size-5"
+              )}
+              onMouseDown={onRemoveMouseDown}
+              onClick={onRemove}
+            >
+              <XIcon className="size-3" />
+            </AttachmentAction>
+          </TitleTooltip>
         </AttachmentActions>
       ) : null}
     </Attachment>

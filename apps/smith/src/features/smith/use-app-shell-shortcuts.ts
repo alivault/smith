@@ -10,6 +10,8 @@ import {
   isMacPlatform,
   conversationNavModifierFlag,
   matchesShortcutEvent,
+  nextTabShortcut,
+  previousTabShortcut,
   pullShortcut,
   rightSidebarPaneShortcutKeys,
   type RightSidebarShortcutPane,
@@ -27,7 +29,6 @@ type ShortcutActions = {
   focusPrompt: () => void
   focusAgentSearch: () => void
   editQueue: () => boolean
-  toggleQueue: () => boolean
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   openAddProjectDialog: () => void
@@ -42,16 +43,22 @@ type ShortcutActions = {
   openForkDialog: () => void | Promise<unknown>
   openRenameDialog: () => void
   openAgentsDialog: () => void
+  openMachines: () => void
+  openOverview: () => void
+  openInbox: () => void
   openSettingsDialog: () => void
   openTreeDialog: () => void | Promise<unknown>
   forcePushGitChanges: () => void | Promise<unknown>
   pullGitChanges: () => void | Promise<unknown>
   pushGitChanges: () => void | Promise<unknown>
   scrollConversationToBottom: () => void
-  scrollConversationToTop: () => void
+  toggleFocusedPane: () => void
+  showAdjacentTab: (offset: -1 | 1) => boolean
+  moveShownTab: (offset: -1 | 1) => boolean
+  closeShownTab: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
-  toggleTerminalPanel: () => void
+  toggleTerminal: () => void
   toggleHideThinking: () => void | Promise<unknown>
   toggleHideToolBlocks: () => void
   cycleThinkingLevel: (direction: -1 | 1) => void | Promise<unknown>
@@ -138,8 +145,6 @@ function isCurrentSidebarAgentItem(element: HTMLElement) {
   return element.dataset.currentAgent !== undefined
 }
 
-// Open the agent in the sidebar that is `offset` rows from the current
-// agent. Without a current agent, go to the first or last row.
 function openAdjacentSidebarAgent(offset: -1 | 1) {
   const items = getShownSidebarAgentItems()
   if (items.length === 0) return
@@ -155,16 +160,13 @@ function openAdjacentSidebarAgent(offset: -1 | 1) {
   items[nextIndex]?.click()
 }
 
-// Open the first agent of the previous or next sidebar group (a project
-// or the pinned group). Groups without shown agents are skipped.
 function openAdjacentSidebarGroup(offset: -1 | 1) {
-  const groups = Array.from(
-    document.querySelectorAll<HTMLElement>("[data-sidebar-agent-group]")
-  ).flatMap((group) => {
-    if (!isInShownMachineShell(group)) return []
-    const items = getShownSidebarAgentItems(group)
-    return items.length > 0 ? [{ group, items }] : []
-  })
+  const itemsByGroup = new Map<Element | null, Array<HTMLElement>>()
+  for (const item of getShownSidebarAgentItems()) {
+    const group = item.closest("[data-sidebar-agent-group]")
+    itemsByGroup.set(group, [...(itemsByGroup.get(group) ?? []), item])
+  }
+  const groups = [...itemsByGroup.values()].map((items) => ({ items }))
   if (groups.length === 0) return
 
   const currentIndex = groups.findIndex(({ items }) =>
@@ -290,6 +292,7 @@ export function useAppShellShortcuts({
 
     if (
       context.modalOpen ||
+      event.defaultPrevented ||
       (isEditableTarget(event.target) && !context.targetIsAgentSearch) ||
       context.activeElementIsConversationViewport
     ) {
@@ -364,9 +367,6 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.focusPrompt()
   }
 
-  // Alt+Q edits the queue, Shift+Alt+Q shows or hides it, also when the
-  // focus is not in the composer. The composer handles them first when it
-  // has the focus. Alt on all platforms, as in the composer.
   const handleQueueShortcut = (event: KeyboardEvent) => {
     const context = getShortcutContext(event)
 
@@ -378,8 +378,9 @@ export function useAppShellShortcuts({
       return
     }
 
-    const actions = shortcutActionsRef.current
-    if (event.shiftKey ? actions.toggleQueue() : actions.editQueue()) {
+    if (isEditableTarget(event.target) && !isPromptTextareaTarget(event.target))
+      return
+    if (shortcutActionsRef.current.editQueue()) {
       event.preventDefault()
     }
   }
@@ -396,8 +397,6 @@ export function useAppShellShortcuts({
       return
     }
 
-    // Alt+Left and Alt+Right move the cursor by word, so keep them for the
-    // prompt while it has text.
     if (
       (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
       isPromptTextareaTarget(event.target) &&
@@ -415,11 +414,6 @@ export function useAppShellShortcuts({
 
     if (event.key === "ArrowRight") {
       shortcutActionsRef.current.jumpToNextMessage()
-      return
-    }
-
-    if (event.key === "ArrowUp") {
-      shortcutActionsRef.current.scrollConversationToTop()
       return
     }
 
@@ -456,18 +450,30 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.toggleRightSidebarPane(pane)
   }
 
+  const handleTabStep = (
+    event: KeyboardEvent,
+    action: "showAdjacentTab" | "moveShownTab",
+    offset: -1 | 1
+  ) => {
+    if (event.defaultPrevented || getShortcutContext(event).modalOpen) return
+    if (shortcutActionsRef.current[action](offset)) event.preventDefault()
+  }
+
   const handleGlobalShortcut = (event: KeyboardEvent) => {
     const key =
       event.altKey && event.code.startsWith("Key")
         ? event.code.slice(3).toLowerCase()
-        : event.key.toLowerCase()
+        : event.key === "|"
+          ? "\\"
+          : event.key.toLowerCase()
     const context = getShortcutContext(event)
 
     if (context.blockingModalOpen || event.defaultPrevented) return
     if (
       isTerminalTarget(event.target) &&
       !context.commandPaletteOpen &&
-      key !== "j"
+      key !== "j" &&
+      !(key === "\\" && event.shiftKey)
     ) {
       return
     }
@@ -475,20 +481,31 @@ export function useAppShellShortcuts({
     if (key === "\\") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
-      shortcutActionsRef.current.toggleGitPanel()
+      if (event.shiftKey) shortcutActionsRef.current.toggleFocusedPane()
+      else shortcutActionsRef.current.toggleGitPanel()
       return
     }
 
     if (key === "j") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
-      shortcutActionsRef.current.toggleTerminalPanel()
+      shortcutActionsRef.current.toggleTerminal()
+      return
+    }
+
+    if (key === "w") {
+      event.preventDefault()
+      if (event.repeat || context.commandPaletteOpen) return
+      shortcutActionsRef.current.closeShownTab()
       return
     }
 
     if (key === "k") {
       event.preventDefault()
-      shortcutActionsRef.current.openCommandPalette()
+      if (event.repeat) return
+      if (context.commandPaletteOpen)
+        shortcutActionsRef.current.closeCommandPalette()
+      else shortcutActionsRef.current.openCommandPalette()
       return
     }
 
@@ -523,6 +540,27 @@ export function useAppShellShortcuts({
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
       shortcutActionsRef.current.openAgentsDialog()
+      return
+    }
+
+    if (key === "u") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openMachines()
+      return
+    }
+
+    if (key === "o") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openOverview()
+      return
+    }
+
+    if (key === "i") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openInbox()
       return
     }
 
@@ -581,7 +619,7 @@ export function useAppShellShortcuts({
       return
     }
 
-    if (key === "o") {
+    if (key === "h") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
       shortcutActionsRef.current.toggleHideToolBlocks()
@@ -659,18 +697,17 @@ export function useAppShellShortcuts({
         },
       },
     },
-    ...([false, true] as const).map((shift) => ({
-      hotkey: { key: "Q", alt: true, shift } as const,
+    {
+      hotkey: { key: "ArrowUp", alt: true },
       callback: handleQueueShortcut,
       options: {
         meta: {
-          name: shift ? "Show or hide the queue" : "Edit the queue",
-          description: shift
-            ? "Show or hide the queued prompts."
-            : "Edit the queued prompts.",
+          name: "Edit the last queued message",
+          description:
+            "Edit the message that you queued last, in the conversation.",
         },
       },
-    })),
+    },
     {
       hotkey: { key: "Enter", ...appModifierFlag },
       callback: handleFocusPrompt,
@@ -681,18 +718,17 @@ export function useAppShellShortcuts({
         },
       },
     },
-    ...(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const).map(
-      (key) => ({
-        hotkey: { key, ...conversationNavModifierFlag },
-        callback: handleConversationJump,
-        options: {
-          meta: {
-            name: "Navigate conversation",
-            description: "Jump between messages or to conversation boundaries.",
-          },
+    ...(["ArrowLeft", "ArrowRight", "ArrowDown"] as const).map((key) => ({
+      hotkey: { key, ...conversationNavModifierFlag },
+      callback: handleConversationJump,
+      options: {
+        meta: {
+          name: "Navigate conversation",
+          description:
+            "Jump between messages or to the bottom of the conversation.",
         },
-      })
-    ),
+      },
+    })),
     ...(
       [
         { key: "ArrowUp", offset: -1 },
@@ -718,7 +754,7 @@ export function useAppShellShortcuts({
         { key: "]", offset: 1 },
       ] as const
     ).map(({ key, offset }) => ({
-      hotkey: { key, ...appModifierFlag },
+      hotkey: { key, ctrl: true, shift: !isMacPlatform },
       callback: (event: KeyboardEvent) => {
         handleSidebarAgentSwitch(event, () => {
           openAdjacentSidebarGroup(offset)
@@ -729,6 +765,24 @@ export function useAppShellShortcuts({
           name: "Open previous or next project",
           description:
             "Open the first agent of the project above or below in the sidebar.",
+        },
+      },
+    })),
+    ...(
+      [
+        [previousTabShortcut, "showAdjacentTab", -1],
+        [nextTabShortcut, "showAdjacentTab", 1],
+        [{ key: "[", alt: true, shift: true }, "moveShownTab", -1],
+        [{ key: "]", alt: true, shift: true }, "moveShownTab", 1],
+      ] as const
+    ).map(([hotkey, action, offset]) => ({
+      hotkey,
+      callback: (event: KeyboardEvent) => handleTabStep(event, action, offset),
+      options: {
+        meta: {
+          name: "Show or move a tab",
+          description:
+            "Go through the open tabs of the pane used last, or move its tab.",
         },
       },
     })),
@@ -751,11 +805,15 @@ export function useAppShellShortcuts({
     ...(
       [
         { key: "\\" },
+        { key: "\\", shift: true },
         { key: "K" },
         { key: "P" },
         { key: "P", shift: true },
         { key: "N" },
         { key: "S" },
+        { key: "U" },
+        { key: "H" },
+        { key: "I" },
         { key: "E" },
         { key: "F" },
         { key: "D" },
@@ -769,6 +827,7 @@ export function useAppShellShortcuts({
         { key: "C" },
         { key: "X" },
         { key: "J" },
+        { key: "W" },
       ] as const
     ).map((hotkey) => ({
       hotkey: { ...hotkey, ...appModifierFlag },
@@ -796,8 +855,6 @@ export function useAppShellShortcuts({
         },
       },
     })),
-    // On macOS, Command+K also opens the command palette, as in most Mac
-    // apps. Control+K (above) still works.
     ...(isMacPlatform
       ? [
           {

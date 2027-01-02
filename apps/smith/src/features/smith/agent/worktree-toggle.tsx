@@ -26,10 +26,6 @@ type DraftWorktree = {
   gitRepository?: boolean
 }
 
-/**
- * The "Worktree" toggle of a new agent. The choice is part of the
- * server's draft, so the first prompt creates the worktree with the agent.
- */
 function NewAgentWorktreeToggleView({
   cwd,
   viewerContextId,
@@ -38,7 +34,6 @@ function NewAgentWorktreeToggleView({
   viewerContextId: string
 }) {
   const machineId = useMachineId()
-  // Each machine's app shell has a composer, so the ID must be unique.
   const branchFieldId = React.useId()
   const queryClient = useQueryClient()
   const queryKey = ["smith", "draft-worktree", viewerContextId, cwd] as const
@@ -120,7 +115,6 @@ function NewAgentWorktreeToggleView({
         </label>
       </TitleTooltip>
       {enabled ? (
-        // The branch name is optional: the first prompt names it.
         <Popover>
           <TitleTooltip title="Branch name">
             <PopoverTrigger
@@ -171,7 +165,6 @@ function NewAgentWorktreeToggleView({
   )
 }
 
-/** Hidden when the server of the page does not have the feature. */
 export function NewAgentWorktreeToggle(
   props: React.ComponentProps<typeof NewAgentWorktreeToggleView>
 ) {

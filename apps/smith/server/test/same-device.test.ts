@@ -13,7 +13,6 @@ import {
 
 const SELF = ["100.64.0.1", "fd7a:115c:a1e0::1"]
 
-/** Self IPs that count their calls. */
 function selfIps(ips: readonly string[] = SELF) {
   const calls = { count: 0 }
   return {
@@ -25,7 +24,6 @@ function selfIps(ips: readonly string[] = SELF) {
   }
 }
 
-/** The headers that Tailscale Serve adds for a client. */
 function serveHeaders(client: string): IncomingHttpHeaders {
   return {
     host: "macbook-pro.tail1234.ts.net",
@@ -80,7 +78,6 @@ void test("Tailscale Serve with another device's tailnet IP is not this device",
     await isSameDevice("127.0.0.1", serveHeaders("100.64.0.2"), ips.get),
     false
   )
-  // The client added its own header; Serve appends the real client last.
   assert.equal(
     await isSameDevice(
       "127.0.0.1",
@@ -111,7 +108,6 @@ void test("a peer that is not loopback cannot claim this device with a header", 
     ),
     false
   )
-  // The peer's own address is this device's tailnet IP: direct tailnet access.
   assert.equal(await isSameDevice("100.64.0.1", {}, ips.get), true)
 })
 

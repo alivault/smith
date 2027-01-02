@@ -1,15 +1,10 @@
-/**
- * The path bar of the file tree (Back, Forward, the folder's breadcrumbs,
- * Up, and Home), and the folders of the tree outside the agent's folder,
- * which load one at a time.
- */
 import * as React from "react"
 import { useQueries } from "@tanstack/react-query"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowUpIcon,
   ChevronDownIcon,
+  ChevronsDownUpIcon,
   FolderIcon,
   HouseIcon,
 } from "lucide-react"
@@ -44,7 +39,6 @@ import {
   canGoBack,
   canGoForward,
   collapseBreadcrumbs,
-  parentFolder,
   treeBreadcrumbs,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
@@ -59,7 +53,6 @@ export const FILE_TREE_FORWARD_SHORTCUT = "Mod+]"
 const BACK_LABEL = formatShortcutLabel(FILE_TREE_BACK_SHORTCUT)
 const FORWARD_LABEL = formatShortcutLabel(FILE_TREE_FORWARD_SHORTCUT)
 
-/** An absolute folder and a folder path from it ("src/"). */
 export function joinTreeFolder(root: string, folder: string) {
   const inside = folder.replace(/\/+$/, "")
   if (!inside) return root
@@ -97,11 +90,6 @@ function sameStrings(left: Array<string>, right: Array<string>) {
   )
 }
 
-/**
- * The tree of a folder outside the agent's folder. The folder and the
- * folders that the user opens load one at a time; so do the folders above
- * `selectedPath` (a path from `root`), so the tree can show that file.
- */
 export function useBrowseTree({
   machineId,
   viewerContextId,
@@ -142,8 +130,6 @@ export function useBrowseTree({
     })
   })
   const rows = browseTreeRows(states)
-  // The tree resets its rows when the array changes: keep the same arrays
-  // while the rows are the same.
   const pathsRef = React.useRef(rows.paths)
   if (!sameStrings(pathsRef.current, rows.paths)) pathsRef.current = rows.paths
   const unloadedRef = React.useRef(rows.unloaded)
@@ -172,12 +158,14 @@ export function useBrowseTree({
 function PathBarButton({
   label,
   kbd,
+  compact,
   disabled,
   onClick,
   children,
 }: {
   label: string
   kbd?: string
+  compact: boolean
   disabled?: boolean
   onClick: () => void
   children: React.ReactNode
@@ -187,8 +175,9 @@ function PathBarButton({
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size={compact ? "icon" : "icon-sm"}
         aria-label={label}
+        className="shrink-0"
         disabled={disabled}
         onClick={onClick}
       >
@@ -198,16 +187,12 @@ function PathBarButton({
   )
 }
 
-/**
- * The bar above the tree: Back and Forward through the folders that the
- * tree showed, the parts of the folder's path (each opens its folder), Up,
- * and Home (the agent's folder). On a phone, Back and Forward are in a menu.
- */
 export function FileTreePathBar({
   root,
   cwd,
   history,
   compact = false,
+  onCollapseAll,
   onNavigate,
   onBack,
   onForward,
@@ -215,21 +200,20 @@ export function FileTreePathBar({
   root: string
   cwd: string
   history: FileTreeHistory | null
-  /** Put Back and Forward in a menu, and show fewer path parts. */
   compact?: boolean
+  onCollapseAll: (() => void) | null
   onNavigate: (folder: string) => void
   onBack: () => void
   onForward: () => void
 }) {
   const crumbs = treeBreadcrumbs(root)
   const { head, hidden, tail } = collapseBreadcrumbs(crumbs, compact ? 3 : 4)
-  const parent = parentFolder(root)
   const back = canGoBack(history)
   const forward = canGoForward(history)
   const shown = [...head, ...(hidden.length > 0 ? [null] : []), ...tail]
 
   return (
-    <div className="@container/pathbar flex h-9 shrink-0 items-center gap-0.5 border-b border-border/70 px-1.5">
+    <div className="@container/pathbar flex shrink-0 items-center gap-0.5 border-b border-border/70 p-2">
       {compact ? (
         <DropdownMenu>
           <TitleTooltip title="Back and Forward">
@@ -238,7 +222,7 @@ export function FileTreePathBar({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon"
                   aria-label="Back and Forward"
                   disabled={!back && !forward}
                 />
@@ -262,6 +246,7 @@ export function FileTreePathBar({
         <>
           <PathBarButton
             label="Back"
+            compact={compact}
             kbd={BACK_LABEL}
             disabled={!back}
             onClick={onBack}
@@ -270,6 +255,7 @@ export function FileTreePathBar({
           </PathBarButton>
           <PathBarButton
             label="Forward"
+            compact={compact}
             kbd={FORWARD_LABEL}
             disabled={!forward}
             onClick={onForward}
@@ -278,8 +264,6 @@ export function FileTreePathBar({
           </PathBarButton>
         </>
       )}
-      {/* Narrow: the folder's name, with its path in a menu (as the title
-          of a Finder window). Wide: the breadcrumbs. */}
       <FolderPathMenu
         crumbs={crumbs}
         className="flex @[22rem]/pathbar:hidden"
@@ -357,30 +341,27 @@ export function FileTreePathBar({
           })}
         </BreadcrumbList>
       </Breadcrumb>
+      {cwd && root !== cwd ? (
+        <PathBarButton
+          label="Agent's folder"
+          compact={compact}
+          onClick={() => onNavigate(cwd)}
+        >
+          <HouseIcon />
+        </PathBarButton>
+      ) : null}
       <PathBarButton
-        label="Up"
-        disabled={!parent}
-        onClick={() => {
-          if (parent) onNavigate(parent)
-        }}
+        label="Collapse all folders"
+        compact={compact}
+        disabled={!onCollapseAll}
+        onClick={() => onCollapseAll?.()}
       >
-        <ArrowUpIcon />
-      </PathBarButton>
-      <PathBarButton
-        label="Agent's folder"
-        disabled={!cwd || root === cwd}
-        onClick={() => onNavigate(cwd)}
-      >
-        <HouseIcon />
+        <ChevronsDownUpIcon />
       </PathBarButton>
     </div>
   )
 }
 
-/**
- * The folder's name as a button; its menu lists the folders above it, the
- * nearest first. For a narrow path bar, where the breadcrumbs do not fit.
- */
 function FolderPathMenu({
   crumbs,
   className,

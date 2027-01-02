@@ -1,8 +1,3 @@
-/**
- * Files outside the agent's folder: the file API and `open_file` take an
- * absolute path or a path from `~` to any file of the machine. A relative
- * path stays inside the folder.
- */
 import assert from "node:assert/strict"
 import { execFile, spawn } from "node:child_process"
 import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises"
@@ -14,7 +9,7 @@ import { byteRange } from "../src/api.ts"
 import { resolveOpenFile } from "../src/extensions/open-file.ts"
 import {
   projectFilesExist,
-  projectImageFile,
+  projectRawFile,
   readProjectFile,
   writeProjectFile,
 } from "../src/services/files.ts"
@@ -22,13 +17,11 @@ import { tempDir } from "./support.ts"
 
 const run = promisify(execFile)
 
-// A 1×1 PNG.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64"
 )
 
-/** A project and a home folder with files, in temp folders. */
 async function setup() {
   const root = await tempDir("smith-files-outside-")
   const cwd = join(root, "project")
@@ -45,7 +38,6 @@ async function setup() {
   return { root, cwd, home, other }
 }
 
-/** Run `body` with HOME set to `home`, so `~` never names the real home. */
 async function withHome<T>(home: string, body: () => Promise<T>) {
   const previous = process.env.HOME
   process.env.HOME = home
@@ -56,7 +48,6 @@ async function withHome<T>(home: string, body: () => Promise<T>) {
   }
 }
 
-/** Fail when `promise` takes longer than `ms`: a read of a FIFO must not hang. */
 function within<T>(promise: Promise<T>, ms = 5000) {
   let timer: NodeJS.Timeout | undefined
   return Promise.race([
@@ -87,15 +78,13 @@ void test("read, raw, and exists take absolute and ~ paths outside the folder", 
       await realpath(join(home, ".config", "notes.md"))
     )
 
-    // An absolute path inside the folder is not outside.
     const inside = await readProjectFile(cwd, join(cwd, "src", "app.ts"))
     assert.equal(inside.outside, undefined)
 
-    // An image outside: the same version and raw bytes as inside.
     const image = await readProjectFile(cwd, join(other, "dot.png"))
     assert.deepEqual(image.image, { mimeType: "image/png", size: PNG.length })
     assert.equal(image.outside, true)
-    const raw = await projectImageFile(cwd, join(other, "dot.png"))
+    const raw = await projectRawFile(cwd, join(other, "dot.png"))
     assert.equal(raw.mimeType, "image/png")
     assert.equal(raw.resolved, await realpath(join(other, "dot.png")))
 
@@ -128,13 +117,12 @@ void test("relative paths stay inside the folder", async () => {
   await assert.rejects(readProjectFile(cwd, "../secret"), /inside/)
   await assert.rejects(readProjectFile(cwd, "src/../../secret"), /inside/)
   await assert.rejects(readProjectFile(cwd, "escaped"), /inside/)
-  await assert.rejects(projectImageFile(cwd, "../secret"), /inside/)
+  await assert.rejects(projectRawFile(cwd, "../secret"), /inside/)
   await assert.rejects(
     writeProjectFile(cwd, "../secret", "x", undefined),
     /inside/
   )
   assert.equal(await readFile(join(root, "secret"), "utf8"), "outside")
-  // An absolute path through the link reads the file outside.
   const linked = await readProjectFile(cwd, join(cwd, "escaped"))
   assert.equal(linked.content, "outside")
   assert.equal(linked.outside, true)
@@ -153,7 +141,7 @@ void test("folders and FIFOs are refused, and a FIFO does not block", async () =
     within(writeProjectFile(cwd, fifo, "x", "version")),
     /not a regular file/
   )
-  await assert.rejects(within(projectImageFile(cwd, fifo)), /not a regular/)
+  await assert.rejects(within(projectRawFile(cwd, fifo)), /not a regular/)
   assert.deepEqual(await within(projectFilesExist(cwd, [fifo, other])), {
     [fifo]: null,
     [other]: null,
@@ -183,14 +171,12 @@ void test("a save outside the folder keeps the version check", async () => {
     assert.equal(saved.resolved, await realpath(file))
     assert.equal(await readFile(file, "utf8"), "edited\n")
 
-    // Another program changes the file: the old version is a conflict.
     await writeFile(file, "changed elsewhere\n")
     await assert.rejects(
       writeProjectFile(cwd, file, "mine\n", saved.version),
       /changed on disk/
     )
     assert.equal(await readFile(file, "utf8"), "changed elsewhere\n")
-    // Overwrite: no version.
     await writeProjectFile(cwd, file, "mine\n", undefined)
     assert.equal(await readFile(file, "utf8"), "mine\n")
   })
@@ -282,7 +268,6 @@ void test("the file routes read, write, and check files outside the folder", asy
     assert.equal(raw.headers.get("content-type"), "image/png")
     assert.deepEqual(Buffer.from(await raw.arrayBuffer()), PNG)
 
-    // A video plays: the read says so, and the raw route answers ranges.
     await writeFile(join(other, "clip.mp4"), "0123456789")
     const video = (await (
       await fetch(`${url}/api/files/read?${query(join(other, "clip.mp4"))}`)
@@ -301,6 +286,38 @@ void test("the file routes read, write, and check files outside the folder", asy
     assert.equal(part.headers.get("content-range"), "bytes 2-5/10")
     assert.equal(part.headers.get("accept-ranges"), "bytes")
     assert.equal(await part.text(), "2345")
+    await writeFile(join(other, "cup.stl"), "solid cup")
+    await writeFile(join(other, "cup.obj"), "v 0 0 0\n")
+    await writeFile(join(other, "cup.mtl"), "newmtl red\n")
+    await writeFile(join(other, "main.obj"), Buffer.from([0x4c, 0x01, 0, 0]))
+    const read3d = async (name: string) =>
+      (await (
+        await fetch(`${url}/api/files/read?${query(join(other, name))}`)
+      ).json()) as { ok: boolean; model?: unknown; error?: string }
+    assert.deepEqual((await read3d("cup.stl")).model, {
+      format: "stl",
+      size: 9,
+    })
+    assert.deepEqual((await read3d("cup.obj")).model, {
+      format: "obj",
+      size: 8,
+    })
+    const compiled = await read3d("main.obj")
+    assert.equal(compiled.ok, false)
+    assert.match(String(compiled.error), /Binary files/)
+    for (const [name, status] of [
+      ["cup.stl", 200],
+      ["cup.mtl", 200],
+      ["main.obj", 400],
+      ["log.txt", 400],
+    ] as const) {
+      const file = await fetch(
+        `${url}/api/files/raw?${query(join(other, name))}`
+      )
+      assert.equal(file.status, status, name)
+      await file.body?.cancel()
+    }
+
     const beyond = await fetch(
       `${url}/api/files/raw?${query(join(other, "clip.mp4"))}`,
       { headers: { range: "bytes=20-" } }

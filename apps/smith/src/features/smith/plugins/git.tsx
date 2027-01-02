@@ -1,0 +1,64 @@
+import { DiffIcon, FileDiffIcon, HistoryIcon } from "lucide-react"
+
+import {
+  GIT_FEATURE_MARKER as featureMarker,
+  GIT_FEATURE as feature,
+} from "@/features/smith/machine-store"
+import type { SmithWebPlugin } from "@/features/smith/plugins/contract"
+import {
+  GIT_CHANGES_TAB,
+  GIT_COMMIT_DIFF_KIND,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
+import { ProjectFileTypeIcon } from "@/features/smith/right-sidebar-file-icons"
+import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
+
+const views = () => import("@/features/smith/plugins/git-views")
+const changes = preloadableLazy(async () => (await views()).ChangesTab)
+const history = preloadableLazy(async () => (await views()).HistoryTab)
+const commitDiff = preloadableLazy(
+  async () => (await views()).CommitDiffDocument
+)
+
+export const gitWebPlugin: SmithWebPlugin = {
+  id: "git",
+  contribute(contributions) {
+    contributions.rightSidebarTab({
+      id: GIT_CHANGES_TAB,
+      title: "Changes",
+      keywords: ["git", "diff", "review"],
+      icon: <DiffIcon />,
+      feature,
+      featureMarker,
+      leading: true,
+      fixedOnPhone: true,
+      Extra: GitChangesTabCount,
+      preload: () => Promise.all([changes.preload(), commitDiff.preload()]),
+      Component: changes.Component,
+    })
+    contributions.rightSidebarTab({
+      id: GIT_HISTORY_TAB,
+      title: "History",
+      keywords: ["git", "commits", "log"],
+      icon: <HistoryIcon />,
+      feature,
+      featureMarker,
+      leading: true,
+      preload: history.preload,
+      Component: history.Component,
+    })
+    contributions.rightSidebarDocument({
+      kind: GIT_COMMIT_DIFF_KIND,
+      feature,
+      featureMarker,
+      icon: ({ data: { path } }) =>
+        typeof path === "string" && path ? (
+          <ProjectFileTypeIcon path={path} />
+        ) : (
+          <FileDiffIcon className="size-4 shrink-0 text-muted-foreground" />
+        ),
+      Component: commitDiff.Component,
+    })
+  },
+}

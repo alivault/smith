@@ -1,22 +1,3 @@
-/**
- * The coding tools (read, write, edit, bash), with a shell prefix before every
- * bash command: pi's `shellCommandPrefix` setting, as pi's own CLI applies it.
- * A prefix such as `set -u` makes an unset variable an error, so a command like
- * `rm -rf "$DIR"/*` cannot run with `$DIR` empty. `shellPrefix` is read on each
- * call, so a change to the setting applies without a restart.
- *
- * `guard` can refuse a command before it runs (the bash guard of
- * subagents, see `profiles.ts`): it returns the reason. An agent whose
- * profile has `bash: "sandbox"` or `"sandbox-net"` runs each command in the
- * sandbox of `sandbox.ts`, unless its parent added `bash`; without the
- * sandbox, it cannot use bash.
- *
- * A bash call cannot wait for input: it runs with editors and pagers set to
- * programs that end at once, git prompts off, and stdin from `/dev/null` (the
- * execution environment starts the shell with stdin ignored). A call without
- * its own timeout stops after `DEFAULT_TIMEOUT_SECONDS`. `bash-calls.ts`
- * tracks each call, for the agents tool and the watchdog of subagents.
- */
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
@@ -46,10 +27,8 @@ import { withDescriptions } from "./schema.ts"
 
 const run = promisify(execFile)
 
-/** The timeout of a bash call that does not give its own. */
 export const DEFAULT_TIMEOUT_SECONDS = 15 * 60
 
-/** The environment of every bash call: nothing can wait for input. */
 export const NON_INTERACTIVE_ENV: Readonly<Record<string, string>> = {
   GIT_EDITOR: "true",
   GIT_SEQUENCE_EDITOR: "true",
@@ -69,7 +48,6 @@ const bashParameters = Type.Object({
   ),
 })
 
-/** pi's read tool, with a shorter description. */
 function readTool(options: ReadToolOptions) {
   const read = createReadTool(options)
   const formats =
@@ -85,7 +63,6 @@ function readTool(options: ReadToolOptions) {
   }
 }
 
-/** pi's write and edit tools, with shorter descriptions. */
 function writeTool() {
   const write = createWriteTool()
   return {
@@ -114,7 +91,6 @@ function editTool() {
   }
 }
 
-/** The error of a call that the timeout stopped, with what to do instead. */
 export function timeoutMessage(seconds: number, isDefault: boolean) {
   return [
     isDefault
@@ -125,7 +101,6 @@ export function timeoutMessage(seconds: number, isDefault: boolean) {
   ].join(" ")
 }
 
-/** `api` with `output` that also calls `onOutput`. */
 function observeOutput(api: ToolExecutionApi, onOutput: () => void) {
   return new Proxy(api, {
     get(target, property) {
@@ -155,10 +130,6 @@ async function currentBranch(dir: string) {
   }
 }
 
-/**
- * Why an agent may not run a command, or undefined. Only subagents
- * (agents with a parent) have a guard.
- */
 export async function subagentCommandRefusal(
   host: HostBridge | undefined,
   conversationId: ConversationId,
@@ -179,7 +150,6 @@ export async function subagentCommandRefusal(
   })
 }
 
-/** The sandbox that an agent's bash runs in, or undefined for none. */
 export function bashSandboxed(
   host: HostBridge | undefined,
   conversationId: ConversationId
@@ -198,7 +168,6 @@ export function createSmithCodingTools(options: {
   images?: ReadToolOptions["images"]
   shellPrefix: () => string | undefined
   host?: HostBridge
-  /** The timeout of a call without its own, in seconds (for tests). */
   defaultTimeout?: number
 }) {
   const defaultTimeout = options.defaultTimeout ?? DEFAULT_TIMEOUT_SECONDS
@@ -217,7 +186,6 @@ export function createSmithCodingTools(options: {
         )
       const prefix = options.shellPrefix()
       if (prefix) execution.command = `${prefix}\n${execution.command}`
-      // The user's environment, not the server's (see child-env.ts).
       execution.env = {
         ...(await childEnvironment()),
         ...execution.env,

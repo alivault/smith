@@ -32,12 +32,6 @@ import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { settle } from "@/lib/settle"
 
-/**
- * Rename and archive for the agents of another machine in the sidebar.
- * The requests go to that machine. The hub then sends a new summary of the
- * machine, which updates its sidebar group.
- */
-
 async function postToMachine(
   machineId: string,
   path: string,
@@ -56,6 +50,25 @@ async function postToMachine(
   )
 }
 
+export async function setOtherMachineAgentsUnread(
+  machineId: string,
+  entries: Array<AgentListEntry>,
+  unread: boolean
+) {
+  const settled = await settle(
+    Promise.all(
+      entries.map((entry) =>
+        postToMachine(machineId, "/api/agent/read-state", {
+          path: entry.path,
+          unread,
+        })
+      )
+    )
+  )
+  if (!settled.ok) toast.error(errorText(settled.error))
+  return settled.ok
+}
+
 export function OtherMachineRenameDialog({
   machineId,
   machineLabel,
@@ -64,7 +77,6 @@ export function OtherMachineRenameDialog({
 }: {
   machineId: string
   machineLabel: string
-  /** The agent to rename; the dialog is open while it is set. */
   entry: AgentListEntry | undefined
   onOpenChange: (open: boolean) => void
 }) {
@@ -136,19 +148,26 @@ export function OtherMachineRenameDialog({
   )
 }
 
-/** Archive an agent of another machine at once, with Undo in the toast. */
 export async function archiveOtherMachineAgent(
   machineId: string,
-  entry: AgentListEntry
+  entry: AgentListEntry,
+  { removeWorktree = false }: { removeWorktree?: boolean } = {}
 ) {
   if (!entry.path) return false
   const path = entry.path
   const settled = await settle(
-    postToMachine(machineId, "/api/agents/delete", { paths: [path] })
+    postToMachine(machineId, "/api/agents/delete", {
+      paths: [path],
+      removeWorktree,
+    })
   )
   if (!settled.ok) {
     toast.error(`Failed to archive the agent: ${errorText(settled.error)}`)
     return false
+  }
+  if (removeWorktree) {
+    toast.success(archivedAgentsMessage([entry]))
+    return true
   }
   toast.success(archivedAgentsMessage([entry]), {
     action: {
@@ -172,23 +191,19 @@ export async function archiveOtherMachineAgent(
   return true
 }
 
-/**
- * Asks before archiving an agent of another machine whose subagents still
- * work: an archived agent does not get their reports.
- */
 export function OtherMachineArchiveDialog({
   machineId,
   machineLabel,
   entry,
   subagents,
+  removeWorktree,
   onOpenChange,
 }: {
   machineId: string
   machineLabel: string
-  /** The agent to archive; the dialog is open while it is set. */
   entry: AgentListEntry | undefined
-  /** The working subagents of the agent. */
   subagents: Array<AgentListEntry>
+  removeWorktree: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const [archiving, setArchiving] = React.useState(false)
@@ -196,7 +211,9 @@ export function OtherMachineArchiveDialog({
   const archive = async () => {
     if (!entry || archiving) return
     setArchiving(true)
-    const archived = await archiveOtherMachineAgent(machineId, entry)
+    const archived = await archiveOtherMachineAgent(machineId, entry, {
+      removeWorktree,
+    })
     setArchiving(false)
     if (archived) onOpenChange(false)
   }
@@ -208,11 +225,18 @@ export function OtherMachineArchiveDialog({
           <AlertDialogTitle>Archive agent?</AlertDialogTitle>
           <AlertDialogDescription>
             Archive “{entry?.title}” on {machineLabel}.{" "}
-            {subagents.length === 1
-              ? `Subagent "${agentTitle(subagents[0]!)}" still works.`
-              : `${subagents.length} subagents still work.`}{" "}
-            An archived agent does not get the reports of its subagents, and a
-            restore does not bring them back.
+            {subagents.length > 0 ? (
+              <>
+                {subagents.length === 1
+                  ? `Subagent "${agentTitle(subagents[0]!)}" still works.`
+                  : `${subagents.length} subagents still work.`}{" "}
+                An archived agent does not get the reports of its subagents, and
+                a restore does not bring them back.{" "}
+              </>
+            ) : null}
+            {removeWorktree
+              ? `This also removes the worktree of branch ${entry?.worktreeBranch}, which cannot be undone. Smith removes it only when it has no uncommitted changes. The branch stays.`
+              : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

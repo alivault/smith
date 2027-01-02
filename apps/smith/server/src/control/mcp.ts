@@ -1,16 +1,3 @@
-/**
- * Smith's MCP server, at `/mcp`: agents outside Smith (Claude Code, Codex, and
- * others) list, start, message, read, wait for, and stop Smith agents.
- *
- * It speaks the Streamable HTTP transport without sessions: each POST
- * carries JSON-RPC messages and gets one JSON answer. There is no server
- * event stream, so GET is refused. Access is the same as for the rest of
- * Smith's API: the server checks the host and the origin (`security.ts`),
- * and the network (loopback or Tailscale) decides who can reach it.
- *
- * On a hub, the tools take a `machine`, or an ID such as `workbox:s12`, and
- * work on that machine through its connection.
- */
 import { randomUUID } from "node:crypto"
 import type { ServerResponse } from "node:http"
 
@@ -38,7 +25,6 @@ import {
   openQuestionText,
 } from "./format.ts"
 
-/** Protocol versions that this server speaks; the first is the newest. */
 const PROTOCOL_VERSIONS = [
   "2025-11-25",
   "2025-06-18",
@@ -46,11 +32,6 @@ const PROTOCOL_VERSIONS = [
   "2024-11-05",
 ]
 
-/**
- * How long a wait lasts when the call does not say. MCP clients stop a tool
- * call after a time (Codex after 60 s by default), so a wait ends before
- * that, and the agent waits again.
- */
 const DEFAULT_WAIT_SECONDS = 50
 const MAX_WAIT_SECONDS = 3600
 
@@ -313,10 +294,6 @@ export function addMcpRoutes(
 ) {
   const { ops, machines } = context
 
-  /**
-   * The machine of a call and the agent ID on it. `name` gives the ID that
-   * other calls take: `workbox:s12` for an agent on another machine.
-   */
   const target = (args: Record<string, unknown>, id?: string) => {
     const machine = stringArg(args, "machine")
     const prefixed = id ? /^([^:\s]+):(.+)$/.exec(id) : null
@@ -361,7 +338,6 @@ export function addMcpRoutes(
     }
   }
 
-  /** Wait for a run, and say how it ended. */
   const waitText = async (
     backend: AgentBackend,
     name: string,
@@ -590,7 +566,6 @@ export function addMcpRoutes(
     signal: AbortSignal
   ): Promise<Record<string, unknown> | undefined> => {
     const id = message.id
-    // A notification (no ID) gets no answer.
     const isRequest = id !== undefined && id !== null
     if (message.jsonrpc !== "2.0" || typeof message.method !== "string")
       return isRequest
@@ -668,7 +643,6 @@ export function addMcpRoutes(
       )
       return HANDLED
     }
-    // Stop waits when the client goes away before the answer.
     const closed = new AbortController()
     response.once("close", () => {
       if (!response.writableEnded) closed.abort()
@@ -694,7 +668,6 @@ export function addMcpRoutes(
     return HANDLED
   })
 
-  // No server event stream and no sessions.
   const refuse = (_request: unknown, response: ServerResponse) => {
     response.writeHead(405, { allow: "POST" })
     response.end()

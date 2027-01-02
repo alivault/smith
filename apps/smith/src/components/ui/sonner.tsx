@@ -55,17 +55,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--error-border":
             "color-mix(in oklab, var(--danger) 35%, var(--border))",
           "--error-text": "var(--danger)",
-          "--border-radius": "var(--radius)",
+          "--border-radius": "var(--radius-lg)",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
-          // Sonner draws the action button in the inverse of the toast text,
-          // so it is light in dark mode. A tint of the toast's own color
-          // fits both themes and every toast type.
+          toast: "cn-toast data-[removed=true]:z-0!",
+          closeButton: "z-20!",
           actionButton:
-            "!bg-current/15 !text-current !font-medium hover:!bg-current/25",
+            "!h-7 !rounded-[min(var(--radius-md),calc(12px*var(--corner-scale,1)))] !bg-current/15 !px-2.5 !text-[0.8rem] !font-medium !text-current !transition-all not-in-[.toast-primary-action]:hover:!bg-current/25 focus-visible:!ring-3 focus-visible:!ring-ring/50 in-[.toast-primary-action]:!bg-primary in-[.toast-primary-action]:hover:!bg-primary/80 in-[.toast-primary-action]:!text-primary-foreground",
         },
       }}
       {...props}

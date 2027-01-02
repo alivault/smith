@@ -6,8 +6,8 @@ import { test } from "node:test"
 
 import { applyProfile, findProfile } from "../src/core/profiles.ts"
 import { createAskExtension } from "../src/extensions/ask.ts"
-import { createMcpExtension } from "../src/extensions/mcp.ts"
-import { createTodoExtension } from "../src/extensions/todo.ts"
+import { createMcpExtension } from "../src/plugins/builtin/mcp.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 void test("profiles select extensions and remove tools", async () => {
@@ -67,7 +67,6 @@ void test("profiles select extensions and remove tools", async () => {
     await applyProfile(conversation, registry, undefined, ctx)
     assert.ok((await names()).includes("write"))
     assert.equal((await conversation.agent(ctx)).instructions, undefined)
-    // A subagent has no ask_user unless its parent adds it.
     await applyProfile(conversation, registry, findProfile("reviewer"), ctx, {
       subagent: { parent: "s1" },
       limits: { remove: ["todo"], denyCommands: ["npm publish"] },
@@ -92,7 +91,6 @@ void test("profiles select extensions and remove tools", async () => {
   }
 })
 
-/** A fake MCP server behind OAuth: discovery, registration, PKCE, tokens. */
 async function fakeOAuthMcp() {
   let base = ""
   const server = createServer((request, response) => {

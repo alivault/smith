@@ -98,9 +98,7 @@ void test("tree navigation keeps the subagents under the agent", async () => {
           await readFile(join(data, "server.json"), "utf8")
         ).port
         break
-      } catch {
-        /* Wait for startup. */
-      }
+      } catch {}
       if (server.exitCode !== null) throw new Error(log)
       await new Promise((done) => setTimeout(done, 100))
     }
@@ -118,8 +116,6 @@ void test("tree navigation keeps the subagents under the agent", async () => {
     const tree = (await (
       await fetch(`${url}/api/agent/tree?agent=${parentId}`)
     ).json()) as { nodes: Array<{ entry: { id: string } }> }
-    // The last user message, as after an abort before the reply: the edit
-    // still goes back to before it.
     const targetId = tree.nodes.at(-1)?.entry.id
     assert.equal(tree.nodes.length, 2, JSON.stringify(tree))
     assert.ok(targetId, JSON.stringify(tree))
@@ -143,7 +139,6 @@ void test("tree navigation keeps the subagents under the agent", async () => {
       agents.find((agent) => agent.id === subagentId)?.parent,
       replacement.id
     )
-    // The replacement shares the history before the message.
     const replacementTree = (await (
       await fetch(`${url}/api/agent/tree?agent=${replacement.id}`)
     ).json()) as { leafId: string | null }

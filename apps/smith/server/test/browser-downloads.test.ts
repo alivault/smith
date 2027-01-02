@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { downloadNotes } from "../src/extensions/browser.ts"
+import { downloadNotes } from "../src/plugins/builtin/browser.ts"
 import { downloadsDir, freeDownloadPath } from "../src/services/browser.ts"
 
 void test("downloads go to ~/Downloads unless SMITH_DOWNLOADS_DIR is set", () => {
@@ -33,7 +33,6 @@ void test("a download never replaces a file, and keeps its name in the folder", 
     freeDownloadPath(dir, "AuthKey_X.p8"),
     join(dir, "AuthKey_X (3).p8")
   )
-  // A name with a path or a leading dot stays in the folder and visible.
   assert.equal(freeDownloadPath(dir, "../../etc/passwd"), join(dir, "passwd"))
   assert.equal(freeDownloadPath(dir, ".env"), join(dir, "env"))
   assert.equal(freeDownloadPath(dir, ""), join(dir, "download"))

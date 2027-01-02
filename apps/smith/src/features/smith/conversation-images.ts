@@ -1,3 +1,4 @@
+import { isToolForUser } from "@/features/smith/assistant-blocks"
 import type {
   ConversationImage,
   ConversationItem,
@@ -5,28 +6,16 @@ import type {
 } from "@/lib/smith"
 import { toolRenderer } from "@/features/smith/tool-renderers/registry"
 
-/**
- * One image of a conversation, as a light reference: no image data, only
- * the server path. The gallery builds the list when it opens (see
- * `conversation-image-gallery.tsx`), not while the chat renders.
- */
 export type ConversationImageEntry = {
-  /** Stable for the same image across updates of the items. */
   id: string
   kind: "user" | "tool" | "details"
-  /** The item (message) of the image. */
   itemKey: string
-  /** A server path on the machine of the agent, or a `data:` URL. Empty when
-   * the image is not loaded. */
   url: string
   alt: string
-  /** A short source label, for example "Your message" or "show". */
   label: string
-  /** The tool call of a tool or show image. */
   callId?: string
 }
 
-/** What a click on an image in the chat gives the gallery. */
 export type ConversationImageTarget = {
   id: string
   url: string
@@ -34,12 +23,6 @@ export type ConversationImageTarget = {
   label: string
 }
 
-/**
- * The URL of the full-size version of a chat image: the server keeps the
- * original when it gave the model a smaller image (2x browser screenshots,
- * large pasted images), and answers with the image itself otherwise.
- * Undefined for a URL that is not an image of a saved message.
- */
 export function fullImageUrl(url: string) {
   return url.startsWith("/api/agent-image/") && !url.includes("?")
     ? `${url}?size=full`
@@ -54,19 +37,16 @@ export function toolImageId(callId: string, index: number) {
   return `tool:${callId}:${index}`
 }
 
-/** The image in the details of a tool result (`show`, screenshots). */
 export function detailsImageId(callId: string) {
   return `details:${callId}`
 }
 
-/** The key of a user item, also before the server gave it one. */
 export function userItemImageKey(
   item: Extract<ConversationItem, { kind: "user" }>
 ) {
   return item.itemKey || item.renderKey || item.pendingId || ""
 }
 
-/** Tool names that make screenshots, for the source label. */
 const SCREENSHOT_TOOL = /screenshot|browser|preview/i
 
 export function toolImageLabel(name: string | undefined) {
@@ -89,19 +69,11 @@ function detailsImage(block: ToolBlock) {
   }
 }
 
-/** True when the chat shows the images of the result below the tool header:
- * the tools without a renderer of their own, and the ones that ask for it. */
 export function toolShowsHeaderImages(name: string | undefined) {
   const renderer = toolRenderer(name)
-  // The question card shows the images of the answer itself.
   return !renderer || Boolean(renderer.showImages) || name === "ask_user"
 }
 
-/**
- * The tools whose card shows the details image (`ShowContent`): `show`
- * always, the screenshot tools only when the result has no images (see
- * `ImageResult` in `agent/browser.tsx`).
- */
 const DETAILS_IMAGE_TOOLS = new Set([
   "show",
   "preview",
@@ -110,18 +82,10 @@ const DETAILS_IMAGE_TOOLS = new Set([
 ])
 
 export type CollectConversationImagesOptions = {
-  /** The tool blocks are hidden in the chat: leave out their images. */
   hideToolBlocks?: boolean
-  /** Defaults to the tool renderer registry. */
   showsHeaderImages?: (name: string | undefined) => boolean
 }
 
-/**
- * The images of the items in conversation order: the images of user
- * messages, the images of tool results that show below the tool header,
- * and the images of the `show` tool. Only the data the items already
- * have: no requests.
- */
 export function collectConversationImages(
   items: ReadonlyArray<ConversationItem>,
   options: CollectConversationImagesOptions = {}
@@ -152,10 +116,10 @@ export function collectConversationImages(
       return
     }
 
-    if (options.hideToolBlocks) return
     const itemKey = item.itemKey || item.renderKey || `index:${itemIndex}`
     item.blocks.forEach((block, blockIndex) => {
       if (block.type !== "tool" || block.running) return
+      if (options.hideToolBlocks && !isToolForUser(block)) return
       const callId = block.callId || `${itemKey}:${blockIndex}`
       const label = toolImageLabel(block.name)
       const headerImages =
@@ -202,7 +166,6 @@ export function collectConversationImages(
   return entries
 }
 
-/** The place of the clicked image in the list: by id, else by URL. */
 export function findConversationImageIndex(
   entries: ReadonlyArray<ConversationImageEntry>,
   target: Pick<ConversationImageTarget, "id" | "url">
@@ -231,20 +194,12 @@ export type ConversationImageGalleryState = {
   index: number
 }
 
-/**
- * The gallery after the items changed while it is open. The current image
- * stays the current image: new images before or after it do not move the
- * view. When the current image is gone, the index stays in range. The
- * previous state comes back when nothing changed, so React does not render.
- */
 export function reconcileConversationImageGallery(
   previous: ConversationImageGalleryState,
   nextEntries: ReadonlyArray<ConversationImageEntry>
 ): ConversationImageGalleryState {
   if (sameEntries(previous.entries, nextEntries)) return previous
   const current = previous.entries[previous.index]
-  // Keep a list with only the current image when the items lose it, for
-  // example while the history reloads.
   if (nextEntries.length === 0) {
     return current ? { entries: [current], index: 0 } : previous
   }
@@ -255,5 +210,16 @@ export function reconcileConversationImageGallery(
   return {
     entries: nextEntries,
     index: Math.min(previous.index, nextEntries.length - 1),
+  }
+}
+
+export function imageBoxStyle(
+  { width, height }: { width?: number; height?: number },
+  maxHeightRem: number
+) {
+  if (!width || !height) return undefined
+  return {
+    aspectRatio: `auto ${width} / ${height}`,
+    width: `min(${width}px, ${(maxHeightRem * width) / height}rem)`,
   }
 }

@@ -5,20 +5,16 @@ import { machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
 import {
+  imageBoxStyle,
   toolImageId,
   toolImageLabel,
 } from "@/features/smith/conversation-images"
 
-/** The `src` of a conversation image on the machine of the conversation. */
 export function useConversationImageSrc() {
   const machineId = useMachineId()
   return (image: ConversationImage) => machineApiUrl(machineId, image.url)
 }
 
-/**
- * Images from tool results, shown below the tool card header. A click opens
- * the conversation's image gallery at the image.
- */
 export const ToolResultImages = React.memo(function ToolResultImages({
   callId,
   images,
@@ -41,7 +37,6 @@ export const ToolResultImages = React.memo(function ToolResultImages({
           type="button"
           className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border bg-background/80 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
           {...openerProps({
-            // Without a call ID, the gallery finds the image by its URL.
             id: callId ? toolImageId(callId, index) : `url:${image.url}`,
             url: image.url,
             alt: "Tool result",
@@ -54,6 +49,7 @@ export const ToolResultImages = React.memo(function ToolResultImages({
             loading="lazy"
             decoding="async"
             className="block max-h-64 max-w-full object-contain"
+            style={imageBoxStyle(image, 16)}
           />
           <span className="sr-only">Open image</span>
         </button>

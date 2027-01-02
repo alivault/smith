@@ -1,8 +1,3 @@
-/**
- * Running tool output reaches the clients as small `updateTool` deltas, not
- * as a full `state_sync` for each output step. A tool that starts or ends
- * still sends a full state.
- */
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -72,7 +67,6 @@ void test("running tool output is sent as updateTool deltas", async () => {
           : { tools: [{ name: "ticker", arguments: {} }] }
       ),
       registry,
-      // As Smith's runtime: store progress at once, so observers see it.
       settings: { progress: { persistWithinMs: 0 } },
     },
     ctx
@@ -120,7 +114,6 @@ void test("running tool output is sent as updateTool deltas", async () => {
     const stopWatching = agents.watch(id)
     await agents.prompt(id, { message: "tick", images: [] })
     await conversation.waitForIdle(ctx)
-    // Let the last flush run.
     await new Promise((done) => setTimeout(done, 50))
     stopWatching()
 
@@ -134,7 +127,6 @@ void test("running tool output is sent as updateTool deltas", async () => {
         : []
     )
 
-    // The output steps came as updateTool operations with the full output.
     assert.ok(
       updates.length >= steps - 2,
       `expected updateTool operations, got ${JSON.stringify(kinds)}`
@@ -146,13 +138,11 @@ void test("running tool output is sent as updateTool deltas", async () => {
     const outputs = updates.map((update) => String(update.output))
     assert.ok(outputs.some((output) => output.includes(`line ${steps - 1}`)))
 
-    // A state_sync showed the tool running, and one showed its result.
     const blocks = syncs.map((event) => toolBlocks(event.payload.items))
     assert.ok(blocks.some((list) => list.some((block) => block.running)))
     const finished = blocks.at(-1)?.find((block) => !block.running)
     assert.equal(finished?.output, "ticked")
 
-    // Few full states: not one for each output step.
     const runningSyncs = blocks.filter((list) =>
       list.some((block) => block.running && block.output)
     )

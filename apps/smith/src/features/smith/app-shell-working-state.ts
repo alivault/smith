@@ -1,3 +1,4 @@
+export const WORKING_LABEL = "Working…"
 export const AWAITING_FIRST_RESPONSE_WORKING_LABEL = ""
 export const COMPACT_WORKING_LABEL = "Compacting context..."
 export const COMPACT_CANCELLED_LABEL = "Error: Compaction cancelled"
@@ -8,7 +9,6 @@ export type AppShellWorkingState = {
   done?: boolean
   error?: boolean
   cancelable?: boolean
-  /** When the work started, in epoch milliseconds: the line counts up. */
   startedAt?: number
 }
 

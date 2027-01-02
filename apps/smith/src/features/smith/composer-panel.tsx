@@ -2,8 +2,6 @@ import * as React from "react"
 import { useWaitingForAnswer } from "@/features/smith/agent/agent-extensions"
 import {
   ArrowUpIcon,
-  FileTextIcon,
-  GitPullRequestArrowIcon,
   ListEndIcon,
   ListStartIcon,
   PaperclipIcon,
@@ -14,10 +12,8 @@ import {
 import type { PromptImage, AgentState, StreamingBehavior } from "@/lib/smith"
 import type { CompletionItem } from "@/lib/smith/api"
 
-import {
-  isComposerFileLineComment,
-  type ComposerLineComment,
-} from "@/features/smith/app-shell-composer-state"
+import { type ComposerLineComment } from "@/features/smith/app-shell-composer-state"
+import { ComposerLineComments } from "@/features/smith/composer-line-comments"
 import type { SlashCommandDescriptor } from "@/features/smith/composer-utils"
 import {
   shallow,
@@ -32,27 +28,25 @@ import { ImageAttachment } from "@/components/ai-elements/image-attachment"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ComposerAssistMenu } from "@/features/smith/composer-assist-menu"
+import { ComposerContextUsage } from "@/features/smith/composer-context-usage"
 import {
-  ComposerContextUsage,
-  ComposerModelControls,
-} from "@/features/smith/composer-model-controls"
+  ComposerModelPicker,
+  type ModelPickerActions,
+  type ModelPickerHandle,
+} from "@/features/smith/composer-model-picker"
 import type { ComposerContextUsageStore } from "@/features/smith/context-usage"
-import {
-  ComposerPendingMessages,
-  type ComposerPendingMessagesHandle,
-} from "@/features/smith/composer-pending-messages"
-import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
   appShortcut,
   enterAddsLine,
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import {
-  formatComposerLineCommentReference,
   formatComposerSkillName,
   parseComposerSkillMessage,
   serializeComposerDraft,
 } from "@/features/smith/composer-utils"
+import { keepOutPastedPaths } from "@/features/smith/pasted-paths"
 import {
   getDataTransferFiles,
   hasDraggedFiles,
@@ -62,26 +56,17 @@ import {
   isServerLost,
   useServerConnection,
 } from "@/lib/smith/server-connection"
+import { cn } from "@/lib/utils"
 import { promptImageKey } from "@/features/smith/conversation-view"
 import {
   findExactSlashCommand,
   useComposerAssist,
 } from "@/features/smith/use-composer-assist"
 
-type PendingComposerMessage = {
-  pendingId: string
-  text: string
-  images: Array<PromptImage>
-  streamingBehavior: "steer" | "followUp"
-}
-
 export type ComposerPanelHandle = {
   focusPrompt: (options?: FocusOptions) => void
-  /** Alt+Q: edit the queue. False when there is nothing to edit. */
+  openModelPicker: () => void
   editQueue: () => boolean
-  /** Shift+Alt+Q: show or hide the queue. False when it cannot. */
-  toggleQueue: () => boolean
-  /** Attach dropped files. False when the composer is disabled. */
   attachFiles: (files: Array<File>) => boolean
 }
 
@@ -95,15 +80,14 @@ type ComposerDisplaySettingsStore = SmithStore<{
   hideToolBlocks: boolean
 }>
 
-type ComposerPanelProps = {
+type ComposerPanelProps = ModelPickerActions & {
   activeAgentId?: string
-  currentPendingMessages: Array<PendingComposerMessage>
   composerLineComments: Array<ComposerLineComment>
   composerImages: Array<PromptImage>
   composerText: string
   composerSkill?: string
   composerSyncNonce: number
-  canStartPendingQueue: boolean
+  queueRef?: React.RefObject<ConversationQueueHandle | null>
   centerMessages: boolean
   contextUsageStore: ComposerContextUsageStore
   displaySettingsStore: ComposerDisplaySettingsStore
@@ -115,26 +99,17 @@ type ComposerPanelProps = {
   disabled?: boolean
   flush?: boolean
   topContent?: React.ReactNode
-  /** One line above the prompt card, for example for an archived agent. */
   notice?: React.ReactNode
   viewerContextId: string
   fileInputRef: React.RefObject<HTMLInputElement | null>
   onComposerTextChange: (value: string) => void
   onPickImages: (files: ImageFileSelection) => void
   onRemoveComposerLineComment: (id: string) => void
+  onShowComposerLineComment: (comment: ComposerLineComment) => void
   onRemoveComposerImage: (index: number) => void
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
-  onSavePendingQueue: (
-    rows: Array<PendingQueueSaveRow>,
-    removedPendingIds: Array<string>,
-    resume: boolean | Promise<boolean>
-  ) => void
-  onHoldPendingQueue: () => Promise<(() => void) | null>
-  onStartPendingQueue: () => void
   onRunBuiltinSlashCommand: (name: string, args: string) => void
-  onOpenModelDialog: () => void
-  onSelectThinkingLevel: (level: string) => void
   requestPathCompletions: (prefix: string) => Promise<Array<CompletionItem>>
   requestFileCompletions: (
     query: string,
@@ -161,12 +136,13 @@ type ComposerPromptEditorProps = {
   disabled?: boolean
   fileInputRef: React.RefObject<HTMLInputElement | null>
   promptRef: React.RefObject<HTMLTextAreaElement | null>
-  queueRef: React.RefObject<ComposerPendingMessagesHandle | null>
+  queueRef?: React.RefObject<ConversationQueueHandle | null>
   displaySettingsStore: ComposerDisplaySettingsStore
   agentStore: ComposerAgentStore
   onComposerTextChange: (value: string) => void
   onPickImages: (files: ImageFileSelection) => void
   onRemoveComposerLineComment: (id: string) => void
+  onShowComposerLineComment: (comment: ComposerLineComment) => void
   onRemoveComposerImage: (index: number) => void
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
@@ -178,7 +154,6 @@ type ComposerPromptEditorProps = {
   ) => Promise<Array<CompletionItem>>
 }
 
-/** The label of the send buttons while the server does not answer. */
 const RECONNECTING_LABEL = "Reconnecting…"
 
 function selectionIsAtStart(textarea: HTMLTextAreaElement | null) {
@@ -309,13 +284,12 @@ function useComposerSlashCommands({
 
 export function ComposerPanel({
   activeAgentId,
-  currentPendingMessages,
   composerLineComments,
   composerImages,
   composerText,
   composerSkill,
   composerSyncNonce,
-  canStartPendingQueue,
+  queueRef,
   centerMessages,
   contextUsageStore,
   displaySettingsStore,
@@ -333,14 +307,14 @@ export function ComposerPanel({
   onComposerTextChange,
   onPickImages,
   onRemoveComposerLineComment,
+  onShowComposerLineComment,
   onRemoveComposerImage,
   onSubmitPrompt,
   onAbort,
-  onSavePendingQueue,
-  onHoldPendingQueue,
-  onStartPendingQueue,
   onRunBuiltinSlashCommand,
-  onOpenModelDialog,
+  onModelPickerOpenChange,
+  onRefreshModels,
+  onSelectModel,
   onSelectThinkingLevel,
   requestPathCompletions,
   requestFileCompletions,
@@ -349,20 +323,18 @@ export function ComposerPanel({
   ref?: React.Ref<ComposerPanelHandle>
 }) {
   const promptRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const modelPickerRef = React.useRef<ModelPickerHandle | null>(null)
   const disabledRef = useLatestRef(disabled)
   const onPickImagesRef = useLatestRef(onPickImages)
-  const queueRef = React.useRef<ComposerPendingMessagesHandle | null>(null)
-  const focusPrompt = () => {
-    promptRef.current?.focus()
-  }
+  const latestQueueRef = useLatestRef(queueRef)
   React.useImperativeHandle(
     ref,
     () => ({
       focusPrompt: (options) => {
         promptRef.current?.focus(options)
       },
-      editQueue: () => queueRef.current?.beginEditing() ?? false,
-      toggleQueue: () => queueRef.current?.toggleCollapsed() ?? false,
+      openModelPicker: () => modelPickerRef.current?.open(),
+      editQueue: () => latestQueueRef.current?.current?.beginEditing() ?? false,
       attachFiles: (files) => {
         if (disabledRef.current || files.length === 0) return false
         onPickImagesRef.current(files)
@@ -373,8 +345,6 @@ export function ComposerPanel({
     []
   )
 
-  // Counts nested dragenter and dragleave events, so the highlight
-  // does not flicker when the pointer moves over child elements.
   const dragDepthRef = React.useRef(0)
   const [isDraggingImage, setIsDraggingImage] = React.useState(false)
   const resetDrag = () => {
@@ -421,23 +391,10 @@ export function ComposerPanel({
       <div className={composerColumnClassName}>
         {topContent}
 
-        <ComposerPendingMessages
-          // An edit belongs to one agent. A switch ends it.
-          key={`${viewerContextId}:${activeAgentId ?? ""}`}
-          ref={queueRef}
-          currentPendingMessages={currentPendingMessages}
-          canStartQueue={canStartPendingQueue}
-          isStreaming={isStreaming}
-          onSavePendingQueue={onSavePendingQueue}
-          onHoldPendingQueue={onHoldPendingQueue}
-          onStartPendingQueue={onStartPendingQueue}
-          onExitEditing={focusPrompt}
-        />
-
         {notice}
 
         <div
-          className={`overflow-visible rounded-[18px] border bg-card transition-colors ${
+          className={`overflow-visible rounded-[calc(18px*var(--corner-scale,1))] border bg-card transition-colors ${
             isDraggingImage ? "border-primary ring-2 ring-primary/30" : ""
           }`}
           {...dropHandlers}
@@ -461,6 +418,7 @@ export function ComposerPanel({
             onComposerTextChange={onComposerTextChange}
             onPickImages={onPickImages}
             onRemoveComposerLineComment={onRemoveComposerLineComment}
+            onShowComposerLineComment={onShowComposerLineComment}
             onRemoveComposerImage={onRemoveComposerImage}
             onSubmitPrompt={onSubmitPrompt}
             onAbort={onAbort}
@@ -470,19 +428,20 @@ export function ComposerPanel({
           />
         </div>
 
-        {/* Below the card, so the prompt keeps the width of its row. When
-            centered, the buttons sit in the middle of the space between the
-            card and the window edge: 8px above and below (column gap 6px
-            + 2px row padding; 2px row padding + 6px panel padding). */}
         <div
-          className={`@container/composer-controls flex min-w-0 items-center gap-0.5 px-2 ${
+          className={`@container/composer-controls flex min-h-7 min-w-0 items-center gap-0.5 px-2 ${
             centerMessages ? "" : "-mt-2"
           }`}
         >
-          <ComposerModelControls
+          <ComposerModelPicker
+            ref={modelPickerRef}
             agentStore={agentStore}
             disabled={disabled}
-            onOpenModelDialog={onOpenModelDialog}
+            promptRef={promptRef}
+            viewerContextId={viewerContextId}
+            onModelPickerOpenChange={onModelPickerOpenChange}
+            onRefreshModels={onRefreshModels}
+            onSelectModel={onSelectModel}
             onSelectThinkingLevel={onSelectThinkingLevel}
           />
           <ComposerContextUsage
@@ -504,7 +463,6 @@ export function ComposerPanel({
         onChange={(event) => {
           if (disabled) return
           onPickImages(Array.from(event.target.files ?? []))
-          // Let the user pick the same file again.
           event.target.value = ""
         }}
       />
@@ -526,7 +484,6 @@ const ComposerAttachments = React.memo(function ComposerAttachments({
   if (images.length === 0) return null
 
   return (
-    // One line that scrolls sideways: many images do not push the text down.
     <div className="flex gap-3 overflow-x-auto overscroll-x-contain">
       {images.map((image, index) => (
         <ImageAttachment
@@ -560,6 +517,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   onComposerTextChange,
   onPickImages,
   onRemoveComposerLineComment,
+  onShowComposerLineComment,
   onRemoveComposerImage,
   onSubmitPrompt,
   onAbort,
@@ -568,8 +526,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   requestFileCompletions,
 }: ComposerPromptEditorProps) {
   const waitingForAnswer = useWaitingForAnswer()
-  // While the server restarts or does not answer, the draft stays editable,
-  // but nothing goes to the server.
   const serverLost = isServerLost(useServerConnection())
   const serverLostRef = useLatestRef(serverLost)
   const slashCommands = useComposerSlashCommands({
@@ -598,9 +554,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     setAssistPointerSelectionSuppressed,
   ] = React.useState(false)
 
-  // Like ChatGPT: keep the prompt on one row until the text needs a second
-  // line, then stack the prompt above the buttons. Collapse again only when
-  // the prompt is empty, so the layout does not flip while the user types.
   const measureMultiline = () => {
     const textarea = promptRef.current
     if (!textarea) return
@@ -612,8 +565,11 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     } else if (text.includes("\n")) {
       next = true
     } else if (!next) {
-      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20
-      next = textarea.scrollHeight > lineHeight * 1.5
+      const style = getComputedStyle(textarea)
+      const lineHeight = parseFloat(style.lineHeight) || 20
+      const padding =
+        parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      next = textarea.scrollHeight - padding > lineHeight * 1.5
     }
 
     if (next !== multilineRef.current) {
@@ -738,8 +694,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     if (promptRef.current && promptRef.current.value !== composerText) {
       promptRef.current.value = composerText
     }
-    // A new text from outside (for example an edited message) goes on at
-    // its end.
     if (
       syncNonceChanged &&
       promptRef.current &&
@@ -845,6 +799,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     const pastedFiles = getDataTransferFiles(event.clipboardData)
     if (pastedFiles.length === 0) return
 
+    keepOutPastedPaths(event.currentTarget, pastedFiles)
     onPickImages(pastedFiles)
   }
 
@@ -881,8 +836,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       return
     }
 
-    // Backspace in an empty prompt removes the last attached file, one at a
-    // time, as it does for the skill and the line comments.
     if (
       event.key === "Backspace" &&
       !draftText &&
@@ -947,19 +900,15 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       }
     }
 
-    // Alt+Q edits the queue, Shift+Alt+Q shows or hides it. Not Alt+Up:
-    // Alt+Up goes to the top of the conversation. Use
-    // event.code, because Alt+Q types "œ" on macOS.
     if (
-      event.code === "KeyQ" &&
+      event.key === "ArrowUp" &&
+      !event.shiftKey &&
       event.altKey &&
       !event.metaKey &&
       !event.ctrlKey &&
       !visibleCompletion &&
       !slashMenuState &&
-      (event.shiftKey
-        ? queueRef.current?.toggleCollapsed()
-        : queueRef.current?.beginEditing())
+      queueRef?.current?.beginEditing()
     ) {
       event.preventDefault()
       event.stopPropagation()
@@ -977,7 +926,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         return
       }
 
-      // A touch keyboard's Return key adds a line; the Send button sends.
       if (enterAddsLine(event)) return
 
       if (
@@ -986,7 +934,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         !currentDraftSkill &&
         composerImages.length === 0 &&
         composerLineComments.length === 0 &&
-        queueRef.current?.runEmptyEnter()
+        queueRef?.current?.runEmptyEnter()
       ) {
         event.preventDefault()
         return
@@ -1053,14 +1001,14 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     selectSlashIndex(index)
   }
 
-  const hasChips = Boolean(draftSkill) || composerLineComments.length > 0
+  const hasChips = Boolean(draftSkill)
+  const hasComments = composerLineComments.length > 0
   const hasImages = composerImages.length > 0
-  // Mobile is too narrow for the one-row layout, so always stack the prompt
-  // above the buttons there.
-  const expanded = isMobile || multiline || hasChips || hasImages
+  const expanded = isMobile || multiline || hasChips || hasComments || hasImages
   const gridTemplateAreas = expanded
     ? [
         hasImages ? '"attachments attachments attachments"' : null,
+        hasComments ? '"comments comments comments"' : null,
         '"primary primary primary"',
         '"leading . trailing"',
       ]
@@ -1072,7 +1020,8 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     <div
       role="presentation"
       data-expanded={expanded ? "true" : "false"}
-      className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[18px] bg-card ${
+      data-unsent={hasSubmittableContent || undefined}
+      className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[calc(18px*var(--corner-scale,1))] bg-card ${
         expanded ? "gap-y-2 px-2 pt-3 pb-2" : "p-2"
       }`}
       style={{ gridTemplateAreas }}
@@ -1090,6 +1039,17 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         onMoveSlashCommand={handleMoveSlashCommand}
         onApplySlashSuggestion={applySlashSuggestion}
       />
+
+      {hasComments ? (
+        <div className="-mt-1 min-w-0" style={{ gridArea: "comments" }}>
+          <ComposerLineComments
+            comments={composerLineComments}
+            disabled={disabled}
+            onRemove={onRemoveComposerLineComment}
+            onShow={onShowComposerLineComment}
+          />
+        </div>
+      ) : null}
 
       <div
         className={`min-w-0 ${expanded ? "px-1" : ""}`}
@@ -1120,37 +1080,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
             </span>
           ) : null}
 
-          {composerLineComments.map((comment) => {
-            const isFile = isComposerFileLineComment(comment)
-            const reference = formatComposerLineCommentReference(comment)
-            return (
-              <span
-                key={comment.id}
-                title={`${reference}: ${comment.text}`}
-                className="inline-flex h-7 max-w-[45%] shrink-0 items-center gap-1 overflow-hidden rounded-full bg-amber-500/10 pr-0.5 pl-2 text-sm font-medium text-amber-700 dark:text-amber-300"
-              >
-                {isFile ? (
-                  <FileTextIcon className="size-3.5 shrink-0" />
-                ) : (
-                  <GitPullRequestArrowIcon className="size-3.5 shrink-0" />
-                )}
-                <span className="truncate">
-                  {isFile ? "File" : "Diff"}: {reference}
-                </span>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="ml-1 rounded-full text-amber-700 hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-300"
-                  aria-label={`Remove ${isFile ? "file" : "diff"} comment for ${reference}`}
-                  disabled={disabled}
-                  onClick={() => onRemoveComposerLineComment(comment.id)}
-                >
-                  <XIcon className="size-3.5" />
-                </Button>
-              </span>
-            )
-          })}
-
           <Textarea
             ref={promptRef}
             name="prompt"
@@ -1176,7 +1105,17 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                     ? `Ask with ${formatComposerSkillName(draftSkill)}…`
                     : "Ask anything…"
             }
-            className="max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent"
+            className={cn(
+              "max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent",
+              expanded &&
+                "-my-2 max-h-[calc(min(40dvh,18rem)+1.25rem)] min-h-[38px] py-2",
+              expanded && !hasChips && "-mx-3 max-w-none px-3",
+              expanded &&
+                !hasChips &&
+                !hasImages &&
+                !hasComments &&
+                "-mt-3 min-h-[42px] rounded-t-[calc(18px*var(--corner-scale,1)-1px)] pt-3"
+            )}
           />
         </div>
       </div>
@@ -1224,7 +1163,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                 blockInitialSubmit ||
                 (!hasSubmittableContent && !isStreaming && !slashMenuState)
               }
-              // Keep the tooltip: it tells why the button waits.
               focusableWhenDisabled={serverLost}
               aria-label={serverLost ? RECONNECTING_LABEL : "Send"}
               onClick={() => {

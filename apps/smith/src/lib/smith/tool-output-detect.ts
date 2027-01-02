@@ -1,10 +1,3 @@
-/**
- * Finds structure in plain tool output, for the richer views of AI Elements:
- * test results, a stack trace, and the sources of a web search. Each parser
- * is strict: it returns null unless the output clearly has that shape, and
- * the caller then shows the output as it is.
- */
-
 export type TestFailure = { name: string; message?: string }
 
 export type TestSummary = {
@@ -16,7 +9,6 @@ export type TestSummary = {
   failures: Array<TestFailure>
 }
 
-/** Output with ANSI escape sequences removed. */
 export function stripAnsi(text: string) {
   return text.replace(
     // oxlint-disable-next-line no-control-regex
@@ -25,7 +17,6 @@ export function stripAnsi(text: string) {
   )
 }
 
-/** At most this many characters are read, so huge output stays cheap. */
 const MAX_SCAN = 200_000
 
 function tail(text: string) {
@@ -37,11 +28,6 @@ function countIn(line: string, word: string) {
   return match ? Number(match[1]) : 0
 }
 
-/**
- * The summary of a test run by Vitest (`Tests  1 failed | 5 passed (6)`),
- * the Node test runner (`ℹ tests 3`, `ℹ pass 2`, `ℹ fail 1`), or Jest
- * (`Tests: 1 failed, 5 passed, 6 total`).
- */
 export function parseTestSummary(output: string): TestSummary | null {
   const text = stripAnsi(tail(output))
   return parseVitest(text) ?? parseNodeTest(text) ?? parseJest(text)
@@ -87,7 +73,6 @@ function parseNodeTest(text: string): TestSummary | null {
     /^\s*✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?\s*$/gm
   )) {
     const name = match[1]!
-    // The runner lists the failures again at the end; keep each one once.
     if (name !== "failing tests:" && !failures.some((f) => f.name === name))
       failures.push({ name })
   }
@@ -126,7 +111,6 @@ export type StackFrame = {
   file?: string
   line?: number
   column?: number
-  /** A frame of Node itself or of a dependency, shown dimmed. */
   internal: boolean
 }
 
@@ -138,10 +122,6 @@ export type StackTraceInfo = {
 
 const FRAME = /^\s+at (?:(.+?) \()?(.+?)(?::(\d+))?(?::(\d+))?\)?\s*$/
 
-/**
- * The first JavaScript error with stack frames: an `Error: message` line,
- * then two or more `at …` lines.
- */
 export function parseStackTrace(output: string): StackTraceInfo | null {
   const lines = stripAnsi(tail(output)).split("\n")
   for (let index = 0; index < lines.length; index += 1) {
@@ -176,10 +156,6 @@ export function parseStackTrace(output: string): StackTraceInfo | null {
 
 export type WebSource = { title: string; url: string }
 
-/**
- * The sources in the output of `web_search`: numbered titles, each with
- * its URL on the next line.
- */
 export function parseWebSources(output: string): Array<WebSource> {
   const sources: Array<WebSource> = []
   const seen = new Set<string>()

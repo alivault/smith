@@ -1,14 +1,6 @@
-/**
- * Find where a job's shell command sends its output, so an empty job
- * terminal can tell the user where to look. The parser is small and
- * careful: when it is not sure, it gives no file. A wrong file is worse
- * than none.
- */
-
 type Word = {
   kind: "word"
   text: string
-  /** The word has an expansion (`$x`, `$( … )`, a glob): its text is not known. */
   dynamic: boolean
 }
 
@@ -16,7 +8,6 @@ type Token =
   | Word
   | { kind: "op"; op: "&&" | "||" | ";" | "&" | "|" }
   | { kind: "redirect"; fd: string; op: string }
-  /** A `( … )` subshell: its redirects are not read. */
   | { kind: "subshell" }
 
 type Redirect = { fd: string; op: string; target: Word }
@@ -30,7 +21,6 @@ type SimpleCommand = {
 const REDIRECT = /^(\d*)(>>|>\||>&|>|<<<|<<-|<<|<&|<>|<)/
 const WORD_END = new Set([" ", "\t", "\n", ";", "&", "|", "(", ")", "<", ">"])
 
-/** The index after the `)` that closes the `(` at `start`, or -1. */
 function skipParens(text: string, start: number) {
   let depth = 0
   for (let i = start; i < text.length; i += 1) {
@@ -51,7 +41,6 @@ function skipParens(text: string, start: number) {
   return -1
 }
 
-/** The index of the `"` that closes the one at `start`, or -1. */
 function skipDoubleQuotes(text: string, start: number) {
   for (let i = start + 1; i < text.length; i += 1) {
     if (text[i] === "\\") i += 1
@@ -60,7 +49,6 @@ function skipDoubleQuotes(text: string, start: number) {
   return -1
 }
 
-/** Read the word at `start`. Returns the word and the index after it. */
 function readWord(text: string, start: number): [Word, number] | undefined {
   let value = ""
   let dynamic = false
@@ -156,7 +144,6 @@ function tokenize(text: string): Array<Token> | undefined {
   return tokens
 }
 
-/** The command lists of `text`: each pipeline is a list of commands. */
 function parse(text: string): Array<Array<SimpleCommand>> | undefined {
   const tokens = tokenize(text)
   if (!tokens) return undefined
@@ -173,7 +160,6 @@ function parse(text: string): Array<Array<SimpleCommand>> | undefined {
     if (token.kind === "word") command.words.push(token)
     else if (token.kind === "subshell") command.complex = true
     else if (token.kind === "redirect") {
-      // A here-document's body is on the next lines: it is not commands.
       if (token.op === "<<" || token.op === "<<-") return undefined
       const target = tokens[i + 1]
       if (target?.kind !== "word") return undefined
@@ -205,7 +191,6 @@ function fileTarget(word: Word): Target {
   return { kind: "file", path: word.text }
 }
 
-/** Where the command's standard output goes after its redirects. */
 function stdoutTarget(command: SimpleCommand): Target {
   let out: Target = { kind: "terminal" }
   let err: Target = { kind: "terminal" }
@@ -227,19 +212,10 @@ function stdoutTarget(command: SimpleCommand): Target {
     else if (fd === "" || fd === "1") out = fileTarget(target)
     else if (fd === "2") err = fileTarget(target)
   }
-  // The redirects inside a subshell are not read.
   if (command.complex && out.kind === "terminal") return { kind: "unknown" }
   return out
 }
 
-/**
- * The file that a job's shell command sends its standard output to, for
- * example `/tmp/ai.log` in `make test > /tmp/ai.log 2>&1; echo done`.
- * With several commands (`&&`, `||`, `;`), it is the file of the first
- * command that sends its output to a file: that is usually the long one.
- * Only the last command of a pipeline counts. A relative path is relative
- * to the job's folder; it is undefined when a `cd` comes before it.
- */
 export function redirectedOutputFile(command: string): string | undefined {
   const pipelines = parse(command)
   if (!pipelines) return undefined

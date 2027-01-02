@@ -1,234 +1,49 @@
-/**
- * The `ask` extension: `ask_user` asks the user a structured question and
- * waits for the answer.
- *
- * The question is a conversation document, so it survives a restart: the tool
- * is replay-safe, and a rerun finds the same question (keyed by the call ID)
- * and waits again, or returns at once when the answer came in meanwhile. The
- * web client answers through `answerQuestion()`. A chat message that the user
- * sends while a question is open also answers it, and so does a message from
- * another agent (`agents send`, see `Agents.prompt`).
- *
- * The agent decides when to use `ask_user`. The system prompt recommends it,
- * but Smith does not check final answers for plain-text questions.
- */
-import type { Context } from "@earendil-works/chord/context"
+import type { JsonValue } from "@earendil-works/chord/json"
 import Type from "typebox"
+import { defineExtension, defineTool } from "@earendil-works/pi-durable"
+
+import { registerAgentFeature } from "../core/agent-features.ts"
 import {
-  defineDoc,
-  defineExtension,
-  defineTool,
-  type ConversationId,
-  type Harness,
-  type ToolExecutionApi,
-} from "@earendil-works/pi-durable"
-
+  answerQuestion,
+  askAndWait,
+  askedAlready,
+  cancelQuestions,
+  pendingQuestions,
+  QuestionsDoc,
+  type Question,
+  type QuestionAnswer,
+  type QuestionsState,
+} from "../core/questions.ts"
 import { StringEnum } from "../core/schema.ts"
-import { json, registerState, textResult } from "./util.ts"
+import { agentIdOf, type HostBridge } from "./host.ts"
+import { cwdOf, errorResult, json, registerState, textResult } from "./util.ts"
 
-export type QuestionOption = { label: string; description?: string }
-
-export type QuestionField = {
-  name: string
-  label?: string
-  type?: "text" | "textarea" | "number" | "boolean" | "select"
-  options?: string[]
-  required?: boolean
-  placeholder?: string
-}
-
-export type QuestionAnswer = {
-  /** A string, the chosen labels, or form values by field name. */
-  value: string | string[] | Record<string, string>
-  /** The answer as text, for the model. */
-  text: string
-  at: number
-  /** `agent`: another agent sent a message (`agents send`) that answers it. */
-  via: "ui" | "chat" | "agent"
-  /** Images that the user pasted into the answer. */
-  images?: Array<{ type: "image"; mimeType: string; data: string }>
-}
-
-export type Question = {
-  id: string
-  prompt: string
-  kind: "choice" | "multi" | "text" | "form" | "confirm"
-  options?: QuestionOption[]
-  fields?: QuestionField[]
-  allowOther?: boolean
-  placeholder?: string
-  /** A browser handoff: the user uses the agent's browser, then answers. */
-  browser?: boolean
-  /** A request for a tab of the user's Chrome (`browser` use_user_tab). */
-  userTab?: boolean
-  createdAt: number
-  answer?: QuestionAnswer
-  cancelled?: boolean
-}
-
-export type QuestionsState = { items: Record<string, Question> }
-
-export const QuestionsDoc = defineDoc<QuestionsState>({
-  kind: "smith.questions",
-  checkpointWhen: () => false,
-  version: 1,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
-  initial: () => ({ items: {} }),
-})
-
-const MAX_KEPT = 40
-
-export function pendingQuestions(state: QuestionsState | undefined | null) {
-  return Object.values(state?.items ?? {})
-    .filter((question) => !question.answer && !question.cancelled)
-    .sort((left, right) => left.createdAt - right.createdAt)
-}
-
-function answerText(question: Question, value: QuestionAnswer["value"]) {
-  if (typeof value === "string") return value
-  if (Array.isArray(value))
-    return value.length > 0 ? value.join(", ") : "(nothing selected)"
-  return (question.fields ?? Object.keys(value).map((name) => ({ name })))
-    .map((field) => `${field.name}: ${value[field.name] ?? ""}`)
-    .join("\n")
-}
-
-/**
- * Answer a question. Returns false when it does not exist or is closed.
- * With no `questionId`, answer the oldest open question.
- */
-export async function answerQuestion(
-  harness: Pick<Harness, "commit">,
-  conversationId: ConversationId,
-  questionId: string | undefined,
-  value: QuestionAnswer["value"],
-  via: QuestionAnswer["via"],
-  context: Context,
-  images: NonNullable<QuestionAnswer["images"]> = []
-) {
-  return harness.commit(async (tx) => {
-    const draft = (await tx.doc(
-      QuestionsDoc,
-      conversationId
-    )) as unknown as QuestionsState
-    const question = questionId
-      ? draft.items[questionId]
-      : pendingQuestions(draft)[0]
-    if (!question || question.answer || question.cancelled) return false
-    question.answer = json({
-      value,
-      text: answerText(question, value),
-      at: Date.now(),
-      via,
-      ...(images.length > 0 ? { images } : {}),
-    })
-    return true
-  }, context)
-}
-
-/**
- * Close the open questions, for an abort. With `ids`, close only those
- * questions, for example the question of a tool call that ended.
- */
-export async function cancelQuestions(
-  harness: Pick<Harness, "commit">,
-  conversationId: ConversationId,
-  context: Context,
-  ids?: readonly string[]
-) {
-  await harness.commit(async (tx) => {
-    const draft = (await tx.doc(
-      QuestionsDoc,
-      conversationId
-    )) as unknown as QuestionsState
-    for (const question of pendingQuestions(draft))
-      if (!ids || ids.includes(question.id)) question.cancelled = true
-  }, context)
-}
-
-function waitForAnswer(
-  api: ToolExecutionApi,
-  questionId: string,
-  context: Context
-): Promise<Question> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const finish = (question: Question | undefined, error?: unknown) => {
-      if (settled) return
-      settled = true
-      context.abortSignal?.removeEventListener("abort", onAbort)
-      void watch?.stop()
-      if (question) resolve(question)
-      else reject(error ?? new Error("The question was closed"))
-    }
-    const onAbort = () =>
-      finish(undefined, context.abortSignal?.reason ?? new Error("Aborted"))
-    const check = (state: Readonly<QuestionsState> | null | undefined) => {
-      const question = state?.items[questionId]
-      if (question?.answer || question?.cancelled) finish(json(question))
-    }
-    let watch:
-      | Awaited<ReturnType<typeof api.watchDoc<QuestionsState>>>
-      | undefined
-    context.abortSignal?.addEventListener("abort", onAbort, { once: true })
-    void api
-      .watchDoc(QuestionsDoc, api.conversationId, context)
-      .then((handle) => {
-        watch = handle
-        if (!handle) {
-          finish(undefined, new Error("The question document is missing"))
-          return
-        }
-        if (settled) {
-          void handle.stop()
-          return
-        }
-        check(handle.value)
-        handle.start(async (call) => {
-          if (call.kind === "value") check(call.value)
-        })
-      })
-      .catch((error: unknown) => finish(undefined, error))
-  })
-}
-
-/**
- * Ask a question, keyed by the tool call ID, and wait for its answer. A
- * rerun after a restart finds the same question.
- */
-export async function askAndWait(
-  api: ToolExecutionApi,
-  context: Context,
-  input: Omit<Question, "id" | "createdAt" | "answer" | "cancelled">
-) {
-  const id = api.callId
-  await api.commit(async (tx) => {
-    const draft = (await tx.doc(
-      QuestionsDoc,
-      api.conversationId
-    )) as unknown as QuestionsState
-    if (draft.items[id]) return
-    draft.items[id] = json({ ...input, id, createdAt: Date.now() }) as Question
-    const closed = Object.values(draft.items)
-      .filter((question) => question.answer || question.cancelled)
-      .sort((left, right) => left.createdAt - right.createdAt)
-    for (const old of closed.slice(
-      0,
-      Math.max(0, Object.keys(draft.items).length - MAX_KEPT)
-    ))
-      delete draft.items[old.id]
-  }, context)
-  await api.details({ questionId: id, status: "waiting" }, context)
-  return waitForAnswer(api, id, context)
-}
+export {
+  answerQuestion,
+  askAndWait,
+  cancelQuestions,
+  pendingQuestions,
+  QuestionsDoc,
+} from "../core/questions.ts"
+export type {
+  Question,
+  QuestionAnswer,
+  QuestionField,
+  QuestionOption,
+  QuestionsState,
+} from "../core/questions.ts"
 
 const optionSchema = Type.Union([
   Type.String(),
   Type.Object({
     label: Type.String(),
     description: Type.Optional(Type.String()),
+    image: Type.Optional(
+      Type.String({
+        description:
+          "Path of an image file (png, jpg, gif, webp, avif, svg) of this option",
+      })
+    ),
   }),
 ])
 
@@ -243,73 +58,102 @@ const fieldSchema = Type.Object({
   placeholder: Type.Optional(Type.String()),
 })
 
-const askTool = defineTool({
-  name: "ask_user",
-  description: [
-    "Ask the user a question and wait for the answer, also for hours and across restarts.",
-    "Use it for every question to the user, also the offer at the end of a report ('Should I fix X?'): a question in plain text gives the user no buttons. Write the report first, then call ask_user last. Do not ask what you can find yourself.",
-    "Kinds: choice (one option), multi (several options), confirm (yes or no), text, form (fields).",
-  ].join(" "),
-  parameters: Type.Object({
-    question: Type.String({ description: "The question, in markdown" }),
-    kind: Type.Optional(
-      StringEnum(["choice", "multi", "text", "form", "confirm"])
-    ),
-    options: Type.Optional(Type.Array(optionSchema)),
-    allow_other: Type.Optional(
-      Type.Boolean({
-        description: "The user can also type another answer",
+const createAskTool = (host?: HostBridge) =>
+  defineTool({
+    name: "ask_user",
+    description: [
+      "Ask the user a question and wait for the answer, also for hours and across restarts.",
+      "Use it for every question to the user, also the offer at the end of a report ('Should I fix X?'): a question in plain text gives the user no buttons. Write the report first, then call ask_user last. Do not ask what you can find yourself.",
+      "Kinds: choice (one option), multi (several options), confirm (yes or no), text, form (fields).",
+      "To let the user choose between versions of something visual (mockups, screenshots, icons), give each option an image: the user sees them side by side, can enlarge each one, and chooses. Put one version in each image. For one image about the whole question, use images.",
+    ].join(" "),
+    parameters: Type.Object({
+      question: Type.String({ description: "The question, in markdown" }),
+      kind: Type.Optional(
+        StringEnum(["choice", "multi", "text", "form", "confirm"])
+      ),
+      options: Type.Optional(Type.Array(optionSchema)),
+      allow_other: Type.Optional(
+        Type.Boolean({
+          description: "The user can also type another answer",
+        })
+      ),
+      images: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "Paths of image files to show with the question",
+        })
+      ),
+      fields: Type.Optional(Type.Array(fieldSchema)),
+      placeholder: Type.Optional(Type.String()),
+    }),
+    replay: "safe",
+    async execute(args, api, context) {
+      const options = (args.options ?? []).map((option) =>
+        typeof option === "string" ? { label: option } : option
+      )
+      const kind =
+        args.kind ??
+        (args.fields?.length ? "form" : options.length > 0 ? "choice" : "text")
+      const images = args.images ?? []
+      const paths = [
+        ...images,
+        ...options.flatMap(({ image }) => (image ? [image] : [])),
+      ]
+      let imageFiles: Question["imageFiles"]
+      if (paths.length > 0 && !(await askedAlready(api, context))) {
+        const store = (await host?.ready(context.abortSignal))?.questionImages
+        try {
+          if (!store) throw new Error("This server cannot show images")
+          imageFiles = await store.keep(await cwdOf(api, context), paths)
+        } catch (error) {
+          return errorResult(
+            `${error instanceof Error ? error.message : String(error)}. The user did not see the question.`
+          )
+        }
+      }
+      const question = await askAndWait(api, context, {
+        prompt: args.question,
+        kind,
+        ...(options.length > 0 ? { options } : {}),
+        ...(args.fields?.length ? { fields: args.fields } : {}),
+        ...(args.allow_other ? { allowOther: true } : {}),
+        ...(args.placeholder ? { placeholder: args.placeholder } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(imageFiles ? { imageFiles } : {}),
       })
-    ),
-    fields: Type.Optional(Type.Array(fieldSchema)),
-    placeholder: Type.Optional(Type.String()),
-  }),
-  replay: "safe",
-  async execute(args, api, context) {
-    const options = (args.options ?? []).map((option) =>
-      typeof option === "string" ? { label: option } : option
-    )
-    const kind =
-      args.kind ??
-      (args.fields?.length ? "form" : options.length > 0 ? "choice" : "text")
-    const question = await askAndWait(api, context, {
-      prompt: args.question,
-      kind,
-      ...(options.length > 0 ? { options } : {}),
-      ...(args.fields?.length ? { fields: args.fields } : {}),
-      ...(args.allow_other ? { allowOther: true } : {}),
-      ...(args.placeholder ? { placeholder: args.placeholder } : {}),
-    })
-    const id = question.id
-    if (question.cancelled || !question.answer) {
-      return textResult("The user closed the question without an answer.", {
-        isError: true,
-        details: { questionId: id, status: "cancelled" },
-      })
-    }
-    const { images = [], ...answer } = question.answer
-    const attached =
-      images.length === 0
-        ? ""
-        : images.length === 1
-          ? "an image"
-          : `${images.length} images`
-    const text =
-      answer.via === "chat"
-        ? `The user answered in chat: ${answer.text}`
-        : answer.via === "agent"
-          ? `Another agent answered your question with a message: ${answer.text}`
-          : !attached
-            ? `The user answered: ${answer.text}`
-            : answer.text.trim()
-              ? `The user answered with ${attached}: ${answer.text}`
-              : `The user answered with ${attached}.`
-    return {
-      output: [{ type: "text" as const, text }, ...images],
-      details: json({ questionId: id, status: "answered", answer }),
-    }
-  },
-})
+      const id = question.id
+      const shown: Record<string, JsonValue> = question.imageFiles
+        ? { imageFiles: question.imageFiles as unknown as JsonValue }
+        : {}
+      if (question.cancelled || !question.answer) {
+        return textResult("The user closed the question without an answer.", {
+          isError: true,
+          details: json({ questionId: id, status: "cancelled", ...shown }),
+        })
+      }
+      const { images: pasted = [], ...answer } = question.answer
+      const attached =
+        pasted.length === 0
+          ? ""
+          : pasted.length === 1
+            ? "an image"
+            : `${pasted.length} images`
+      const text =
+        answer.via === "chat" && answer.text.trim()
+          ? `The user answered in chat: ${answer.text}`
+          : answer.via === "agent"
+            ? `Another agent answered your question with a message: ${answer.text}`
+            : !attached
+              ? `The user answered: ${answer.text}`
+              : answer.text.trim()
+                ? `The user answered with ${attached}: ${answer.text}`
+                : `The user answered with ${attached}.`
+      return {
+        output: [{ type: "text" as const, text }, ...pasted],
+        details: json({ questionId: id, status: "answered", answer, ...shown }),
+      }
+    },
+  })
 
 registerState({
   key: "questions",
@@ -321,9 +165,84 @@ registerState({
   },
 })
 
-export function createAskExtension() {
+export function createAskExtension(host?: HostBridge) {
+  registerAgentFeature({
+    id: "questions",
+    order: 30,
+    kinds: ["smith.questions"],
+    read: (reader, conversationId, context) =>
+      reader.snapshot(QuestionsDoc, conversationId, context),
+    async onLoad({ conversationId, state, live, context }) {
+      if (live || !host) return state
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return state
+      const services = await host.ready(context.abortSignal)
+      await cancelQuestions(services.harness, conversationId, context)
+      return services.harness.snapshot(QuestionsDoc, conversationId, context)
+    },
+    observe({ value, previous, conversationId }) {
+      const before = pendingQuestions(
+        previous as QuestionsState | undefined
+      ).length
+      const after = pendingQuestions(value as QuestionsState | undefined).length
+      if (before > 0 && after === 0 && host) {
+        void host
+          .ready()
+          .then((services) => {
+            const agent = agentIdOf(conversationId)
+            const parent = services.agents.meta(agent).parent
+            if (!parent) return
+            return services.agents.withdrawReports(parent, (request) =>
+              request.startsWith(`report:${agent}:q`)
+            )
+          })
+          .catch((error: unknown) =>
+            console.warn("[smith] could not withdraw a closed question:", error)
+          )
+      }
+      return value
+    },
+    needsInput: (state) =>
+      pendingQuestions(state as QuestionsState | undefined).length > 0,
+    needsInputText: (state) =>
+      pendingQuestions(state as QuestionsState | undefined)[0]?.prompt,
+    async toolResult({ conversationId, callId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context, [callId])
+    },
+    async idle({ conversationId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context)
+    },
+    async interrupt({ conversationId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context)
+    },
+    async answer({ conversationId, questionId, value, via, images, context }) {
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return false
+      return answerQuestion(
+        services.harness,
+        conversationId,
+        questionId,
+        value as QuestionAnswer["value"],
+        via,
+        context,
+        images as NonNullable<QuestionAnswer["images"]>
+      )
+    },
+  })
   return defineExtension({
     name: "ask",
-    tools: [askTool],
+    tools: [createAskTool(host)],
   })
 }

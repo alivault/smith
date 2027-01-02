@@ -14,6 +14,8 @@ import {
   toolDetails,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
+import { useGitAvailable } from "@/features/smith/machine-store"
+import { GIT_CHANGES_TAB } from "@/features/smith/plugins/git-tabs"
 import { DiffView } from "@/features/smith/tool-renderers/show"
 import { cn } from "@/lib/utils"
 
@@ -28,9 +30,6 @@ function argText(block: ToolRendererProps["block"], ...keys: Array<string>) {
     .map(String)
     .join(" ")
 }
-
-// -----------------------------------------------------------------------------
-// git
 
 type GitStatusDetails = {
   branch?: string
@@ -47,6 +46,21 @@ registerToolRenderer("git_status", {
     return `${details.branch ?? "detached"} · ${changed ? `${changed} changed` : "clean"}${details.ahead ? ` · ↑${details.ahead}` : ""}${details.behind ? ` · ↓${details.behind}` : ""}`
   },
 })
+
+function OpenChangesButton() {
+  if (!useGitAvailable()) return null
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() =>
+        emitSmithEvent("smith:open-sidebar-tab", { tab: GIT_CHANGES_TAB })
+      }
+    >
+      <GitCompareIcon /> Open Changes
+    </Button>
+  )
+}
 
 registerToolRenderer("git_diff", {
   summary(block) {
@@ -72,15 +86,7 @@ registerToolRenderer("git_diff", {
         <DiffView patch={details.patch} />
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {details.truncated ? <span>The diff is cut.</span> : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              emitSmithEvent("smith:open-sidebar-tab", { tab: "review" })
-            }
-          >
-            <GitCompareIcon /> Open Changes
-          </Button>
+          <OpenChangesButton />
         </div>
       </div>
     )
@@ -96,9 +102,6 @@ registerToolRenderer("git_log", {
 registerToolRenderer("git_branch", {
   summary: (block) => argText(block, "create", "switch") || "list branches",
 })
-
-// -----------------------------------------------------------------------------
-// GitHub
 
 type CheckDetails = {
   total: number
@@ -171,9 +174,6 @@ registerToolRenderer("gh_issue", {
 registerToolRenderer("gh_run_log", {
   summary: (block) => argText(block, "run_id", "pr") || "newest run",
 })
-
-// -----------------------------------------------------------------------------
-// Tests
 
 type TestReport = {
   runner: string
@@ -267,9 +267,6 @@ registerToolRenderer("run_tests", {
   },
 })
 
-// -----------------------------------------------------------------------------
-// Language servers
-
 registerToolRenderer("lsp", {
   summary(block) {
     const args = toolArgs(block)
@@ -296,7 +293,6 @@ registerToolRenderer("lsp", {
   },
 })
 
-// The old lsp tools, in earlier transcripts.
 for (const name of [
   "lsp_definition",
   "lsp_references",

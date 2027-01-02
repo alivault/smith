@@ -1,7 +1,3 @@
-/**
- * GitHub pull requests of a project, through `gh` (read only). The runner,
- * the login and the error texts are those of the issues in `github.ts`.
- */
 import { execFile } from "node:child_process"
 import { badRequest } from "../http.ts"
 import {
@@ -21,9 +17,6 @@ const LOG_TAIL_LINES = 200
 const LOG_TIMEOUT_MS = 60_000
 const BRANCH_CACHE_MS = 30_000
 const MAX_BRANCHES = 30
-
-// ---------------------------------------------------------------------------
-// Types
 
 export type GhCheckSummary = {
   state: "success" | "failure" | "pending" | "none"
@@ -45,9 +38,7 @@ export type GhPrSummary = {
   baseRefName: string
   updatedAt: string
   url: string
-  /** APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty. */
   reviewDecision: string
-  /** MERGEABLE, CONFLICTING, or UNKNOWN. */
   mergeable: string
   checks: GhCheckSummary
   commentCount: number
@@ -56,7 +47,6 @@ export type GhPrSummary = {
 
 export type GhPrCheck = {
   name: string
-  /** pass, fail, pending, skipping, or cancel. */
   bucket: string
   state: string
   link: string
@@ -64,7 +54,6 @@ export type GhPrCheck = {
   description: string
   startedAt: string
   completedAt: string
-  /** For a GitHub Actions job: its run and job, for the log. */
   runId?: string
   jobId?: string
 }
@@ -72,7 +61,6 @@ export type GhPrCheck = {
 export type GhPrReview = {
   id: string
   author: string
-  /** APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, or PENDING. */
   state: string
   body: string
   submittedAt: string
@@ -120,9 +108,7 @@ export type GhPr = GhPrSummary & {
   checkRuns: Array<GhPrCheck>
   threads: Array<GhPrThread>
   files: Array<GhPrFile>
-  /** Logins. */
   assignees: Array<string>
-  /** Logins of users, and `org/team` slugs of teams. */
   reviewRequests: Array<string>
 }
 
@@ -133,16 +119,12 @@ export type GhBranchPr = {
   isDraft: boolean
   url: string
   headRefName: string
-  /** The last commit of the pull request. */
   headRefOid: string
   baseRefName: string
   reviewDecision: string
   checks: GhCheckSummary
   unresolvedThreads: number
 }
-
-// ---------------------------------------------------------------------------
-// Checks
 
 type RawRollupItem = {
   __typename?: string
@@ -164,7 +146,6 @@ const PASSED = new Set(["SUCCESS", "COMPLETED"])
 
 type CheckKind = "passed" | "failed" | "pending" | "skipped"
 
-/** A check run conclusion or state, or a commit status state. */
 function checkKind(state: string): CheckKind {
   if (FAILED.has(state)) return "failed"
   if (SKIPPED.has(state)) return "skipped"
@@ -184,7 +165,6 @@ function checkSummary(counts: Record<CheckKind, number>): GhCheckSummary {
   return { state, ...counts }
 }
 
-/** One state for a list of check runs and commit statuses. */
 export function summarizeChecks(
   items: Array<RawRollupItem> | null | undefined
 ): GhCheckSummary {
@@ -202,7 +182,6 @@ export function summarizeChecks(
 
 type RawCounts = Array<{ state?: string; count?: number }> | null | undefined
 
-/** The same, from the counts of a GraphQL status check rollup. */
 export function summarizeCheckCounts(
   checkRuns: RawCounts,
   statuses: RawCounts
@@ -210,6 +189,47 @@ export function summarizeCheckCounts(
   const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 }
   for (const item of [...(checkRuns ?? []), ...(statuses ?? [])]) {
     if (item.count) counts[checkKind(item.state ?? "")] += item.count
+  }
+  return checkSummary(counts)
+}
+
+export const CHECK_RUN_FIELDS =
+  "name status conclusion startedAt checkSuite { workflowRun { event workflow { name } } }"
+
+export type RollupNode = RawRollupItem & {
+  name?: string
+  startedAt?: string | null
+  checkSuite?: {
+    workflowRun?: { event?: string; workflow?: { name?: string } } | null
+  } | null
+}
+
+export function latestChecks<T extends RollupNode>(
+  nodes: ReadonlyArray<T>
+): Array<T> {
+  const latest = new Map<string | T, T>()
+  for (const node of nodes) {
+    const run = node.checkSuite?.workflowRun
+    const key = node.name
+      ? JSON.stringify([node.name, run?.workflow?.name, run?.event])
+      : node
+    const other = latest.get(key)
+    if (
+      !other ||
+      (other.startedAt && (node.startedAt || "9") >= other.startedAt)
+    )
+      latest.set(key, node)
+  }
+  return [...latest.values()]
+}
+
+function summarizeCheckRuns(checks: Array<GhPrCheck>): GhCheckSummary {
+  const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 }
+  for (const { bucket } of checks) {
+    if (bucket === "pass") counts.passed++
+    else if (bucket === "fail" || bucket === "cancel") counts.failed++
+    else if (bucket === "skipping") counts.skipped++
+    else counts.pending++
   }
   return checkSummary(counts)
 }
@@ -245,7 +265,6 @@ function check(raw: RawCheck): GhPrCheck {
   }
 }
 
-/** The checks of a pull request, failed first. */
 export async function prChecks(cwd: string, number: number) {
   let output: string
   try {
@@ -257,8 +276,6 @@ export async function prChecks(cwd: string, number: number) {
       "name,state,bucket,link,workflow,description,startedAt,completedAt",
     ])
   } catch (error) {
-    // gh exits with 1 when a check failed and with 8 when one is pending;
-    // the JSON is still there.
     if (error instanceof GhError && error.stdout.trim().startsWith("[")) {
       output = error.stdout
     } else if (/no checks reported/i.test(String(error))) {
@@ -278,9 +295,6 @@ export async function prChecks(cwd: string, number: number) {
         order(a.bucket) - order(b.bucket) || a.name.localeCompare(b.name)
     )
 }
-
-// ---------------------------------------------------------------------------
-// List and detail
 
 type RawLabel = { name?: string; color?: string; description?: string }
 type RawPr = {
@@ -366,8 +380,17 @@ function summary(raw: RawPr): GhPrSummary {
 const LIST_FIELDS =
   "number,title,state,isDraft,author,headRefName,baseRefName,updatedAt,url,reviewDecision,mergeable,statusCheckRollup,comments,labels"
 
-// The list asks GraphQL for the check counts: `gh pr list --json
-// statusCheckRollup` loads each check and takes about 3 times as long.
+const CHECK_CONTEXTS = `contexts(first: 100) {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+            nodes {
+              __typename
+              ... on CheckRun { ${CHECK_RUN_FIELDS} }
+              ... on StatusContext { state }
+            }
+          }`
+
 const LIST_NODE_FIELDS = `
   number title state isDraft url headRefName baseRefName updatedAt reviewDecision mergeable
   author { login }
@@ -377,10 +400,7 @@ const LIST_NODE_FIELDS = `
     nodes {
       commit {
         statusCheckRollup {
-          contexts {
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-          }
+          ${CHECK_CONTEXTS}
         }
       }
     }
@@ -407,6 +427,8 @@ type RawListPr = {
           contexts?: {
             checkRunCountsByState?: RawCounts
             statusContextCountsByState?: RawCounts
+            totalCount?: number
+            nodes?: Array<RollupNode>
           }
         } | null
       }
@@ -416,6 +438,9 @@ type RawListPr = {
 
 function rollupCounts(raw: Pick<RawListPr, "commits">) {
   const contexts = raw.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts
+  const nodes = contexts?.nodes ?? []
+  if (nodes.length > 0 && nodes.length >= (contexts?.totalCount ?? 0))
+    return summarizeChecks(latestChecks(nodes))
   return summarizeCheckCounts(
     contexts?.checkRunCountsByState,
     contexts?.statusContextCountsByState
@@ -437,7 +462,6 @@ function listSummary(raw: RawListPr): GhPrSummary {
   }
 }
 
-/** The owner and name of the repository of `cwd`, kept for 10 minutes. */
 const repoNames = new Map<string, { at: number; name: Promise<string> }>()
 export async function repoName(cwd: string) {
   const cached = repoNames.get(cwd)
@@ -472,8 +496,6 @@ export async function listPrs(
     options.search?.trim() ?? "",
   ].filter(Boolean)
   if (terms.length === 0) {
-    // All open pull requests: the repository, not the search index, so a
-    // new pull request shows at once.
     const data = await graphql<{
       repository?: { pullRequests?: { nodes?: Array<RawListPr> } }
     }>(
@@ -553,19 +575,16 @@ type RawThread = {
 
 type GraphqlAnswer<T> = { data?: T; errors?: Array<{ message?: string }> }
 
-/** A GraphQL query; `{owner}` and `{repo}` come from the git remote. */
 export async function graphql<T>(
   cwd: string,
   query: string,
   fields: Record<string, string | number>,
-  /** owner: false for a query without $owner and $repo (a mutation by ID). */
   options: { owner?: boolean } = {}
 ) {
   const args = ["api", "graphql"]
   if (options.owner !== false)
     args.push("-F", "owner={owner}", "-F", "repo={repo}")
   for (const [key, value] of Object.entries(fields)) {
-    // -F makes numbers; -f keeps text, so a branch named "123" stays text.
     args.push(typeof value === "number" ? "-F" : "-f", `${key}=${value}`)
   }
   args.push("-f", `query=${query}`)
@@ -614,6 +633,7 @@ export async function viewPr(cwd: string, number: number): Promise<GhPr> {
   ])
   return {
     ...summary(raw),
+    checks: summarizeCheckRuns(checkRuns),
     body: raw.body ?? "",
     createdAt: raw.createdAt ?? "",
     mergeStateStatus: raw.mergeStateStatus ?? "UNKNOWN",
@@ -623,8 +643,6 @@ export async function viewPr(cwd: string, number: number): Promise<GhPr> {
     additions: raw.additions ?? 0,
     deletions: raw.deletions ?? 0,
     changedFiles: raw.changedFiles ?? raw.files?.length ?? 0,
-    // A review without text only holds thread comments: the threads show
-    // those.
     reviews: (raw.reviews ?? [])
       .filter((review) => review.state !== "COMMENTED" || review.body?.trim())
       .map((review, index) => ({
@@ -667,10 +685,6 @@ export async function viewPr(cwd: string, number: number): Promise<GhPr> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Diff and check logs
-
-/** Cut a patch at the last file that fits, so that it still parses. */
 function cutPatch(text: string, limit: number) {
   const head = text.slice(0, limit)
   const lastFile = head.lastIndexOf("\ndiff --git ")
@@ -700,16 +714,11 @@ export async function prDiff(cwd: string, number: number) {
   }
 }
 
-// A line of `gh run view --log` is "job<TAB>step<TAB>time text".
 const LOG_PREFIX = /^[^\t]*\t[^\t]*\t/
 // oxlint-disable-next-line no-control-regex -- colors in Actions logs
 const ANSI = /\u001b\[[0-9;]*m/g
 const LOG_TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/
 
-/**
- * The end of a failed job log: up to the last error line, because steps
- * after it only clean up. Without the job and step columns and the times.
- */
 export function logTail(text: string, maxLines = LOG_TAIL_LINES) {
   const lines = text
     .replace(/\r/g, "")
@@ -717,7 +726,6 @@ export function logTail(text: string, maxLines = LOG_TAIL_LINES) {
     .map((line) =>
       line
         .replace(LOG_PREFIX, "")
-        // The first line of a step can start with a byte order mark.
         .replace(/^\uFEFF/, "")
         .replace(LOG_TIME, "")
         .replace(ANSI, "")
@@ -779,9 +787,6 @@ export async function prCheckLog(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Pull requests of branches, for the agent header
-
 const BRANCH_PR_FIELDS = `
   number title state isDraft url headRefName headRefOid baseRefName updatedAt
   reviewDecision isCrossRepository headRepositoryOwner { login }
@@ -790,10 +795,7 @@ const BRANCH_PR_FIELDS = `
     nodes {
       commit {
         statusCheckRollup {
-          contexts {
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-          }
+          ${CHECK_CONTEXTS}
         }
       }
     }
@@ -815,11 +817,6 @@ type RawBranchPr = Pick<RawListPr, "commits"> & {
   reviewThreads?: { nodes?: Array<{ isResolved?: boolean }> }
 }
 
-/**
- * The open pull request of a branch, or else the last updated one. A pull
- * request from a fork counts only when the fork is the viewer's: a fork of
- * someone else can have a branch with the same name.
- */
 function pickBranchPr(
   nodes: Array<RawBranchPr>,
   viewer: string
@@ -918,12 +915,6 @@ function git(cwd: string, args: Array<string>) {
   })
 }
 
-/**
- * Whether a merged or closed pull request still describes its branch: the
- * branch has no commits after the pull request. A long-lived branch (for
- * example a release branch with a merged release PR) moves on, and then its
- * old pull request is not shown. When git cannot tell, the PR stays.
- */
 export async function closedPrIsCurrent(
   cwd: string,
   branch: string,
@@ -945,7 +936,6 @@ export async function closedPrIsCurrent(
   }
   if (!tip) return true
   if (tip === headOid) return true
-  // The branch tip is in the pull request (an older local copy).
   return (await git(cwd, ["merge-base", "--is-ancestor", tip, headOid])).ok
 }
 
@@ -954,7 +944,6 @@ const branchCache = new Map<
   { at: number; value: Promise<Record<string, GhBranchPr | null>> }
 >()
 
-/** The pull request of each branch; answers stay 30 s. */
 export async function branchPrs(cwd: string, branches: Array<string>) {
   const key = `${cwd}\0${branches.join("\0")}`
   const now = Date.now()
@@ -965,7 +954,6 @@ export async function branchPrs(cwd: string, branches: Array<string>) {
   if (cached) return await cached.value
   const value = loadBranchPrs(cwd, branches)
   branchCache.set(key, { at: now, value })
-  // Keep no failure: the next call tries again.
   value.catch(() => branchCache.delete(key))
   return await value
 }

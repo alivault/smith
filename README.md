@@ -1,20 +1,23 @@
 # Smith
 
-Smith (formerly Pico) is a web workspace for durable [Pi](https://www.npmjs.com/package/@earendil-works/pi-durable)
-coding agents. One Node server hosts the agent runtime and serves the
-React web app.
+Make the thing you never had time for. Smith (formerly Pico) puts a team of
+coding agents on it: they split the work, test it and merge it, while you decide
+what comes next. It runs on your own machine, with the models you choose.
 
-![Smith workspace where an agent runs two subagents, each in its own worktree](https://smith.aliabbas.net/screenshots/smith-workspace.png)
+One Node server hosts the agents and serves the web app. The agents run on
+[Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
 
-![Smith workspace in light mode with subagents in the sidebar and the Agent tab](https://smith.aliabbas.net/screenshots/smith-workspace-alt.png)
+![An agent, the commits of its three subagents, and the app that they built, side by side](https://smith.aliabbas.net/screenshots/smith-workspace.webp)
 
-| Dark mobile browser                                                                           | Light mobile browser                                                                               |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| ![Smith mobile browser in dark mode](https://smith.aliabbas.net/screenshots/smith-mobile.png) | ![Smith mobile browser in light mode](https://smith.aliabbas.net/screenshots/smith-mobile-alt.png) |
+![The same workspace in light mode](https://smith.aliabbas.net/screenshots/smith-workspace-alt.webp)
+
+| Dark mobile browser                                                                            | Light mobile browser                                                                                |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| ![Smith mobile browser in dark mode](https://smith.aliabbas.net/screenshots/smith-mobile.webp) | ![Smith mobile browser in light mode](https://smith.aliabbas.net/screenshots/smith-mobile-alt.webp) |
 
 ## Requirements
 
-- Node.js 22.19 or later
+- Node.js 26 or later
 - pnpm 10.33 (only to run from source)
 - Git and a shell
 - Provider credentials in `~/.pi/agent/auth.json`, or set them in Smith
@@ -66,10 +69,16 @@ Settings, Server can install it. There you can also turn on preview releases
 Smith that runs from source, or that pnpm or npx installed, shows the command to
 run instead.
 
+### Upgrade to Smith 4
+
+Smith 4 needs Node.js 26 or later. On an older Node, `smith update` stops
+with a message and your Smith stays as it is. The
+[release notes](docs/releases/v4.0.0.md) tell what is new.
+
 ### Upgrade from Pico
 
 Smith was called Pico (the npm package `@alivault/pico`, the command
-`pico-app`). Smith 3 is a new package with a new command:
+`pico-app`). Since version 3, Smith is a new package with a new command:
 
 ```sh
 pico-app stop --wait
@@ -126,8 +135,17 @@ pnpm start import-pi         # import Pi sessions as agents (stop Smith first)
 
 - **Durable agents.** Agents and their conversations live in one SQLite
   database. Turns continue after a crash or restart. Tools with side effects do not run twice.
-- **Workspace.** Git changes and diffs, file browser, syntax highlighting, and
-  terminals.
+- **Workspace.** Git changes, commit history, file browser, syntax highlighting,
+  and terminals, as tabs next to the conversation. Drag a tab, also the
+  conversation, to an edge to split the window into panes, and maximize a
+  pane to see it alone. Each agent keeps its own layout.
+- **GitHub.** Issues, pull requests, and Actions of the repository in a tab.
+  Review and merge a pull request, or give it to an agent.
+- **Context.** See what fills the context of an agent, when it compacts, and
+  the instructions that it gets.
+- **Themes and plugins.** Choose a theme or [make your own](docs/themes.md).
+  Turn off the parts that you do not need, such as Git, or
+  [write a plugin](docs/plugins.md).
 - **Terminals that survive restarts.** Terminals and background jobs run in a
   small `smith-pty-host` process (one for each data directory). When the Smith
   server restarts, it finds them again with their output. The host stops by
@@ -223,7 +241,7 @@ smith machine remove workbox       # Smith keeps running on workbox
 ```
 
 `machine add` connects in your terminal, so SSH can ask for a password or a
-host key. It finds Node.js 22.19+ and Smith on the remote machine, and asks
+host key. It finds Node.js 26+ and Smith on the remote machine, and asks
 before it installs Smith (with npm, into `~/.local`). The hub then uses your
 SSH config, keys, and agent with one shared connection. It never asks for
 input; when SSH needs you, the machine shows **Attention** and the command to
@@ -232,8 +250,9 @@ credentials to other machines.
 
 `machine update <machine>` (or `--all`) installs the hub's version of Smith on
 the machine and restarts it; `--version V` picks a version, and `--latest`
-the newest one on the machine's update channel. The machines dialog has an
-**Update** button for each machine that is behind the hub.
+the newest one on the machine's update channel. The **Machines** page (in the
+sidebar) has an **Update** button for each machine that is behind the hub. It
+also shows how each machine does, repairs connections, and adds machines.
 
 Tailscale works: use a MagicDNS name or a `100.x` address as the target,
 with OpenSSH or Tailscale SSH.
