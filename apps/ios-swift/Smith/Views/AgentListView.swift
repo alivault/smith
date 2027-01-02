@@ -117,7 +117,7 @@ struct AgentListView: View {
         HStack(spacing: 8) {
           Image(icon: .server)
           Text(needing.count == 1 ? "\(first.name) · \(first.stateText)" : "\(needing.count) machines need attention")
-            .lineLimit(1)
+            .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
           Image(icon: .chevronRight).foregroundStyle(.tertiary)
         }
@@ -155,7 +155,7 @@ struct AgentListView: View {
       ContentUnavailableView {
         Label("No Agents Yet", icon: .agent)
       } actions: {
-        Button("New Agent", action: actions.newAgent).buttonStyle(.borderedProminent)
+        Button("New Agent", action: actions.newAgent).buttonStyle(.borderedProminent).controlSize(.large)
       }
     }
   }

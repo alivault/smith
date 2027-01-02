@@ -98,7 +98,8 @@ final class DemoWorld: @unchecked Sendable {
   var projects: [String: DemoContent.Project] = [:]
   private var revisions: [String: Int] = [:]
   private var sidebarProjects = DemoContent.projects
-  private var pinned: [String] = []
+  private var pinned = ["path:smith:d1"]
+  private var pinOrder: [String] = []
   private var sidebarRevision = 1
   private var subscribers: [UUID: Subscriber] = [:]
   private var nextKey = 100
@@ -273,6 +274,7 @@ final class DemoWorld: @unchecked Sendable {
     case ("POST", "/api/sidebar-state"):
       if let value = body["projects"] as? [String] { sidebarProjects = value }
       if let value = body["pinnedAgentKeys"] as? [String] { pinned = value }
+      if let value = body["pinOrder"] as? [String] { pinOrder = value }
       sidebarRevision += 1
       return json(sidebarState())
     case ("GET", "/api/project-agents-indexes"):
@@ -481,7 +483,7 @@ final class DemoWorld: @unchecked Sendable {
 
   private func sidebarState() -> [String: Any] {
     [
-      "projects": sidebarProjects, "pinnedAgentKeys": pinned, "collapsedProjects": [String: Any](),
+      "projects": sidebarProjects, "pinnedAgentKeys": pinned, "pinOrder": pinOrder, "collapsedProjects": [String: Any](),
       "revision": sidebarRevision, "initialized": true,
     ]
   }
@@ -502,6 +504,8 @@ final class DemoWorld: @unchecked Sendable {
       "messageCount": agent.data.items.count, "streaming": agent.data.streaming, "unread": agent.data.unread,
       "needsInput": agent.data.needsInput,
     ]
+    if let parent = agent.data.parent { value["parent"] = parent }
+    if agent.data.needsInput { value["question"] = preview(agent) }
     if agent.data.streaming { value["turnStartedAt"] = iso(agent.lastUserAt) }
     return value
   }

@@ -20,6 +20,7 @@ nonisolated enum DemoContent {
     var workingMessage: String?
     var todo: [[String: Any]] = []
     var contextPercent: Double = 18
+    var parent: String?
   }
 
   static func agents(now: Date) -> [Agent] {
@@ -59,6 +60,11 @@ nonisolated enum DemoContent {
         items: simpleConversation(
           t(60 * 26), "Launch takes 3 seconds on an iPhone 12. Find out why and suggest fixes.", launchReply),
         contextPercent: 52),
+      Agent(
+        id: "d7", project: storefront, title: "Find the race in the cart total", minutesAgo: 1,
+        items: simpleConversation(
+          t(1), "Find out why the cart total is sometimes 0 in the checkout test.",
+          "The test reads the total before the price request ends."), contextPercent: 6, parent: "d2"),
     ]
   }
 

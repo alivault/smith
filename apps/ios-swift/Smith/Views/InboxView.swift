@@ -71,6 +71,7 @@ struct InboxView: View {
 private struct InboxRow: View {
   let item: InboxItem
   let place: String
+  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var gap: CGFloat = 12
 
   var body: some View {
@@ -81,7 +82,7 @@ private struct InboxRow: View {
         HStack(spacing: 8) {
           Text(item.agent.displayTitle)
             .font(.body.weight(.medium))
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
           TimelineView(.periodic(from: .now, by: 60)) { context in
             Text(Format.relative(item.time, now: context.date))
@@ -96,7 +97,7 @@ private struct InboxRow: View {
         if !item.text.isEmpty {
           Text(item.text)
             .font(.subheadline)
-            .lineLimit(2)
+            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
         }
         Text(place)
           .font(.subheadline)

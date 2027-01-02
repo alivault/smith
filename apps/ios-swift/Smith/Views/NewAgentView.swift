@@ -10,6 +10,7 @@ struct NewAgentView: View {
   var onStarted: (AgentRef) -> Void
 
   @State private var chosen: ProjectRef?
+  @State private var choosingProject = false
   @State private var draft: ConversationStore?
   @State private var error: String?
   @State private var started = 0
@@ -40,18 +41,23 @@ struct NewAgentView: View {
     NavigationStack {
       Form {
         Section {
-          NavigationLink {
-            ProjectPicker(selected: chosen) { chosen = $0 }
+          Button {
+            choosingProject = true
           } label: {
-            if let project = chosen?.project {
-              ProjectLabel(
-                project: project, detail: [machines.machineName(machineId), Format.shortPath(project)]
-                  .compactMap { $0 }.joined(separator: " · "))
-                .environment(agents)
-            } else {
-              Text("Choose Project")
+            HStack {
+              if let project = chosen?.project {
+                ProjectLabel(
+                  project: project, detail: [machines.machineName(machineId), Format.shortPath(project)]
+                    .compactMap { $0 }.joined(separator: " · "))
+                  .environment(agents)
+              } else {
+                Text("Choose Project").frame(maxWidth: .infinity, alignment: .leading)
+              }
+              Image(icon: .showLines).font(.footnote).foregroundStyle(.secondary)
             }
+            .contentShape(.rect)
           }
+          .tint(.primary)
           .accessibilityIdentifier("choose-project")
         } footer: {
           if let shown = machines.machine(machineId), !shown.reachable {
@@ -99,8 +105,18 @@ struct NewAgentView: View {
         }
       }
       .sensoryFeedback(.success, trigger: started)
-      .onAppear {
-        if chosen == nil { chosen = initialProject }
+      .onChange(of: initialProject, initial: true) { _, project in
+        if chosen == nil { chosen = project }
+      }
+      .sheet(isPresented: $choosingProject) {
+        NavigationStack {
+          ProjectPicker(selected: chosen) { chosen = $0 }
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button(role: .close) { choosingProject = false }
+              }
+            }
+        }
       }
       .task(id: key) {
         guard !starting else { return }
