@@ -8,10 +8,14 @@ import {
   agentStatusGroup,
   type AgentStatusGroup,
 } from "@/features/smith/agent-status"
-import { formatFolderName } from "@/features/smith/app-shell-common"
+import {
+  formatDisplayPath,
+  formatFolderName,
+} from "@/features/smith/app-shell-common"
 import { searchScore } from "@/features/smith/search-rank"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { isNoProject, NO_PROJECT } from "@/lib/smith/no-project"
+import { plainWords } from "@/lib/smith/plain-words"
 
 export type ProjectMark = Pick<
   AgentListEntry,
@@ -177,27 +181,43 @@ export type ProjectRow = ProjectSummary & {
   machineId: string
   project: string
   title: string
+  text: string
+  folder?: string
+}
+
+function withFolderOfNamesakes(rows: Array<ProjectRow>) {
+  const nameOf = ({ machineId, title }: ProjectRow) => `${machineId}\n${title}`
+  const counts = new Map<string, number>()
+  for (const row of rows)
+    counts.set(nameOf(row), (counts.get(nameOf(row)) ?? 0) + 1)
+  return rows.map((row) =>
+    (counts.get(nameOf(row)) ?? 0) > 1
+      ? { ...row, folder: formatDisplayPath(row.project) }
+      : row
+  )
 }
 
 export function projectRows(
   sources: ReadonlyArray<AgentRowSource & { projects: ReadonlyArray<string> }>,
   pinOrder: ReadonlyArray<string>
 ): Array<ProjectRow> {
-  return sources
-    .flatMap((source) => {
-      const summaries = projectSummaries(source, pinOrder)
-      return source.projects.map((project) => {
-        const summary = summaries.get(project) ?? emptySummary()
-        const main = summary.mainKey && source.entries.get(summary.mainKey)
-        return {
-          ...summary,
-          machineId: source.machineId,
-          project,
-          title: (main && main.title) || formatFolderName(project),
-        }
-      })
+  const rows = sources.flatMap((source) => {
+    const summaries = projectSummaries(source, pinOrder)
+    return source.projects.map((project) => {
+      const summary = summaries.get(project) ?? emptySummary()
+      const main = summary.mainKey && source.entries.get(summary.mainKey)
+      return {
+        ...summary,
+        machineId: source.machineId,
+        project,
+        title: (main && main.title) || formatFolderName(project),
+        text: plainWords(summary.asker?.question || summary.lastText),
+      }
     })
-    .sort((left, right) => right.lastAt - left.lastAt)
+  })
+  return withFolderOfNamesakes(rows).sort(
+    (left, right) => right.lastAt - left.lastAt
+  )
 }
 
 export function searchProjects(rows: Array<ProjectRow>, query: string) {

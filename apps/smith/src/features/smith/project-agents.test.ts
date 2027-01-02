@@ -218,3 +218,29 @@ describe("the Projects page", () => {
     expect(found("")).toHaveLength(4)
   })
 })
+
+describe("a row of the Projects page", () => {
+  const rowsOf = (agents: Array<AgentListEntry>, projects: Array<string>) =>
+    projectRows([{ ...source(agents), projects }], [])
+
+  test("shows the last text without Markdown", () => {
+    const [row] = rowsOf(
+      [
+        agent("a", 1, {
+          lastMessagePreview: "**Out:** [0.2.12](https://x.dev) on `main`",
+        }),
+      ],
+      [SHOP]
+    )
+    expect(row?.text).toBe("Out: 0.2.12 on main")
+  })
+
+  test("shows the folder only when another project has the same name", () => {
+    const rows = rowsOf([], ["/Users/me/work", "/Users/me/code/work", SHOP])
+    expect(rows.map(({ folder }) => folder)).toEqual([
+      "~/work",
+      "~/code/work",
+      undefined,
+    ])
+  })
+})

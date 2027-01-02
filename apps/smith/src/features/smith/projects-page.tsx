@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/input-group"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { subagentsWorkingLabel } from "@/features/smith/agent-rows"
-import { formatDisplayPath } from "@/features/smith/app-shell-common"
 import { useMachines } from "@/features/smith/machine-store"
 import {
   searchProjects,
@@ -110,7 +109,7 @@ export function ProjectsPage({ shownMachineId }: { shownMachineId: string }) {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-4 pb-[calc(env(safe-area-inset-bottom)+4rem)] md:px-6 md:pt-6">
           <div className="mx-auto flex w-full max-w-185 flex-col">
-            <InputGroup className="mb-3">
+            <InputGroup className="mb-3 has-[[data-slot=input-group-control]:focus-visible]:ring-0">
               <InputGroupAddon>
                 <SearchIcon />
               </InputGroupAddon>
@@ -195,8 +194,7 @@ function ProjectListRow({
   source: SidebarAgentSource
   machineLabel: string | undefined
 }) {
-  const { project, title, asker, lastText, lastAt, mark, workingSubagents } =
-    row
+  const { project, title, text, folder, lastAt, mark, workingSubagents } = row
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -204,7 +202,6 @@ function ProjectListRow({
           <button
             type="button"
             data-project-row={project}
-            title={formatDisplayPath(project)}
             className="flex w-full min-w-0 items-center gap-3 rounded-lg px-3 py-3 text-left outline-none hover:bg-hover focus-visible:bg-hover data-popup-open:bg-hover"
             onClick={() => openProject(row, source)}
           />
@@ -214,6 +211,11 @@ function ProjectListRow({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm font-medium">{title}</span>
+            {folder ? (
+              <span className="truncate text-xs text-muted-foreground">
+                {folder}
+              </span>
+            ) : null}
             {machineLabel ? (
               <span className="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground">
                 <ServerIcon className="size-3 shrink-0" aria-hidden="true" />
@@ -222,7 +224,7 @@ function ProjectListRow({
             ) : null}
           </span>
           <span className="truncate text-[13px] text-muted-foreground">
-            {asker?.question || lastText || "No messages yet"}
+            {text || "No messages yet"}
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
