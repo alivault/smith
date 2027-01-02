@@ -128,6 +128,58 @@ const CODE_SAMPLES = [
   "```markdown\n# Release notes\n\n- **New:** syntax colors in code blocks\n- See `README.md` and [the docs](https://smith.aliabbas.net)\n```",
 ].join("\n\n")
 
+const MIXED_TEXTS = [
+  "I read the project first, to see where the greeting comes from and who calls it.",
+  "The greeting lives in `src/greet.ts`. I change it there, and keep the old name as an alias so that nothing else breaks.",
+  "Now I run the tests. One of them still expects the old text, so I look at that one on its own.",
+]
+const MIXED_CALLS = [
+  { name: "read", args: { path: "README.md" } },
+  {
+    name: "bash",
+    args: { command: "sleep 1 && grep -rn greet src | head -5" },
+  },
+  { name: "bash", args: { command: "sleep 1 && cat missing-file.txt" } },
+]
+
+function pictureQuestion(count, shape = "wide", kind = "choice") {
+  const names = ["Calm", "Dense", "Bold", "Plain"]
+  return {
+    question: "Which **version** of the start page do you want?",
+    kind,
+    options: names.slice(0, count).map((label, index) => ({
+      label,
+      description: `Version ${index + 1} of the page`,
+      ...(shape === "missing" && index === 1
+        ? {}
+        : {
+            image: `mockups/${shape === "tall" ? "tall" : "wide"}-${index + 1}.svg`,
+          }),
+    })),
+    ...(count === 1 ? { images: ["mockups/wide-4.svg"] } : {}),
+  }
+}
+
+function writeMockups(dir) {
+  mkdirSync(join(dir, "mockups"), { recursive: true })
+  const colors = ["#2f6f5e", "#3b5bdb", "#c2410c", "#57534e"]
+  for (const [shape, width, height] of [
+    ["wide", 1200, 750],
+    ["tall", 600, 1300],
+  ])
+    colors.forEach((color, index) => {
+      const rows = Array.from(
+        { length: index * 2 + 3 },
+        (_, row) =>
+          `<rect x="40" y="${200 + row * 70}" width="${width - 80}" height="46" rx="12" fill="${color}" opacity="0.25"/>`
+      ).join("")
+      writeFileSync(
+        join(dir, `mockups/${shape}-${index + 1}.svg`),
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#fff"/><rect width="100%" height="140" fill="${color}"/><text x="40" y="95" font-family="Helvetica" font-size="64" fill="#fff">Version ${index + 1}</text>${rows}</svg>`
+      )
+    })
+}
+
 function lastMessage(messages) {
   return messages[messages.length - 1] ?? {}
 }
@@ -222,7 +274,41 @@ async function answer(request, response) {
     return
   }
 
-  const stepCount = Number(/(\d+) (?:slow )?steps/i.exec(userText)?.[1] ?? 3)
+  const rounds = /\bmixed(?: (\d+))?/i.exec(userText)
+  const roundCount = Number(rounds?.[1] ?? 3)
+  if (rounds && done < roundCount * MIXED_CALLS.length) {
+    const call = MIXED_CALLS[done % MIXED_CALLS.length]
+    if (done % MIXED_CALLS.length === 0) {
+      const text = MIXED_TEXTS[(done / MIXED_CALLS.length) % MIXED_TEXTS.length]
+      for (const word of text.split(/(?<=\s)/)) {
+        write(chunk(id, { content: word }))
+        await sleep(slow ? 120 : 25)
+      }
+    } else {
+      await sleep(250)
+    }
+    write(
+      chunk(id, {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${Date.now()}`,
+            type: "function",
+            function: {
+              name: call.name,
+              arguments: JSON.stringify(call.args),
+            },
+          },
+        ],
+      })
+    )
+    write(chunk(id, {}, "tool_calls"))
+    write("data: [DONE]\n\n")
+    response.end()
+    return
+  }
+
+  const stepCount = Number(/(\d+) (?:slow |fast )?steps/i.exec(userText)?.[1] ?? 3)
   if (/\bsteps\b/i.test(userText) && done < stepCount) {
     await sleep(150)
     write(
@@ -235,7 +321,9 @@ async function answer(request, response) {
             function: {
               name: "bash",
               arguments: JSON.stringify({
-                command: `sleep ${slow ? 6 : 2} && echo step ${done + 1}`,
+                command: /fast steps/i.test(userText)
+                  ? `echo step ${done + 1}`
+                  : `sleep ${slow ? 6 : 2} && echo step ${done + 1}`,
               }),
             },
           },
@@ -248,7 +336,8 @@ async function answer(request, response) {
     return
   }
 
-  const ask = /\bask\b/i.test(userText)
+  const pictures = /\bpictures (\d)( wide| tall| missing)?/i.exec(userText)
+  const ask = Boolean(pictures) || /\bask\b/i.test(userText)
   const lastUserIndex = messages.findLastIndex(
     (message) => message.role === "user"
   )
@@ -269,7 +358,13 @@ async function answer(request, response) {
           : /text/i.test(userText)
             ? "text"
             : "choice"
-    const args = {
+    const args = pictures
+      ? pictureQuestion(
+          Number(pictures[1]),
+          pictures[2]?.trim(),
+          kind === "multi" ? "multi" : "choice"
+        )
+      : {
       question: "Which **database** should the app use?",
       kind,
       ...(kind === "choice" || kind === "multi"
@@ -443,6 +538,7 @@ const projects = ["smith-demo", "website"].map((name) => {
   mkdirSync(join(dir, "src"), { recursive: true })
   writeFileSync(join(dir, "README.md"), `# ${name}\n\nA demo project.\n`)
   writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
+  writeMockups(dir)
   if (name === "smith-demo") makeRepository(dir)
   return dir
 })

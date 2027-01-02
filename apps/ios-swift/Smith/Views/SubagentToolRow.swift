@@ -53,13 +53,18 @@ struct SubagentToolRow: View {
   @ViewBuilder private var controls: some View {
     if let live, !live.busy { status(live) }
     if agentId != nil { openButton }
+    if hasDetails { RowTail(open: open).onTapGesture { toggle() }.accessibilityHidden(true) }
+  }
+
+  private func toggle() {
+    guard hasDetails else { return }
+    withAnimation(.easeInOut(duration: 0.2)) { open.toggle() }
+    OpenRows.set("closed:\(key)", open: !open)
   }
 
   private var header: some View {
     Button {
-      guard hasDetails else { return }
-      withAnimation(.easeInOut(duration: 0.2)) { open.toggle() }
-      OpenRows.set("closed:\(key)", open: !open)
+      toggle()
     } label: {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text("Subagent")
@@ -70,12 +75,7 @@ struct SubagentToolRow: View {
           .foregroundStyle(block.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
           .truncationMode(.tail)
-        if hasDetails {
-          Image(icon: .chevronRight)
-            .font(.system(size: 11, weight: .semibold))
-            .frame(width: 16, height: 16)
-            .rotationEffect(.degrees(open ? 90 : 0))
-        }
+        Spacer(minLength: 4)
       }
       .font(.subheadline)
       .foregroundStyle(block.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))

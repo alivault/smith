@@ -4,8 +4,9 @@ import UIKit
 struct ChatSegment {
   enum Kind {
     case user(ConversationView.Row)
-    case work(label: String, entries: [AssistantTurnView.Entry])
-    case entry(AssistantTurnView.Entry)
+    case steps(StepsGroup)
+    case entry(TurnEntry)
+    case body(TurnEntry)
     case text(blocks: [MarkdownBlock], isError: Bool)
     case code(ChatPart.Code)
     case table(ChatPart.Table)
@@ -21,10 +22,23 @@ struct ChatSegment {
   var spacing: CGFloat
   var version: Int
   var match: ConversationMatch?
+  var nested = false
+  var heightClass: String?
 
   mutating func highlight(_ match: ConversationMatch) {
     self.match = match
     version ^= match.id.hashValue
+    heightClass = nil
+  }
+
+  var liveSteps: Bool {
+    if case .steps(let group) = kind { group.live } else { false }
+  }
+
+  var waitingCard: ChatJumpState.WaitingCard? {
+    guard case .entry(let entry) = kind, let tool = entry.tool else { return nil }
+    if tool.name == "ask_user" { return Question(tool).status == .waiting ? .question : nil }
+    return tool.name == "job_start" && JobStartCard.isLive(tool) ? .terminal : nil
   }
 }
 
@@ -82,6 +96,7 @@ enum ChatPart: Equatable {
       var hideThinking: Bool
       var models: [ModelOption]
       var streaming: Bool
+      var running: Bool
       var segments: [ChatSegment]
     }
     fileprivate var hideTools = false
@@ -89,6 +104,9 @@ enum ChatPart: Equatable {
     fileprivate var matchID: UUID?
     fileprivate var rows: [String: Row] = [:]
     fileprivate var parts: [String: [(part: ChatPart, version: Int)]] = [:]
+    var unfolded: Set<String> = []
+
+    func forget(_ rowID: String) { rows[rowID] = nil }
   }
 
   static func build(
@@ -114,151 +132,212 @@ enum ChatPart: Equatable {
         result.append(ChatSegment(id: gapID, rowID: gapID, kind: .gap, spacing: 18, version: 1))
       }
       if let cached = cache.rows[row.id], cached.streaming == streaming, cached.hideThinking == hideThinking,
-        cached.item == row.item, cached.assistants == row.assistants, cached.models == models
+        cached.item == row.item, cached.assistants == row.assistants, cached.models == models,
+        cached.running == (streaming && rowIndex == rows.count - 1)
       {
         result += cached.segments
         continue
       }
       let start = result.count
-      appendRow(row, hideThinking: hideThinking, models: models, streaming: streaming,
+      let running = streaming && rowIndex == rows.count - 1
+      appendRow(row, hideThinking: hideThinking, models: models, streaming: streaming, running: running,
                 environment: environment, cache: cache, to: &result)
       cache.rows[row.id] = Cache.Row(
         item: row.item, assistants: row.assistants, hideThinking: hideThinking, models: models, streaming: streaming,
-        segments: Array(result[start...]))
+        running: running, segments: Array(result[start...]))
     }
-    if let working {
+    if let working, working.message != nil || !result.contains(where: \.liveSteps) {
+      let afterTurn = rows.last?.assistants.isEmpty == false
       var hasher = Hasher()
       hasher.combine(working.message)
       hasher.combine(working.startedAt)
       result.append(
         ChatSegment(
           id: workingID, rowID: workingID, kind: .working(message: working.message, startedAt: working.startedAt),
-          spacing: 18, version: hasher.finalize()))
+          spacing: afterTurn ? Shape.block.gap(before: .line) : Shape.lineAfterMessage, version: hasher.finalize()))
+      if working.message == nil { result[result.count - 1].heightClass = "working" }
     }
     return result
   }
 
+  private enum Shape {
+    case line, block
+    static let lineAfterMessage: CGFloat = 13
+    static let blockAfterMessage: CGFloat = 18
+
+    func gap(before next: Shape) -> CGFloat {
+      switch (self, next) {
+      case (.line, .line): 0
+      case (.block, .block): 16
+      default: 8
+      }
+    }
+  }
+
+  private static func shape(_ part: TurnPart, hideThinking: Bool) -> Shape {
+    switch part {
+    case .steps, .body: return .line
+    case .entry(let entry, _):
+      switch entry.block {
+      case .tool(let tool): return ["ask_user", "show"].contains(tool.name) ? .block : .line
+      case .thinking: return hideThinking ? .line : .block
+      default: return .block
+      }
+    }
+  }
+
+  private static func shows(_ entry: TurnEntry, hideTools: Bool) -> Bool {
+    guard hideTools, let tool = entry.tool else { return true }
+    return tool.name == "ask_user" || (tool.name == "job_start" && JobStartCard.isLive(tool))
+  }
+
   private static func appendRow(
-    _ row: ConversationView.Row, hideThinking: Bool, models: [ModelOption], streaming: Bool, environment: SegmentEnvironment, cache: Cache,
-    to result: inout [ChatSegment]
+    _ row: ConversationView.Row, hideThinking: Bool, models: [ModelOption], streaming: Bool, running: Bool,
+    environment: SegmentEnvironment, cache: Cache, to result: inout [ChatSegment]
   ) {
-    let gap: CGFloat = 18
     if row.assistants.isEmpty {
       var hasher = Hasher()
       if case .user(let user) = row.item {
         hasher.combine(user.text.utf8.count)
         hasher.combine(user.images?.count ?? 0)
         hasher.combine(user.queued)
+        hasher.combine(user.receivedAt)
       }
       hasher.combine(streaming)
-      var segment = ChatSegment(id: row.id, rowID: row.id, kind: .user(row), spacing: gap, version: hasher.finalize())
+      var segment = ChatSegment(
+        id: row.id, rowID: row.id, kind: .user(row), spacing: Shape.blockAfterMessage, version: hasher.finalize())
       if let match = environment.match, case .user(let user) = row.item, user.itemKey == match.hit.id {
         segment.highlight(match)
       }
       result.append(segment)
       return
     }
-    let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
-    var revealingTool = false
-    let all = turn.entries
+    var sections = TurnSection.sections(row.assistants)
+    let all = sections.flatMap(\.entries)
     let target = environment.match.flatMap { match in
       all.first { $0.itemKey == match.hit.id && match.matches($0.block) }
         ?? all.first { $0.itemKey == match.hit.id }
     }
-    let entries = all.filter { entry in
-      if entry.id == target?.id { return true }
-      guard case .tool(let tool) = entry.block else { return true }
-      if environment.reveal != nil && environment.targets(tool.chatImages) {
-        if tool.name != "show", tool.images?.isEmpty != false {
-          OpenRows.set("tool:\(entry.id)", open: true)
-        }
-        revealingTool = true
-        return true
-      }
-      return !environment.hideTools || (tool.name == "ask_user" && tool.running)
+    let revealed = environment.reveal == nil
+      ? nil : all.first { entry in entry.tool.map { environment.targets($0.chatImages) } == true }
+    func isSought(_ entry: TurnEntry) -> Bool { entry.id == target?.id || entry.id == revealed?.id }
+    for index in sections.indices {
+      sections[index].entries.removeAll { !isSought($0) && !shows($0, hideTools: environment.hideTools) }
     }
-    Diagrams.shared.prefetch(entries)
-    let working = turn.working
-    let split = working || revealingTool ? nil : AssistantTurnView.answerStart(entries).flatMap { start in
-      entries[..<start].contains { $0.id == target?.id } ? nil : start
-    }
-    var first = true
-    var spacing = gap
-    func add(_ id: String, _ kind: ChatSegment.Kind, version: Int, space: CGFloat) {
+    Diagrams.shared.prefetch(sections.flatMap(\.entries))
+
+    var previous: Shape?
+    func add(_ id: String, _ kind: ChatSegment.Kind, _ shape: Shape, version: Int, space: CGFloat? = nil) {
+      let gap = previous?.gap(before: shape) ?? (shape == .line ? Shape.lineAfterMessage : Shape.blockAfterMessage)
       result.append(
-        ChatSegment(id: "\(row.id)|\(id)", rowID: row.id, kind: kind, spacing: first ? gap : space, version: version))
-      first = false
+        ChatSegment(id: "\(row.id)|\(id)", rowID: row.id, kind: kind, spacing: space ?? gap, version: version))
+      previous = shape
     }
-    var listed = entries[...]
-    if let split {
-      var hasher = Hasher()
-      hasher.combine(turn.workLabel)
-      hasher.combine(hideThinking)
-      for entry in entries[..<split] { hasher.combine(entry.id) }
-      add("work", .work(label: turn.workLabel, entries: Array(entries[..<split])), version: hasher.finalize(), space: 0)
-      listed = entries[split...]
-      spacing = 16
-    }
-    var previous: AssistantBlock?
-    for entry in listed {
-      let space: CGFloat =
-        previous == nil
-        ? spacing
-        : (BlockList.isLine(entry.block, hideThinking: hideThinking)
-          && BlockList.isLine(previous!, hideThinking: hideThinking) ? 8 : 16)
-      previous = entry.block
-      if case .text(let text) = entry.block {
-        let key = "\(row.id)|\(entry.id)|\(text.isError == true)"
-        let known = cache.parts[key] ?? []
-        var versions: [(part: ChatPart, version: Int)] = []
-        let chunks = parts(text.text)
-        let match = entry.id == target?.id ? environment.match : nil
-        let matchedPart = match.flatMap { chunks.firstIndex(where: $0.matches) } ?? 0
-        for (index, part) in chunks.enumerated() {
-          let version: Int
-          if index < known.count && known[index].part == part {
-            version = known[index].version
-          } else {
-            var hasher = Hasher()
-            part.hashVersion(into: &hasher)
-            hasher.combine(text.isError)
-            version = hasher.finalize()
-          }
-          versions.append((part, version))
-          let kind: ChatSegment.Kind
-          var gap: CGFloat = index == 0 ? space : 10
-          switch part {
-          case .blocks(let blocks): kind = .text(blocks: blocks, isError: text.isError == true)
-          case .code(let code):
-            kind = .code(code)
-            if !code.first { gap = 0 }
-          case .table(let table):
-            kind = .table(table)
-            if table.range.lowerBound > 0 { gap = 0 }
-          }
-          add("\(entry.id)|\(index)", kind, version: version, space: gap)
-          if let match, index == matchedPart { result[result.count - 1].highlight(match) }
+
+    func addText(_ text: TextBlock, entry: TurnEntry) {
+      let key = "\(row.id)|\(entry.id)|\(text.isError == true)"
+      let known = cache.parts[key] ?? []
+      var versions: [(part: ChatPart, version: Int)] = []
+      let chunks = parts(text.text)
+      let match = entry.id == target?.id ? environment.match : nil
+      let matchedPart = match.flatMap { chunks.firstIndex(where: $0.matches) } ?? 0
+      for (index, part) in chunks.enumerated() {
+        let version: Int
+        if index < known.count && known[index].part == part {
+          version = known[index].version
+        } else {
+          var hasher = Hasher()
+          part.hashVersion(into: &hasher)
+          hasher.combine(text.isError)
+          version = hasher.finalize()
         }
-        cache.parts[key] = versions
-      } else {
-        let revealDetails: Bool = if case .tool(let tool) = entry.block {
-          revealingTool && tool.images?.isEmpty != false && environment.targets(tool.chatImages)
-        } else { false }
-        add(revealDetails ? "revealed:\(entry.id)" : entry.id, .entry(entry),
-            version: version(entry, hideThinking: hideThinking), space: space)
-        if let match = environment.match, entry.id == target?.id { result[result.count - 1].highlight(match) }
+        versions.append((part, version))
+        let kind: ChatSegment.Kind
+        var gap: CGFloat? = index == 0 ? nil : 10
+        switch part {
+        case .blocks(let blocks): kind = .text(blocks: blocks, isError: text.isError == true)
+        case .code(let code):
+          kind = .code(code)
+          if !code.first { gap = 0 }
+        case .table(let table):
+          kind = .table(table)
+          if table.range.lowerBound > 0 { gap = 0 }
+        }
+        add("\(entry.id)|\(index)", kind, .block, version: version, space: gap)
+        if let match, index == matchedPart { result[result.count - 1].highlight(match) }
+      }
+      cache.parts[key] = versions
+    }
+
+    func addEntry(_ entry: TurnEntry, shape: Shape, nested: Bool, body: Bool) {
+      if case .text(let text) = entry.block { return addText(text, entry: entry) }
+      let inBody = entry.id == revealed?.id && entry.tool?.name != "show" && entry.tool?.images?.isEmpty != false
+      if inBody { OpenRows.set("tool:\(entry.id)", open: true) }
+      var hasher = Hasher()
+      hasher.combine(version(entry, hideThinking: hideThinking))
+      hasher.combine(nested)
+      let id = body ? "body:\(entry.id)" : inBody ? "revealed:\(entry.id)" : entry.id
+      add(id, body ? .body(entry) : .entry(entry), shape, version: hasher.finalize(), space: nested || body ? 0 : nil)
+      result[result.count - 1].nested = nested || body
+      if !body && isPlainLine(entry) { result[result.count - 1].heightClass = "line" }
+      if let match = environment.match, entry.id == target?.id { result[result.count - 1].highlight(match) }
+    }
+
+    for (index, section) in sections.enumerated() {
+      let last = index == sections.count - 1
+      let working = section.working || (running && last && section.kind == .work)
+      let sought = section.entries.contains(where: isSought)
+      let layout = TurnLayout(
+        hideThinking: hideThinking, working: working, keepsParts: cache.unfolded.contains(row.id),
+        isOpen: { sought || OpenRows.isOpen($0) })
+      for part in layout.parts(section) {
+        let shape = shape(part, hideThinking: hideThinking)
+        switch part {
+        case .steps(let group):
+          add("steps:\(group.id)", .steps(group), shape, version: version(group))
+          result[result.count - 1].heightClass = "steps"
+        case .entry(let entry, let nested): addEntry(entry, shape: shape, nested: nested, body: false)
+        case .body(let entry): addEntry(entry, shape: shape, nested: true, body: true)
+        }
+      }
+      if last && !working && section.kind != .compaction {
+        var hasher = Hasher()
+        let copy = section.copyText
+        let model = section.modelLabel(models)
+        hasher.combine(copy.utf8.count)
+        hasher.combine(model)
+        hasher.combine(section.endedAt)
+        add(
+          "footer", .footer(copyText: copy, model: model, endedAt: section.endedAt), .block,
+          version: hasher.finalize(), space: 4)
       }
     }
-    if !working {
-      var hasher = Hasher()
-      let copy = turn.copyText
-      hasher.combine(copy.utf8.count)
-      hasher.combine(turn.modelLabel)
-      hasher.combine(turn.endedAt)
-      add(
-        "footer", .footer(copyText: copy, model: turn.modelLabel, endedAt: turn.endedAt), version: hasher.finalize(),
-        space: 4)
+  }
+
+  private static func isPlainLine(_ entry: TurnEntry) -> Bool {
+    guard let tool = entry.tool, ToolRenderers.renderer(tool.name)?.card == nil else { return false }
+    return tool.images?.isEmpty != false && !OpenRows.isOpen("tool:\(entry.id)")
+  }
+
+  private static func version(_ group: StepsGroup) -> Int {
+    var hasher = Hasher()
+    hasher.combine(group.live)
+    hasher.combine(group.open)
+    hasher.combine(group.steps.count)
+    hasher.combine(group.start)
+    hasher.combine(group.end)
+    if let current = group.current {
+      hasher.combine(current.id)
+      hasher.combine(current.streaming)
+      if let tool = current.tool {
+        hasher.combine(tool.running)
+        hasher.combine(tool.isError)
+        hasher.combine(ToolLine.summary(tool))
+      }
+    } else {
+      hasher.combine(group.summary)
     }
+    return hasher.finalize()
   }
 
   static let giantCode = 3000
@@ -319,7 +398,7 @@ enum ChatPart: Equatable {
     }
   }
 
-  private static func version(_ entry: AssistantTurnView.Entry, hideThinking: Bool) -> Int {
+  private static func version(_ entry: TurnEntry, hideThinking: Bool) -> Int {
     var hasher = Hasher()
     hasher.combine(hideThinking)
     hasher.combine(entry.streaming)
@@ -346,22 +425,19 @@ struct SegmentView: View {
   let segment: ChatSegment
   let hideThinking: Bool
   let centerMessages: Bool
-  let models: [ModelOption]
   let streaming: Bool
 
   var body: some View {
     Group {
       switch segment.kind {
       case .user(let row):
-        ConversationRowView(row: row, hideThinking: hideThinking, models: models, streaming: streaming)
-      case .work(let label, let entries):
-        TraceRow(key: "work:\(entries.first?.id ?? segment.rowID)") {
-          Text(label).lineLimit(1)
-        } content: {
-          BlockList(entries: entries, hideThinking: hideThinking)
-        }
+        ConversationRowView(row: row, streaming: streaming)
+      case .steps(let group):
+        StepsRow(segmentID: segment.id, group: group)
       case .entry(let entry):
         BlockView(entry: entry, hideThinking: hideThinking)
+      case .body(let entry):
+        StepBody(entry: entry)
       case .text(let blocks, let isError):
         MarkdownBlocksView(blocks: blocks)
           .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
@@ -382,13 +458,26 @@ struct SegmentView: View {
       case .gap:
         HistoryGap()
       case .working(let message, let startedAt):
-        WorkingIndicator(message: message, startedAt: startedAt)
+        WorkingRow(message: message, startedAt: startedAt)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .modifier(NestedRail(active: segment.nested))
     .padding(.horizontal, 16)
     .frame(maxWidth: centerMessages ? 760 : .infinity)
     .frame(maxWidth: .infinity)
+  }
+}
+
+private struct NestedRail: ViewModifier {
+  let active: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .padding(.leading, active ? 22 : 0)
+      .overlay(alignment: .leading) {
+        if active { Rectangle().fill(Color(.separator)).frame(width: 1).padding(.leading, 8) }
+      }
   }
 }
 
@@ -403,6 +492,7 @@ struct SegmentEnvironment {
   var centerMessages = false
   var reveal: Lightbox.Reveal?
   var match: ConversationMatch?
+  var toggleSteps = StepsToggleAction()
 
   @MainActor func targets(_ images: [ConversationImage]?) -> Bool {
     guard let reveal else { return false }
@@ -424,7 +514,7 @@ private struct SegmentCell: View {
       }
       SegmentView(
         segment: segment, hideThinking: environment.hideThinking, centerMessages: environment.centerMessages,
-        models: state.availableModels, streaming: state.streaming)
+        streaming: state.streaming)
     }
     .background {
       if segment.match != nil {
@@ -453,6 +543,7 @@ private struct SegmentEnvironmentModifier: ViewModifier {
       .environment(environment.lightbox)
       .environment(\.openAgentPath, environment.openAgentPath ?? OpenAgentPathAction())
       .environment(\.openSubagent, environment.openSubagent ?? OpenAgentPathAction())
+      .environment(\.toggleSteps, environment.toggleSteps)
     if let store = environment.store {
       if let openURL = environment.openURL {
         base.environment(store).environment(\.openURL, openURL)
@@ -490,10 +581,10 @@ private struct SegmentEnvironmentModifier: ViewModifier {
   }
 
   func height(_ segment: ChatSegment, width: CGFloat, size: String) -> CGFloat? {
-    guard let entry = cache[Self.key(segment.id, width: width, size: size)], entry.version == segment.version else {
-      return nil
+    if let entry = cache[Self.key(segment.id, width: width, size: size)], entry.version == segment.version {
+      return entry.height
     }
-    return entry.height
+    return segment.heightClass.flatMap { cache[Self.key($0, width: width, size: size)]?.height }
   }
 
   func measure(
@@ -519,14 +610,15 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     measureTime += took
     longest = max(longest, took)
     count += 1
-    cache[Self.key(segment.id, width: width, size: size)] = Entry(version: segment.version, height: height)
+    cache[Self.key(segment.heightClass ?? segment.id, width: width, size: size)] = Entry(
+      version: segment.version, height: height)
     return height
   }
 
   func report(_ segment: ChatSegment, width: CGFloat, size: String, height: CGFloat) -> Bool {
     let key = Self.key(segment.id, width: width, size: size)
     let height = pixel(height)
-    if let entry = cache[key], entry.version == segment.version, abs(entry.height - height) < 0.01 { return false }
+    if let known = self.height(segment, width: width, size: size), abs(known - height) < 0.01 { return false }
     cache[key] = Entry(version: segment.version, height: height)
     return true
   }
@@ -782,6 +874,8 @@ final class ChatCollectionView: UICollectionView {
   private(set) var tops: [CGFloat] = []
   private(set) var sizes: [CGFloat] = []
   private(set) var contentHeight: CGFloat = 0
+  private var naturalHeight: CGFloat = 0
+  private var keptOffset: CGFloat?
 
   enum Hold: Equatable {
     case end
@@ -897,7 +991,14 @@ final class ChatCollectionView: UICollectionView {
       sizes[index] = measure(index)
       y += sizes[index]
     }
-    contentHeight = y + Self.edge + room
+    naturalHeight = y + Self.edge + room
+    fitContent()
+  }
+
+  private func fitContent() {
+    if let kept = keptOffset, offset(endingAt: naturalHeight) >= kept { keptOffset = nil }
+    contentHeight = max(
+      naturalHeight, keptOffset.map { $0 + view.bounds.height - view.contentInset.bottom } ?? 0)
   }
 
   func frame(_ id: String) -> CGRect? {
@@ -921,28 +1022,57 @@ final class ChatCollectionView: UICollectionView {
 
   private var visibleHeight: CGFloat { view.bounds.height - view.contentInset.top - view.contentInset.bottom }
 
-  private var maxOffset: CGFloat {
-    max(-view.contentInset.top, contentHeight + view.contentInset.bottom - view.bounds.height)
+  private var maxOffset: CGFloat { offset(endingAt: contentHeight) }
+
+  private func offset(endingAt height: CGFloat) -> CGFloat {
+    max(-view.contentInset.top, height + view.contentInset.bottom - view.bounds.height)
   }
 
   private struct Anchor {
-    var id: String
-    var top: CGFloat
+    struct Place {
+      var id: String
+      var rowID: String
+      var top: CGFloat
+    }
+    var places: [Place]
     var rowFirstID: String
     var rowTop: CGFloat
+
+    var id: String { places[0].id }
+    var top: CGFloat { places[0].top }
+
+    func survivor(_ exists: (String) -> Bool) -> Place? {
+      guard let gone = places.lastIndex(where: { !exists($0.id) }) else { return places[0] }
+      return places[(gone + 1)...].first ?? places[..<gone].first { exists($0.id) }
+    }
   }
 
   private func anchor() -> Anchor? {
     guard opened, tops.count == segments.count, laidFrom < segments.count else { return nil }
     let line = view.contentOffset.y + view.contentInset.top
-    for i in laidFrom..<segments.count where tops[i] + sizes[i] > line {
-      var first = i
-      while first > laidFrom && segments[first - 1].rowID == segments[i].rowID { first -= 1 }
-      return Anchor(
-        id: segments[i].id, top: tops[i] - view.contentOffset.y, rowFirstID: segments[first].id,
-        rowTop: tops[first] - view.contentOffset.y)
+    let end = view.contentOffset.y + view.bounds.height - view.contentInset.bottom
+    guard let i = (laidFrom..<segments.count).first(where: { tops[$0] + sizes[$0] > line }) else { return nil }
+    var first = i
+    while first > laidFrom && segments[first - 1].rowID == segments[i].rowID { first -= 1 }
+    var places: [Anchor.Place] = []
+    for j in i..<segments.count where j == i || (tops[j] < end && !Self.isTail(segments[j])) {
+      places.append(Anchor.Place(id: segments[j].id, rowID: segments[j].rowID, top: tops[j] - view.contentOffset.y))
+      if tops[j] >= end { break }
     }
-    return nil
+    return Anchor(places: places, rowFirstID: segments[first].id, rowTop: tops[first] - view.contentOffset.y)
+  }
+
+  private static func isTail(_ segment: ChatSegment) -> Bool {
+    switch segment.kind {
+    case .working, .footer: true
+    default: false
+    }
+  }
+
+  private func anchor(on id: String) -> Anchor? {
+    guard let i = index[id], i >= laidFrom, i < tops.count else { return nil }
+    let top = tops[i] - view.contentOffset.y
+    return Anchor(places: [Anchor.Place(id: id, rowID: segments[i].rowID, top: top)], rowFirstID: id, rowTop: top)
   }
 
   private func ruleTarget(_ anchor: Anchor?) -> (CGFloat, String)? {
@@ -969,7 +1099,9 @@ final class ChatCollectionView: UICollectionView {
       return (pinned, "rule:pinned")
     case .free:
       guard let anchor else { return nil }
-      if let frame = frame(anchor.id) { return (clamp(frame.minY - anchor.top), "rule:keep-first-visible") }
+      if let place = anchor.survivor({ self.frame($0) != nil }), let frame = frame(place.id) {
+        return (clamp(frame.minY - place.top), "rule:keep-first-visible")
+      }
       guard let frame = frame(anchor.rowFirstID) else { return nil }
       return (clamp(frame.minY - anchor.rowTop), "rule:keep-first-visible-row")
     }
@@ -990,7 +1122,8 @@ final class ChatCollectionView: UICollectionView {
   private var heightPassScheduled = false
 
   private func applyLayout(
-    reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath] = [], items: ItemChanges? = nil
+    reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath] = [], items: ItemChanges? = nil,
+    motion: Motion? = nil
   ) {
     if passDepth > 0 {
       var itemsChanged = reload || !changed.isEmpty
@@ -1002,13 +1135,18 @@ final class ChatCollectionView: UICollectionView {
     passDepth += 1
     defer { passDepth -= 1 }
     UIView.performWithoutAnimation {
-      applyLayoutNow(reason: reason, anchor: before, items: items ?? (reload ? .reload : .none), changed: changed)
+      applyLayoutNow(reason: reason, anchor: before, items: items ?? (reload ? .reload : .none), changed: changed, motion: motion)
     }
   }
 
-  private func applyLayoutNow(reason: String, anchor before: Anchor?, items: ItemChanges, changed: [IndexPath]) {
+  private func applyLayoutNow(reason: String, anchor before: Anchor?, items: ItemChanges, changed: [IndexPath], motion: Motion?) {
     var mark = CACurrentMediaTime()
     computeFrames()
+    if motion?.holdsRow == true, let before, let frame = frame(before.id) {
+      hold = .free
+      keptOffset = frame.minY - before.top
+      fitContent()
+    }
     StreamProbe.shared.add("frames+measure", since: mark)
     mark = CACurrentMediaTime()
     defer {
@@ -1053,7 +1191,130 @@ final class ChatCollectionView: UICollectionView {
     view.cause = outer.cause
     view.ruleTarget = outer.target
     pendingTarget = outer.target
+    if let motion { slide(from: motion.places) }
     updateJumpState()
+  }
+
+  private struct Motion {
+    var places: [String: CGFloat]
+    var holdsRow: Bool
+  }
+
+  private func places(_ shown: [ChatSegment]) -> [String: CGFloat] {
+    guard tops.count == shown.count else { return [:] }
+    return Dictionary(
+      (laidFrom..<shown.count).map { (shown[$0].id, tops[$0] - view.contentOffset.y) },
+      uniquingKeysWith: { first, _ in first })
+  }
+
+  private func slide(from places: [String: CGFloat]) {
+    guard !reduceMotion else { return }
+    for cell in view.visibleCells {
+      guard let item = view.indexPath(for: cell)?.item, segments.indices.contains(item) else { continue }
+      let motion: CABasicAnimation
+      if let before = places[segments[item].id] {
+        let distance = before - (tops[item] - view.contentOffset.y)
+        guard abs(distance) > 0.5 else { continue }
+        motion = CABasicAnimation(keyPath: "transform.translation.y")
+        motion.fromValue = min(max(distance, -view.bounds.height), view.bounds.height)
+        motion.toValue = 0
+        motion.isAdditive = true
+      } else {
+        motion = CABasicAnimation(keyPath: "opacity")
+        motion.fromValue = 0
+        motion.toValue = 1
+      }
+      motion.duration = 0.22
+      motion.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      cell.layer.add(motion, forKey: "smith.slide")
+    }
+  }
+
+  private func toggleSteps(_ id: String) {
+    guard let i = index[id], case .steps(let group) = segments[i].kind, let row = anchor(on: id) else { return }
+    for key in group.openKeys { OpenRows.set(key, open: !group.open) }
+    if let single = group.single { OpenRows.set("tool:\(single.id)", open: !group.open) }
+    buildCache.forget(segments[i].rowID)
+    let motion = Motion(places: places(segments), holdsRow: true)
+    let change = replaceSegments()
+    applyLayout(
+      reason: "fold", anchor: row, reload: false, changed: change.changed, items: change.items, motion: motion)
+    if laidFrom > 0 { fill() }
+  }
+
+  private func foldReadParts() {
+    guard !buildCache.unfolded.isEmpty, glideLink == nil, let before = anchor() else { return }
+    let waiting = buildCache.unfolded
+    let shown = Set(before.places.map(\.rowID))
+    let away = waiting.subtracting(shown)
+    for rowID in away {
+      buildCache.unfolded.remove(rowID)
+      buildCache.forget(rowID)
+    }
+    guard !away.isEmpty else { return }
+    let change = replaceSegments()
+    applyLayout(reason: "fold-read", anchor: before, reload: false, changed: change.changed, items: change.items)
+  }
+
+  private func replaceSegments() -> (items: ItemChanges, changed: [IndexPath]) {
+    let old = segments
+    let oldLaidFrom = laidFrom
+    let oldLaid = old.indices.dropFirst(laidFrom).lazy.filter { old[$0].id != ChatSegments.edgeID }.map { old[$0].id }
+    segments = buildSegments()
+    index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    waitingCards = segments.compactMap { segment in segment.waitingCard.map { (segment.id, $0) } }
+    guard opened else { return (.reload, []) }
+    laidFrom = oldLaid.compactMap { self.index[$0] }.first ?? 0
+    if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
+    if old.count != segments.count || oldLaidFrom != laidFrom {
+      EngineLog.write("update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(state.atStart) gap=\(state.hasGap)"
+      )
+    }
+    return changes(from: old)
+  }
+
+  private func changes(from old: [ChatSegment]) -> (items: ItemChanges, changed: [IndexPath]) {
+    let oldIDs = old.map(\.id)
+    let newIDs = segments.map(\.id)
+    var items = ItemChanges.none
+    if oldIDs != newIDs {
+      let difference = newIDs.difference(from: oldIDs)
+      if difference.count <= 1000 {
+        var removed: [IndexPath] = []
+        var inserted: [IndexPath] = []
+        for change in difference {
+          switch change {
+          case .remove(let offset, _, _): removed.append(IndexPath(item: offset, section: 0))
+          case .insert(let offset, _, _): inserted.append(IndexPath(item: offset, section: 0))
+          }
+        }
+        items = .difference(removed: removed, inserted: inserted)
+      } else {
+        return (.reload, [])
+      }
+    }
+    let oldVersions = Dictionary(old.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first })
+    let changed = segments.indices.filter { i in
+      oldVersions[segments[i].id].map { $0 != segments[i].version } ?? false
+    }.map { IndexPath(item: $0, section: 0) }
+    return (items, changed)
+  }
+
+  private func buildSegments() -> [ChatSegment] {
+    let start = CACurrentMediaTime()
+    defer { StreamProbe.shared.add("build", since: start) }
+    let headReady = state.head.isEmpty || headRowCount > 0
+    let message = state.compacting ? "Compacting…" : state.workingMessage
+    let shows = state.streaming && (message != nil || !state.waitsForAnswer)
+    var built = ChatSegments.build(
+      rows, headRowCount: headRowCount, hasGap: headReady && state.hasGap, atStart: headReady && state.atStart,
+      hideThinking: environment.hideThinking, models: state.availableModels, streaming: state.streaming,
+      working: shows ? (message, state.compacting ? state.compactionStartedAt : nil) : nil,
+      environment: environment, cache: buildCache)
+    if environment.centerMessages {
+      for i in built.indices { built[i].version = ~built[i].version }
+    }
+    return built
   }
 
   private func animateInsets(_ insets: UIEdgeInsets, anchor before: Anchor?, animate: (@escaping () -> Void) -> Void) {
@@ -1101,6 +1362,13 @@ final class ChatCollectionView: UICollectionView {
     view.layoutIfNeeded()
   }
 
+  private func folds(_ before: Anchor, from old: [ChatSegment]) -> Bool {
+    let gone = Set(before.places.filter { index[$0.id] == nil }.map(\.rowID))
+    return !gone.isEmpty && rows.contains { gone.contains($0.id) && !$0.assistants.isEmpty }
+  }
+
+  private var headRowCount = 0
+  private var waitingCards: [(id: String, card: ChatJumpState.WaitingCard)] = []
   private let buildCache = ChatSegments.Cache()
   private static let streamInterval: CFTimeInterval = 0.1
   private var lastApplied: CFTimeInterval = 0
@@ -1151,30 +1419,36 @@ final class ChatCollectionView: UICollectionView {
       }
     }
     let before = anchor()
+    let oldLaidFrom = laidFrom
     rows = newRows
     state = newState
     let revealChanged = environment.reveal?.id != newEnvironment.reveal?.id
     environment = newEnvironment
-    let old = segments
-    let oldLaidFrom = laidFrom
+    environment.toggleSteps = StepsToggleAction { [weak self] id in self?.toggleSteps(id) }
+    self.headRowCount = headRowCount
     let headReady = newState.head.isEmpty || headRowCount > 0
-    let oldLaid = old.indices.dropFirst(laidFrom).lazy.filter { old[$0].id != ChatSegments.edgeID }.map { old[$0].id }
-    let buildStart = CACurrentMediaTime()
-    segments = ChatSegments.build(
-      newRows, headRowCount: headRowCount, hasGap: headReady && newState.hasGap, atStart: headReady && newState.atStart,
-      hideThinking: environment.hideThinking, models: newState.availableModels, streaming: newState.streaming,
-      working: newState.streaming
-        ? (
-          newState.compacting ? "Compacting…" : newState.workingMessage,
-          newState.compacting ? newState.compactionStartedAt : nil
-        ) : nil,
-      environment: environment, cache: buildCache)
-    if environment.centerMessages {
-      for i in segments.indices { segments[i].version = ~segments[i].version }
+    let old = segments
+    let oldPlaces = { self.places(old) }
+    var change = replaceSegments()
+    var motion: Motion?
+    if opened, let before, folds(before, from: old) {
+      motion = Motion(places: oldPlaces(), holdsRow: false)
+      if let place = before.survivor({ self.index[$0] != nil }), let gone = before.places.last(where: { index[$0.id] == nil }),
+        place.top > gone.top
+      {
+        if case .pinned = hold { hold = .free }
+      } else {
+        let gone = Set(before.places.filter { index[$0.id] == nil }.map(\.rowID))
+        buildCache.unfolded.formUnion(gone)
+        gone.forEach(buildCache.forget)
+        segments = buildSegments()
+        index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        laidFrom = old.lazy.dropFirst(oldLaidFrom).compactMap { $0.id == ChatSegments.edgeID ? nil : self.index[$0.id] }.first ?? 0
+        change = changes(from: old)
+        motion = nil
+      }
     }
     stops = ConversationView.jumpStops(newRows)
-    index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
-    StreamProbe.shared.add("build", since: buildStart)
     guard view.bounds.width > 0 else { return }
     defer {
       if revealChanged, let reveal = environment.reveal { showInChat(reveal.url) }
@@ -1204,39 +1478,8 @@ final class ChatCollectionView: UICollectionView {
       open()
       return
     }
-    laidFrom = oldLaid.lazy.compactMap { self.index[$0] }.first ?? 0
-    if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
-    if old.count != segments.count || oldLaidFrom != laidFrom {
-      EngineLog.write("update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(newState.atStart) gap=\(newState.hasGap)"
-      )
-    }
-    let oldIDs = old.map(\.id)
-    let newIDs = segments.map(\.id)
-    let sameIDs = oldIDs == newIDs
-    var items = ItemChanges.none
-    if !sameIDs {
-      let difference = newIDs.difference(from: oldIDs)
-      if difference.count <= 200 {
-        var removed: [IndexPath] = []
-        var inserted: [IndexPath] = []
-        for change in difference {
-          switch change {
-          case .remove(let offset, _, _): removed.append(IndexPath(item: offset, section: 0))
-          case .insert(let offset, _, _): inserted.append(IndexPath(item: offset, section: 0))
-          }
-        }
-        items = .difference(removed: removed, inserted: inserted)
-      } else {
-        items = .reload
-      }
-    }
-    let oldVersions = Dictionary(old.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first })
-    let changed: [IndexPath] =
-      if case .reload = items { [] } else {
-        segments.indices.filter { i in
-          oldVersions[segments[i].id].map { $0 != segments[i].version } ?? false
-        }.map { IndexPath(item: $0, section: 0) }
-      }
+    let items = change.items
+    let changed = change.changed
     let follows = autoScroll || insetsChanged
     if hold == .end && !follows { hold = .free }
     if animatesInsets, let animate, case .none = items, changed.isEmpty {
@@ -1251,7 +1494,8 @@ final class ChatCollectionView: UICollectionView {
         view.cause = nil
       }
       applyLayout(
-        reason: insetsChanged ? "insets" : "update", anchor: before, reload: false, changed: changed, items: items)
+        reason: insetsChanged ? "insets" : "update", anchor: before, reload: false, changed: changed, items: items,
+        motion: motion)
     }
     if hold == .free && !follows && !dragged && glideLink == nil && view.contentOffset.y >= maxOffset - 0.5 {
       hold = .end
@@ -1369,6 +1613,7 @@ final class ChatCollectionView: UICollectionView {
     let was = exact(i)
     guard heights.report(segments[i], width: width, size: sizeKey, height: height) else { return }
     EngineLog.write(String(format: "cell height %@ measured=%.1f cell=%.1f", id, was ?? -1, height))
+    if touched?.id == id { touchedRowGrew = true }
     scheduleHeightPass()
   }
 
@@ -1380,10 +1625,22 @@ final class ChatCollectionView: UICollectionView {
       self.heightPassScheduled = false
       let reload = self.passAgainReload
       self.passAgainReload = false
+      let grew = self.touchedRowGrew
+      self.touchedRowGrew = false
       guard self.opened, self.view != nil else { return }
+      if !reload, grew, let touched = self.touched, CACurrentMediaTime() - touched.at < 1.5,
+        let row = self.anchor(on: touched.id)
+      {
+        self.applyLayout(
+          reason: "row", anchor: row, reload: false, motion: Motion(places: self.places(self.segments), holdsRow: true))
+        return
+      }
       self.applyLayout(reason: reload ? "deferred" : "cell-height", anchor: self.anchor(), reload: reload)
     }
   }
+
+  private var touched: (id: String, at: CFTimeInterval)?
+  private var touchedRowGrew = false
 
   private var pendingPin: String?
 
@@ -1403,6 +1660,7 @@ final class ChatCollectionView: UICollectionView {
     pinPrevious = index[id].flatMap { lastUser(before: $0) }
     roomFor = id
     hold = .free
+    keptOffset = nil
     applyLayout(reason: "pin", anchor: anchor(), reload: false)
     hold = .pinned(id)
     glide(to: id)
@@ -1412,6 +1670,7 @@ final class ChatCollectionView: UICollectionView {
   func jumpLatest() {
     jumpTarget = nil
     roomFor = nil
+    keptOffset = nil
     hold = .free
     applyLayout(reason: "latest", anchor: anchor(), reload: false)
     hold = .end
@@ -1587,6 +1846,7 @@ final class ChatCollectionView: UICollectionView {
   private func stopGlide() {
     glideLink?.invalidate()
     glideLink = nil
+    DispatchQueue.main.async { [weak self] in self?.foldReadParts() }
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -1604,6 +1864,11 @@ final class ChatCollectionView: UICollectionView {
   private func settle() {
     guard dragged else { return }
     dragged = false
+    foldReadParts()
+    if keptOffset != nil, view.contentOffset.y < offset(endingAt: naturalHeight) - 1 {
+      keptOffset = nil
+      applyLayout(reason: "room", anchor: anchor(), reload: false)
+    }
     if view.contentOffset.y >= maxOffset - 2 { hold = .end }
   }
 
@@ -1636,10 +1901,34 @@ final class ChatCollectionView: UICollectionView {
     let first = !state.atStart || !atTop || pendingFirst
     jumpState.set(
       first: first, previous: previous, next: next && !atBottom, atBottom: atBottom, loadingFirst: pendingFirst)
+    jumpState.set(waiting: hiddenCard?.card)
+  }
+
+  private var hiddenCard: (id: String, card: ChatJumpState.WaitingCard)? {
+    let top = view.contentOffset.y + view.contentInset.top
+    let bottom = view.contentOffset.y + view.bounds.height - view.contentInset.bottom
+    return waitingCards.last { card in
+      guard let frame = frame(card.id) else { return true }
+      return min(frame.maxY, bottom) - max(frame.minY, top) < min(44, frame.height)
+    }
+  }
+
+  func showWaitingCard() {
+    guard let id = hiddenCard?.id else { return }
+    if frame(id) == nil { layAll() }
+    hold = .free
+    jumpTarget = nil
+    glide(to: id)
   }
 
   @objc private func tapped() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    let row = view.indexPathForItem(at: touch.location(in: view))?.item
+    touched = row.flatMap { segments.indices.contains($0) ? (segments[$0].id, CACurrentMediaTime()) : nil }
+    return true
   }
 
   func gestureRecognizer(
@@ -1787,6 +2076,13 @@ final class ChatLayout: UICollectionViewLayout {
   private(set) var next = false
   private(set) var atBottom = true
   private(set) var loadingFirst = false
+  private(set) var waiting: WaitingCard?
+
+  enum WaitingCard { case question, terminal }
+
+  func set(waiting: WaitingCard?) {
+    if self.waiting != waiting { self.waiting = waiting }
+  }
 
   var any: Bool { first || previous || next || !atBottom }
   var values: [Bool] { [first, previous, next, atBottom, loadingFirst] }

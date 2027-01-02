@@ -104,7 +104,7 @@ final class Diagrams {
     pump()
   }
 
-  func prefetch(_ entries: [AssistantTurnView.Entry]) {
+  func prefetch(_ entries: [TurnEntry]) {
     let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     let dark = window?.traitCollection.userInterfaceStyle == .dark
     var keys: [DiagramKey] = []

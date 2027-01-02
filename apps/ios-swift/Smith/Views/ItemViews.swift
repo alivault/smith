@@ -2,19 +2,15 @@ import SwiftUI
 
 struct ConversationRowView: View {
   let row: ConversationView.Row
-  let hideThinking: Bool
-  var models: [ModelOption] = []
   var streaming = false
 
   var body: some View {
     #if DEBUG
       let _ = Perf.count("rowBody")
     #endif
-    if !row.assistants.isEmpty {
-      AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
-    } else if case .user(let user) = row.item {
+    if case .user(let user) = row.item {
       if let notice = AgentNotice.parse(user.text) {
-        NoticeView(notice: notice, text: user.text, key: "notice:\(row.id)")
+        NoticeView(notice: notice, item: user, key: "notice:\(row.id)")
       } else {
         UserMessageView(item: user, streaming: streaming)
       }
@@ -188,171 +184,12 @@ struct CopyAnswerButton: View {
   }
 }
 
-struct AssistantTurnView: View {
-  let items: [AssistantItem]
-  let hideThinking: Bool
-  var models: [ModelOption] = []
-
-  struct Entry: Identifiable {
-    var id: String
-    var itemKey: String?
-    var block: AssistantBlock
-    var streaming: Bool
-  }
-
-  var entries: [Entry] {
-    var result: [Entry] = []
-    for (itemIndex, item) in items.enumerated() {
-      for (blockIndex, block) in item.blocks.enumerated() {
-        let base: String
-        if case .tool(let tool) = block, let callId = tool.callId {
-          base = "call:\(callId)"
-        } else {
-          base = block.blockKey ?? "\(item.itemKey ?? "item-\(itemIndex)"):\(blockIndex)"
-        }
-        result.append(Entry(id: base, itemKey: item.itemKey, block: block, streaming: item.isStreaming))
-      }
-    }
-    return result.filter { entry in
-      if case .other = entry.block { return false }
-      if case .thinking(let thinking) = entry.block {
-        return !thinking.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          || thinking.summaryLabel?.isEmpty == false
-      }
-      return true
-    }
-  }
-
-  var working: Bool {
-    items.contains { item in
-      item.isStreaming || item.done == false
-        || item.blocks.contains { if case .tool(let tool) = $0 { tool.running } else { false } }
-    }
-  }
-
-  var workLabel: String {
-    var start: Double?
-    var end: Double?
-    for item in items {
-      guard let started = item.startedAt else { continue }
-      start = min(start ?? started, started)
-      let ended = item.endedAt ?? started
-      end = max(end ?? ended, ended)
-    }
-    guard let start, let end, end > start else { return "Worked" }
-    let seconds = max(1, Int(((end - start) / 1000).rounded()))
-    let hours = seconds / 3600
-    let minutes = (seconds % 3600) / 60
-    if hours > 0 { return "Worked for \(hours)h \(minutes)m" }
-    if minutes > 0 { return "Worked for \(minutes)m \(seconds % 60)s" }
-    return "Worked for \(seconds)s"
-  }
-
-  var modelLabel: String? {
-    guard let model = items.last(where: { $0.model != nil })?.model else { return nil }
-    if models.contains(where: { $0.id == model.id && ($0.provider == model.provider || model.provider == nil) }) {
-      let short = ModelOption.shortLabel(model, in: models).trimmingCharacters(in: .whitespaces)
-      if !short.isEmpty { return short }
-    }
-    let label = model.name?.isEmpty == false ? model.name! : model.id.replacingOccurrences(
-      of: "^gpt", with: "GPT", options: [.regularExpression, .caseInsensitive])
-    let trimmed = label.trimmingCharacters(in: .whitespaces)
-    return trimmed.isEmpty ? nil : trimmed
-  }
-
-  var endedAt: Double? {
-    items.compactMap(\.endedAt).filter { $0 > 0 }.max()
-  }
-
-  var copyText: String {
-    items.flatMap { item in
-      item.blocks.compactMap { block -> String? in
-        let text: String
-        switch block {
-        case .text(let block): text = block.text
-        case .compaction(let block): text = block.summary
-        default: return nil
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
-      }
-    }
-    .joined(separator: "\n\n")
-    .trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  static func answerStart(_ entries: [Entry]) -> Int? {
-    var index = entries.count
-    while index > 0, case .text = entries[index - 1].block { index -= 1 }
-    return index > 0 && index < entries.count ? index : nil
-  }
-
-  var body: some View {
-    let entries = entries
-    let split = working ? nil : Self.answerStart(entries)
-    VStack(alignment: .leading, spacing: 0) {
-      if let split {
-        TraceRow(key: "work:\(entries[0].id)") {
-          Text(workLabel).lineLimit(1)
-        } content: {
-          BlockList(entries: Array(entries[..<split]), hideThinking: hideThinking)
-        }
-        BlockList(entries: Array(entries[split...]), hideThinking: hideThinking)
-          .padding(.top, 16)
-      } else {
-        BlockList(entries: entries, hideThinking: hideThinking)
-      }
-      if !working {
-        TurnFooter(copyText: copyText, model: modelLabel, endedAt: endedAt)
-          .padding(.top, 4)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-struct BlockList: View {
-  let entries: [AssistantTurnView.Entry]
-  let hideThinking: Bool
-
-  static func isLine(_ block: AssistantBlock, hideThinking: Bool) -> Bool {
-    switch block {
-    case .tool(let tool): tool.name != "ask_user"
-    case .thinking: hideThinking
-    default: false
-    }
-  }
-
-  private func isLine(_ block: AssistantBlock) -> Bool {
-    switch block {
-    case .tool(let tool): tool.name != "ask_user"
-    case .thinking: hideThinking
-    default: false
-    }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-        BlockView(entry: entry, hideThinking: hideThinking)
-          .padding(
-            .top, index == 0 ? 0 : (isLine(entry.block) && isLine(entries[index - 1].block) ? 8 : 16))
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
 struct BlockView: View {
-  let entry: AssistantTurnView.Entry
+  let entry: TurnEntry
   let hideThinking: Bool
 
-  @MainActor
-  static func thinkingLabel(_ thinking: ThinkingBlock) -> String {
-    let name = thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking"
-    guard let start = thinking.startedAt else { return name }
-    let ms = (thinking.endedAt ?? Date.now.timeIntervalSince1970 * 1000) - start
-    return thinking.endedAt == nil
-      ? "\(name), running for \(TimeText.spoken(ms))" : "\(name), took \(TimeText.spoken(ms))"
+  static func thinkingTitle(_ thinking: ThinkingBlock) -> String {
+    thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking"
   }
 
   var body: some View {
@@ -363,17 +200,12 @@ struct BlockView: View {
         .textSelection(.enabled)
     case .thinking(let thinking):
       if hideThinking {
-        TraceRow(key: "thinking:\(entry.id)", status: entry.streaming ? .running : .normal) {
-          HStack(spacing: 8) {
-            Text(thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking")
-              .lineLimit(1)
-              .modifier(Shimmer(active: entry.streaming))
-            if let start = thinking.startedAt {
-              Elapsed(start: start, end: thinking.endedAt)
-            }
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityLabel(Self.thinkingLabel(thinking))
+        let time = RowTime(start: thinking.startedAt, end: thinking.endedAt)
+        TraceRow(key: "thinking:\(entry.id)", status: entry.streaming ? .running : .normal, time: time) {
+          Text(Self.thinkingTitle(thinking))
+            .lineLimit(1)
+            .modifier(Shimmer(active: entry.streaming))
+            .accessibilityLabel(Self.thinkingTitle(thinking) + (time?.spoken ?? ""))
         } content: {
           ThinkingText(text: thinking.text)
         }
@@ -387,6 +219,27 @@ struct BlockView: View {
     case .other:
       EmptyView()
     }
+  }
+}
+
+struct StepBody: View {
+  let entry: TurnEntry
+
+  var body: some View {
+    Group {
+      switch entry.block {
+      case .tool(let tool):
+        VStack(alignment: .leading, spacing: 8) {
+          ToolBody(block: tool)
+          ToolImages(block: tool)
+        }
+      case .thinking(let thinking): ThinkingText(text: thinking.text)
+      default: EmptyView()
+      }
+    }
+    .font(.subheadline)
+    .foregroundStyle(.secondary)
+    .padding(.vertical, 4)
   }
 }
 
@@ -407,13 +260,8 @@ private struct CompactionRow: View {
   let key: String
 
   var body: some View {
-    TraceRow(key: key, rail: false) {
-      HStack(spacing: 8) {
-        Text(label).fontWeight(.medium).foregroundStyle(.primary)
-        if let start = block.startedAt {
-          Elapsed(start: start, end: block.endedAt)
-        }
-      }
+    TraceRow(key: key, rail: false, time: RowTime(start: block.startedAt, end: block.endedAt)) {
+      Text(label).fontWeight(.medium).foregroundStyle(.primary).lineLimit(1)
     } content: {
       VStack(alignment: .leading, spacing: 0) {
         Divider().padding(.bottom, 12)
@@ -425,71 +273,98 @@ private struct CompactionRow: View {
       }
     }
     .padding(.horizontal, 12)
-    .padding(.vertical, 8)
+    .padding(.vertical, 5)
     .background(Color(.secondarySystemBackground).opacity(0.5), in: .rect(cornerRadius: 12))
     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 0.5))
   }
 
   private var label: String {
     guard let tokens = block.tokensBefore, tokens > 0 else { return "Compaction" }
+    if let after = block.estimatedTokensAfter, after > 0 {
+      return "Compaction: \(Int(tokens).formatted()) → ~\(Int(after).formatted()) tokens"
+    }
     return "Compaction: Compacted from \(Int(tokens).formatted()) tokens"
   }
 }
 
 struct NoticeView: View {
   let notice: AgentNotice
-  let text: String
+  let item: UserItem
   let key: String
-
-  private var parts: (label: String, state: String, summary: String) {
-    let title = notice.title
-    guard title.hasPrefix("["), let close = title.firstIndex(of: "]") else { return (title, "", "") }
-    let head = String(title[title.index(after: title.startIndex)..<close])
-    let summary = title[title.index(after: close)...].trimmingCharacters(in: .whitespaces)
-    if let colon = head.range(of: ": ") {
-      return (String(head[..<colon.lowerBound]), String(head[colon.upperBound...]), summary)
-    }
-    let words = head.split(separator: " ", maxSplits: 1)
-    return (String(words.first ?? ""), words.count > 1 ? String(words[1]) : "", summary)
-  }
+  @Environment(\.openAgentPath) private var openAgentPath
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var tone: Color {
-    let state = parts.state.lowercased()
-    if state.contains("fail") || state.contains("lost") || state.contains("error") { return .red }
-    if state.contains("question") || state.contains("wait") || state.contains("hang") || state.contains("timed out") {
-      return .orange
+    switch notice.tone {
+    case .normal: notice.isMessage ? .accentColor : .green
+    case .attention: .orange
+    case .muted: .secondary
+    case .error: .red
     }
-    if state.contains("stop") { return .secondary }
-    return Color.primary.opacity(0.8)
+  }
+
+  private var time: RowTime? {
+    notice.duration.map(RowTime.init(text:)) ?? item.receivedAt.flatMap { RowTime(start: item.workStartedAt, end: $0) }
   }
 
   var body: some View {
-    let parts = parts
-    TraceRow(key: key, rail: false) {
-      HStack(spacing: 4) {
-        Image(icon: notice.symbol)
-          .font(.system(size: 13))
-          .foregroundStyle(tone == Color.primary.opacity(0.8) ? Color.green : tone)
-          .frame(width: 16, height: 16)
-        Text(parts.label).fontWeight(.medium).lineLimit(1).fixedSize()
-        if !parts.state.isEmpty {
-          Text("·")
-          Text(parts.state).fontWeight(.medium).foregroundStyle(tone).lineLimit(1).fixedSize()
+    TraceRow(key: key, rail: false, time: time) {
+      HStack(spacing: 6) {
+        Image(icon: notice.symbol).font(.footnote).foregroundStyle(tone).stepSlot()
+        Text(notice.agentId ?? notice.label).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+        if notice.tone != .normal {
+          Text(notice.state).fontWeight(.medium).foregroundStyle(tone).lineLimit(1).layoutPriority(1)
         }
-        if !parts.summary.isEmpty {
-          Text(parts.summary).foregroundStyle(.primary).lineLimit(1).padding(.leading, 4)
+        if !notice.summary.isEmpty && !typeSize.isAccessibilitySize {
+          Text(notice.summary).foregroundStyle(.primary).lineLimit(1)
         }
       }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(notice.heading.sender). \(notice.summary)\(time?.spoken ?? "")")
     } content: {
-      PlainOutput(text: ToolText.clip(text)).boxed()
+      details
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 6)
+    .padding(.vertical, 3)
     .background(Color(.secondarySystemBackground).opacity(0.6), in: .rect(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.6), lineWidth: 0.5))
-    .contextMenu { CopyButton(text: text) }
-    if let match = notice.title.firstMatch(of: #/^\[(?:Subagent|Agent) (s\d+): question\]/#) {
-      ChildQuestionCard(id: String(match.1), report: text)
+    .contextMenu {
+      CopyButton(text: item.text)
+      if let path = notice.localAgentPath {
+        Button("Open \(notice.agentId ?? "")", icon: .agent) { openAgentPath(path) }
+      }
+    }
+    .accessibilityIdentifier("notice")
+    if notice.asksQuestion, notice.localAgentPath != nil, let id = notice.agentId {
+      ChildQuestionCard(id: id, report: notice.body)
+    }
+  }
+
+  private var details: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      CappedBox(padding: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+          if !notice.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if notice.markdown { MarkdownView(text: notice.body) } else { PlainOutput(text: ToolText.clip(notice.body)) }
+          }
+          if let command = notice.command {
+            OutputSection(title: notice.kind == .watch ? "Checked" : "Command", text: command)
+          }
+          if let output = notice.output {
+            OutputSection(title: notice.kind == .watch ? "Last check" : "Last output", text: output)
+          }
+          if let hint = notice.hint {
+            Text(hint).font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if let path = notice.localAgentPath {
+        Button("Open \(notice.agentId ?? "")", icon: .agent) { openAgentPath(path) }
+          .font(.footnote.weight(.medium))
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+      }
     }
   }
 }

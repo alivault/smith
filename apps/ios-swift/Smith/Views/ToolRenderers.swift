@@ -157,13 +157,20 @@ struct DefaultToolBody: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       let call = ToolText.callText(block)
-      if !call.isEmpty { section("Call", call, isError: false) }
-      section(block.running ? "Output (streaming)" : "Output", ToolText.outputText(block), isError: block.isError)
+      if !call.isEmpty { OutputSection(title: "Call", text: call) }
+      OutputSection(
+        title: block.running ? "Output (streaming)" : "Output", text: ToolText.outputText(block), isError: block.isError)
     }
     .boxed()
   }
+}
 
-  private func section(_ title: String, _ text: String, isError: Bool) -> some View {
+struct OutputSection: View {
+  let title: String
+  let text: String
+  var isError = false
+
+  var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       Text(title.uppercased())
         .font(.system(size: 11, weight: .medium))
@@ -292,9 +299,6 @@ struct TerminalSummary: View {
         } else if !block.running, let outcome = TerminalCall.outcome(call.result, output: block.output) {
           Text("· " + outcome).fixedSize().layoutPriority(1)
         }
-      }
-      if let span = ToolDuration.span(block), deadline == nil {
-        Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
       }
     }
     .modifier(TerminalJobLink(job: job, reveal: reveal))

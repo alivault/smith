@@ -34,17 +34,19 @@ struct TraceRow<Header: View, Content: View>: View {
   let key: String
   var status: TraceStatus = .normal
   var rail = true
+  var time: RowTime?
   @ViewBuilder let header: () -> Header
   @ViewBuilder let content: () -> Content
   @State private var open: Bool
 
   init(
-    key: String, status: TraceStatus = .normal, rail: Bool = true,
+    key: String, status: TraceStatus = .normal, rail: Bool = true, time: RowTime? = nil,
     @ViewBuilder header: @escaping () -> Header, @ViewBuilder content: @escaping () -> Content
   ) {
     self.key = key
     self.status = status
     self.rail = rail
+    self.time = time
     self.header = header
     self.content = content
     _open = State(initialValue: OpenRows.isOpen(key))
@@ -58,13 +60,12 @@ struct TraceRow<Header: View, Content: View>: View {
       } label: {
         HStack(spacing: 4) {
           header()
-          Image(icon: .chevronRight)
-            .font(.system(size: 11, weight: .semibold))
-            .frame(width: 16, height: 16)
-            .rotationEffect(.degrees(open ? 90 : 0))
+          Spacer(minLength: 4)
+          RowTail(time: time, open: open)
         }
         .font(.subheadline)
         .foregroundStyle(status == .error ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .frame(minHeight: RowMetrics.line)
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
@@ -86,43 +87,14 @@ struct TraceRow<Header: View, Content: View>: View {
             content()
           }
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .onChange(of: key) { open = OpenRows.isOpen(key) }
-  }
-}
-
-struct Shimmer: ViewModifier {
-  let active: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  func body(content: Content) -> some View {
-    if active && !reduceMotion {
-      content.overlay {
-        TimelineView(.animation) { context in
-          GeometryReader { proxy in
-            let width = proxy.size.width
-            let band = max(width * 0.6, 60)
-            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
-            LinearGradient(
-              colors: [.primary.opacity(0), .primary.opacity(0.85), .primary.opacity(0)],
-              startPoint: .leading, endPoint: .trailing
-            )
-            .frame(width: band)
-            .offset(x: -band + (width + band) * phase)
-          }
-        }
-        .mask(content)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-      }
-    } else {
-      content
-    }
   }
 }
 
@@ -298,74 +270,29 @@ struct ToolRow: View {
   var key: String
   @Environment(ConversationStore.self) private var store: ConversationStore?
 
-  private var renderer: ToolRenderer? { ToolRenderers.renderer(block.name) }
-
   var body: some View {
-    let status: TraceStatus = block.running ? .running : block.isError ? .error : .normal
-    let showImages = renderer.map(\.showImages) ?? true
+    let time = RowTime(block)
     VStack(alignment: .leading, spacing: 8) {
-      TraceRow(key: key, status: status) {
-        header
+      TraceRow(key: key, status: block.running ? .running : block.isError ? .error : .normal, time: time) {
+        ToolLine(block: block).modifier(Shimmer(active: block.running))
       } content: {
         ToolBody(block: block)
       }
-      if showImages, let images = block.images, !images.isEmpty {
-        ToolResultImages(images: images)
-      }
+      ToolImages(block: block)
     }
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(title): \(spokenSummary)\(ToolDuration.spokenSuffix(block))")
+    .accessibilityLabel(ToolLine.spoken(block, store: store) + (time?.spoken ?? ""))
     .accessibilityValue(block.running ? "Running" : block.isError ? "Failed" : "Done")
   }
+}
 
-  private var title: String { renderer?.label?(block) ?? ToolText.displayName(block.name) }
+struct ToolImages: View {
+  let block: ToolBlock
 
-  private var summary: String { renderer?.summary?(block) ?? ToolText.summary(block) }
-
-  private var spokenSummary: String { renderer?.spoken?(block, store) ?? summary }
-
-  private var header: some View {
-    HStack(spacing: 8) {
-      Text(title)
-        .fontWeight(.medium)
-        .lineLimit(1)
-        .fixedSize()
-        .modifier(Shimmer(active: block.running))
-      if let summaryView = renderer?.summaryView {
-        summaryView(block)
-      } else {
-        defaultSummary
-      }
+  var body: some View {
+    if ToolRenderers.renderer(block.name)?.showImages ?? true, let images = block.images, !images.isEmpty {
+      ToolResultImages(images: images)
     }
-  }
-
-  @ViewBuilder private var defaultSummary: some View {
-    let stats = block.name == "edit" && !block.running ? ToolText.diffStats(ToolText.patch(block)) : nil
-    summaryText(summary, file: ToolText.filePath(block))
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .monospacedDigit()
-    if let stats, stats.added + stats.removed > 0 {
-      HStack(spacing: 8) {
-        Text("+\(stats.added)").foregroundStyle(.green)
-        Text("−\(stats.removed)").foregroundStyle(.red)
-      }
-      .font(.system(.subheadline, design: .monospaced))
-      .fixedSize()
-      .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
-    }
-    if let span = ToolDuration.span(block) {
-      Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
-    }
-  }
-
-  private func summaryText(_ summary: String, file: String?) -> Text {
-    guard let file, summary.hasPrefix(file) else { return Text(summary) }
-    let rest = summary.dropFirst(file.count)
-    let end = rest.firstIndex(of: " ") ?? rest.endIndex
-    let fileText = file + rest[rest.startIndex..<end]
-    let link = Text(fileText).foregroundStyle(Color.primary.opacity(0.85)).underline(color: .secondary.opacity(0.5))
-    return Text("\(link)\(String(rest[end...]))")
   }
 }
 
@@ -443,13 +370,6 @@ enum ToolDuration {
     if let start = block.callStartedAt ?? block.startedAt { parts.append("Started \(TimeText.clock(start))") }
     if let end { parts.append("Ended \(TimeText.clock(end))") }
     return parts.joined(separator: " · ")
-  }
-
-  @MainActor
-  static func spokenSuffix(_ block: ToolBlock) -> String {
-    guard let span = span(block) else { return "" }
-    let ms = (span.end ?? Date.now.timeIntervalSince1970 * 1000) - span.start
-    return span.end == nil ? ", running for \(TimeText.spoken(ms))" : ", took \(TimeText.spoken(ms))"
   }
 }
 

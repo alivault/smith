@@ -241,6 +241,7 @@ nonisolated struct CompactionBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var summary: String
   var tokensBefore: Double?
+  var estimatedTokensAfter: Double?
   var startedAt: Double?
   var endedAt: Double?
 }
@@ -306,6 +307,8 @@ nonisolated struct UserItem: Codable, Sendable, Hashable {
   var images: [ConversationImage]?
   var queued: Bool?
   var forkEntryId: String?
+  var receivedAt: Double?
+  var workStartedAt: Double?
 }
 
 nonisolated struct AssistantItem: Codable, Sendable, Hashable {

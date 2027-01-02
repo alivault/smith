@@ -853,25 +853,6 @@ struct HistoryEdge: View {
   }
 }
 
-struct WorkingIndicator: View {
-  let message: String?
-  var startedAt: Double?
-
-  var body: some View {
-    HStack(spacing: 8) {
-      SmithSpinner(size: .sm, label: message ?? "Working")
-      Text(message ?? "Working…")
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .modifier(Shimmer(active: true))
-      if let startedAt {
-        Elapsed(start: startedAt).font(.subheadline)
-      }
-    }
-    .accessibilityElement(children: .combine)
-  }
-}
-
 private struct MoreMenu: View, Equatable {
   enum Action {
     case search, rename, pin, unread, archive, restore

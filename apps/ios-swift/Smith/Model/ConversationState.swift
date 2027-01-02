@@ -1,7 +1,12 @@
 import Foundation
 
 nonisolated struct ConversationState: Sendable, Equatable {
-  var items: [ConversationItem] = [] { didSet { reconcileOptimistic() } }
+  var items: [ConversationItem] = [] {
+    didSet {
+      keepLiveKeys(from: oldValue)
+      reconcileOptimistic()
+    }
+  }
   var optimistic: [OptimisticMessage] = []
   var adoptedKeys: [String: String] = [:]
 
@@ -127,9 +132,37 @@ nonisolated struct ConversationState: Sendable, Equatable {
     }
   }
 
+  private static let liveKey = "streaming"
+  private var liveCount = 0
+
+  private mutating func keepLiveKeys(from before: [ConversationItem]) {
+    let liveIndex = items.lastIndex { Self.serverKey($0) == Self.liveKey }
+    let liveBefore = before.lastIndex { Self.serverKey($0) == Self.liveKey }
+    if let liveBefore, liveIndex != liveBefore, before.indices.contains(liveBefore), let shown = before[liveBefore].key,
+      case .assistant(let saved)? = items.indices.contains(liveBefore) ? items[liveBefore] : nil,
+      let key = saved.itemKey, key != Self.liveKey, adoptedKeys[key] == nil
+    {
+      adoptedKeys[key] = shown
+    }
+    if let liveIndex, case .assistant(var live) = items[liveIndex] {
+      if liveBefore != liveIndex { liveCount += 1 }
+      let key = "live:\(liveCount)"
+      if live.renderKey != key {
+        live.renderKey = key
+        items[liveIndex] = .assistant(live)
+      }
+    }
+  }
+
   private mutating func reconcileOptimistic() {
     if !adoptedKeys.isEmpty {
       for index in items.indices {
+        if case .assistant(var assistant) = items[index], let key = assistant.itemKey, let row = adoptedKeys[key],
+          assistant.renderKey != row
+        {
+          assistant.renderKey = row
+          items[index] = .assistant(assistant)
+        }
         if case .user(var user) = items[index], let key = user.itemKey, let row = adoptedKeys[key],
           user.renderKey != row
         {
