@@ -222,9 +222,11 @@ void test("while a computer is active, a send skips every push channel", async (
 void test("agent events of the hub and of remote machines follow the same rule", async () => {
   const t = await setup()
   const sends: Array<Promise<unknown>> = []
+  const texts: string[] = []
   const notices = eventNotifications({
     notifier: {
       send: (notification, options) => {
+        texts.push(`${notification.title} | ${notification.body}`)
         const sent = t.notifier.send(notification, options)
         sends.push(sent)
         return sent
@@ -277,6 +279,27 @@ void test("agent events of the hub and of remote machines follow the same rule",
     t.settings.silencePhoneAtComputer = false
     notices.fromRemote(remote(done))
     assert.deepEqual(await flush(), { ...EVERYTHING, ntfy: 0 })
+
+    texts.length = 0
+    const title = "Fix the build"
+    const job = { reason: "job", jobName: "deploy", prompt: "Password:" }
+    notices.fromEvent({ ...done, title, text: "It works." })
+    notices.fromEvent({ ...done, title, outcome: "error" })
+    notices.fromEvent({ ...ask, question: "May I push?" })
+    notices.fromEvent({ ...ask, ...job })
+    notices.fromRemote(remote({ ...done, title, text: "It works." }))
+    notices.fromRemote(remote({ ...ask, title, question: "May I push?" }))
+    notices.fromRemote(remote({ ...done, title }))
+    await flush()
+    assert.deepEqual(texts, [
+      "Fix the build | It works.",
+      "Fix the build | Stopped with an error",
+      "Fix the build | May I push?",
+      "Fix the build | deploy: Password:",
+      "Fix the build | It works.",
+      "Fix the build | May I push?",
+      "Fix the build | Done",
+    ])
   } finally {
     await t.close()
   }

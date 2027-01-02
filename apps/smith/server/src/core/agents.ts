@@ -43,6 +43,7 @@ import type {
 } from "../extensions/host.ts"
 import { loadUsedDeferredTools } from "./deferred.ts"
 import { parseAgentNotice } from "../../../src/lib/smith/agent-notice.ts"
+import { noticePreview } from "../../../src/lib/smith/notice-text.ts"
 import { ListChanges } from "./list-changes.ts"
 import { activeReports, isReport, updateReports } from "./reports.ts"
 import {
@@ -1750,6 +1751,9 @@ export class Agents implements HostAgents {
     const stopReason = (
       lastAssistant?.model?.[0] as { stopReason?: string } | undefined
     )?.stopReason
+    const text = noticePreview(
+      lastAssistant ? messageText(lastAssistant.model?.[0] as never) : ""
+    )
     this.#persistMetaNow(id)
     this.#hub.push(
       {
@@ -1760,6 +1764,7 @@ export class Agents implements HostAgents {
         agentPath: agentPath(id),
         cwd: meta?.cwd,
         title: this.#title(id),
+        ...(text ? { text } : {}),
         reason,
         outcome: stopReason === "error" ? "error" : "success",
         completedAt: new Date().toISOString(),

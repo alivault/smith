@@ -1,3 +1,7 @@
+import {
+  doneNotice,
+  questionNotice,
+} from "../../../src/lib/smith/notice-text.ts"
 import type { RemoteEvent } from "../machines/manager.ts"
 import type { Notification, SendOptions } from "./notify.ts"
 
@@ -16,14 +20,22 @@ export type EventNotifierDeps = {
 
 type Payload = { type: string; [key: string]: unknown }
 
-function jobNotice(payload: Payload) {
-  if (payload.reason !== "job") return undefined
-  const name = typeof payload.jobName === "string" ? payload.jobName : "job"
-  const prompt =
-    typeof payload.prompt === "string" && payload.prompt.trim()
-      ? payload.prompt.trim()
-      : "Type in its terminal"
-  return { title: `${name} needs you`, body: prompt }
+function textField(value: unknown) {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+function eventText(payload: Payload, title: string) {
+  if (payload.type === "agent_done")
+    return doneNotice({
+      title,
+      text: textField(payload.text),
+      outcome: textField(payload.outcome),
+    })
+  if (payload.reason !== "job")
+    return questionNotice({ title, question: textField(payload.question) })
+  const job = textField(payload.jobName) || "job"
+  const prompt = textField(payload.prompt) || "Type in its terminal"
+  return questionNotice({ title, question: `${job}: ${prompt}` })
 }
 
 export function eventNotifications(deps: EventNotifierDeps) {
@@ -44,16 +56,12 @@ export function eventNotifications(deps: EventNotifierDeps) {
     const title =
       (typeof payload.title === "string" ? payload.title : undefined) ??
       agent?.title ??
-      "Agent"
+      ""
     if (payload.type === "agent_done" && payload.reason === "agent") {
       if (!settings.notifyTurnDone || payload.waiting) return
       void deps.notifier.send(
         {
-          title:
-            payload.outcome === "error"
-              ? `Smith (${machine.label}): turn failed`
-              : `Smith (${machine.label}): turn finished`,
-          body: title,
+          ...eventText(payload, title),
           url: agentLink(id || undefined, machine.id),
           tag: `done-${machine.id}-${id}`,
           level: payload.outcome === "error" ? "error" : "success",
@@ -64,13 +72,9 @@ export function eventNotifications(deps: EventNotifierDeps) {
       )
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
       if (!settings.notifyNeedsInput) return
-      const job = jobNotice(payload)
       void deps.notifier.send(
         {
-          title: job
-            ? `Smith (${machine.label}): ${job.title}`
-            : `Smith (${machine.label}): the agent asks a question`,
-          body: job ? `${job.body} · ${title}` : title,
+          ...eventText(payload, title),
           url: agentLink(id || undefined, machine.id),
           tag: `ask-${machine.id}-${id}`,
           level: "warning",
@@ -88,11 +92,7 @@ export function eventNotifications(deps: EventNotifierDeps) {
     if (payload.type === "agent_done" && payload.reason === "agent") {
       if (!settings.notifyTurnDone || payload.waiting || payload.parent) return
       void deps.notifier.send({
-        title:
-          payload.outcome === "error"
-            ? "Smith: turn failed"
-            : "Smith: turn finished",
-        body: typeof payload.title === "string" ? payload.title : "Agent",
+        ...eventText(payload, textField(payload.title)),
         url: agentLink(payload.agentId),
         tag: `done-${String(payload.agentId)}`,
         level: payload.outcome === "error" ? "error" : "success",
@@ -104,11 +104,8 @@ export function eventNotifications(deps: EventNotifierDeps) {
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
       const agent = deps.agent(id)
       if (!settings.notifyNeedsInput || agent?.parent) return
-      const title = agent?.title || "Agent"
-      const job = jobNotice(payload)
       void deps.notifier.send({
-        title: job ? `Smith: ${job.title}` : "Smith: the agent asks a question",
-        body: job ? `${job.body} · ${title}` : title,
+        ...eventText(payload, agent?.title ?? ""),
         url: agentLink(payload.agentId),
         tag: `ask-${id}`,
         level: "warning",

@@ -976,6 +976,7 @@ export type AgentDoneEvent = {
   agentPath?: string
   cwd?: string
   title?: string
+  text?: string
   reason: "agent" | "manual_compaction"
   outcome?: "success" | "error"
   completedAt: string

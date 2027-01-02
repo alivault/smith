@@ -2,7 +2,6 @@ import * as React from "react"
 import { toast } from "@/lib/smith/toast"
 
 import {
-  doneEventLabel,
   getCurrentAgentTitleFromState,
   agentNotificationKey,
   shallowRecordEqual,
@@ -17,6 +16,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import type { AgentDoneEvent } from "@/lib/smith/api"
+import { doneNotice } from "@/lib/smith/notice-text"
 import { whenIdle } from "@/lib/when-idle"
 import { showDesktopNotice } from "@/features/smith/desktop-notice"
 import {
@@ -145,7 +145,6 @@ export function AppShellWindowEffectsHost({
         agentId: agentState.agentId,
         agentFile: agentState.agentFile,
       }),
-      agentCwd: agentState.cwd,
       agentName: agentState.agentName,
       agentQuestion: Boolean(agentState.uiRequest),
       agentWorking: agentState.streaming && !agentState.uiRequest,
@@ -190,7 +189,6 @@ export function AppShellWindowEffectsHost({
       activeAgentKey={agentWindowState.activeAgentKey}
       activeAgentNotificationKey={agentWindowState.activeAgentNotificationKey}
       currentPageTitle={currentPageTitle}
-      agentCwd={agentWindowState.agentCwd}
       agentDoneDesktopNotificationsEnabled={
         notificationState.agentDoneDesktopNotificationsEnabled
       }
@@ -209,7 +207,6 @@ function AppShellWindowEffects({
   activeAgentKey,
   activeAgentNotificationKey,
   currentPageTitle,
-  agentCwd,
   agentDoneDesktopNotificationsEnabled,
   agentDoneSoundEnabled,
   agentDoneEvents,
@@ -222,7 +219,6 @@ function AppShellWindowEffects({
   activeAgentKey?: string
   activeAgentNotificationKey: string
   currentPageTitle: string
-  agentCwd?: string
   agentDoneDesktopNotificationsEnabled: boolean
   agentDoneSoundEnabled: boolean
   agentDoneEvents: Array<AgentDoneEvent>
@@ -335,8 +331,9 @@ function AppShellWindowEffects({
           key === activeAgentNotificationKey) ||
         (event.agentKey && activeAgentKey && event.agentKey === activeAgentKey)
       )
-      const label = doneEventLabel(event)
-      const body = event.cwd || agentCwd || "Open Smith to continue"
+      const notice = doneNotice(event)
+      const showToast = event.outcome === "error" ? toast.error : toast.success
+      const description = <span className="line-clamp-2">{notice.body}</span>
       const isPageForeground = isPageForegroundRef.current
 
       if (matchesCurrentAgent) {
@@ -346,7 +343,7 @@ function AppShellWindowEffects({
         }
 
         if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-          showDoneNotice(event, machineId, { title: label, body })
+          showDoneNotice(event, machineId, notice)
         }
 
         if (agentDoneSoundEnabled && !isPageForeground) {
@@ -359,13 +356,14 @@ function AppShellWindowEffects({
         const agentId = event.agentId
         const toastId = event.id
 
-        toast.success(label, {
+        showToast(notice.title, {
           id: toastId,
+          description,
           className: "cursor-pointer",
           action: (
             <button
               type="button"
-              aria-label={`Open ${label}`}
+              aria-label={`Open ${notice.title}`}
               className="absolute inset-0 z-10 cursor-pointer rounded-[var(--border-radius)] bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
               onClick={() => {
                 toast.dismiss(toastId)
@@ -375,11 +373,11 @@ function AppShellWindowEffects({
           ),
         })
       } else {
-        toast.success(label)
+        showToast(notice.title, { description })
       }
 
       if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-        showDoneNotice(event, machineId, { title: label, body })
+        showDoneNotice(event, machineId, notice)
       }
 
       if (agentDoneSoundEnabled) {
@@ -393,7 +391,6 @@ function AppShellWindowEffects({
     activeAgentNotificationKey,
     onConsumeAgentDoneEvents,
     onSelectAgent,
-    agentCwd,
     agentDoneDesktopNotificationsEnabled,
     agentDoneEvents,
     agentDoneSoundEnabled,

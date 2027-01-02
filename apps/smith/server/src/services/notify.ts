@@ -445,7 +445,7 @@ export class Notifier {
         method: "POST",
         body: notification.body,
         headers: {
-          Title: notification.title.replace(/[^\x20-\x7e]/g, "?"),
+          Title: headerText(notification.title),
           ...(notification.url ? { Click: notification.url } : {}),
           ...(notification.level === "error" ? { Priority: "high" } : {}),
         },
@@ -462,6 +462,12 @@ export class Notifier {
   close() {
     this.#apns.close()
   }
+}
+
+function headerText(text: string) {
+  return /^[\x20-\x7e]*$/.test(text)
+    ? text
+    : `=?UTF-8?B?${Buffer.from(text).toString("base64")}?=`
 }
 
 function pushHost(endpoint: string) {

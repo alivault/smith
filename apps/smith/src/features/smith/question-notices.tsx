@@ -21,6 +21,7 @@ import {
   machinePageUrl,
   openAgent,
 } from "@/lib/smith/machine"
+import { questionNotice } from "@/lib/smith/notice-text"
 import { toast } from "@/lib/smith/toast"
 
 let asking = NO_ASKING_AGENTS
@@ -40,8 +41,7 @@ export function announceQuestions(sources: ReadonlyArray<InboxSource>) {
     if (!agent.shown) showQuestionToast(agent)
     if (!inFront && readStoredAgentDoneDesktopNotificationsEnabled())
       void showDesktopNotice({
-        title: noticeTitle(agent),
-        body: agent.text,
+        ...questionNotice({ title: agent.title, question: agent.text }),
         tag: isLocal(agent)
           ? `ask-${agent.agentId}`
           : `ask-${agent.machineId}-${agent.agentId}`,
@@ -71,17 +71,17 @@ function toastId(id: string) {
   return `question:${id}`
 }
 
-function noticeTitle(agent: AskingAgent) {
-  return agent.text ? `Question: ${agent.title}` : `Needs you: ${agent.title}`
-}
-
 function showQuestionToast(agent: AskingAgent) {
   const id = toastId(agent.id)
-  toast.info(noticeTitle(agent), {
+  const { title, body } = questionNotice({
+    title: agent.title,
+    question: agent.text,
+  })
+  toast.info(title, {
     id,
     className: QUESTION_TOAST_CLASS,
     icon: <MessageCircleQuestionIcon className="size-4" />,
-    description: agent.text || undefined,
+    description: body,
     duration: QUESTION_TOAST_MS,
     action: { label: "Open", onClick: () => open(agent) },
   })
