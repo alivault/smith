@@ -40,10 +40,9 @@ function showDoneNotice(
   void showDesktopNotice({
     title,
     body,
-    tag:
-      agentId && event.reason === "agent"
-        ? `done-${machine}${agentId}`
-        : event.id,
+    ...(agentId && event.reason === "agent"
+      ? { tag: `done-${machine}${agentId}`, topic: "done" }
+      : { tag: event.id }),
     url: machinePageUrl(machineId, agentId),
     onClick: () => {
       if (agentId) openAgent({ machineId, agentId })

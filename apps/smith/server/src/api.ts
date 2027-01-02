@@ -2287,7 +2287,20 @@ export function createApi(api: ApiContext) {
     return { ok: true, devices: api.notifier.subscriptionCount }
   })
 
-  router.get("/api/presence", () => ({ ok: true, ...api.presence.status() }))
+  router.get("/api/presence", () => {
+    const { active, lastActiveAt } = api.presence.status()
+    const { notifyTurnDone, notifyNeedsInput } = runtime.settings.data
+    const isPushing = !api.notifier.isPushSilenced
+    return {
+      ok: true,
+      active,
+      lastActiveAt,
+      pushes: {
+        done: isPushing && notifyTurnDone,
+        question: isPushing && notifyNeedsInput,
+      },
+    }
+  })
 
   router.post("/api/presence", async (request) => {
     const body = await request.body<{

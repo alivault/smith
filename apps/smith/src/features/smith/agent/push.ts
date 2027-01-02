@@ -111,9 +111,12 @@ export async function removeApnsDevice(viewerContextId: string, id: string) {
   )
 }
 
+export type PushTopic = "done" | "question"
+
 export type PresenceStatus = {
   active: number
   lastActiveAt: number
+  pushes?: Record<PushTopic, boolean>
 }
 
 export async function presenceStatus(viewerContextId: string) {

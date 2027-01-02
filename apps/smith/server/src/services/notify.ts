@@ -170,6 +170,10 @@ export class Notifier {
     return this.#data.vapid.publicKey
   }
 
+  get isPushSilenced() {
+    return this.#silencePush()
+  }
+
   get subscriptionCount() {
     return this.#data.subscriptions.length
   }
@@ -312,7 +316,7 @@ export class Notifier {
     notification: Notification,
     options: SendOptions = {}
   ): Promise<SendResult> {
-    const push = options.push ?? !this.#silencePush()
+    const push = options.push ?? !this.isPushSilenced
     if (this.#pushNote && options.push === undefined)
       console.log(
         `[smith] notification ${push ? "pushed" : "in-app only"}: ${notification.title} (${this.#pushNote()})`

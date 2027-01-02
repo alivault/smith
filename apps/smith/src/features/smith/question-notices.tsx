@@ -46,6 +46,7 @@ export function announceQuestions(sources: ReadonlyArray<InboxSource>) {
           ? `ask-${agent.agentId}`
           : `ask-${agent.machineId}-${agent.agentId}`,
         url: machinePageUrl(agent.machineId, agent.agentId),
+        topic: "question",
         onClick: () => open(agent),
       })
   }

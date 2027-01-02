@@ -1,8 +1,18 @@
+import {
+  currentPushEndpoint,
+  presenceStatus,
+  type PushTopic,
+} from "@/features/smith/agent/push"
+import { isTouchOnlyDevice } from "@/features/smith/keyboard-shortcuts"
+import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
+import { settle } from "@/lib/settle"
+
 export type DesktopNotice = {
   title: string
   body?: string
   tag: string
   url: string
+  topic?: PushTopic
   onClick: () => void
 }
 
@@ -41,11 +51,19 @@ export function isSmithInFront() {
   })
 }
 
+export async function hubPushesHere(topic: PushTopic) {
+  if (!(await currentPushEndpoint())) return false
+  if (isTouchOnlyDevice()) return true
+  const status = await settle(presenceStatus(viewerContextIdForSummaries()))
+  return status.ok && Boolean(status.value.pushes?.[topic])
+}
+
 export async function showDesktopNotice(notice: DesktopNotice) {
   if (typeof Notification === "undefined") return
   if (Notification.permission !== "granted") return
   if (await isSmithInFront()) return
-  const { title, body, tag, url, onClick } = notice
+  const { title, body, tag, url, topic, onClick } = notice
+  if (topic && (await hubPushesHere(topic))) return
   try {
     const worker = await navigator.serviceWorker?.getRegistration()
     if (worker?.active) {

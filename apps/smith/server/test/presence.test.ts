@@ -340,6 +340,7 @@ void test("the presence routes keep client IDs on the hub, and the setting is st
       ok: true,
       active: 0,
       lastActiveAt: 0,
+      pushes: { done: true, question: true },
     })
     assert.equal((await call("/api/presence", { active: true })).status, 400)
     assert.equal(
@@ -363,6 +364,11 @@ void test("the presence routes keep client IDs on the hub, and the setting is st
       200
     )
     const status = await call("/api/presence")
+    assert.deepEqual(
+      (JSON.parse(status.body) as { pushes: unknown }).pushes,
+      { done: false, question: false },
+      "the hub sends no push while someone is at a computer"
+    )
     assert.ok(!status.body.includes("secret-1"))
     const parsed = JSON.parse(status.body) as {
       active: number
