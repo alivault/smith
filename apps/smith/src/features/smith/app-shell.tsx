@@ -2776,13 +2776,36 @@ function useAppShellAgentWorkspaceView({
     rememberStoredPromptDraft(machineId, agentStateRef.current, promptText)
   }
 
+  const moveDraftToMachine = (targetMachine: string, project: string) => {
+    const text = serializeComposerDraft({
+      text: composerTextRef.current,
+      skillName: composerSkillRef.current,
+    })
+    const images = composerImagesRef.current
+    replaceComposerDraft("", agentStateRef.current, { forceSync: true })
+    setComposerImages([])
+    openMachine(targetMachine, {
+      action: {
+        type: "new-agent",
+        project,
+        draft: text || images.length > 0 ? { text, images } : undefined,
+      },
+    })
+  }
+
+  const openProjectOnMachine = (targetMachine: string, project: string) => {
+    if (agentStateRef.current.draft) moveDraftToMachine(targetMachine, project)
+    else openMachine(targetMachine, { action: { type: "new-agent", project } })
+  }
+
   const addProjectPathForDialog = async (
     path: string,
     options?: ProjectPathOptions
   ) => {
     const result = await addProjectPath(path, options)
     if (typeof result === "string") {
-      switchEmptyDraftProject(result)
+      if (agentStateRef.current.draft) switchEmptyDraftProject(result)
+      else void createAgent(result)
     }
     return result
   }
@@ -3598,22 +3621,7 @@ function useAppShellAgentWorkspaceView({
     submitPrompt,
     syncComposerDraft,
     editUserMessage: userMessageEdit.editUserMessage,
-    moveDraftToMachine: (targetMachine, project) => {
-      const text = serializeComposerDraft({
-        text: composerTextRef.current,
-        skillName: composerSkillRef.current,
-      })
-      const images = composerImagesRef.current
-      replaceComposerDraft("", agentStateRef.current, { forceSync: true })
-      setComposerImages([])
-      openMachine(targetMachine, {
-        action: {
-          type: "new-agent",
-          project,
-          draft: text || images.length > 0 ? { text, images } : undefined,
-        },
-      })
-    },
+    moveDraftToMachine,
   })
 
   const commandPaletteStateRef = useLatestRef({
@@ -4467,6 +4475,7 @@ function useAppShellAgentWorkspaceView({
         addProjectDialogRef={addProjectDialogRef}
         addProjectOpenRef={addProjectOpenRef}
         addProjectPath={addProjectPathForDialog}
+        openProjectOnMachine={openProjectOnMachine}
         baseSidebarProjects={baseSidebarProjects}
         commandPaletteCommandsRef={commandPaletteCommandsRef}
         commandPaletteOpenRef={commandPaletteOpenRef}

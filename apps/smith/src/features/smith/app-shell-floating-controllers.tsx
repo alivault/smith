@@ -8,8 +8,17 @@ import { toast } from "@/lib/smith/toast"
 import {
   AppShellAddProjectDialogController,
   type AppShellAddProjectDialogHandle,
-  type DirectoryPathCheck,
+  type ProjectPathSelectOptions,
 } from "@/features/smith/app-shell-add-project-dialog"
+import type {
+  FolderMachine,
+  MachineFolder,
+  MachinePathCheck,
+} from "@/features/smith/add-project-model"
+import { projectsByLastUse } from "@/features/smith/agent-rows"
+import { useMachines } from "@/features/smith/machine-store"
+import { useHasMachineGroups } from "@/features/smith/machines"
+import { useOrderedAgentSources } from "@/features/smith/sidebar"
 import {
   AppShellAuthDialogController,
   type AppShellAuthDialogHandle,
@@ -66,21 +75,27 @@ import {
 import type { AgentState, ThemeColorMode, ThemeFamily } from "@/lib/smith"
 import { isApiErrorResponse } from "@/lib/smith/api"
 import type {
+  ApiErrorResponse,
   AgentListEntry,
+  CompletionItem,
   DirectoryCheckResponse,
-  DirectorySearchResponse,
-  PathCompletionsResponse,
 } from "@/lib/smith/api"
 import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
+import { settle } from "@/lib/settle"
+import { normalizeStoredProjectList } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
+
+type SelectProjectPath = (
+  path: string,
+  options?: ProjectPathSelectOptions
+) => Promise<boolean | string | void> | boolean | string | void
 
 type AppShellFloatingControllersProps = {
   activeAgentId?: string
   addProjectDialogRef: React.RefObject<AppShellAddProjectDialogHandle | null>
   addProjectOpenRef: React.RefObject<boolean>
-  addProjectPath: React.ComponentProps<
-    typeof AppShellAddProjectDialogController
-  >["onAddProjectPath"]
+  addProjectPath: SelectProjectPath
+  openProjectOnMachine: (machineId: string, project: string) => void
   baseSidebarProjects: Array<string>
   commandPaletteCommandsRef: React.RefObject<() => Array<AppCommand>>
   commandPaletteOpenRef: React.RefObject<boolean>
@@ -107,9 +122,7 @@ type AppShellFloatingControllersProps = {
   knownProjects: Array<string>
   moveAgentProjectDialogRef: React.RefObject<AppShellAddProjectDialogHandle | null>
   moveAgentProjectOpenRef: React.RefObject<boolean>
-  moveAgentProjectTargetToPath: React.ComponentProps<
-    typeof AppShellAddProjectDialogController
-  >["onAddProjectPath"]
+  moveAgentProjectTargetToPath: SelectProjectPath
   onAutoScrollEnabledChange: (enabled: boolean) => void
   onCenterMessagesChange: (centered: boolean) => void
   onHideThinkingBlocksChange: (hidden: boolean) => void
@@ -226,30 +239,90 @@ const AppShellAgentsDialogHost = React.memo(function AppShellAgentsDialogHost({
   )
 })
 
-function useDirectoryCheck(
+const OTHER_MACHINE_TIMEOUT_MS = 5000
+
+function useFolderRequests(
   viewerContextId: string | undefined,
   activeAgentId: string | undefined
 ) {
   const machineId = useMachineId()
-  return useStableEvent(
-    async (path: string): Promise<DirectoryPathCheck | null> => {
-      if (!viewerContextId) return null
-
-      const response = await fetchJson<DirectoryCheckResponse>(
-        buildRequestUrl("/api/directory/resolve", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ path, check: true }),
-        }
-      )
-      return isApiErrorResponse(response) ? null : response
-    }
-  )
+  const post = async <T,>(
+    target: string,
+    path: string,
+    body: Record<string, unknown>
+  ): Promise<T | null> => {
+    if (!viewerContextId) return null
+    const isOther = target !== machineId
+    const response = await fetchJson<T | ApiErrorResponse>(
+      buildRequestUrl(path, {
+        machineId: target,
+        contextId: viewerContextId,
+        agentId: isOther ? undefined : activeAgentId,
+      }),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        ...(isOther
+          ? { signal: AbortSignal.timeout(OTHER_MACHINE_TIMEOUT_MS) }
+          : {}),
+      }
+    )
+    return isApiErrorResponse(response) ? null : response
+  }
+  const addFolders = async (
+    targets: ReadonlyArray<string>,
+    path: string,
+    body: Record<string, unknown>,
+    add: (folders: Array<MachineFolder>) => void
+  ) => {
+    await Promise.all(
+      targets.map(async (target) => {
+        const result = await settle(
+          post<{ items: Array<CompletionItem> }>(target, path, body)
+        )
+        if (result.ok && result.value)
+          add(
+            result.value.items.map((item) => ({ ...item, machineId: target }))
+          )
+      })
+    )
+  }
+  return {
+    onRequestPathCompletions: useStableEvent(
+      (
+        prefix: string,
+        targets: ReadonlyArray<string>,
+        add: (folders: Array<MachineFolder>) => void
+      ) => addFolders(targets, "/api/path-completions", { prefix }, add)
+    ),
+    onSearchDirectories: useStableEvent(
+      (
+        query: string,
+        targets: ReadonlyArray<string>,
+        add: (folders: Array<MachineFolder>) => void
+      ) => addFolders(targets, "/api/directory-search", { query }, add)
+    ),
+    onCheckPath: useStableEvent(
+      async (path: string, targets: ReadonlyArray<string>) => {
+        const checks = await Promise.all(
+          targets.map(async (target): Promise<Array<MachinePathCheck>> => {
+            const result = await settle(
+              post<Exclude<DirectoryCheckResponse, ApiErrorResponse>>(
+                target,
+                "/api/directory/resolve",
+                { path, check: true }
+              )
+            )
+            return result.ok && result.value
+              ? [{ ...result.value, machineId: target }]
+              : []
+          })
+        )
+        return checks.flat()
+      }
+    ),
+  }
 }
 
 const AppShellAddProjectDialogHost = React.memo(
@@ -258,6 +331,7 @@ const AppShellAddProjectDialogHost = React.memo(
     addProjectOpenRef,
     activeAgentId,
     addProjectPath,
+    openProjectOnMachine,
     baseSidebarProjects,
     knownProjects,
     recentProjectsStore,
@@ -269,6 +343,7 @@ const AppShellAddProjectDialogHost = React.memo(
     | "addProjectDialogRef"
     | "addProjectOpenRef"
     | "addProjectPath"
+    | "openProjectOnMachine"
     | "baseSidebarProjects"
     | "knownProjects"
     | "recentProjectsStore"
@@ -277,54 +352,92 @@ const AppShellAddProjectDialogHost = React.memo(
   >) {
     const machineId = useMachineId()
     const recentProjects = useSelector(recentProjectsStore)
-    const requestPathCompletions = useStableEvent(async (prefix: string) => {
-      if (!viewerContextId) return []
-
-      const response = await fetchJson<PathCompletionsResponse>(
-        buildRequestUrl("/api/path-completions", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
+    const { machines } = useMachines()
+    const hasMachineGroups = useHasMachineGroups()
+    const sources = useOrderedAgentSources(machines)
+    const folderRequests = useFolderRequests(viewerContextId, activeAgentId)
+    const folderMachines: Array<FolderMachine> = [
+      {
+        id: machineId,
+        label:
+          machines.find((machine) => machine.id === machineId)?.label ??
+          "This machine",
+        online: true,
+        projects: normalizeStoredProjectList([
+          ...baseSidebarProjects,
+          agentCwd ?? "",
+          ...recentProjects,
+          ...knownProjects,
+        ]),
+        hiddenUntilSearched: [],
+        listedLast: hasMachineGroups
+          ? [agentCwd ?? "", ...recentProjects, ...knownProjects].filter(
+              (project) => !baseSidebarProjects.includes(project)
+            )
+          : [],
+      },
+      ...(hasMachineGroups ? machines : [])
+        .filter((machine) => machine.id !== machineId && machine.enabled)
+        .map((machine) => {
+          const source = sources.find((item) => item.machineId === machine.id)
+          return {
+            id: machine.id,
+            label: machine.label,
+            online: machine.state === "online",
+            projects: normalizeStoredProjectList([
+              ...projectsByLastUse(
+                source?.projects ?? machine.summary?.projects ?? [],
+                source?.store.state.lastUseByProject
+              ),
+              ...(source?.moveTargetProjects ?? []),
+            ]),
+            hiddenUntilSearched: [],
+          }
         }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ prefix }),
-        }
-      )
-      return isApiErrorResponse(response) ? [] : response.items
-    })
-    const searchDirectories = useStableEvent(async (query: string) => {
-      if (!viewerContextId) return []
+    ]
 
-      const response = await fetchJson<DirectorySearchResponse>(
-        buildRequestUrl("/api/directory-search", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ query }),
-        }
+    const selectFolder = async (
+      target: string,
+      path: string,
+      options?: ProjectPathSelectOptions
+    ) => {
+      if (target === machineId) return await addProjectPath(path, options)
+      const result = await settle(
+        fetchJson<{ ok: true; path: string } | ApiErrorResponse>(
+          buildRequestUrl("/api/directory/resolve", {
+            machineId: target,
+            contextId: viewerContextId,
+          }),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ path, create: options?.create === true }),
+          }
+        )
       )
-      return isApiErrorResponse(response) ? [] : response.items
-    })
-    const checkPath = useDirectoryCheck(viewerContextId, activeAgentId)
+      if (!result.ok || isApiErrorResponse(result.value)) {
+        toast.error(
+          result.ok && isApiErrorResponse(result.value)
+            ? result.value.error
+            : "Smith could not open this folder"
+        )
+        return false
+      }
+      const project = result.value.path
+      const source = sources.find((item) => item.machineId === target)
+      if (source && !source.projects.includes(project))
+        source.projectActions.onAddProject?.(project)
+      openProjectOnMachine(target, project)
+      return true
+    }
 
     return (
       <AppShellAddProjectDialogController
         ref={addProjectDialogRef}
         openStateRef={addProjectOpenRef}
-        openedProjects={baseSidebarProjects}
-        currentDirectory={agentCwd}
-        recentProjects={recentProjects}
-        knownProjects={knownProjects}
-        onAddProjectPath={addProjectPath}
-        onCheckPath={checkPath}
-        onRequestPathCompletions={requestPathCompletions}
-        onSearchDirectories={searchDirectories}
+        machines={folderMachines}
+        onSelectFolder={selectFolder}
+        {...folderRequests}
       />
     )
   }
@@ -355,55 +468,31 @@ const AppShellMoveAgentProjectDialogHost = React.memo(
   >) {
     const machineId = useMachineId()
     const recentProjects = useSelector(recentProjectsStore)
-    const requestPathCompletions = useStableEvent(async (prefix: string) => {
-      if (!viewerContextId) return []
-
-      const response = await fetchJson<PathCompletionsResponse>(
-        buildRequestUrl("/api/path-completions", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ prefix }),
-        }
-      )
-      return isApiErrorResponse(response) ? [] : response.items
-    })
-    const searchDirectories = useStableEvent(async (query: string) => {
-      if (!viewerContextId) return []
-
-      const response = await fetchJson<DirectorySearchResponse>(
-        buildRequestUrl("/api/directory-search", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ query }),
-        }
-      )
-      return isApiErrorResponse(response) ? [] : response.items
-    })
-    const checkPath = useDirectoryCheck(viewerContextId, activeAgentId)
+    const folderRequests = useFolderRequests(viewerContextId, activeAgentId)
 
     return (
       <AppShellAddProjectDialogController
         ref={moveAgentProjectDialogRef}
         openStateRef={moveAgentProjectOpenRef}
-        openedProjects={baseSidebarProjects}
-        currentDirectory={agentCwd}
-        recentProjects={recentProjects}
-        knownProjects={knownProjects}
+        machines={[
+          {
+            id: machineId,
+            label: "",
+            online: true,
+            projects: normalizeStoredProjectList([
+              ...baseSidebarProjects,
+              agentCwd ?? "",
+              ...recentProjects,
+              ...knownProjects,
+            ]),
+            hiddenUntilSearched: baseSidebarProjects,
+          },
+        ]}
         useForMoveAgent
-        onAddProjectPath={moveAgentProjectTargetToPath}
-        onCheckPath={checkPath}
-        onRequestPathCompletions={requestPathCompletions}
-        onSearchDirectories={searchDirectories}
+        onSelectFolder={(_, path, options) =>
+          moveAgentProjectTargetToPath(path, options)
+        }
+        {...folderRequests}
       />
     )
   }
@@ -682,6 +771,7 @@ export const AppShellFloatingControllers = React.memo(
     addProjectDialogRef,
     addProjectOpenRef,
     addProjectPath,
+    openProjectOnMachine,
     baseSidebarProjects,
     commandPaletteCommandsRef,
     commandPaletteOpenRef,
@@ -776,6 +866,7 @@ export const AppShellFloatingControllers = React.memo(
           addProjectDialogRef={addProjectDialogRef}
           addProjectOpenRef={addProjectOpenRef}
           addProjectPath={addProjectPath}
+          openProjectOnMachine={openProjectOnMachine}
           baseSidebarProjects={baseSidebarProjects}
           knownProjects={knownProjects}
           recentProjectsStore={recentProjectsStore}
