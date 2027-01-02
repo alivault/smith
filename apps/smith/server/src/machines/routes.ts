@@ -5,6 +5,7 @@ import { serverFeatures } from "../core/server-features.ts"
 import { VERSION } from "../config.ts"
 import type { LocalAgentOps } from "../control/agent-ops.ts"
 import type { Runtime } from "../core/runtime.ts"
+import { projectOf } from "../core/no-project.ts"
 import type { Viewers } from "../core/viewers.ts"
 import type { Agents } from "../core/agents.ts"
 import { SERVER_RESTARTING_EVENT, type EventHub } from "../events.ts"
@@ -67,7 +68,7 @@ export function localSummary(
           ...(meta.family ? { family: meta.family } : {}),
           title: agent.title,
           cwd: agent.cwd,
-          project: meta.group ?? agent.cwd,
+          project: projectOf(meta),
           busy: agent.busy,
           needsInput: agent.needsInput,
           ...(question ? { question } : {}),

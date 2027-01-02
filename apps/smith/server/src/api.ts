@@ -14,6 +14,7 @@ import {
 } from "./config.ts"
 import type { Auth, UiRequests } from "./core/auth.ts"
 import { ClientItems } from "./core/client-items.ts"
+import { isNoProject, NO_PROJECT, projectOf } from "./core/no-project.ts"
 import type { ModelRefresh } from "./core/model-refresh.ts"
 import { searchHistory } from "./core/history-search.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
@@ -208,7 +209,21 @@ export function createApi(api: ApiContext) {
     return id
   }
 
-  const baseCwd = (request: Request) => {
+  const { privateFolders } = runtime
+  const baseCwd = (request: Request) =>
+    privateFolders.folderOf(baseProject(request))
+
+  const directoryOf = (requested: string, request: Request) =>
+    isNoProject(requested)
+      ? privateFolders.folderOf(requested)
+      : files.resolveDirectory(requested, baseCwd(request))
+
+  const draftProject = async (requested: string) =>
+    isNoProject(requested)
+      ? NO_PROJECT
+      : await files.canonicalDirectory(requested)
+
+  const baseProject = (request: Request) => {
     const id = agentOf(request)
     if (id) return agents.meta(id).cwd
     const { contextId, agentKey: key } = target(request)
@@ -506,9 +521,7 @@ export function createApi(api: ApiContext) {
   router.post("/api/agent/new", async (request) => {
     const body = await request.body<{ cwd?: string }>()
     const { contextId } = target(request)
-    const cwd = body.cwd
-      ? await files.canonicalDirectory(body.cwd)
-      : baseCwd(request)
+    const cwd = body.cwd ? await draftProject(body.cwd) : baseProject(request)
     const key = `draft:${cwd}`
     viewers.selectDraft(contextId, { agentKey: key, cwd })
     hub.push(
@@ -579,11 +592,11 @@ export function createApi(api: ApiContext) {
           stringField(body.draftCwd) ??
           draftCwdFromKey(draftKey) ??
           draft?.cwd ??
-          baseCwd(request)
-        const cwd = await files.canonicalDirectory(requestedCwd)
+          baseProject(request)
+        const cwd = await draftProject(requestedCwd)
         let agentCwd = cwd
         let worktree: Awaited<ReturnType<typeof createWorktree>> | undefined
-        if (draft?.worktree && draft.cwd === cwd) {
+        if (draft?.worktree && draft.cwd === cwd && !isNoProject(cwd)) {
           try {
             worktree = await createWorktree(cwd, {
               dataDir: api.dataDir,
@@ -778,7 +791,7 @@ export function createApi(api: ApiContext) {
     if (!runtime.models.getModel(provider, modelId))
       throw badRequest(`Unknown model: ${provider}/${modelId}`)
     const { contextId } = target(request)
-    ensureDraft(api, contextId, baseCwd(request))
+    ensureDraft(api, contextId, baseProject(request))
     viewers.updateDraft(contextId, { model: { provider, modelId } })
     const draft = viewers.get(contextId)?.activeDraft
     return {
@@ -809,7 +822,7 @@ export function createApi(api: ApiContext) {
       }
     }
     const { contextId } = target(request)
-    ensureDraft(api, contextId, baseCwd(request))
+    ensureDraft(api, contextId, baseProject(request))
     viewers.updateDraft(contextId, { thinkingLevel: level })
     const model =
       viewers.get(contextId)?.activeDraft?.model ?? agents.defaultModel()
@@ -972,7 +985,7 @@ export function createApi(api: ApiContext) {
   router.get("/api/files/tree", async (request) => {
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     const { paths, emptyFolders } = await files.projectTree(cwd)
     return { ok: true, cwd, totalCount: paths.length, paths, emptyFolders }
   })
@@ -988,7 +1001,7 @@ export function createApi(api: ApiContext) {
     if (!path) throw badRequest("path is required")
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     const file = await files.readProjectFile(cwd, path)
     const known = stringField(request.query.get("version"))
     if (known && known === file.version)
@@ -1011,7 +1024,7 @@ export function createApi(api: ApiContext) {
       !body.paths.every((path) => typeof path === "string")
     )
       throw badRequest("paths must be a list of strings")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     return {
       ok: true,
       cwd,
@@ -1022,7 +1035,7 @@ export function createApi(api: ApiContext) {
   router.get("/api/files/favicon", async (request) => {
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     return { ok: true, cwd, favicon: await files.projectFavicon(cwd) }
   })
 
@@ -1031,7 +1044,7 @@ export function createApi(api: ApiContext) {
     if (!path) throw badRequest("path is required")
     const requested = stringField(request.query.get("cwd"))
     if (!requested) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     const image = await files.projectRawFile(cwd, path)
     const headers = {
       "content-type": image.mimeType,
@@ -1082,7 +1095,7 @@ export function createApi(api: ApiContext) {
     if (typeof body.content !== "string")
       throw badRequest("content is required")
     const version = typeof body.version === "string" ? body.version : undefined
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     return {
       ok: true,
       cwd,
@@ -1094,7 +1107,7 @@ export function createApi(api: ApiContext) {
     const body = await request.body<Record<string, unknown>>()
     const requested = stringField(body.cwd)
     if (!requested) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     return { ok: true, ...(await changeFile(parseFileChange(body), cwd)) }
   })
 
@@ -1104,7 +1117,7 @@ export function createApi(api: ApiContext) {
     if (!requested) throw badRequest("cwd is required")
     const path = stringField(body.path)
     if (!path) throw badRequest("path is required")
-    const cwd = await files.resolveDirectory(requested, baseCwd(request))
+    const cwd = await directoryOf(requested, request)
     await revealFile(path, cwd)
     return { ok: true }
   })
@@ -1185,7 +1198,7 @@ export function createApi(api: ApiContext) {
   const ghCwd = async (request: Request, requested: unknown) => {
     const value = typeof requested === "string" ? requested.trim() : ""
     if (!value) throw badRequest("cwd is required")
-    return await files.resolveDirectory(value, baseCwd(request))
+    return await directoryOf(value, request)
   }
 
   router.get("/api/gh-repo", async (request) => {
@@ -1835,7 +1848,7 @@ export function createApi(api: ApiContext) {
   const gitCwd = async (request: Request, requested: unknown) => {
     const value = typeof requested === "string" ? requested.trim() : ""
     if (!value) throw badRequest("cwd is required")
-    const cwd = await files.resolveDirectory(value, baseCwd(request))
+    const cwd = await directoryOf(value, request)
     api.gitWatcher.watch(cwd)
     return cwd
   }
@@ -2163,7 +2176,9 @@ export function createApi(api: ApiContext) {
 
   const previewCwd = async (request: Request) => {
     const cwd = stringField(request.query.get("cwd"))
-    return cwd ? await files.canonicalDirectory(cwd) : baseCwd(request)
+    return cwd
+      ? privateFolders.folderOf(await draftProject(cwd))
+      : baseCwd(request)
   }
 
   const previewInput = async (request: Request) => {
@@ -2409,7 +2424,7 @@ export function createApi(api: ApiContext) {
           agentId,
           agentPath: agentPath(agentId),
           agentTitle: agents.summary(agentId, new Set()).title,
-          project: meta.group ?? meta.cwd,
+          project: projectOf(meta),
           ...(meta.archived ? { archived: true } : {}),
         }
       }),
@@ -2618,8 +2633,8 @@ export function createApi(api: ApiContext) {
     const { contextId } = target(request)
     const cwd =
       typeof body.cwd === "string" && body.cwd.trim()
-        ? await files.canonicalDirectory(body.cwd)
-        : baseCwd(request)
+        ? await draftProject(body.cwd)
+        : baseProject(request)
     ensureDraft(api, contextId, cwd)
     viewers.updateDraft(contextId, {
       profile: name === "full" ? undefined : name,
@@ -2796,7 +2811,8 @@ export function createApi(api: ApiContext) {
       ok: true,
       enabled: Boolean(draft?.worktree && draft.cwd === cwd),
       ...(draft?.worktree?.branch ? { branch: draft.worktree.branch } : {}),
-      gitRepository: cwd ? Boolean(await repoRoot(cwd)) : false,
+      gitRepository:
+        cwd && !isNoProject(cwd) ? Boolean(await repoRoot(cwd)) : false,
     }
   })
 
@@ -2807,9 +2823,7 @@ export function createApi(api: ApiContext) {
       branch?: string
     }>()
     const { contextId } = target(request)
-    const cwd = body.cwd
-      ? await files.canonicalDirectory(body.cwd)
-      : baseCwd(request)
+    const cwd = body.cwd ? await draftProject(body.cwd) : baseProject(request)
     ensureDraft(api, contextId, cwd)
     const branch = stringField(body.branch)
     viewers.updateDraft(contextId, {

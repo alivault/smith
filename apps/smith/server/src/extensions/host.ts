@@ -1,3 +1,4 @@
+import type { PrivateFolders } from "../core/no-project.ts"
 import type { Harness } from "@earendil-works/pi-durable"
 
 import type { AgentSearch } from "../core/agent-search.ts"
@@ -158,6 +159,7 @@ export type HostServices = {
   harness: Harness
   settings: () => Readonly<SmithSettingsData>
   dataDir: string
+  privateFolders?: Pick<PrivateFolders, "owns">
   notifier?: Notifier
   browser?: BrowserManager
   userTabs?: UserTabs

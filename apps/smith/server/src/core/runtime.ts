@@ -32,6 +32,7 @@ import { deferTools } from "./deferred.ts"
 import { createSmithCodingTools } from "./coding-tools.ts"
 import { executionEnv } from "./env.ts"
 import { compactionSettings, modelCompactionPolicy } from "./compaction.ts"
+import { PrivateFolders } from "./no-project.ts"
 import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
@@ -60,6 +61,7 @@ export type Runtime = {
   readonly settings: SmithSettings
   readonly sidebar: SidebarState
   readonly agentDir: string
+  readonly privateFolders: PrivateFolders
   readonly plugins: SmithPluginHost
   readonly builtinPlugins: readonly InstalledPlugin[]
   readonly livePlugins: LivePlugins
@@ -128,7 +130,8 @@ export async function openRuntime(
       host,
     })
   )
-  registry.install(createPromptExtension(resources))
+  const privateFolders = new PrivateFolders(paths.dataDir)
+  registry.install(createPromptExtension(resources, privateFolders))
   registry.install(
     deferTools(
       createCodemodeExtension({
@@ -256,6 +259,7 @@ export async function openRuntime(
     settings,
     sidebar,
     agentDir,
+    privateFolders,
     plugins,
     builtinPlugins,
     livePlugins,

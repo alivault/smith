@@ -108,9 +108,13 @@ export function heuristicAgentName(
   )
 }
 
-function buildTitlePrompt(prompt: string, cwd: string, imageCount: number) {
+function buildTitlePrompt(
+  prompt: string,
+  cwd: string | undefined,
+  imageCount: number
+) {
   return [
-    `Current folder: ${basename(cwd) || "unknown"}`,
+    cwd === undefined ? "" : `Current folder: ${basename(cwd) || "unknown"}`,
     imageCount > 0 ? `Attached images: ${imageCount}` : "",
     "",
     "First user prompt:",
@@ -123,7 +127,7 @@ function buildTitlePrompt(prompt: string, cwd: string, imageCount: number) {
 export async function generateAgentName(
   models: Models,
   model: Model<Api>,
-  input: { text: string; imageCount: number; cwd: string },
+  input: { text: string; imageCount: number; cwd?: string },
   signal?: AbortSignal
 ): Promise<string> {
   const timeout = AbortSignal.timeout(GENERATION_TIMEOUT_MS)

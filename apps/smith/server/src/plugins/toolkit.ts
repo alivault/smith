@@ -23,6 +23,7 @@ export {
 export type { StateProvider } from "../core/agent-state.ts"
 export type { AgentJob } from "../core/agent-features.ts"
 export { agentIdOf, conversationOf } from "../core/agent-id.ts"
+export { projectOrOwnFolder } from "../core/no-project.ts"
 export {
   deleteJobLog,
   jobLogPath,

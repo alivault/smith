@@ -25,6 +25,7 @@ import {
   type QuestionsState,
 } from "../extensions/ask.ts"
 import { badRequest, notFound } from "../http.ts"
+import { NO_PROJECT } from "../core/no-project.ts"
 import { findProfile } from "../core/profiles.ts"
 import * as files from "../services/files.ts"
 import { createWorktree, discardWorktree } from "../services/worktree.ts"
@@ -141,6 +142,7 @@ export class LocalAgentOps implements AgentBackend {
   }
 
   #projectFor(cwd: string) {
+    if (this.#runtime.privateFolders.owns(cwd)) return NO_PROJECT
     const projects = this.#runtime.sidebar.snapshot().projects
     const found = projects
       .filter((project) => isInside(project, cwd))

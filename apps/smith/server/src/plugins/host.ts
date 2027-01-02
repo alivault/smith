@@ -510,7 +510,7 @@ export function createPluginServices(
   return services
 }
 
-async function conversationIds(harness: Harness) {
+export async function conversationIds(harness: Harness) {
   const ids = new Set<string>()
   let cursor: Parameters<Conversation["entries"]>[2]
   do {

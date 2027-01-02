@@ -37,6 +37,7 @@ import {
   json,
   loginShell,
   plainLine,
+  projectOrOwnFolder,
   readLogTailLines,
   readLogTailRaw,
   scanLogLines,
@@ -236,7 +237,7 @@ type JobAgentLookup = Pick<
 
 function projectOf(services: { agents: JobAgentLookup }, id: string) {
   const meta = services.agents.meta(id)
-  return meta.group ?? meta.cwd
+  return projectOrOwnFolder(meta)
 }
 
 export function jobAccess(

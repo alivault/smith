@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-ai"
 import {
   AgentDoc,
+  configure,
   defineDoc,
   InboxDoc,
   LiveDoc,
@@ -26,6 +27,7 @@ import {
   type InboxState,
   type LiveState,
   type SubmissionId,
+  type Tx,
 } from "@earendil-works/pi-durable"
 import { resizeImage } from "@earendil-works/pi-coding-agent"
 import type { OriginalImages } from "../services/original-images.ts"
@@ -62,6 +64,12 @@ import {
   removedNames,
   type ToolLimits,
 } from "./profiles.ts"
+import {
+  hasNoProject,
+  isNoProject,
+  NO_PROJECT,
+  projectOf,
+} from "./no-project.ts"
 import { removeWorktree } from "../services/worktree.ts"
 import { stateKinds, stateProviders } from "./agent-state.ts"
 import { badRequest, conflict, notFound } from "../http.ts"
@@ -169,6 +177,7 @@ export type AgentListEntry = {
   id: string
   family?: string
   cwd: string
+  noProject?: true
   name?: string
   title: string
   modified: string
@@ -1501,7 +1510,7 @@ export class Agents implements HostAgents {
           this.isVisible(id) &&
           (filter.parent === undefined || meta.parent === filter.parent) &&
           (filter.project === undefined ||
-            (meta.group ?? meta.cwd) === filter.project ||
+            projectOf(meta) === filter.project ||
             meta.cwd === filter.project)
       )
       .sort((left, right) => activity(right[1]) - activity(left[1]))
@@ -1859,6 +1868,7 @@ export class Agents implements HostAgents {
       id,
       ...(meta.family ? { family: meta.family } : {}),
       cwd: meta.cwd,
+      ...(hasNoProject(meta) ? { noProject: true as const } : {}),
       ...(meta.name ? { name: meta.name } : {}),
       title: this.#title(id),
       modified: iso(meta.modifiedAt) ?? new Date(0).toISOString(),
@@ -1886,16 +1896,12 @@ export class Agents implements HostAgents {
   }
 
   projectOf(id: string) {
-    const meta = this.meta(id)
-    return meta.group ?? meta.cwd
+    return projectOf(this.meta(id))
   }
 
   projectAgents(project: string): string[] {
     return [...this.#metas.entries()]
-      .filter(
-        ([id, meta]) =>
-          (meta.group ?? meta.cwd) === project && this.isVisible(id)
-      )
+      .filter(([id, meta]) => projectOf(meta) === project && this.isVisible(id))
       .sort((left, right) => activity(right[1]) - activity(left[1]))
       .map(([id]) => id)
   }
@@ -1905,7 +1911,7 @@ export class Agents implements HostAgents {
     for (const [id, meta] of this.#metas) {
       if (!meta.archived || meta.replacedBy) continue
       if (!this.#jobs.get(id)?.some((job) => job.state !== "failed")) continue
-      const project = meta.group ?? meta.cwd
+      const project = projectOf(meta)
       counts.set(project, (counts.get(project) ?? 0) + 1)
     }
     return counts
@@ -1914,7 +1920,7 @@ export class Agents implements HostAgents {
   projects(): string[] {
     const projects = new Set<string>()
     for (const [id, meta] of this.#metas)
-      if (this.isVisible(id)) projects.add(meta.group ?? meta.cwd)
+      if (this.isVisible(id)) projects.add(projectOf(meta))
     return [...projects].sort()
   }
 
@@ -2000,7 +2006,7 @@ export class Agents implements HostAgents {
       projectIndexes[project] = this.projectIndex(project, unread)
     return {
       type: "agents",
-      projects,
+      projects: projects.filter((project) => !isNoProject(project)),
       projectStates: projects.map((path) => {
         const ids = this.projectAgents(path)
         const archivedJobAgents = archivedJobs.get(path)
@@ -2227,7 +2233,7 @@ export class Agents implements HostAgents {
       ...(meta.archived ? { archived: true } : {}),
       firstMessage: meta.firstMessage,
       cwd: meta.cwd,
-      project: meta.group ?? meta.cwd,
+      project: projectOf(meta),
       modified: iso(meta.modifiedAt),
       draft: false,
       streaming: busy,
@@ -2285,7 +2291,9 @@ export class Agents implements HostAgents {
       ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
       thinkingLevel: draft.thinkingLevel ?? this.defaultThinkingLevel(),
       availableThinkingLevels: this.thinkingLevels(modelRef),
-      availableSkills: await this.#skills(draft.cwd),
+      availableSkills: await this.#skills(
+        this.#runtime.privateFolders.folderOf(draft.cwd)
+      ),
       availableModels: this.availableModels(),
       firstMessage: "",
       uiState: { statuses: {} },
@@ -2374,17 +2382,27 @@ export class Agents implements HostAgents {
         : {}),
       ...(options.profile ? { profile: options.profile } : {}),
       ...(options.limits ? { limits: options.limits } : {}),
-      ...(options.group && options.group !== cwd
-        ? { group: options.group }
-        : {}),
+      ...(isNoProject(cwd)
+        ? { group: NO_PROJECT }
+        : options.group && options.group !== cwd
+          ? { group: options.group }
+          : {}),
       ...(options.worktree ? { worktree: options.worktree } : {}),
       ...(options.linearIssue ? { linearIssue: options.linearIssue } : {}),
     }
     const conversation = await this.#harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model, thinkingLevel, cwd },
+        agent: {
+          model,
+          thinkingLevel,
+          ...(isNoProject(cwd) ? {} : { cwd }),
+        },
         init: async (tx, conversationId) => {
+          if (isNoProject(cwd)) {
+            meta.cwd = this.#runtime.privateFolders.create(conversationId)
+            await configure(tx, conversationId, { cwd: meta.cwd })
+          }
           Object.assign(await tx.doc(AgentMetaDoc, conversationId), meta)
         },
       },
@@ -3226,7 +3244,7 @@ export class Agents implements HostAgents {
       name = await generateAgentName(this.#runtime.models, model, {
         text,
         imageCount,
-        cwd: meta.cwd,
+        ...(hasNoProject(meta) ? {} : { cwd: meta.cwd }),
       })
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error)
@@ -3281,7 +3299,7 @@ export class Agents implements HostAgents {
       )
       .map(([id, meta]) => ({
         ...this.summary(id, new Set()),
-        project: meta.group ?? meta.cwd,
+        project: projectOf(meta),
         ...(meta.archivedAt ? { archivedAt: iso(meta.archivedAt) } : {}),
       }))
   }
@@ -3292,7 +3310,11 @@ export class Agents implements HostAgents {
       throw badRequest("Wait for the agent to finish before moving it.")
     const conversation = await this.conversation(id)
     await conversation.configure({ cwd }, ctx)
-    this.#updateMeta(id, { cwd, modifiedAt: Date.now() })
+    this.#updateMeta(id, {
+      cwd,
+      ...(hasNoProject(meta) ? { group: undefined } : {}),
+      modifiedAt: Date.now(),
+    })
     this.#scheduleAgentsBroadcast()
     void this.publishStateIfWatched(id)
     return { previousCwd: meta.cwd }
@@ -3541,11 +3563,24 @@ export class Agents implements HostAgents {
     const now = Date.now()
     const base: AgentMeta = {
       cwd: sourceMeta.cwd,
+      ...(hasNoProject(sourceMeta) ? { group: NO_PROJECT } : {}),
       createdAt: now,
       modifiedAt: now,
       firstMessage: "",
       messageCount: 0,
       ...meta,
+    }
+    const { privateFolders } = this.#runtime
+    const ownFolder = !meta.cwd && privateFolders.owns(sourceMeta.cwd)
+    const initMeta = async (tx: Tx, id: ConversationId) => {
+      if (ownFolder) {
+        base.cwd = privateFolders.create(id)
+        await configure(tx, id, { cwd: base.cwd })
+      }
+      Object.assign(
+        await tx.doc(AgentMetaDoc, id),
+        JSON.parse(JSON.stringify(base))
+      )
     }
     let conversationId: ConversationId
     let seed: Transcript | undefined
@@ -3559,14 +3594,9 @@ export class Agents implements HostAgents {
             ...(agentState?.thinkingLevel
               ? { thinkingLevel: agentState.thinkingLevel }
               : {}),
-            cwd: sourceMeta.cwd,
+            cwd: base.cwd,
           },
-          init: async (tx, id) => {
-            Object.assign(
-              await tx.doc(AgentMetaDoc, id),
-              JSON.parse(JSON.stringify(base))
-            )
-          },
+          init: initMeta,
         },
         ctx
       )
@@ -3587,18 +3617,14 @@ export class Agents implements HostAgents {
         Number(at) as never,
         {
           ownership: { kind: "ownerless" },
-          agent: { cwd: sourceMeta.cwd },
-          init: async (tx, id) => {
-            Object.assign(
-              await tx.doc(AgentMetaDoc, id),
-              JSON.parse(JSON.stringify(base))
-            )
-          },
+          agent: { cwd: base.cwd },
+          init: initMeta,
         },
         ctx
       )
       conversationId = fork.id
     }
+    if (ownFolder) await privateFolders.copy(sourceMeta.cwd, base.cwd)
     const id = publicId(conversationId)
     this.#metas.set(id, base)
     this.#docs.set(id, {})
@@ -3704,6 +3730,7 @@ export class Agents implements HostAgents {
     const meta = this.meta(id)
     const replacement = await this.#forkConversation(owner, at, {
       cwd: meta.cwd,
+      group: hasNoProject(meta) ? NO_PROJECT : undefined,
       ...(meta.name
         ? { name: meta.name, nameSource: meta.nameSource ?? "auto" }
         : {}),

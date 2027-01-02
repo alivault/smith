@@ -5,11 +5,15 @@ import {
   type PromptInput,
 } from "@earendil-works/pi-durable"
 
+import type { PrivateFolders } from "../core/no-project.ts"
 import type { ResourceCache } from "../core/resources.ts"
 import { deferredParts } from "../core/deferred.ts"
 
 const DEFAULT_PREAMBLE =
   "You are an expert coding assistant operating inside Smith, a coding agent harness built on pi. You help users by reading files, executing commands, editing code, and writing new files."
+
+const NO_PROJECT_NOTE =
+  "You have no project; this folder is your own place for files."
 
 const TOOL_GUIDELINES: Record<string, string[]> = {
   read: ["Use read to examine files instead of cat or sed."],
@@ -59,7 +63,10 @@ function rules(names: readonly string[]) {
   return result.map((rule) => `- ${rule}`).join("\n")
 }
 
-export function createPromptExtension(resources: ResourceCache) {
+export function createPromptExtension(
+  resources: ResourceCache,
+  privateFolders?: PrivateFolders
+) {
   return defineExtension({
     name: "smith",
     tools: deferredParts.tools,
@@ -101,7 +108,11 @@ export function createPromptExtension(resources: ResourceCache) {
         if (skills.length === 0) return undefined
         return formatSkillsForPrompt(skills, reader).trim() || undefined
       }),
-      section("cwd", (input) => cwdOf(input).replace(/\\/g, "/")),
+      section("cwd", (input) => {
+        const cwd = cwdOf(input)
+        const path = cwd.replace(/\\/g, "/")
+        return privateFolders?.owns(cwd) ? `${path}\n${NO_PROJECT_NOTE}` : path
+      }),
     ],
   })
 }

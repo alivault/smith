@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
+import { isNoProject } from "./no-project.ts"
+
 export type SidebarStateData = {
   projects: string[]
   pinnedAgentKeys: string[]
@@ -225,7 +227,10 @@ export class SidebarState {
   }
 
   #save(next: SidebarStateData) {
-    this.#data = next
+    this.#data = {
+      ...next,
+      projects: next.projects.filter((project) => !isNoProject(project)),
+    }
     this.#revision += 1
     this.#initialized = true
     mkdirSync(dirname(this.#file), { recursive: true })

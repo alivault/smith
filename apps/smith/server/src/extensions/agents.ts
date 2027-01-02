@@ -31,6 +31,7 @@ import { bashCalls, commandLine, formatDuration } from "../core/bash-calls.ts"
 import type { PendingEdit } from "../core/agents.ts"
 import type { QueuedItem } from "../core/queue.ts"
 import { StringEnum } from "../core/schema.ts"
+import { projectOf } from "../core/no-project.ts"
 import { createWorktree, discardWorktree } from "../services/worktree.ts"
 import {
   conversationOf,
@@ -1249,7 +1250,7 @@ export function createAgentsExtension(host: HostBridge) {
           model = { provider: match.provider, modelId: match.id }
         }
         let cwd = args.cwd?.trim() || parentMeta.cwd
-        const group = parentMeta.group ?? parentMeta.cwd
+        const group = projectOf(parentMeta)
         let worktree:
           | {
               repoRoot: string
@@ -1258,7 +1259,7 @@ export function createAgentsExtension(host: HostBridge) {
               createdBranch?: boolean
             }
           | undefined
-        if (args.worktree) {
+        if (args.worktree && !services.privateFolders?.owns(cwd)) {
           const options = typeof args.worktree === "object" ? args.worktree : {}
           try {
             const created = await createWorktree(cwd, {
@@ -1697,7 +1698,7 @@ export function createAgentsExtension(host: HostBridge) {
         query,
         exclude: self,
         ...(args.scope === "project" && meta
-          ? { project: meta.group ?? meta.cwd }
+          ? { project: projectOf(meta) }
           : {}),
       })
       return textResult(formatSearchResult(query, result))
@@ -1791,7 +1792,7 @@ export function createAgentsExtension(host: HostBridge) {
         scope === "subagents"
           ? { parent: self }
           : scope === "project" && meta
-            ? { project: meta.group ?? meta.cwd }
+            ? { project: projectOf(meta) }
             : {}
       )
       .slice(0, 50)
