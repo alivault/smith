@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The shell can route the new attachment and select the conversation tab.
-/// Without a handler, attach it to the current agent's draft, never send it.
 extension EnvironmentValues {
   @Entry var addSourceComment: AddSourceCommentAction? = nil
 }
@@ -38,8 +36,6 @@ nonisolated struct SourceComment: Identifiable, Sendable {
     return end > start ? "\(location)-L\(end)" : location
   }
 
-  /// Match composer-utils.ts: one block per kind, diffs first. Do not
-  /// duplicate a heading when multiple comments refer to the same file.
   static func prompt(text: String, comments: [SourceComment]) -> String {
     let active = comments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var blocks = [text.trimmingCharacters(in: .whitespacesAndNewlines)]
@@ -84,7 +80,6 @@ nonisolated struct SourceComment: Identifiable, Sendable {
   }
 }
 
-/// An annotation and its composer chip edit the same attachment by ID.
 struct SourceCommentChip: View {
   let comment: SourceComment
   let draft: ComposerDraft
@@ -197,8 +192,6 @@ struct SourceCommentSheet: View {
   }
 }
 
-/// A match per line. The caller supplies stable IDs for scrolling, including
-/// lines inside folds. `:42` goes directly to line 42.
 struct SourceFind<ID: Hashable>: View {
   @Binding var selection: ID?
   let matches: (String) -> [ID]
@@ -243,8 +236,6 @@ struct SourceFind<ID: Hashable>: View {
   }
 }
 
-/// Keep UIKit's selection, undo stack and IME composition intact. Only apply
-/// foreground attributes after typing pauses, not a replacement document.
 struct SourceEditor: UIViewRepresentable {
   @Binding var text: String
   let language: String

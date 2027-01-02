@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Like web session storage: never write prompts to disk. Keep unsent drafts across
-/// navigation, even if an upload or a send ends after the conversation closes.
 @MainActor @Observable
 final class ComposerDraft {
   private struct Key: Hashable {
@@ -18,7 +16,6 @@ final class ComposerDraft {
     return pending[key] ?? ComposerDraft(key: key)
   }
 
-  /// Keep the same field and selection while a tree edit changes the agent.
   func move(to api: AgentAPI) {
     if Self.pending[key] === self { Self.pending[key] = nil }
     key = Key(client: api.client, agent: api.agentPath)
@@ -51,8 +48,6 @@ final class ComposerDraft {
     sourceComments.removeAll { $0.id == comment.id }
   }
 
-  /// Keep the annotations structured until the instant we submit. On a
-  /// failed send, preserve any comments added while the request was in flight.
   func takeSourceComments() -> [SourceComment] {
     defer { sourceComments = [] }
     return sourceComments
@@ -63,8 +58,6 @@ final class ComposerDraft {
     sourceComments = previous.filter { !current.contains($0.id) } + sourceComments
   }
 
-  /// Only text and skill go into the editable field. Images and line
-  /// comments are separate attachments, including during tree edits.
   var serialized: String {
     guard let skill else { return text }
     return "/skill:\(skill)" + (text.isEmpty ? "" : " " + text)

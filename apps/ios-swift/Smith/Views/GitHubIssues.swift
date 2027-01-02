@@ -11,8 +11,6 @@ enum GHPage: Hashable, Identifiable {
   }
 }
 
-/// Keep the form and its text on screen if a write fails. Never replay a
-/// write automatically (especially after a network timeout).
 @Observable @MainActor
 final class GHAction {
   var busy = false

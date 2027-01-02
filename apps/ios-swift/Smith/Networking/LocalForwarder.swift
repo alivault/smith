@@ -4,20 +4,6 @@ import os
 
 private let forwardLog = Logger(subsystem: "net.aliabbas.smith", category: "forward")
 
-/// The app as `smith forward` (`server/src/forward/cli.ts`): it listens on
-/// `localhost:<port>` on this iPhone and sends each connection through a
-/// WebSocket tunnel to the hub (`/api/preview/tunnel?machine=&port=`,
-/// `services/preview-tunnel.ts`), which connects to the dev server's port
-/// on its machine. The bytes go on unchanged, so the Preview's page has the
-/// origin `http://localhost:<port>`, as on the machine: cookies and OAuth
-/// callbacks bound to localhost work.
-///
-/// - Authentication is the web's: the hub trusts its network (Tailscale).
-///   The tunnel request has no Origin header, and its Host is the hub's.
-/// - Backpressure: each direction reads its next chunk only after the
-///   other side took the last one.
-/// - It listens on 127.0.0.1 and on ::1 (a page can resolve `localhost` to
-///   either). A busy port takes the next free one (`portMoved`).
 @MainActor @Observable
 final class LocalForwarder {
   enum State: Equatable {
@@ -29,19 +15,14 @@ final class LocalForwarder {
 
   let hub: SmithClient
   let machine: String
-  /// The dev server's port on its machine.
   let port: Int
   let explicit: Bool
 
   private(set) var state: State = .idle
-  /// The port on this iPhone: the server's, or the next free one.
   private(set) var localPort: Int?
-  /// The last tunnel that the hub refused or that did not open.
   private(set) var lastError: String?
-  /// Connections that are open now.
   private(set) var open = 0
 
-  /// The port on this iPhone is not the server's (it was busy).
   var portMoved: Bool { localPort.map { $0 != port } ?? false }
 
   @ObservationIgnored private var listeners: [NWListener] = []
@@ -60,8 +41,6 @@ final class LocalForwarder {
     self.port = port
   }
 
-  /// Listen (again): on the port of the last time, else the server's
-  /// port, else the next free one. Returns the port on this iPhone.
   @discardableResult
   func start() async -> Int? {
     if state == .listening || state == .starting { return localPort }
@@ -71,13 +50,11 @@ final class LocalForwarder {
     candidates += (0..<50).map { port + $0 }.filter { $0 != first && $0 < 65536 }
     for candidate in candidates {
       guard let listener = await listen(host: "127.0.0.1", port: candidate) else { continue }
-      // A stop while it started.
       guard state == .starting else {
         listener.cancel()
         return nil
       }
       listeners = [listener]
-      // ::1 too, when it is free (a page can resolve localhost to it).
       let v6 = await listen(host: "::1", port: candidate)
       guard state == .starting else { v6?.cancel(); return nil }
       if let v6 { listeners.append(v6) }
@@ -90,7 +67,6 @@ final class LocalForwarder {
     return nil
   }
 
-  /// Close the listeners and every open connection.
   func stop() {
     if !listeners.isEmpty {
       forwardLog.notice("closed localhost:\(self.localPort ?? 0)")
@@ -121,7 +97,6 @@ final class LocalForwarder {
         let result: Bool? =
           switch state {
           case .ready: true
-          // A busy port fails, or waits.
           case .failed, .waiting, .cancelled: false
           default: nil
           }
@@ -184,7 +159,6 @@ final class LocalForwarder {
     }
   }
 
-  /// The browser's bytes to the hub, until the browser ends.
   private nonisolated static func localToHub(_ connection: NWConnection, _ socket: URLSessionWebSocketTask) async {
     do {
       while !Task.isCancelled {
@@ -196,8 +170,6 @@ final class LocalForwarder {
     socket.cancel(with: .normalClosure, reason: nil)
   }
 
-  /// The dev server's bytes to the browser, until the tunnel ends. Returns
-  /// why the tunnel did not open, or nil.
   private nonisolated static func hubToLocal(_ socket: URLSessionWebSocketTask, _ connection: NWConnection) async
     -> String?
   {
@@ -214,7 +186,6 @@ final class LocalForwarder {
         if !data.isEmpty { try await connection.sendChunk(data) }
       }
     } catch {
-      // Not open: the hub refused the upgrade, or did not answer.
       let status = (socket.response as? HTTPURLResponse)?.statusCode
       if status != 101 {
         failure =
@@ -227,7 +198,6 @@ final class LocalForwarder {
 }
 
 extension NWConnection {
-  /// The next bytes, and whether the other side ended.
   fileprivate nonisolated func receiveChunk() async throws -> (Data?, Bool) {
     try await withCheckedThrowingContinuation { continuation in
       receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, complete, error in
@@ -240,7 +210,6 @@ extension NWConnection {
     }
   }
 
-  /// Send, and return when the connection took the bytes.
   fileprivate nonisolated func sendChunk(_ data: Data?, complete: Bool = false) async throws {
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
       send(

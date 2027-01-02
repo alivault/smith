@@ -1,7 +1,6 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Plain Markdown for editors and rendered HTML for Mail, Notes, etc.
 enum MarkdownClipboard {
   static func copy(_ markdown: String) {
     let plain = unwrap(markdown)

@@ -1,16 +1,9 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Agent tab
-
-/// The Agent tab's Browser section: the agent's pages (the active one with
-/// a small live picture), and a handoff that waits. A tap shows the page
-/// live (`BrowserLiveView`).
 struct BrowserSection: View {
   let panel: AgentPanelState
   @Environment(ConversationStore.self) private var store
-  /// The active page's picture: a stream of at most one frame a second,
-  /// while the row shows.
   @State private var thumbnail: BrowserSession?
   @Environment(\.scenePhase) private var scenePhase
 
@@ -38,8 +31,6 @@ struct BrowserSection: View {
     } header: {
       Text("Browser")
     }
-    // The picture of the active page, while the section shows and the
-    // app is in the foreground.
     .task(id: "\(active ?? "")|\(scenePhase == .active)") {
       guard active != nil, scenePhase == .active else { return }
       let session = BrowserSession(client: store.client, context: store.api.context, agent: store.api.agentPath)
@@ -52,8 +43,6 @@ struct BrowserSection: View {
   }
 }
 
-/// A page of the agent's browser: its icon, title, and host; the active
-/// page is marked, with its picture.
 struct BrowserTabRow: View {
   let tab: BrowserTab
   let active: Bool
@@ -62,8 +51,6 @@ struct BrowserTabRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    // At the accessibility sizes the text gets the width: two lines for
-    // the title, the host under "Shown", and no thumbnail.
     let large = typeSize.isAccessibilitySize
     HStack(spacing: 12) {
       Group {
@@ -119,7 +106,6 @@ struct BrowserTabRow: View {
   }
 }
 
-/// A handoff that waits: what the agent asks, and Open Browser.
 private struct BrowserHandoffRow: View {
   let reason: String
   let open: () -> Void
@@ -140,12 +126,6 @@ private struct BrowserHandoffRow: View {
   }
 }
 
-// MARK: - Conversation
-
-/// The card of a browser handoff in the conversation: a `browser` call
-/// with `action: handoff` that waits. The user does what the agent asks
-/// in the live view, then answers Done or I can't do it, as the web's
-/// Browser tab does.
 struct BrowserHandoffCard: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store
@@ -158,8 +138,6 @@ struct BrowserHandoffCard: View {
 
   private var questionId: String { block.details?["questionId"]?.string ?? block.callId ?? "" }
   private var reason: String { block.args?["text"]?.string ?? "" }
-  /// The handoff waits: the call runs, or (after a reload, where a
-  /// waiting call is not marked running) its question still waits.
   private var waiting: Bool {
     block.running || (store.panel?.questions.contains { $0.browser && $0.id == questionId } ?? false)
   }
@@ -217,10 +195,6 @@ struct BrowserHandoffCard: View {
   }
 }
 
-/// A `browser` call with `action: use_user_tab`, as the web's
-/// `UserTabCard`: the agent asks for a tab of the user's Chrome. The user
-/// shares one remotely or in Chrome (the server then answers the question),
-/// or denies here.
 struct UserTabCard: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store
@@ -292,7 +266,6 @@ struct UserTabCard: View {
   }
 }
 
-/// A `browser` call in the conversation, with Open: the live view.
 struct BrowserToolRow: View {
   let block: ToolBlock
   let key: String
@@ -312,13 +285,6 @@ struct BrowserToolRow: View {
   }
 }
 
-// MARK: - Live view
-
-/// The agent's browser, live: the active page as frames, fitted to the
-/// width (pinch to zoom, pan when zoomed). A tap is a click on the page;
-/// a drag scrolls it; the keyboard button sends text and keys. Back,
-/// Forward, Reload, the pages, and the keyboard are in the bottom bar; the
-/// host in the title edits the address. Lives in the Browser tab.
 struct BrowserLiveView: View {
   let request: BrowserRequest
   @Environment(ConversationStore.self) private var store
@@ -332,7 +298,6 @@ struct BrowserLiveView: View {
   @State private var address = ""
   @State private var answering = false
   @State private var answerError: String?
-  /// A handoff showed in this view (to go back when it ends).
   @State private var sawHandoff = false
   @State private var panel: Panel?
   @State private var stopSharing = false
@@ -343,7 +308,6 @@ struct BrowserLiveView: View {
     var id: String { rawValue }
   }
 
-  /// As the web's `useMachineReadOnly`: a remote machine that is not online.
   private var readOnly: Bool {
     #if DEBUG
       if UserDefaults.standard.bool(forKey: "browserReadOnly") { return true }
@@ -392,7 +356,6 @@ struct BrowserLiveView: View {
           .accessibilityHidden(true)
       }
       .task(id: scenePhase == .active) {
-        // Paused in the background and when the view is gone.
         guard scenePhase == .active else {
           session?.stop()
           return
@@ -405,7 +368,6 @@ struct BrowserLiveView: View {
       .onDisappear { session?.stop() }
       .onChange(of: state?.handoff) { _, handoff in
         if handoff != nil { sawHandoff = true }
-        // Opened for a handoff that ended (answered here or elsewhere): back.
         if request.handoff, sawHandoff, handoff == nil { dismiss() }
       }
       .onChange(of: readOnly) { _, now in if now { keyboard = false } }
@@ -596,8 +558,6 @@ struct BrowserLiveView: View {
   }
 }
 
-/// The frames, in a scroll view that zooms: fitted to the width at 1×, a
-/// pinch zooms (and a drag pans then). At 1×, a drag scrolls the page.
 struct BrowserFrameView: UIViewRepresentable {
   let image: UIImage
   let pageSize: CGSize
@@ -672,7 +632,6 @@ struct BrowserFrameView: UIViewRepresentable {
       center()
     }
 
-    /// The image in the middle when it is smaller than the view.
     private func center() {
       let size = imageView.frame.size
       let top = max(0, (bounds.height - size.height) / 2)
@@ -688,7 +647,6 @@ struct BrowserFrameView: UIViewRepresentable {
       updatePans()
     }
 
-    /// Zoomed: the scroll view pans. At 1×: a drag scrolls the page.
     private func updatePans() {
       let zoomed = zoomScale > 1.01
       panGestureRecognizer.isEnabled = zoomed
@@ -726,9 +684,6 @@ struct BrowserFrameView: UIViewRepresentable {
   }
 }
 
-/// A hidden view that takes the keyboard's text and keys for the page:
-/// text as text, Return and Delete as keys, and Tab and the arrows from
-/// the bar above the keyboard.
 struct KeyCatcher: UIViewRepresentable {
   @Binding var active: Bool
   let onText: (String) -> Void
@@ -765,7 +720,6 @@ struct KeyCatcher: UIViewRepresentable {
     var keyboardType: UIKeyboardType = .default
 
     override var canBecomeFirstResponder: Bool { true }
-    /// Always true, so Delete reaches `deleteBackward` with nothing typed.
     var hasText: Bool { true }
 
     func insertText(_ text: String) {

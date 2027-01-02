@@ -1,32 +1,4 @@
 #!/usr/bin/env node
-/**
- * Make the app's Lucide icons (https://lucide.dev, the icons of the web's
- * `lucide-react`) into custom SF Symbols, so they work as SF Symbols do:
- * `Image("lucide.copy")`, tint, Dynamic Type, baseline alignment, menus, and
- * the tab bar.
- *
- *   node scripts/lucide-symbols.mjs [--lucide <dir>] [names…]
- *
- * - The names: the `"lucide.<name>"` values in `Smith/Support/Icons.swift`
- *   (one table maps each use to its icon), and the names on the command line.
- *   Run it again after you add an icon to `Icons.swift`. `<name>.fill` is the
- *   icon filled: only the contours that turn as its largest one (the outer
- *   edges), as the web's `fill-current` (the composer's Stop square).
- * - It writes `Smith/Assets.xcassets/Lucide/lucide.<name>.symbolset` for each
- *   name, and removes the symbol sets of names that are no longer used.
- * - The source: the `lucide-static` npm package (pinned below; ISC, see
- *   `NOTICE`). Its icon font has each icon as filled outlines (the 2 px
- *   strokes already expanded), which a symbol needs; the SVG icons have
- *   strokes. The package is fetched once with `npm pack` into the temp
- *   folder, or read from `--lucide <package folder>`.
- * - The template: one design (Regular-S, copied to Ultralight-S and Black-S,
- *   so every weight looks the same: Lucide has one stroke width). The 24 px
- *   box is 100 units, as tall as a symbol at 100 pt text, centered on the
- *   cap height, so an icon sits next to text as an SF Symbol does. Its
- *   stroke (8.3 units) is close to an SF Symbol at the regular weight. The
- *   margins are at the outline's left and right edges, as an SF Symbol's
- *   (not at Lucide's 2 px padding), so an icon is as wide as its ink.
- */
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -82,7 +54,6 @@ if (names.size === 0) {
   process.exit(1)
 }
 
-// The font's glyphs: 1000 units for the 24 px box, y up, absolute M/L/C.
 const font = readFileSync(join(lucide, "font/lucide.svg"), "utf8")
 const glyphs = new Map()
 for (const match of font.matchAll(
@@ -91,8 +62,6 @@ for (const match of font.matchAll(
   glyphs.set(match[1], match[2])
 }
 
-// Font units to template units: 0.1 (the box is 100 units); y down, with
-// the box's middle on the middle of the cap height (70.459 at 100 pt).
 const SCALE = 0.1
 const CAP = 70.459
 const TOP = -(CAP / 2 + 50)
@@ -131,8 +100,6 @@ function transform(d) {
   return out.replace(/ ([A-Z])/g, "$1").trim()
 }
 
-// A filled icon: keep the contours that turn as the largest one (the
-// signed area of the points of each contour).
 function filled(path) {
   const contours = path.split(/(?=M)/).filter(Boolean)
   const areas = contours.map((contour) => {
@@ -149,8 +116,6 @@ function filled(path) {
     .join("")
 }
 
-// Move a path so its left edge is at 0; returns it and its width (from the
-// points, control points too: at most a little wider on a curve).
 function trimmed(path) {
   const xs = []
   path.replace(/(-?\d*\.?\d+) (-?\d*\.?\d+)/g, (_, x) => xs.push(Number(x)))

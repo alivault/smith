@@ -1,8 +1,5 @@
 import Foundation
 
-// Repository and Actions models. Issues and pull requests are in GitHubWork.swift.
-
-/// The folder's GitHub repository, or why there is none (`GhRepo`).
 nonisolated struct GitHubRepo: Decodable, Sendable, Equatable {
   var available: Bool
   var nameWithOwner: String?
@@ -16,7 +13,6 @@ nonisolated struct GitHubRepo: Decodable, Sendable, Equatable {
   var openPullRequests: Int?
 }
 
-/// A workflow run (`GhRun`); with `jobs` for one run (`GhRunDetail`).
 nonisolated struct GitHubRun: Decodable, Sendable, Hashable, Identifiable {
   var databaseId: Int
   var name: String
@@ -61,7 +57,6 @@ nonisolated struct GitHubRun: Decodable, Sendable, Hashable, Identifiable {
     jobs = try? c.decodeIfPresent([GitHubJob].self, forKey: .jobs)
   }
 
-  /// The web's `eventTitle`.
   var eventTitle: String {
     let titles = [
       "push": "Push", "pull_request": "Pull request", "pull_request_target": "Pull request",
@@ -71,7 +66,6 @@ nonisolated struct GitHubRun: Decodable, Sendable, Hashable, Identifiable {
     return titles[event] ?? event.replacingOccurrences(of: "_", with: " ")
   }
 
-  /// Running and queued runs first, then the newest (`sortRuns`).
   static func sorted(_ runs: [GitHubRun]) -> [GitHubRun] {
     runs.sorted { a, b in
       if a.state.isActive != b.state.isActive { return a.state.isActive }
@@ -126,7 +120,6 @@ nonisolated struct GitHubStep: Decodable, Sendable, Hashable, Identifiable {
   var state: RunState { RunState(status: status, conclusion: conclusion) }
 }
 
-/// A failed job's log (`GhCheckLog`): the text, or only a link.
 nonisolated struct GitHubJobLog: Decodable, Sendable, Equatable {
   var kind: String
   var name: String
@@ -135,7 +128,6 @@ nonisolated struct GitHubJobLog: Decodable, Sendable, Equatable {
   var truncated: Bool?
 }
 
-/// One state of a run, job, or step (`runState` on the web).
 nonisolated enum RunState: Sendable, Hashable {
   case queued, running, success, failure, cancelled, skipped
 
@@ -163,7 +155,6 @@ nonisolated enum RunState: Sendable, Hashable {
     }
   }
 
-  /// Queued or running: it can still change, and it can be cancelled.
   var isActive: Bool { self == .queued || self == .running }
 
   var title: String {
@@ -177,7 +168,6 @@ nonisolated enum RunState: Sendable, Hashable {
     }
   }
 
-  /// "45s", "3m 12s", or "1h 4m" (`formatDuration`); empty without a start.
   static func duration(_ startedAt: String, _ completedAt: String, now: Date = .now) -> String {
     guard let start = try? Date(startedAt, strategy: .iso8601), start.timeIntervalSince1970 > 0 else { return "" }
     let end = (try? Date(completedAt, strategy: .iso8601)).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil } ?? now
@@ -200,7 +190,6 @@ extension AgentAPI {
     return result.repo
   }
 
-  /// The runs of one branch, or of all branches with no branch (30, as the web).
   func gitHubRuns(cwd: String, branch: String?) async throws -> [GitHubRun] {
     struct Result: Decodable { var runs: [GitHubRun] }
     var more = [("limit", "30")]
@@ -217,7 +206,6 @@ extension AgentAPI {
 
   func gitHubJobLog(cwd: String, run: Int, job: Int) async throws -> GitHubJobLog {
     struct Result: Decodable { var check: GitHubJobLog }
-    // The server allows 60 seconds to download a log.
     let result: Result = try await client.get(
       "/api/github/runs/\(run)/log", ghQuery(cwd, [("job", String(job))]), timeout: 75)
     return result.check

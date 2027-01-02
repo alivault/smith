@@ -2,16 +2,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Turns pasted, picked, or dropped image data into a prompt image.
-///
-/// The model reads PNG, JPEG, GIF, and WebP inline, like the web composer
-/// (`INLINE_IMAGE_TYPES` in `apps/smith/src/features/smith/app-shell-utils.ts`).
-/// Other types (HEIC from Photos, TIFF, BMP) become JPEG, or PNG when the
-/// image has transparency. Images larger than `maxDimension` on their long
-/// side, or larger than `maxBytes`, are scaled down. The web sends images as
-/// they are, but phone photos are often 4000 px and 3 MB or more, and model
-/// providers scale such images down anyway (Anthropic: about 1568 px; it
-/// refuses images over 5 MB).
 nonisolated enum ImageProcessing {
   enum Kind: String, Sendable, Equatable {
     case png, jpeg, gif, webp, heic, other
@@ -28,12 +18,9 @@ nonisolated enum ImageProcessing {
   }
 
   static let maxDimension = 2048
-  /// 3.75 MB of bytes is 5 MB of base64.
   static let maxBytes = 3_750_000
-  /// At most this many images in one message, as on the web.
   static let maxImages = 8
 
-  /// The image type from the first bytes of the data.
   static func kind(of data: Data) -> Kind {
     let bytes = [UInt8](data.prefix(16))
     func starts(_ prefix: [UInt8], at offset: Int = 0) -> Bool {
@@ -52,19 +39,16 @@ nonisolated enum ImageProcessing {
     return .other
   }
 
-  /// The pixel size of an image, without decoding it.
   static func pixelSize(of data: Data) -> (width: Int, height: Int)? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let width = properties[kCGImagePropertyPixelWidth] as? Int,
       let height = properties[kCGImagePropertyPixelHeight] as? Int
     else { return nil }
-    // Photos store portrait pictures as landscape pixels with an orientation.
     let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
     return orientation >= 5 ? (height, width) : (width, height)
   }
 
-  /// A prompt image for the data, or nil when it is not an image.
   static func promptImage(from data: Data) -> PromptImage? {
     let kind = kind(of: data)
     guard let size = pixelSize(of: data) else { return nil }
@@ -75,8 +59,6 @@ nonisolated enum ImageProcessing {
     return reencode(data, keepAlpha: kind != .jpeg)
   }
 
-  /// Decode, scale down to `maxDimension`, and encode as JPEG (or PNG when
-  /// the image has transparency). Applies the EXIF orientation.
   static func reencode(_ data: Data, keepAlpha: Bool) -> PromptImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     let options: [CFString: Any] = [
@@ -103,8 +85,6 @@ nonisolated enum ImageProcessing {
       if output.length <= maxBytes || quality < 0.4 {
         return PromptImage(mimeType: alpha ? "image/png" : "image/jpeg", data: output as Data)
       }
-      // Too big: a PNG becomes a JPEG (without transparency), a JPEG gets a
-      // lower quality.
       if alpha { alpha = false } else { quality -= 0.2 }
     }
   }

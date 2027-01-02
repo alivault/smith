@@ -1,8 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Put this in the machine environment once, above the tabs. Only send changes:
-/// another client may have set the browser's appearance in the meantime.
 struct BrowserColorSchemeSync: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.colorScheme) private var appearance
@@ -130,7 +128,6 @@ struct BrowserFileChooser: View {
     }
   }
 
-  // Base64 and JSON must fit in the server's 64 MiB socket message.
   private nonisolated static func encode(_ urls: [URL]) throws -> [[String: String]] {
     var remaining = 47 * 1024 * 1024
     return try urls.map { url in

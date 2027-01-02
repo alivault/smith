@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The GitHub tab's state for one folder: the repository, and its Actions
-/// runs of this branch or of all branches (the web's Actions segment).
 @MainActor @Observable
 final class GitHubRuns {
   let api: AgentAPI
@@ -11,7 +9,6 @@ final class GitHubRuns {
   private(set) var repoError: String?
   private(set) var runs: [GitHubRun]?
   private(set) var error: String?
-  /// The run write that runs: "rerun-failed", "rerun", or "cancel".
   private(set) var busy: String?
 
   init(api: AgentAPI, cwd: String) {
@@ -32,7 +29,6 @@ final class GitHubRuns {
   private var runsRequest = UUID()
   private var lastView = Date.distantPast
 
-  /// Keep the server's repository watch alive across short moves between pages.
   func watch() async {
     while !Task.isCancelled {
       if Date.now.timeIntervalSince(lastView) >= 30 {
@@ -85,8 +81,6 @@ final class GitHubRuns {
     }
   }
 
-  /// Run again or cancel; the notice as the web's toast. Returns the
-  /// failure text.
   func write(_ key: String, run: Int) async -> String? {
     guard busy == nil else { return nil }
     busy = key
@@ -104,9 +98,6 @@ final class GitHubRuns {
   }
 }
 
-/// Only the visible page registers interest and reloads. The event comes from
-/// the conversation's existing machine stream. A burst (including a local write
-/// plus its echo) restarts the delay, not the view or its draft state.
 private struct GHRefresh: ViewModifier {
   let hub: GitHubRuns
   let enabled: Bool
@@ -142,7 +133,6 @@ private struct GHRefresh: ViewModifier {
 }
 
 extension View {
-  /// Return true to poll active checks and workflow runs more often.
   func ghRefresh(
     _ hub: GitHubRuns, enabled: Bool = true, live: Bool = true, key: [String] = [],
     load: @escaping @MainActor () async -> Bool
@@ -151,7 +141,6 @@ extension View {
   }
 }
 
-/// Issues, pull requests and workflow runs for the conversation's repository.
 struct GitHubTab: View {
   let github: GitHubRuns
   let branch: String?
@@ -169,7 +158,6 @@ struct GitHubTab: View {
       if let repo = github.repo {
         if repo.available {
           if DemoServer.isDemo(github.api.client) {
-            // The bundled server only provides the Actions fixtures.
             list(repo)
           } else {
             content(repo)
@@ -319,11 +307,8 @@ struct GitHubTab: View {
   }
 }
 
-/// A run's state: a spinner while it runs, else the web's icon and color.
 struct RunStateIcon: View {
   let state: RunState
-  /// One width for every state, so the titles line up (the spinner is
-  /// narrower than the icons).
   @ScaledMetric(relativeTo: .body) private var side = 22.0
 
   var body: some View {
@@ -347,8 +332,6 @@ private struct RunRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    // At the accessibility sizes, the title wraps in full and the details
-    // go one under the other.
     let large = typeSize.isAccessibilitySize
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       RunStateIcon(state: run.state)
@@ -392,14 +375,10 @@ private struct RunRow: View {
   }
 }
 
-/// One run: its state, title, workflow, branch, event, and time; Rerun
-/// Failed Jobs, Rerun All Jobs, or Cancel Run; then its jobs with their
-/// steps (a failed job opens, with its failed log).
 struct RunPage: View {
   let github: GitHubRuns
   let changes: GitChanges?
   @State var run: GitHubRun
-  /// The jobs' dividers start at their names (the state icon is 22 pt).
   @ScaledMetric(relativeTo: .body) private var jobInset = 30.0
   @State private var error: String?
   @State private var failure: String?
@@ -434,8 +413,6 @@ struct RunPage: View {
       }
       if let jobs = run.jobs {
         Section("Jobs · \(jobs.count)") {
-          // One list row for all the jobs, with its own dividers: a cell
-          // boundary between two jobs drew a 1 px seam over the whole width.
           VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(jobs.enumerated()), id: \.element.id) { index, job in
               if index > 0 {
@@ -522,8 +499,6 @@ struct RunPage: View {
   }
 }
 
-/// A job: its state, name, and time; open: its steps, and for a failed job
-/// its failed log.
 private struct JobRow: View {
   let github: GitHubRuns
   let run: Int
@@ -538,9 +513,6 @@ private struct JobRow: View {
   var body: some View {
     let failed = job.state == .failure
     let expanded = open ?? failed
-    // The job and its open steps, with dividers inset to the text (a
-    // DisclosureGroup's child rows drew their separators at different
-    // places, some at the edge).
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
           RunStateIcon(state: job.state)
@@ -570,7 +542,6 @@ private struct JobRow: View {
     }
   }
 
-  /// The steps, the failed log, and Open the Job on GitHub.
   private var steps: some View {
       VStack(alignment: .leading, spacing: 0) {
         if job.steps.isEmpty {
@@ -579,8 +550,6 @@ private struct JobRow: View {
         }
         ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
           if index > 0 { divider }
-          // At the accessibility sizes the duration goes under the name,
-          // so the name does not break inside a word.
           HStack(alignment: large ? .firstTextBaseline : .center, spacing: 8) {
             RunStateIcon(state: step.state).font(.caption).frame(width: iconWidth)
             VStack(alignment: .leading, spacing: 2) {
@@ -626,9 +595,6 @@ private struct JobRow: View {
       if let log {
         if let text = log.log, !text.isEmpty {
           VStack(alignment: .leading, spacing: 4) {
-            // As the web (`whitespace-pre`, `overflow-auto`, `p-2`): long
-            // lines scroll sideways, and the padding is outside the scroll,
-            // so the text is cut 8 pt inside the box on every side.
             ScrollView([.vertical, .horizontal]) {
               Text(text)
                 .font(.caption2.monospaced())

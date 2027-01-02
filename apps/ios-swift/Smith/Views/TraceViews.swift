@@ -1,12 +1,5 @@
 import SwiftUI
 
-// The rows of the agent's work, as Smith web draws them (`ui/trace.tsx`,
-// `ai-elements/tool.tsx`): one muted line that opens, a chevron after it,
-// and the open content beside a thin rail.
-
-/// Which rows are open, kept while the app runs (the web's
-/// `useRememberedToolCollapsibleOpen`): a row that scrolls out of the lazy
-/// stack and back keeps its state.
 @MainActor
 enum OpenRows {
   private static var keys: [String] = []
@@ -14,8 +7,6 @@ enum OpenRows {
 
   static func isOpen(_ key: String) -> Bool {
     #if DEBUG
-      // Screenshots: `-openRows all` opens every row, `-openRows work` the
-      // "Worked for…" rows.
       switch UserDefaults.standard.string(forKey: "openRows") {
       case "all": return true
       case "work" where key.hasPrefix("work:"): return true
@@ -35,17 +26,13 @@ enum OpenRows {
   }
 }
 
-/// The state of a trace line.
 enum TraceStatus {
   case normal, running, error
 }
 
-/// A line that opens: the header, then a chevron that turns; the content is
-/// built only while it is open.
 struct TraceRow<Header: View, Content: View>: View {
   let key: String
   var status: TraceStatus = .normal
-  /// False for content in its own box, without the rail.
   var rail = true
   @ViewBuilder let header: () -> Header
   @ViewBuilder let content: () -> Content
@@ -109,10 +96,6 @@ struct TraceRow<Header: View, Content: View>: View {
   }
 }
 
-/// A title that shimmers while its step runs, as the web's `shimmer`: the
-/// text stays as it is, and a band of the text color sweeps across it,
-/// drawn only on the glyphs (masked by the text itself). Still with Reduce
-/// Motion.
 struct Shimmer: ViewModifier {
   let active: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -124,7 +107,6 @@ struct Shimmer: ViewModifier {
           GeometryReader { proxy in
             let width = proxy.size.width
             let band = max(width * 0.6, 60)
-            // 2 s a sweep: from just left of the text to just right of it.
             let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
             LinearGradient(
               colors: [.primary.opacity(0), .primary.opacity(0.85), .primary.opacity(0)],
@@ -144,10 +126,6 @@ struct Shimmer: ViewModifier {
   }
 }
 
-// MARK: - Tool calls
-
-/// What the header of a tool line shows (the web's `toolDisplayName`,
-/// `toolSummary`, `toolFileTarget`, `getEditDiffStats`).
 nonisolated enum ToolText {
   static func displayName(_ name: String?) -> String {
     switch name {
@@ -267,7 +245,6 @@ nonisolated enum ToolText {
     return "Done"
   }
 
-  /// The file at the start of the summary (read, write, edit).
   static func filePath(_ block: ToolBlock) -> String? {
     guard !block.running, ["read", "write", "edit"].contains(block.name ?? "") else { return nil }
     let path = path(args(block))
@@ -290,7 +267,6 @@ nonisolated enum ToolText {
     return (added, removed)
   }
 
-  /// The call: `$ command` for a shell, else the arguments as JSON.
   static func callText(_ block: ToolBlock) -> String {
     if block.name == "bash" {
       let command = command(block)
@@ -311,17 +287,12 @@ nonisolated enum ToolText {
     return "No output available."
   }
 
-  /// The end of a long output: big texts make Text slow.
   static func clip(_ text: String, limit: Int = 12_000) -> String {
     guard text.count > limit else { return text }
     return "…\n" + text.suffix(limit)
   }
 }
 
-/// A tool call: "Bash  npm test  ›", red when it failed, shimmering while it
-/// runs; open, the command and output (or the diff, the file, the call).
-/// Its renderer (`ToolRenderers`) can change the name, the summary, and
-/// the open content.
 struct ToolRow: View {
   let block: ToolBlock
   var key: String
@@ -331,8 +302,6 @@ struct ToolRow: View {
 
   var body: some View {
     let status: TraceStatus = block.running ? .running : block.isError ? .error : .normal
-    // The web hides the header images of a tool with a renderer, unless
-    // the renderer asks for them.
     let showImages = renderer.map(\.showImages) ?? true
     VStack(alignment: .leading, spacing: 8) {
       TraceRow(key: key, status: status) {
@@ -385,14 +354,11 @@ struct ToolRow: View {
       .fixedSize()
       .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
     }
-    // Never compressed: the summary truncates first.
     if let span = ToolDuration.span(block) {
       Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
     }
   }
 
-  /// The file part of the summary shows as a link (the web links it to the
-  /// file viewer).
   private func summaryText(_ summary: String, file: String?) -> Text {
     guard let file, summary.hasPrefix(file) else { return Text(summary) }
     let rest = summary.dropFirst(file.count)
@@ -403,10 +369,6 @@ struct ToolRow: View {
   }
 }
 
-/// How long something took, as the muted time at the end of a trace line
-/// (the web's `Elapsed`): it counts up with the shared `SecondClock` while
-/// `end` is nil. A long press (and `.help`) shows `title`, or the start and
-/// end clock times.
 struct Elapsed: View {
   let start: Double
   var end: Double?
@@ -430,9 +392,7 @@ struct Elapsed: View {
   }
 }
 
-/// The formats of times (the web's `duration.ts`).
 enum TimeText {
-  /// "0.4s" under a second, "12s", "1m 4s", "1h 2m" (`formatDuration`).
   static func format(_ milliseconds: Double) -> String {
     let ms = max(0, milliseconds)
     if ms < 950 { return String(format: "%.1fs", ms / 1000) }
@@ -445,18 +405,15 @@ enum TimeText {
     return "\(seconds)s"
   }
 
-  /// "10:42:03" (`formatClockTime`).
   static func clock(_ ms: Double) -> String {
     Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .standard)
   }
 
-  /// "Started 10:42:03 · Ended 10:43:07", without the end while it runs.
   static func span(_ start: Double, _ end: Double?) -> String {
     guard let end else { return "Started \(clock(start))" }
     return "Started \(clock(start)) · Ended \(clock(end))"
   }
 
-  /// "1 minute, 4 seconds", for VoiceOver.
   static func spoken(_ ms: Double) -> String {
     let ms = max(0, ms)
     if ms < 950 { return String(format: "%.1f seconds", ms / 1000) }
@@ -468,10 +425,6 @@ enum TimeText {
   }
 }
 
-/// The time of a tool line: from when the model started to write the call
-/// (`callStartedAt`, else `startedAt`) to its result, so a long write
-/// counts while its arguments stream (the web's `ToolHeader`). A call that
-/// ended without a result has no end and shows nothing.
 enum ToolDuration {
   static func span(_ block: ToolBlock) -> (start: Double, end: Double?)? {
     guard let start = block.callStartedAt ?? block.startedAt else { return nil }
@@ -480,8 +433,6 @@ enum ToolDuration {
     return (start, end)
   }
 
-  /// "Writing 34s · Ran 0.1s · Started 10:42:03 · Ended 10:43:07", without
-  /// what is unknown (`toolDurationTitle`).
   static func title(_ block: ToolBlock) -> String {
     let end = block.running ? nil : block.endedAt
     var parts: [String] = []
@@ -494,8 +445,6 @@ enum ToolDuration {
     return parts.joined(separator: " · ")
   }
 
-  /// ", took 1 minute, 4 seconds" or ", running for 12 seconds", for the
-  /// row's VoiceOver label; empty without a time.
   @MainActor
   static func spokenSuffix(_ block: ToolBlock) -> String {
     guard let span = span(block) else { return "" }
@@ -504,7 +453,6 @@ enum ToolDuration {
   }
 }
 
-/// The time of a running call, from the one shared clock.
 private struct RunningDuration: View {
   let start: Double
   @State private var clock = SecondClock.shared
@@ -516,13 +464,10 @@ private struct RunningDuration: View {
   }
 }
 
-/// One clock for all running durations (the web's `useSecondClock`): it
-/// ticks once a second while a view shows it, and stops when none does.
 @MainActor
 @Observable
 final class SecondClock {
   static let shared = SecondClock()
-  /// The time in seconds since 1970, updated once a second.
   private(set) var now = Date.now.timeIntervalSince1970
   @ObservationIgnored private var users = 0
   @ObservationIgnored private var task: Task<Void, Never>?
@@ -548,8 +493,6 @@ final class SecondClock {
   }
 }
 
-/// The open content of a tool line: its renderer's body, else the call
-/// and the output.
 struct ToolBody: View {
   let block: ToolBlock
 
@@ -562,7 +505,6 @@ struct ToolBody: View {
   }
 }
 
-/// Monospaced output text (12 pt, 20 pt lines), red for an error.
 struct PlainOutput: View {
   let text: String
   var isError = false
@@ -578,17 +520,11 @@ struct PlainOutput: View {
 }
 
 extension View {
-  /// The box of tool output: a border, a light background, at most 384 pt
-  /// high with its own scroll.
   func boxed() -> some View {
     CappedBox(padding: 12) { self }
   }
 }
 
-/// A rounded box at most 384 pt high (the web's `max-h-96`); a taller
-/// content scrolls inside it. The height comes from the content in the
-/// same layout pass (`CappedHeight`), so the list measures the row's final
-/// height the first time.
 struct CappedBox<Content: View>: View {
   var padding: CGFloat = 0
   var maxHeight: CGFloat = 384
@@ -607,9 +543,6 @@ struct CappedBox<Content: View>: View {
   }
 }
 
-/// A scroll view's height from its content, in the same layout pass: the
-/// layout asks the scroll view for its ideal height (its content's height
-/// at the proposed width) and caps it at `maxHeight`.
 struct CappedHeight: Layout {
   let maxHeight: CGFloat
 
@@ -624,7 +557,6 @@ struct CappedHeight: Layout {
   }
 }
 
-/// The command and output of a shell call (the web's Terminal).
 struct TerminalBox: View {
   let text: String
   let isError: Bool
@@ -636,7 +568,6 @@ struct TerminalBox: View {
   }
 }
 
-/// A unified diff: green and red lines.
 struct DiffText: View {
   let patch: String
 
@@ -671,7 +602,6 @@ struct DiffText: View {
   }
 }
 
-/// File content with syntax colors when the language is known.
 struct CodeText: View {
   let code: String
   let path: String
@@ -687,7 +617,6 @@ struct CodeText: View {
   }
 }
 
-/// Open another agent of this machine by its path.
 struct OpenAgentPathAction {
   var run: (String) -> Void = { _ in }
   func callAsFunction(_ path: String) { run(path) }

@@ -188,7 +188,6 @@ private struct GHLineEditor: View {
   let rows: [DiffRow]
   let save: (GHReviewDraft.Line) -> Void
 
-  /// A multi-line review must stay on one side of one hunk.
   private var starts: [Int] {
     var result: [Int] = []
     for row in rows {

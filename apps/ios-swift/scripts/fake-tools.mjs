@@ -1,20 +1,7 @@
-/**
- * The "Tool tour" agent of the fake Smith: one finished call of each tool
- * that the web draws in its own way, with results in the shapes that the
- * tools record (see the web's `registerToolRenderer` calls), and some in
- * their error state. Smith's tools today make only some of these calls
- * (`show`, `run_tests`, the git, GitHub and LSP tools, and the preview
- * tools are in older transcripts), so the fake writes a Pi session file
- * and `smith import-pi` imports it before Smith starts.
- *
- * Calls that run (an interactive job, a subagent at work, a question)
- * come from live prompts instead: see the header of `fake-smith.mjs`.
- */
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 
-/** A small PNG: a page with a header bar and three lines, in `rgb`. */
 export function demoPng(width = 320, height = 200, rgb = [234, 88, 12]) {
   const rows = []
   for (let y = 0; y < height; y += 1) {
@@ -71,10 +58,6 @@ const PATCH = `diff --git a/src/greet.ts b/src/greet.ts
 +  return excited ? \`\${text}!\` : text
  }`
 
-/**
- * The turns of the tour: a prompt, then calls as
- * `[tool, args, { output, details, isError, image }]`.
- */
 export function toolTour(cwd) {
   const plan = [
     { id: "1", text: "Read the request handlers", status: "done" },
@@ -666,7 +649,6 @@ export function toolTour(cwd) {
   ]
 }
 
-/** Write the tour as a Pi session file (version 3) in `dir`. */
 export function writeToolTour(dir, cwd) {
   let time = Date.now() - 60 * 60 * 1000
   const stamp = () => {

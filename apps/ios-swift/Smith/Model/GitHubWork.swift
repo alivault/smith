@@ -1,7 +1,5 @@
 import Foundation
 
-/// Issue and PR summaries share the list fields. Detail endpoints add the
-/// conversation, and (for PRs) reviews, checks, and changed files.
 nonisolated struct GHItem: Decodable, Identifiable {
   let number: Int
   let title, state, author, updatedAt, url: String
@@ -184,7 +182,6 @@ nonisolated struct GHWork {
     var body = fields
     body["cwd"] = .string(cwd)
     if let number { body["number"] = .number(Double(number)) }
-    // A worktree can take multiple 120 s fetch/checkout steps. Never replay a write.
     let timeout: TimeInterval = route == "watch/view" ? 20 : 600
     return try await api.client.post(
       "/api/gh-" + route, body, query: [("context", api.context)], timeout: timeout, as: T.self)
@@ -203,7 +200,6 @@ nonisolated struct GHWork {
     let note, agentId: String?
   }
 
-  // A lost response, including an invalid success body, does not imply a failed write.
   private func uncertain(_ error: APIError) -> Bool {
     error.status < 400 || error.status == 408 || error.status >= 500
   }
@@ -276,8 +272,6 @@ nonisolated struct GHWork {
     return result.agents
   }
 
-  /// Git uses the new path for renames and /dev/null for deletions.
-  /// Parse only the header, never source lines starting with +++ or ---.
   static func splitPatch(_ patch: String) -> [String: String] {
     var result: [String: String] = [:]
     let parts = ("\n" + patch).components(separatedBy: "\ndiff --git ")

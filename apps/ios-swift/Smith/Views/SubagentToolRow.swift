@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// A `spawn_subagent` call, as the web's `SpawnCard`
-/// (`features/smith/agent/subagents.tsx`): "Subagent" and the subagent's
-/// name, a chevron, its status (a dot when it is done), and Open; under it,
-/// open by default as on the web, the goal (muted, behind a line at the
-/// left, at most 3 lines; a tap shows all of it), the worktree's branch,
-/// and the error of a refused spawn. The chevron folds them.
-///
-/// The status is live: the Agent panel's subagents (the web reads the same
-/// extension state), updated on each `agent_extensions` event.
 struct SubagentToolRow: View {
   let block: ToolBlock
   let key: String
@@ -20,7 +11,6 @@ struct SubagentToolRow: View {
   init(block: ToolBlock, key: String) {
     self.block = block
     self.key = key
-    // Open by default (the web's `defaultOpen`): remember the closed ones.
     _open = State(initialValue: !OpenRows.isOpen("closed:\(key)"))
   }
 
@@ -45,8 +35,6 @@ struct SubagentToolRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      // At accessibility sizes the header takes the full width, so the title
-      // wraps instead of being cut to a few letters.
       if dynamicTypeSize.isAccessibilitySize {
         header
         HStack(spacing: 8) { controls }
@@ -66,8 +54,6 @@ struct SubagentToolRow: View {
     if let live, !live.busy { status(live) }
     if agentId != nil { openButton }
   }
-
-  // MARK: Header
 
   private var header: some View {
     Button {
@@ -103,7 +89,6 @@ struct SubagentToolRow: View {
     .accessibilityHint(hasDetails ? (open ? "Hides the goal" : "Shows the goal") : "")
   }
 
-  /// The web's `SubagentStatus`, shown when the subagent does not work.
   @ViewBuilder private func status(_ subagent: Subagent) -> some View {
     Group {
       if subagent.needsInput {
@@ -115,7 +100,6 @@ struct SubagentToolRow: View {
           .font(.footnote)
           .foregroundStyle(.secondary)
       } else {
-        // Done: the dot of an agent with an answer; idle: a muted one.
         Circle()
           .fill(subagent.lastMessageAt != nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
           .frame(width: 8, height: 8)
@@ -135,7 +119,6 @@ struct SubagentToolRow: View {
     return block.running ? "working" : "done"
   }
 
-  /// The web's outlined `xs` button.
   private var openButton: some View {
     Button {
       if let agentId { openSubagent(agentId.contains(":") ? agentId : "smith:\(agentId)") }
@@ -153,8 +136,6 @@ struct SubagentToolRow: View {
     .accessibilityLabel("Open \(title)")
   }
 
-  // MARK: Details
-
   private var details: some View {
     VStack(alignment: .leading, spacing: 6) {
       if !goal.isEmpty {
@@ -163,8 +144,6 @@ struct SubagentToolRow: View {
           .truncationMode(.tail)
           .frame(maxWidth: .infinity, alignment: .leading)
           .contentShape(.rect)
-          // A tap on the goal shows all of it (the web clamps it; a touch
-          // screen has no other way to read the rest).
           .onTapGesture {
             withAnimation(.easeInOut(duration: 0.2)) { fullGoal.toggle() }
           }
@@ -215,7 +194,6 @@ struct ChildQuestionCard: View {
   }
 }
 
-/// Push a subagent's conversation over this one (Back returns here).
 extension EnvironmentValues {
   @Entry var openSubagent = OpenAgentPathAction()
 }

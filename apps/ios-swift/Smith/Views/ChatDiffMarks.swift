@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Pair consecutive removed and added lines in a hunk. Keep long generated
-/// lines and unpaired additions/deletions in the normal whole-line color.
 struct ChatDiffMarks {
   let lines: [Substring]
   private var marks: [Int: AttributedString] = [:]

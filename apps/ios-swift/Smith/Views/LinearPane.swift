@@ -25,8 +25,6 @@ private struct IssueDetail: Decodable {
 }
 private struct IssueResults: Decodable { let issues: [LinearIssue] }
 
-/// Never route issues to the machine of the selected agent. Only its extension
-/// state comes from that machine; the hub owns the workspace and mappings.
 struct LinearPane: View {
   let store: ConversationStore
   var onOpen: ((AgentRef) -> Void)? = nil
@@ -302,7 +300,6 @@ struct LinearIssueSheet: View {
           Menu("Issue Actions", systemImage: "ellipsis") { IssueActions(reference: reference) }
         }
       }
-      // The toolbar's Open in Linear must not open this preview again.
       .environment(\.openURL, OpenURLAction { _ in .systemAction })
       .interactiveDismissDisabled(starting)
       .sheet(isPresented: $settings, onDismiss: { Task { await load() } }) {

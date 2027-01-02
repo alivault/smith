@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The queue above the composer: one line with the count and the next
-/// message. A tap opens the queue drawer. After a Stop the queue is paused,
-/// and the line has Resume.
 struct QueueView: View {
   @Environment(ConversationStore.self) private var store
   @Binding var open: Bool
@@ -16,8 +13,6 @@ struct QueueView: View {
         open = true
       } label: {
         HStack(spacing: 10) {
-          // No inbox icon: the text says what it is. A held queue keeps
-          // its orange pause sign.
           if paused {
             Image(icon: .paused)
               .font(.body)
@@ -75,7 +70,6 @@ extension QueueLane {
 }
 
 extension QueueRow {
-  /// One line of the row: the notice title, the text, or "Image".
   var summary: String {
     if let notice {
       let heading = notice.heading
@@ -87,7 +81,6 @@ extension QueueRow {
     return images.count == 1 ? "Image" : "\(images.count) images"
   }
 
-  /// The summary with a notice's sender in bold ("**Agent s12** Fix it").
   var summaryText: Text {
     guard let notice else { return Text(summary) }
     let heading = notice.heading
@@ -96,11 +89,6 @@ extension QueueRow {
   }
 }
 
-/// The queue drawer: a Steer and a Follow-up section, like the web's queue
-/// editor. Drag (touch and hold) to reorder, also into the other section;
-/// there is no context menu, because touch and hold starts the drag;
-/// swipe right to steer now or move to follow-up, left to remove; tap to
-/// edit.
 struct QueueDrawer: View {
   @Environment(ConversationStore.self) private var store
   @Environment(\.dismiss) private var dismiss
@@ -122,7 +110,6 @@ struct QueueDrawer: View {
               .listRowBackground(Color.clear)
               .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 2, trailing: 20))
           case .empty(let lane):
-            // Not `moveDisabled`: a List does not drop next to such a row.
             EmptyLane(lane: lane)
               .listRowSeparator(.hidden)
               .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -130,8 +117,6 @@ struct QueueDrawer: View {
             QueueRowView(row: row)
               .contentShape(.rect)
               .onTapGesture { edit(row) }
-              // Notices move too, as on the web: they are inbox items as
-              // prompts are, and the server reorders them the same way.
               .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button("Remove", icon: .delete, role: .destructive) { remove(row) }
               }
@@ -160,7 +145,6 @@ struct QueueDrawer: View {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
         }
-        // The second way to reorder: handles on each row.
         ToolbarItem(placement: .topBarTrailing) {
           EditButton()
         }
@@ -187,8 +171,6 @@ struct QueueDrawer: View {
         ContentUnavailableView("No Queued Messages", icon: .queueEmpty)
       }
     }
-    // Close when the queue stays empty (it is empty for a moment while the
-    // server writes it again).
     .task(id: rows.isEmpty) {
       guard rows.isEmpty else { return }
       try? await Task.sleep(for: .seconds(1))
@@ -237,7 +219,6 @@ struct QueueDrawer: View {
     }
   }
 
-  /// VoiceOver cannot drag: Move Up and Move Down instead.
   @ViewBuilder
   private func moveActions(_ row: QueueRow) -> some View {
     let items = Queue.items(store.queue)
@@ -291,7 +272,6 @@ private struct LaneHeader: View {
   }
 }
 
-/// The drop target of an empty lane.
 private struct EmptyLane: View {
   let lane: QueueLane
 

@@ -1,10 +1,5 @@
 import Foundation
 
-/// The queue of an agent: prompts that wait while it works. A steer goes in
-/// at the next tool boundary; a follow-up waits for the turn to end. After a
-/// Stop, the server holds the queue (`held:` IDs) until you resume it.
-/// The rules follow the web (`apps/smith/src/features/smith/pending-queue.ts`)
-/// and the server (`requeue`, `holdQueue` in `server/src/core/agents.ts`).
 nonisolated enum QueueLane: String, Sendable, Equatable, CaseIterable {
   case steer, followUp
 
@@ -17,11 +12,8 @@ nonisolated struct QueueRow: Sendable, Equatable, Identifiable {
   var text: String
   var images: [PendingImage]
   var lane: QueueLane
-  /// A notice from another agent, a job, a watch, or a timer: not editable.
   var notice: AgentNotice?
 
-  /// The ID without its `pending:` or `held:` prefix: it stays the same when
-  /// the queue is held or resumed.
   var id: String { Queue.identity(pendingId) }
   var held: Bool { pendingId.hasPrefix("held:") }
 }
@@ -31,7 +23,6 @@ nonisolated enum Queue {
     pendingId.replacingOccurrences(of: "^(pending|held):", with: "", options: .regularExpression)
   }
 
-  /// The rows in delivery order: steers first, each lane in its order.
   static func rows(_ messages: [PendingUserMessage]) -> [QueueRow] {
     let rows = messages.compactMap { message -> QueueRow? in
       guard let pendingId = message.pendingId else { return nil }
@@ -49,23 +40,15 @@ nonisolated enum Queue {
 
   static func isPaused(_ rows: [QueueRow]) -> Bool { rows.contains(where: \.held) }
 
-  /// The queue drawer's list: a Steer heading, the steers, a Follow-up
-  /// heading, the follow-ups. The headings are rows too, so that a drag can
-  /// put a message in the other lane.
   static func items(_ rows: [QueueRow]) -> [QueueItem] {
     QueueLane.allCases.flatMap { lane in
       let lanes = rows.filter { $0.lane == lane }
-      // An empty lane has a drop target, so that a drag can reach it.
       return [QueueItem.header(lane, count: lanes.count)] + (lanes.isEmpty ? [.empty(lane)] : lanes.map(QueueItem.row))
     }
   }
 
-  /// Move items of `items(rows)` as a List drag does: a message takes the
-  /// lane of the heading above it (Steer when it lands above both).
   static func moveItems(_ rows: [QueueRow], from source: IndexSet, to destination: Int) -> [QueueRow] {
     var items = items(rows)
-    // Only messages move (the placeholder of an empty lane can be dragged:
-    // a List does not drop next to a row with `moveDisabled`).
     guard source.allSatisfy({ items.indices.contains($0) && items[$0].isRow }) else { return rows }
     items.move(fromOffsets: source, toOffset: destination)
     var lane = QueueLane.steer
@@ -87,7 +70,6 @@ nonisolated enum Queue {
     var next = rows
     var row = next.remove(at: index)
     row.lane = lane
-    // A steer goes to the end of the steers; a follow-up to the front of the follow-ups.
     let insertAt = next.firstIndex { $0.lane == .followUp } ?? next.count
     next.insert(row, at: insertAt)
     return ordered(next)
@@ -97,7 +79,6 @@ nonisolated enum Queue {
     rows.map { $0.id == id ? QueueRow(pendingId: $0.pendingId, text: text, images: $0.images, lane: $0.lane) : $0 }
   }
 
-  /// The body of `/api/pending-messages/reorder` for the rows.
   static func reorderBody(_ rows: [QueueRow], edited: Set<String> = []) -> [JSONValue] {
     rows.map { row in
       var entry: [String: JSONValue] = [
@@ -127,10 +108,6 @@ nonisolated enum QueueItem: Identifiable, Equatable, Sendable {
   }
 }
 
-/// A notice that the server puts in as a user message: a report or message
-/// of another agent, or a job, watch, or timer notice. The formats come from
-/// `apps/smith/src/lib/smith/agent-notice.ts`; this app only needs the kind
-/// and the first line.
 nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
   enum Kind: String, Sendable { case agent, job, watch, timer }
 
@@ -146,15 +123,12 @@ nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
     }
   }
 
-  /// The sender (and a state, but not for a message) and the summary, as
-  /// the web's queue rows show them (`QueueRowSummary`):
-  /// "[Message from agent s12] Fix it" → ("Agent s12", "Fix it");
-  /// "[Job failed] npm test exited with code 1 after 4s." →
-  /// ("Job · failed", "npm test · exit 1 · 4s").
   var heading: (sender: String, summary: String) {
     let line = title
-    if let match = line.firstMatch(of: #/^\[Message from agent (\S+)(?: on the hub)?\] ?(.*)$/#) {
-      return ("Agent \(match.1)", String(match.2))
+    if let match = line.firstMatch(
+      of: #/^\[Message from agent ([^\s,\]]+)(?: on the hub)?(, a notice: no reply expected)?\] ?(.*)$/#)
+    {
+      return ("Agent \(match.1)\(match.2 == nil ? "" : " · notice")", String(match.3))
     }
     if let match = line.firstMatch(of: #/^\[(Subagent|Agent) (\S(?:.*\S)?): (done|done, stopped|question)\] ?(.*)$/#) {
       let state = match.3 == "done, stopped" ? "stopped" : String(match.3)
@@ -191,7 +165,7 @@ nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
       value.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).isEmpty ? first : value
     }
     if first.firstMatch(of: #/^\[(Subagent|Agent) \S(?:.*\S)?: (done|done, stopped|question)\]/#) != nil
-      || first.firstMatch(of: #/^\[Message from agent \S+( on the hub)?\] /#) != nil
+      || first.firstMatch(of: #/^\[Message from agent [^\s,\]]+( on the hub)?(, a notice: no reply expected)?\] /#) != nil
       || first.firstMatch(of: #/^Agent s\d+(?: \(.*\))? may hang: /#) != nil
     {
       return AgentNotice(kind: .agent, title: first)

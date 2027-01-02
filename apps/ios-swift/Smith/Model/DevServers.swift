@@ -1,24 +1,16 @@
 import Foundation
 
-/// A dev server that an agent's job or browser announced on a machine of
-/// the hub (`GET /api/preview/forward`, the list of `smith forward`;
-/// `ForwardableServer` in `server/src/services/preview-tunnel.ts`).
 nonisolated struct DevServer: Decodable, Hashable, Identifiable, Sendable {
   var port: Int
   var path: String
-  /// The project folder of the agent that announced it.
   var cwd: String
   var agentId: String?
-  /// The job name, or "Agent browser".
   var label: String?
-  /// Milliseconds since 1970: when it was last announced.
   var seenAt: Double
   var listening: Bool
   var machineId: String
   var machineLabel: String
-  /// The project folder's name.
   var project: String
-  /// Only a port entered by the user may request an unlisted tunnel.
   var explicit = false
 
   var id: String { "\(machineId):\(port)" }
@@ -59,8 +51,6 @@ nonisolated struct DevServer: Decodable, Hashable, Identifiable, Sendable {
     self.explicit = explicit
   }
 
-  /// "MacBook-Pro:3000 (tiny-next)": where the server runs.
-  /// Like parsePreviewAddress on the web: never forward an arbitrary host.
   static func local(_ text: String, machine: String, label: String) -> DevServer? {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if value.count <= 5, value.allSatisfy(\.isNumber), let port = Int(value), (1...65535).contains(port) {
@@ -96,16 +86,11 @@ extension SmithClient {
     return ports.listening.contains(port)
   }
 
-  /// The dev servers of all machines (a hub route).
   func devServers() async throws -> [DevServer] {
     let list: DevServerList = try await get("/api/preview/forward", timeout: 15)
     return list.servers
   }
 
-  /// The URL of a dev server through the hub's preview listener, as the
-  /// web's `previewUrl`: the hub opens a listener for the server
-  /// (`POST /api/preview/open`). Over Tailscale Serve, the hub answers its
-  /// HTTPS origin; else it is the hub's host on the listener's port.
   func previewURL(_ server: DevServer) async throws -> URL {
     struct Opened: Decodable {
       var port: Int
@@ -130,8 +115,6 @@ extension SmithClient {
     return url
   }
 
-  /// The WebSocket of a tunnel to a dev server
-  /// (`/api/preview/tunnel?machine=<id>&port=<p>`, a hub route).
   func tunnelURL(machine: String, port: Int, explicit: Bool = false) -> URL? {
     guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
     parts.scheme = parts.scheme == "https" ? "wss" : "ws"

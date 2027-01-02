@@ -1,11 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// A `show` call, as the web's `ShowCard`
-/// (`features/smith/tool-renderers/show.tsx`): a box with the title, and
-/// the content by its kind: a Mermaid diagram, a chart, a table, HTML,
-/// Markdown, an image, or a diff. While the call runs, "Preparing chart…";
-/// a failed call shows its output in red.
 struct ShowCard: View {
   let block: ToolBlock
 
@@ -65,8 +60,6 @@ struct ShowCard: View {
     }
   }
 
-  /// A chart's spec as JSON text, for the diagram page.
-  /// The keys sorted: the text is the diagram's cache key.
   static func json(_ value: JSONValue) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
@@ -75,8 +68,6 @@ struct ShowCard: View {
   }
 }
 
-/// A table: a header that sorts by a column (a tap: up, a second: down),
-/// numbers at the right, at most 448 pt high (the web's `max-h-[28rem]`).
 private struct ShowTable: View {
   let data: JSONValue?
   @State private var sort: (column: Int, ascending: Bool)?
@@ -154,8 +145,6 @@ private struct ShowTable: View {
   }
 }
 
-/// HTML that the agent made, in a web view 384 pt high (the web's `h-96`
-/// iframe): scripts run, with no storage, and a link opens in Safari.
 private struct ShowHTML: View {
   let html: String
   let title: String?
@@ -179,7 +168,6 @@ private struct HTMLFrame: UIViewRepresentable {
     configuration.websiteDataStore = .nonPersistent()
     let view = WKWebView(frame: .zero, configuration: configuration)
     view.navigationDelegate = context.coordinator
-    // The web's iframe is white, as a page with no style of its own.
     view.backgroundColor = .white
     view.loadHTMLString(Self.page(html), baseURL: nil)
     context.coordinator.html = html
@@ -192,8 +180,6 @@ private struct HTMLFrame: UIViewRepresentable {
     view.loadHTMLString(Self.page(html), baseURL: nil)
   }
 
-  /// The page at the frame's width, as in the web's iframe (without a
-  /// viewport tag, WebKit lays a page out 980 px wide and shrinks it).
   static func page(_ html: String) -> String {
     guard html.range(of: "name=\"viewport\"", options: .caseInsensitive) == nil,
       html.range(of: "name='viewport'", options: .caseInsensitive) == nil
@@ -208,7 +194,6 @@ private struct HTMLFrame: UIViewRepresentable {
       _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
       decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-      // The page itself loads; a link goes to Safari.
       if action.navigationType == .linkActivated, let url = action.request.url {
         UIApplication.shared.open(url)
         decisionHandler(.cancel)

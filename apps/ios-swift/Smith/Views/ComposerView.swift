@@ -2,14 +2,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The composer, like the Claude app: one rounded container with the
-/// attachments, the text, and a toolbar row (attach, the model and its
-/// effort, Send or Stop). The queue sits above it. The context and usage
-/// meters are at the top of the Agent tab.
 struct ComposerView: View {
-  /// The height of the composer's controls and of the Model sheet's
-  /// effort pills (scaled with Dynamic Type, relative to the body), so that
-  /// both follow the text size together. Their tap areas are at least 44 pt.
   static let controlHeight: CGFloat = 36
 
   @Environment(ConversationStore.self) private var store
@@ -29,7 +22,6 @@ struct ComposerView: View {
   @State private var showPhotos = false
   @State private var showCamera = false
   @State private var showFiles = false
-  /// The attach panel, and what to do when it has closed.
   @State private var showAttach = false
   @State private var afterAttach: AttachAction?
   private var sending: Bool { draft.sending || draft.importing > 0 || store.editingMessage }
@@ -38,13 +30,9 @@ struct ComposerView: View {
   @State private var focused = false
   @State private var showQueue = false
   @State private var showModels = false
-  /// The controls' size (36 pt, as the Claude app's): "+", the model
-  /// pill's height, Send, Stop, Follow-up, Steer. Each taps in 44 pt.
   @ScaledMetric(relativeTo: .body) private var control = ComposerView.controlHeight
   @Environment(\.dynamicTypeSize) private var typeSize
-  /// The New Agent composer's text ("What should the agent do?").
   private let placeholderText: String?
-  /// Show the keyboard when it appears (New Agent).
   private let focusOnAppear: Bool
 
   init(placeholder: String? = nil, focusOnAppear: Bool = false) {
@@ -89,8 +77,6 @@ struct ComposerView: View {
       isPresented: $showPhotos, selection: $picks, maxSelectionCount: ImageProcessing.maxImages,
       matching: .images, preferredItemEncoding: .current)
     .onChange(of: picks) { _, items in load(items) }
-    // Here and not in QueueView: the drawer stays open while the server
-    // holds and writes the queue again, when it can be empty for a moment.
     .sheet(isPresented: $showQueue) {
       QueueDrawer()
         .environment(store)
@@ -109,8 +95,6 @@ struct ComposerView: View {
       ModelSheet()
         .environment(store)
     }
-    // The 5h and weekly usage change with each request: get them for the
-    // model's provider, and again when a turn ends.
     .task(id: store.state.model?.provider) { store.refreshProviderUsage() }
     .onChange(of: store.state.streaming) { _, streaming in
       if !streaming { store.refreshProviderUsage() }
@@ -123,7 +107,6 @@ struct ComposerView: View {
     }
     #if DEBUG
       .task {
-        // `-openAttach YES`: open the attach panel (checks on a device).
         if UserDefaults.standard.bool(forKey: "openAttach") {
           try? await Task.sleep(for: .seconds(2))
           showAttach = true
@@ -175,8 +158,6 @@ struct ComposerView: View {
     }
   }
 
-  // MARK: - Container
-
   private func placeholder(_ state: ConversationState) -> String {
     if let placeholderText { return placeholderText }
     if state.waitsForAnswer { return "Type your answer…" }
@@ -184,7 +165,6 @@ struct ComposerView: View {
     return "Reply to Smith…"
   }
 
-  /// One Liquid Glass container: the images, the text, and the toolbar row.
   private func composer(_ state: ConversationState) -> some View {
     @Bindable var draft = draft
     return VStack(alignment: .leading, spacing: 10) {
@@ -235,19 +215,13 @@ struct ComposerView: View {
     .padding(.top, 14)
     .padding(.horizontal, 12)
     .padding(.bottom, 10)
-    // Interactive (the press effect). It took the touches in its area also
-    // under a menu that opened over it, so "+" opens a sheet, not a menu.
     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
     #if DEBUG
-      // Checks of the keyboard motion: `-keyboardCycle YES` shows, hides,
-      // and shows the keyboard, 3 s apart; `-keyboardCycle fast` changes it
-      // 10 times quickly, then 4 times slowly.
       .task {
         let mode = UserDefaults.standard.string(forKey: "keyboardCycle")
         if mode == "fast" {
-          // 10 quick changes, then 4 slow ones.
           try? await Task.sleep(for: .seconds(3))
           for index in 0..<10 {
             focused = index % 2 == 0
@@ -265,12 +239,9 @@ struct ComposerView: View {
           focused = value
         }
       }
-      // Check of the buttons with text: `-prefill <text>` puts it in.
       .task {
         if let value = UserDefaults.standard.string(forKey: "prefill") { text = value }
       }
-      // Check of the queue drawer: `-openQueue YES` opens it once rows
-      // are queued.
       .task {
         guard UserDefaults.standard.bool(forKey: "openQueue") else { return }
         for _ in 0..<40 where !showQueue {
@@ -278,8 +249,6 @@ struct ComposerView: View {
           try? await Task.sleep(for: .seconds(0.5))
         }
       }
-      // Check of Edit: `-editLast YES` edits your last message, as its
-      // context menu does.
       .task {
         guard UserDefaults.standard.bool(forKey: "editLast") else { return }
         try? await Task.sleep(for: .seconds(3))
@@ -289,12 +258,10 @@ struct ComposerView: View {
         }.first
         if let last { store.edit(last) }
       }
-      // Check of the model sheet: `-openModels YES` opens it.
       .task {
         try? await Task.sleep(for: .seconds(2))
         if UserDefaults.standard.bool(forKey: "openModels") { showModels = true }
       }
-      // The steps of `-openCycle` (see `MainView`).
       .onReceive(NotificationCenter.default.publisher(for: .debugCycleStep)) { note in
         switch note.object as? String {
         case "keyboard": focused = true
@@ -305,8 +272,6 @@ struct ComposerView: View {
         default: break
         }
       }
-      // Checks of the place of a sent message: `-autoSend <text>` focuses
-      // the composer, then sends the text, 3 s apart.
       .task {
         guard let message = UserDefaults.standard.string(forKey: "autoSend") else { return }
         try? await Task.sleep(for: .seconds(3))
@@ -320,8 +285,6 @@ struct ComposerView: View {
     .accessibilityIdentifier("composer-box")
   }
 
-  // MARK: - Toolbar
-
   private func toolbar(_ state: ConversationState) -> some View {
     HStack(spacing: 8) {
       attachMenu(size: control)
@@ -332,10 +295,6 @@ struct ComposerView: View {
     .frame(minHeight: control)
   }
 
-  /// The model and its effort, right of "+", in the same gray capsule
-  /// face: "Opus 5.5 Medium", the effort faded. It opens the model sheet.
-  /// The model name truncates first; at the accessibility text sizes the
-  /// effort goes (it stays in the VoiceOver label and the sheet).
   @ViewBuilder
   private func modelButton(_ state: ConversationState) -> some View {
     let hasModels = !state.availableModels.isEmpty
@@ -345,8 +304,6 @@ struct ComposerView: View {
       Button {
         showModels = true
       } label: {
-        // The model and the effort when both fit; else the model alone
-        // (truncated at worst), as the model says more than the effort.
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 5) {
             if let model { Text(model).lineLimit(1).fixedSize() }
@@ -363,7 +320,6 @@ struct ComposerView: View {
         .padding(.horizontal, 12)
         .frame(height: control)
         .background(Capsule().fill(Color(.tertiarySystemFill)))
-        // 44 pt to tap (HIG); the 8 pt gaps leave room for it.
         .contentShape(.capsule.inset(by: -max(0, (44 - control) / 2)))
       }
       .buttonStyle(.plain)
@@ -376,8 +332,6 @@ struct ComposerView: View {
     }
   }
 
-  /// The "+" button: it opens the attach panel. Its own view, compared by
-  /// its size, so a streaming change does not build it again.
   private func attachMenu(size: CGFloat) -> some View {
     AttachButton(size: size) { showAttach = true }
       .equatable()
@@ -390,8 +344,6 @@ struct ComposerView: View {
   @ViewBuilder
   private func actionButton(streaming: Bool, answers: Bool, size: CGFloat) -> some View {
     if answers && hasContent {
-      // A question waits: Send answers it (a steer, which the server takes
-      // as the answer), and nothing is queued.
       Button {
         send(.steer)
       } label: {
@@ -401,8 +353,6 @@ struct ComposerView: View {
       .disabled(sending)
       .accessibilityLabel("Send Answer")
     } else if streaming {
-      // As on the web: Follow-up (after the turn), Steer (into this turn),
-      // and Stop.
       HStack(spacing: 8) {
         Button {
           send(.followUp)
@@ -450,8 +400,6 @@ struct ComposerView: View {
     }
   }
 
-  // MARK: - Attachments
-
   private var attachments: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
@@ -490,7 +438,6 @@ struct ComposerView: View {
                     .foregroundStyle(.white)
                     .frame(width: 20, height: 20)
                     .background(.black.opacity(0.6), in: .circle)
-                    // 44 pt to tap, inside the photo's corner.
                     .padding(4)
                     .frame(width: 44, height: 44, alignment: .topTrailing)
                     .contentShape(.rect)
@@ -506,7 +453,6 @@ struct ComposerView: View {
     }
   }
 
-  /// Add images (pasted, picked, or taken), processed off the main actor.
   private func add(_ datas: [Data]) { process(datas, for: store) }
 
   private func process(_ datas: [Data], for store: ConversationStore) {
@@ -586,8 +532,6 @@ struct ComposerView: View {
     }
   }
 
-  // MARK: - Suggestions
-
   private var commands: [ComposerCommand] {
     ComposerCommand.commands(skills: store.composerSkills, hideThinking: hideThinking || store.state.hideThinkingBlock,
                              hideTools: store.hideToolBlocks)
@@ -635,12 +579,10 @@ struct ComposerView: View {
     }
   }
 
-  /// Consume built-ins locally. Never forward a management command as a model prompt.
   private func runCommand() -> Bool {
     guard draft.skill == nil, let parsed = ComposerCommand.parse(text) else { return false }
     let args = parsed.args.trimmingCharacters(in: .whitespacesAndNewlines)
     var command = commands.first { $0.name == parsed.name }
-    // An explicit visibility command is local even if its opposite is suggested.
     if ["show-tools", "hide-tools", "show-thinking", "hide-thinking"].contains(parsed.name) {
       command = ComposerCommand(name: parsed.name, detail: "")
     }
@@ -681,8 +623,6 @@ struct ComposerView: View {
     return true
   }
 
-  // MARK: - Send
-
   private func send(_ behavior: AgentAPI.StreamingBehavior?) {
     guard hasContent, !sending else { return }
     guard !runCommand() else { return }
@@ -694,12 +634,8 @@ struct ComposerView: View {
     draft.sending = true
     draft.replace("")
     draft.images = []
-    // The keyboard goes away, so that the message you sent can sit at the
-    // top of the view with the reply under it.
     focused = false
     sent += 1
-    // The message shows now, in this frame (it does not wait for the
-    // server), and moves to the top with the keyboard's going.
     let outgoing = store.beginSend(message, images: sentImages, behavior: behavior)
     Task { [store] in
       do {
@@ -716,7 +652,6 @@ struct ComposerView: View {
   }
 }
 
-/// A filled circle with a symbol: Send, Stop.
 private struct CircleIcon: View {
   let symbol: Icon
   let fill: Color
@@ -730,12 +665,9 @@ private struct CircleIcon: View {
   }
 }
 
-/// The face of the composer's round buttons (+, Send, Follow-up, Steer,
-/// Stop): one diameter, one hit area, and glyphs of one size and weight.
 private struct RoundFace<Glyph: View>: View {
   enum Style {
     case filled(Color)
-    /// The gray circle of +, Follow-up, and Steer.
     case gray
   }
 
@@ -754,20 +686,16 @@ private struct RoundFace<Glyph: View>: View {
           Circle().fill(Color(.tertiarySystemFill))
         }
       }
-      // A hit area of at least 44 pt (HIG), without a larger layout.
       .contentShape(.rect.inset(by: -max(0, (44 - size) / 2)))
   }
 }
 
 extension Image {
-  /// The glyph of a round button: 45% of the button (a Lucide icon has one
-  /// stroke width at every weight).
   fileprivate func roundGlyph(size: CGFloat) -> some View {
     font(.system(size: size * 0.45))
   }
 }
 
-/// The camera, for one picture.
 private struct CameraPicker: UIViewControllerRepresentable {
   let onPicture: (Data) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -805,12 +733,10 @@ private struct CameraPicker: UIViewControllerRepresentable {
 
 #if DEBUG
   extension Notification.Name {
-    /// A step of `-openCycle`: "agentTab", "keyboard", "send", "scrollUp".
     static let debugCycleStep = Notification.Name("debugCycleStep")
   }
 #endif
 
-/// The composer's "+" (see `ComposerView.attachMenu`).
 private struct AttachButton: View, Equatable {
   let size: CGFloat
   let open: () -> Void

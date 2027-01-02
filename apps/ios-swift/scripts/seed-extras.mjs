@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * Make three agents in a fake Smith (scripts/fake-smith.mjs) for the
- * history, code block, and Agent panel checks:
- *
- * - "Long history": 160 short turns (320 items), more than the server's
- *   window, so the app loads earlier messages.
- * - "Code samples": one answer with a code block in each language.
- * - "Release plan": a plan, a running job that prints a line each second, a
- *   finished job, a timer, a watch, and a subagent.
- *
- *   node scripts/seed-extras.mjs http://127.0.0.1:3263 <project folder>
- *
- * It prints the agent paths, to open them in the app by hand (`-openAgent`).
- */
 const [server, project] = process.argv.slice(2)
 if (!server || !project) {
   console.error("Usage: seed-extras.mjs <server> <project folder>")
@@ -65,7 +51,6 @@ async function prompt({ path, context }, message) {
   )
 }
 
-// Long history.
 const history = await start(
   "History message 1, short, no tools",
   "Long history"
@@ -76,11 +61,9 @@ for (let part = 2; part <= 160; part += 1) {
   await waitIdle(history.path)
 }
 
-// Code samples.
 const code = await start("Show code samples, no tools", "Code samples")
 await waitIdle(code.path)
 
-// The Agent panel. Timers and watches are deferred tools: load them first.
 const plan = await start(
   [
     "Set up the release:",

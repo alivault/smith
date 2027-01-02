@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// One set of team keys per hub. Only the connected workspace can turn a
-/// bare identifier into a link. A link into another workspace stays external.
 @MainActor @Observable
 final class LinearReferences {
   private struct Keys: Decodable {
@@ -46,8 +44,6 @@ final class LinearReferences {
   }
 }
 
-/// The cached Markdown parser is shared between hubs. Add links after parsing
-/// so the cache never carries one workspace's URLs into another.
 struct ConversationInline: View {
   let text: String
   @Environment(ConversationStore.self) private var store: ConversationStore?

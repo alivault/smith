@@ -1,20 +1,11 @@
 import Foundation
 
-/// The one-line summaries of tool calls, ported from the web's renderers
-/// (the `summary` of each `registerToolRenderer` call), so the same call
-/// has the same text on both. Each function keeps the web's checks: a
-/// value counts only with the type that the web tests (`typeof … ===
-/// "string"`), empty parts drop out (`filter(Boolean)`), and a number reads
-/// as JavaScript writes it. nil means the web's `undefined`: the row then
-/// shows the default summary.
 nonisolated enum ToolSummaries {
   typealias Summary = @Sendable (ToolBlock) -> String?
 
-  /// The summaries by tool name.
   static let table: [String: Summary] = {
     var table: [String: Summary] = [:]
 
-    // agent/dev-tools.tsx: git
     table["git_status"] = { block in
       let details = details(block)
       guard let files = details["files"]?.array else { return nil }
@@ -33,7 +24,6 @@ nonisolated enum ToolSummaries {
     table["git_log"] = { or(argText($0, "ref", "path"), "recent commits") }
     table["git_branch"] = { or(argText($0, "create", "switch"), "list branches") }
 
-    // agent/dev-tools.tsx: GitHub
     table["gh_checks"] = { block in
       let details = details(block)
       guard details["total"] != nil else { return argText(block, "pr") }
@@ -44,7 +34,6 @@ nonisolated enum ToolSummaries {
     table["gh_issue"] = { argText($0, "action", "number", "title") }
     table["gh_run_log"] = { or(argText($0, "run_id", "pr"), "newest run") }
 
-    // agent/dev-tools.tsx: tests
     table["run_tests"] = { block in
       let report = details(block)
       guard report["passed"] != nil else { return or(argText(block, "filter", "command"), "all tests") }
@@ -56,7 +45,6 @@ nonisolated enum ToolSummaries {
         + (skipped != 0 ? " · \(jsText(report["skipped"])) skipped" : "") + " · \(seconds)s"
     }
 
-    // agent/dev-tools.tsx: language servers
     table["lsp"] = { block in
       let args = args(block)
       let action = args["action"]?.string ?? ""
@@ -79,7 +67,6 @@ nonisolated enum ToolSummaries {
     }
     table["lsp_symbols"] = { argText($0, "query", "path") }
 
-    // agent/jobs.tsx
     table["job_start"] = { block in
       join([details(block)["id"]?.string ?? "", args(block)["command"]?.string ?? ""], " · ")
     }
@@ -87,7 +74,6 @@ nonisolated enum ToolSummaries {
       table[name] = { args($0)["id"]?.string ?? "all jobs" }
     }
 
-    // agent/subagents.tsx
     table["agents"] = { block in
       let args = args(block)
       let action = args["action"]?.string ?? ""
@@ -104,7 +90,6 @@ nonisolated enum ToolSummaries {
       return join([action, ids, args["any"]?.bool == true ? "any" : ""], " · ")
     }
 
-    // agent/timers.tsx
     table["schedule"] = { block in
       let args = args(block)
       if let action = timerAction(args) { return action }
@@ -124,7 +109,6 @@ nonisolated enum ToolSummaries {
       return timerAction(args) ?? watchSummary(args)
     }
 
-    // agent/scratch.tsx
     table["scratch_put"] = { block in
       join([details(block)["id"].map(jsText) ?? "", args(block)["name"]?.string ?? ""], " · ")
     }
@@ -133,7 +117,6 @@ nonisolated enum ToolSummaries {
       return join([args["id"]?.string ?? "", args["grep"]?.string.map { "grep \($0)" } ?? ""], " · ")
     }
 
-    // agent/browser.tsx
     for name in ["preview_screenshot", "browser_screenshot"] {
       table[name] = { details($0)["title"]?.string ?? "" }
     }
@@ -161,7 +144,6 @@ nonisolated enum ToolSummaries {
     table["browser_act"] = { browserAct(args($0)) }
     table["notify"] = { args($0)["title"]?.string ?? "" }
 
-    // agent/open-file.tsx: the row of a failed call (`formatFileReference`).
     table["open_file"] = { block in
       let details = details(block)
       let args = args(block)
@@ -174,7 +156,6 @@ nonisolated enum ToolSummaries {
       return truthy(end) ? "\(path):\(jsText(line))-\(jsText(end))" : "\(path):\(jsText(line))"
     }
 
-    // agent/todo.tsx
     table["todo"] = { block in
       guard let items = block.details?["items"]?.array else { return nil }
       let done = items.filter { $0["status"]?.string == "done" }.count
@@ -184,13 +165,9 @@ nonisolated enum ToolSummaries {
     return table
   }()
 
-  // MARK: The web's helpers
-
   static func args(_ block: ToolBlock) -> [String: JSONValue] { block.args?.asObject ?? [:] }
   static func details(_ block: ToolBlock) -> [String: JSONValue] { block.details?.object ?? [:] }
 
-  /// The web's `argText`: the string and number values of `keys`, with a
-  /// space between them.
   static func argText(_ block: ToolBlock, _ keys: String...) -> String {
     let args = args(block)
     return keys.compactMap { key -> String? in
@@ -202,7 +179,6 @@ nonisolated enum ToolSummaries {
     }.joined(separator: " ")
   }
 
-  /// A value as JavaScript's `String(value)` writes it: `3`, not `3.0`.
   static func jsText(_ value: JSONValue?) -> String {
     switch value {
     case .string(let text): text
@@ -215,7 +191,6 @@ nonisolated enum ToolSummaries {
     }
   }
 
-  /// JavaScript's truthiness.
   static func truthy(_ value: JSONValue?) -> Bool {
     switch value {
     case .bool(let flag): flag
@@ -228,37 +203,30 @@ nonisolated enum ToolSummaries {
 
   private static func int(_ value: JSONValue?) -> Int { Int(value?.number ?? 0) }
 
-  /// `parts.filter(Boolean).join(separator)`.
   static func join(_ parts: [String], _ separator: String) -> String {
     parts.filter { !$0.isEmpty }.joined(separator: separator)
   }
 
-  /// `text || fallback`.
   static func or(_ text: String, _ fallback: String) -> String { text.isEmpty ? fallback : text }
 
   static func firstLine(_ text: String) -> String { text.components(separatedBy: "\n").first ?? "" }
 
-  /// "src/a.ts:12" (`typeof line === "number"` only).
   private static func lspWhere(_ args: [String: JSONValue]) -> String {
     var line = ""
     if case .number = args["line"] { line = ":\(jsText(args["line"]))" }
     return (args["path"]?.string ?? "") + line
   }
 
-  /// "greet → welcome".
   private static func lspSymbol(_ args: [String: JSONValue]) -> String {
     (args["symbol"]?.string ?? "") + (args["new_name"]?.string.map { " → \($0)" } ?? "")
   }
 
-  /// `actionSummary` of the timers: "list", "cancel t3", or nil.
   private static func timerAction(_ args: [String: JSONValue]) -> String? {
     if args["action"]?.string == "list" { return "list" }
     if args["action"]?.string == "cancel" { return "cancel \(args["id"]?.string ?? "")".trimmed }
     return nil
   }
 
-  /// `watchSummary`: "command gh pr checks 42 until success"; old calls
-  /// have the check in `check`.
   private static func watchSummary(_ args: [String: JSONValue]) -> String {
     let check = args["check"]?.object ?? args
     let kind = (check["kind"] ?? check["type"])?.string ?? ""
@@ -266,7 +234,6 @@ nonisolated enum ToolSummaries {
     return join([kind, target, check["until"]?.string.map { "until \($0)" } ?? ""], " ")
   }
 
-  /// `browserActSummary`: "click [12]", "type #search smith".
   private static func browserAct(_ args: [String: JSONValue]) -> String {
     var target = ""
     if case .number = args["ref"] {
@@ -282,6 +249,5 @@ nonisolated enum ToolSummaries {
 }
 
 extension String {
-  /// JavaScript's `trim()`.
   fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

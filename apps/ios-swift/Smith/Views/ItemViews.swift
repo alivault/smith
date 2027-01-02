@@ -1,14 +1,9 @@
 import SwiftUI
 
-/// A row of the conversation: a user message (or a notice), or the
-/// assistant items of a turn.
 struct ConversationRowView: View {
   let row: ConversationView.Row
   let hideThinking: Bool
-  /// The agent's models, for the friendly model names in the footers.
   var models: [ModelOption] = []
-  /// A reply streams (Edit is off). A value, not a read of the store's
-  /// state: a bubble that read the state was drawn again at each token.
   var streaming = false
 
   var body: some View {
@@ -31,10 +26,7 @@ struct UserMessageView: View {
   @Environment(ConversationStore.self) private var store
   let item: UserItem
   var streaming = false
-  /// The bubble's width, for the long-press preview.
   @State private var bubbleWidth: CGFloat = 0
-  /// A long message lifts at most this high (its top part), as Messages
-  /// keeps the menu on screen.
   private static let maxPreviewHeight: CGFloat = 480
 
   var body: some View {
@@ -59,9 +51,6 @@ struct UserMessageView: View {
         bubble
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
           .opacity(item.queued == true ? 0.6 : 1)
-          // A long press: Copy and Edit, with the whole bubble as the
-          // preview: its width, all its lines (up to a height), its shape.
-          // A preview without a width took one line, cut short.
           .contextMenu {
             CopyButton(text: item.text)
             if item.forkEntryId != nil {
@@ -103,8 +92,6 @@ struct UserMessageView: View {
   }
 }
 
-/// The footer of a finished turn, as on the web: the copy button, the
-/// model, and when the agent stopped ("claude-opus-5-5 · 11:30 AM").
 struct TurnFooter: View {
   let copyText: String
   let model: String?
@@ -145,8 +132,6 @@ struct TurnFooter: View {
     }
   }
 
-  /// The time today, "Mon 3:42 PM" within 6 days, else "Nov 28, 3:42 PM"
-  /// (with the year when it is another year): `formatTurnEnd`.
   static func format(_ date: Date, now: Date = .now) -> String {
     let time = date.formatted(date: .omitted, time: .shortened)
     let calendar = Calendar.current
@@ -162,7 +147,6 @@ struct TurnFooter: View {
   }
 }
 
-/// "Copy" for a context menu: the text to the pasteboard, with a light tap.
 struct CopyButton: View {
   let text: String
 
@@ -174,8 +158,6 @@ struct CopyButton: View {
   }
 }
 
-/// The copy button at the end of a finished turn, as on the web: it shows
-/// a checkmark ("Copied") for 1.4 s.
 struct CopyAnswerButton: View {
   let text: String
   @State private var copied = 0
@@ -191,11 +173,8 @@ struct CopyAnswerButton: View {
         .font(.footnote)
         .contentTransition(.symbolEffect(.replace))
         .foregroundStyle(.secondary)
-        // Room around a large icon (Dynamic Type): the footer pulls the
-        // button 4 pt toward its text.
         .padding(4)
         .frame(minWidth: 32, minHeight: 32)
-        // 44 pt to tap (HIG), without a taller footer.
         .contentShape(.rect.inset(by: -6))
     }
     .buttonStyle(.plain)
@@ -209,15 +188,11 @@ struct CopyAnswerButton: View {
   }
 }
 
-/// The assistant items of a turn, as on the web: when the turn is done, the
-/// work before the final answer (thinking, tools, text between them) is one
-/// "Worked for 4m 3s" line that opens; the final answer stays outside.
 struct AssistantTurnView: View {
   let items: [AssistantItem]
   let hideThinking: Bool
   var models: [ModelOption] = []
 
-  /// One block of the turn, with a key that stays while the turn grows.
   struct Entry: Identifiable {
     var id: String
     var itemKey: String?
@@ -255,7 +230,6 @@ struct AssistantTurnView: View {
     }
   }
 
-  /// "Worked for 4m 3s", from the first start to the last end.
   var workLabel: String {
     var start: Double?
     var end: Double?
@@ -274,9 +248,6 @@ struct AssistantTurnView: View {
     return "Worked for \(seconds)s"
   }
 
-  /// The model of the turn's last answer: its short name from the
-  /// agent's models, as the composer shows it ("Opus 4.5"); else as the
-  /// web names it (the name, or the ID).
   var modelLabel: String? {
     guard let model = items.last(where: { $0.model != nil })?.model else { return nil }
     if models.contains(where: { $0.id == model.id && ($0.provider == model.provider || model.provider == nil) }) {
@@ -289,13 +260,10 @@ struct AssistantTurnView: View {
     return trimmed.isEmpty ? nil : trimmed
   }
 
-  /// When the agent stopped: the latest end of the turn's items (epoch ms).
   var endedAt: Double? {
     items.compactMap(\.endedAt).filter { $0 > 0 }.max()
   }
 
-  /// The text the web's copy button copies: every text block of the turn
-  /// (and compaction summaries), without the tools.
   var copyText: String {
     items.flatMap { item in
       item.blocks.compactMap { block -> String? in
@@ -312,8 +280,6 @@ struct AssistantTurnView: View {
     .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  /// The first entry of the final answer (the text blocks at the end), or
-  /// nil when there is no answer or nothing before it.
   static func answerStart(_ entries: [Entry]) -> Int? {
     var index = entries.count
     while index > 0, case .text = entries[index - 1].block { index -= 1 }
@@ -344,8 +310,6 @@ struct AssistantTurnView: View {
   }
 }
 
-/// Blocks with the web's spacing: 16 pt, and 8 pt between two lines (tool,
-/// thinking) in a row.
 struct BlockList: View {
   let entries: [AssistantTurnView.Entry]
   let hideThinking: Bool
@@ -394,7 +358,6 @@ struct BlockView: View {
   var body: some View {
     switch entry.block {
     case .text(let text):
-      // Narration text (`narration`) looks like any reply text, as on the web.
       MarkdownView(text: text.text)
         .foregroundStyle(text.isError == true ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
         .textSelection(.enabled)
@@ -405,7 +368,6 @@ struct BlockView: View {
             Text(thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking")
               .lineLimit(1)
               .modifier(Shimmer(active: entry.streaming))
-            // It counts up while it streams: a start without an end.
             if let start = thinking.startedAt {
               Elapsed(start: start, end: thinking.endedAt)
             }
@@ -428,8 +390,6 @@ struct BlockView: View {
   }
 }
 
-/// Thinking text: muted, with no line of its own (as the web's
-/// `CollapsedThinkingBlock`); in an open row, the row's rail is the line.
 private struct ThinkingText: View {
   let text: String
 
@@ -442,7 +402,6 @@ private struct ThinkingText: View {
   }
 }
 
-/// A compaction: a box that opens to the summary.
 private struct CompactionRow: View {
   let block: CompactionBlock
   let key: String
@@ -477,14 +436,11 @@ private struct CompactionRow: View {
   }
 }
 
-/// A notice from another agent, a job, a watch, or a timer: a light box
-/// with the sender, its state, and a summary; open, the full text.
 struct NoticeView: View {
   let notice: AgentNotice
   let text: String
   let key: String
 
-  /// "[Job finished] npm test …" → ("Job", "finished", "npm test …").
   private var parts: (label: String, state: String, summary: String) {
     let title = notice.title
     guard title.hasPrefix("["), let close = title.firstIndex(of: "]") else { return (title, "", "") }
@@ -531,7 +487,6 @@ struct NoticeView: View {
     .padding(.vertical, 6)
     .background(Color(.secondarySystemBackground).opacity(0.6), in: .rect(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.6), lineWidth: 0.5))
-    // Not a prompt of yours: Copy only.
     .contextMenu { CopyButton(text: text) }
     if let match = notice.title.firstMatch(of: #/^\[(?:Subagent|Agent) (s\d+): question\]/#) {
       ChildQuestionCard(id: String(match.1), report: text)
@@ -539,15 +494,10 @@ struct NoticeView: View {
   }
 }
 
-/// The card of an `open_file` call (server `extensions/open-file.ts`), as
-/// the web's: "Opened", the file and its lines, the agent's note, and Open,
-/// which shows the file in the Files tab again, also long after the call.
 struct OpenFileCard: View {
   @Environment(ConversationStore.self) private var store
   let block: ToolBlock
 
-  /// The file of the call: a relative path from the folder of the call,
-  /// absolute when the agent's folder changed since.
   static func target(_ block: ToolBlock, agentCwd: String? = nil) -> FileTarget? {
     let details = block.details?.asObject
     let args = block.args?.asObject
@@ -591,6 +541,5 @@ struct OpenFileCard: View {
     .foregroundStyle(.secondary)
   }
 
-  /// The file's name from the agent's folder, or its short absolute path.
   static func label(_ target: FileTarget) -> String { target.label }
 }

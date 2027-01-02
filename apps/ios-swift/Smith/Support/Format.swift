@@ -1,7 +1,6 @@
 import Foundation
 
 nonisolated enum Format {
-  /// "now", "5m", "3h", "2d", or a short date, like the web sidebar.
   static func relative(_ date: Date?, now: Date = .now) -> String {
     guard let date else { return "" }
     let seconds = max(0, Int(now.timeIntervalSince(date).rounded()))
@@ -15,12 +14,10 @@ nonisolated enum Format {
     return date.formatted(.dateTime.month(.abbreviated).day())
   }
 
-  /// The last path segment of a project.
   static func projectName(_ path: String) -> String {
     path.split(separator: "/").last.map(String.init) ?? path
   }
 
-  /// A path with the home folder as `~`.
   static func shortPath(_ path: String) -> String {
     var value = path
     for pattern in ["^/private/var/folders/[^/]+/[^/]+/T/", "^/Users/[^/]+", "^/home/[^/]+"] {
@@ -32,7 +29,6 @@ nonisolated enum Format {
     return value
   }
 
-  /// Markdown as plain text, for one-line previews.
   static func plainText(_ markdown: String) -> String {
     var value = markdown
     let rules: [(String, String)] = [
@@ -52,13 +48,11 @@ nonisolated enum Format {
   }
 }
 
-/// The agent states that the list shows, like the web sidebar
-/// (`apps/smith/src/features/smith/agent-status-filter.ts`).
 nonisolated enum AgentStatus: Sendable, Equatable {
-  case waiting  // asks you something
+  case waiting
   case working
-  case pending  // waits for a job or a timer
-  case done  // finished, and you did not look yet
+  case pending
+  case done
   case idle
 
   init(_ agent: AgentSummary) {
@@ -87,9 +81,6 @@ nonisolated enum AgentOrder {
     return 2
   }
 
-  /// Finished turns that you did not see first (newest first), then working
-  /// agents, then the rest by your last message, so rows do not move while
-  /// agents work (`apps/smith/src/features/smith/agent-order.ts`).
   static func precedes(_ left: AgentSummary, _ right: AgentSummary) -> Bool {
     let byGroup = group(left) - group(right)
     if byGroup != 0 { return byGroup < 0 }

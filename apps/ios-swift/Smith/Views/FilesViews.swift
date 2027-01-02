@@ -1,20 +1,10 @@
 import SwiftUI
 
-/// The Files tab: the agent's folder, as the web's Files tab. Folders
-/// first, then files; selecting a file opens its tab. Search Files searches the
-/// project's files by name and path (`.searchable` does not show in a tab
-/// of the conversation: its navigation bar is the conversation's). Up goes
-/// past the agent's folder to the folders outside it.
 struct FilesTab: View {
   let files: ProjectFiles
-  /// Git status letters by path from the agent's folder (the Changes tab).
   let status: [String: String]
-  /// The tab shows: it loads only then.
   let visible: Bool
 
-  // Keep the browser inside the Files tab. Pushing onto the enclosing
-  // conversation stack hides the tab row and leaves folder pages on top
-  // of a newly opened file, so its loading task never starts.
   var body: some View {
     NavigationStack {
       Group {
@@ -62,8 +52,6 @@ struct FilesTab: View {
   }
 }
 
-/// The folder's place, with Up (the folder above, also past the agent's
-/// folder) and Agent's Folder.
 private struct FolderHeader: View {
   let files: ProjectFiles
   let folder: FolderRef
@@ -102,8 +90,6 @@ private struct FolderHeader: View {
   }
 }
 
-/// The breadcrumb of a pushed folder: its title menu has the folders above
-/// it and the agent's folder.
 private struct FolderTitleMenu: View {
   let files: ProjectFiles
   let folder: FolderRef
@@ -119,11 +105,9 @@ private struct FolderTitleMenu: View {
   }
 }
 
-/// A pushed page: a folder or a file, with the next page on top of it.
 struct FilesDestination: View {
   let files: ProjectFiles
   let route: FilesRoute
-  /// Its place in `files.path`.
   let index: Int
   let status: [String: String]
 
@@ -141,8 +125,6 @@ struct FilesDestination: View {
   }
 }
 
-/// A folder's page: its name as the title, the folders above it in the
-/// title menu, and Up.
 private struct FolderPage: View {
   let files: ProjectFiles
   let folder: FolderRef
@@ -177,12 +159,9 @@ private struct FolderPage: View {
   @State private var refresh = 0
 }
 
-/// The folders and files of a folder: from the tree in the project, from
-/// `/api/files/list` outside it.
 private struct FolderContent: View {
   let files: ProjectFiles
   let folder: FolderRef
-  /// Where its pushes go in `files.path`.
   let index: Int
   let status: [String: String]
 
@@ -289,8 +268,6 @@ private struct FolderContent: View {
   }
 }
 
-/// Search the files of the project by name and path, as the web's Open
-/// File. The field has the focus when the page opens.
 private struct FileSearchPage: View {
   let files: ProjectFiles
   let index: Int
@@ -335,7 +312,6 @@ private struct PathActions: View {
   }
 }
 
-/// Files of the project that match the search.
 private struct SearchResults: View {
   let files: ProjectFiles
   let query: String
@@ -366,14 +342,10 @@ private struct SearchResults: View {
   }
 }
 
-/// A folder or a file: its icon, its name (in the Git status color), and
-/// its status letters.
 struct FileRow: View {
   let name: String
   let folder: Bool
-  /// The Git status of a changed file ("M ", "??").
   let status: String?
-  /// A folder that has changed files.
   let changed: Bool
   var detail: String? = nil
 
@@ -420,7 +392,6 @@ struct FileRow: View {
     .accessibilityAddTraits(.isButton)
   }
 
-  /// The name's color: the status of a changed file, as the web's tree.
   private var color: Color {
     guard let status else { return .primary }
     if status.hasPrefix("?") { return .blue }

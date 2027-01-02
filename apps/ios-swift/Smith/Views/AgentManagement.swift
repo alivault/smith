@@ -191,9 +191,6 @@ struct AgentManagementView: View {
       guard !DemoServer.isDemo(client) else {
         throw APIError(status: 400, message: "Forks require a connected machine.")
       }
-      // The server publishes the editor only once, before the new conversation
-      // has a subscriber. Fork messages have no image count. The image route
-      // returns 404 at the first missing index.
       var images: [EditorImage] = []
       while true {
         let url = client.url("/api/agent-image/\(agent.id)/\(message.entryId)/\(images.count)")

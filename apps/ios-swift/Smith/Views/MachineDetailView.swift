@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// A machine's page (Settings → Machines → a machine), an inset grouped
-/// list in the order of the Settings app: a header with the state, then
-/// Status, Actions, Settings, and Remove on its own. The actions and their
-/// rules come from `MachineActions`, as in the machine heading's menu. The
-/// hub can also be renamed.
 struct MachineDetailView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.machineCommand) private var command
@@ -37,7 +32,6 @@ struct MachineDetailView: View {
       Text(nameError ?? "")
     }
     .sensoryFeedback(.success, trigger: copied)
-    // Removed (here or elsewhere): back to the list.
     .onChange(of: machines.machine(id) == nil) { _, gone in if gone { dismiss() } }
   }
 
@@ -70,7 +64,6 @@ struct MachineDetailView: View {
         settingsSection(machine)
         if let remove = actions.item(.remove) {
           Section {
-            // Its own view in an anchor: the popover points at the button.
             RemoveMachineButton(machine: machine, title: remove.title)
               .modifier(MachineRemoveAnchor())
           }
@@ -81,8 +74,6 @@ struct MachineDetailView: View {
     .onAppear { name = machine.label }
     .onChange(of: machine.label) { _, label in if !nameFocused { name = label } }
   }
-
-  // MARK: - Status
 
   private func statusSection(_ machine: MachineInfo, actions: MachineActions) -> some View {
     Section("Status") {
@@ -143,8 +134,6 @@ struct MachineDetailView: View {
     }
   }
 
-  // MARK: - Actions
-
   @ViewBuilder
   private func actionsSection(_ machine: MachineInfo, actions: MachineActions) -> some View {
     let items: [MachineActions.Item] = [
@@ -162,8 +151,6 @@ struct MachineDetailView: View {
       }
     }
   }
-
-  // MARK: - Settings
 
   private func settingsSection(_ machine: MachineInfo) -> some View {
     Section {
@@ -188,9 +175,6 @@ struct MachineDetailView: View {
     }
   }
 
-  // MARK: - Helpers
-
-  /// "12 agents · 2 working · 1 waiting" from the machine's live list.
   private func agentCounts(_ machine: MachineInfo) -> String {
     let all = machines.store(machine.id).allAgents
     let statuses = all.map(AgentStatus.init)
@@ -207,7 +191,6 @@ struct MachineDetailView: View {
     copied += 1
   }
 
-  /// The Name row saves when you leave it, as the web's field on blur.
   private func rename(_ machine: MachineInfo) {
     let next = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !next.isEmpty, next != machine.label else {
@@ -223,7 +206,6 @@ struct MachineDetailView: View {
   }
 }
 
-/// The page's header: a large status symbol, the state, and the problem.
 private struct MachineHeaderSection: View {
   let machine: MachineInfo
   let actions: MachineActions
@@ -235,7 +217,6 @@ private struct MachineHeaderSection: View {
     Section {
       VStack(spacing: 14) {
         info
-        // Approve in Tailscale, with Try Again next to it.
         if let approve = actions.item(.approve) {
           VStack(spacing: 8) {
             Button {
@@ -255,7 +236,6 @@ private struct MachineHeaderSection: View {
           .frame(maxWidth: 360)
         }
         if let detail = machine.problem?.detail, !detail.isEmpty {
-          // The raw SSH lines only on request.
           Button(showDetail ? "Hide Details" : "Show Details") {
             withAnimation(.snappy) { showDetail.toggle() }
           }
@@ -276,10 +256,8 @@ private struct MachineHeaderSection: View {
     }
   }
 
-  /// The symbol, the state, and the problem: one element for VoiceOver.
   private var info: some View {
     VStack(spacing: 8) {
-        // It grows with the text.
         Image(icon: symbol)
           .font(.system(size: symbolSize))
           .foregroundStyle(color)
@@ -335,7 +313,6 @@ private struct MachineHeaderSection: View {
   }
 }
 
-/// The Remove button of a machine's page (in a `MachineRemoveAnchor`).
 private struct RemoveMachineButton: View {
   let machine: MachineInfo
   let title: String

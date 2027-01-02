@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Match removed and inserted lines by position within a change, never
-/// across a context line or hunk. Both layouts use the same word pairs.
 nonisolated struct ReviewRow: Identifiable {
   let row: DiffRow
   var other: DiffLine?
@@ -48,8 +46,6 @@ nonisolated struct ReviewRow: Identifiable {
 }
 
 nonisolated enum WordChanges {
-  /// Offsets in Characters, not UTF-16. Limit the quadratic worst case of
-  /// CollectionDifference on generated code. The line tint always remains.
   static func ranges(_ text: String, against other: String) -> [Range<Int>] {
     guard text != other, text.utf8.count <= 4096, other.utf8.count <= 4096 else { return [] }
     func words(_ line: String) -> [Substring] {

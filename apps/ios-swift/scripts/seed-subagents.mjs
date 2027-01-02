@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * Make a subagent tree in a fake Smith (scripts/fake-smith.mjs), for the
- * agent list and its tests:
- *
- *   Plan the release            (parent)
- *   ├─ Run the tests            (done; it made a subagent)
- *   │  └─ Lint the code         (works for minutes)
- *   ├─ Review the docs          (waits for an answer)
- *   └─ Summarize the changes    (done)
- *   Try the old API             (a subagent whose parent is archived)
- *
- *   node scripts/seed-subagents.mjs http://127.0.0.1:3263 <project folder>
- *
- * The fake model calls tools from "call <tool> {json}" in a prompt. A goal
- * for a subagent holds the words that steer the fake model ("slow steps",
- * "ask"); they are written as \u escapes in the JSON, so the parent does
- * not act on them itself.
- */
 const [server, project] = process.argv.slice(2)
 if (!server || !project) {
   console.error("Usage: seed-subagents.mjs <server> <project folder>")
@@ -42,7 +24,6 @@ async function agents() {
   )
 }
 
-/** JSON text where the fake model's trigger words are \u escapes. */
 function hide(json) {
   return json
     .replaceAll("slow", "\\u0073low")
@@ -108,7 +89,6 @@ await waitFor(
   "the question"
 )
 
-// A subagent whose parent is archived.
 const old = await start(
   `Try it, short: ${spawn({ goal: "Try the old API, short, no tools", name: "Try the old API" })}`,
   "Old experiment"

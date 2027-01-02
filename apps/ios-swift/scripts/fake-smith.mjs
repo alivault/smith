@@ -1,50 +1,4 @@
 #!/usr/bin/env node
-/**
- * Start an isolated Smith for the native iOS app, with a fake model.
- * Adapted from `apps/ios/scripts/fake-smith.mjs` (branch ios-app), without
- * the fake GitHub.
- *
- *   node scripts/fake-smith.mjs [--port 3263] [--host 127.0.0.1] [--no-seed]
- *                               [--root $TMPDIR/smith-ios-swift-XXXX]
- *
- * - A fake OpenAI-compatible model server answers each prompt: first a
- *   `bash` tool call (`ls`), then a markdown answer, streamed word by word.
- *   A prompt with "slow" streams slowly, so you can try Stop. A prompt with
- *   "think" streams a thinking block first. A prompt with "diagram" adds a
- *   Mermaid diagram to the answer. A prompt with "ask" (or "ask
- *   multi", "ask confirm", "ask form", "ask text") makes the agent ask you a
- *   question first (ask_user). A prompt with "steps" runs three slow tool
- *   steps first (to try steer and the queue; "slow" makes them longer, "5
- *   steps" sets the number), and "short" answers "Done.". "code samples"
- *   answers with a code block in each language that the app colors.
- *   "tables" answers with the kinds of Markdown tables (`TABLES`).
- *   "giant" answers with one code block of 1,500 lines and one table of
- *   400 rows, to measure a single block that is too large for one row.
- *   "endless" streams the answer for about 10 minutes, and "long"
- *   streams it 100 times (about 2,000 lines) as fast as it can.
- *   "call <tool> {json}" (several with ";;") calls those tools; `$JOB` in
- *   the JSON is the ID of the last job that `job_start` started in the
- *   turn (`call job_start {"command":"…","name":"builder"};; call terminal
- *   {"action":"wait","id":"$JOB","pattern":"ready"}`). No real model is
- *   used.
- * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
- *   server first with `pnpm --filter @smith/server build`), with its own
- *   temporary data folder and Pi agent folder. It does not touch ~/.smith
- *   or ~/.pi.
- * - "Tool tour" (seeded) has one finished call of each tool that the
- *   clients draw in their own way, some failed (`fake-tools.mjs`).
- * - Two demo projects get a few agents (unless --no-seed). smith-demo is
- *   a Git repository with three commits (two authors, one with a GitHub
- *   noreply email) and changes in the work tree: a staged edit, an edit in
- *   two places of a 60-line file (folds in the diff), and an untracked
- *   file. website is not a repository (the Changes tab says so).
- * - `--root` uses the folders of an earlier run again, with their agents
- *   (no new seed).
- * - It is a launcher, like `bin/smith.mjs`: when Smith restarts (Settings,
- *   Server, Restart), it exits with code 75, and this script starts it again.
- *
- * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-swift-*.
- */
 import { execFileSync, spawn } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -72,10 +26,6 @@ if ([3141, 3142, 3150, 8081, 8097, 3197].includes(port)) {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-// ---------------------------------------------------------------------------
-// The fake model
-
-/** Added to the answer of a prompt with "diagram". */
 const DIAGRAM = `
 
 The flow of a prompt:
@@ -109,8 +59,6 @@ export function greet(name: string) {
 
 See [the docs](https://smith.aliabbas.net) for more.`
 
-/** The answer of a prompt with "tables": the kinds of Markdown tables. */
-/** One code block of 1,500 lines and one table of 400 rows ("giant"). */
 const GIANT = [
   "A large file and a large table.",
   "",
@@ -164,7 +112,6 @@ A cell with code and a link:
 | \`a \\| b\` | escaped pipe | 1 |
 `
 
-/** The answer of a prompt with "code samples": a block in each language. */
 const CODE_SAMPLES = [
   "Code samples in the languages the app colors.",
   '```ts\nimport { readFile } from "node:fs/promises"\n\n// Read the config, or use the default.\nexport async function loadConfig(path: string): Promise<Config> {\n  const text = await readFile(path, "utf8").catch(() => "{}")\n  return { port: 3141, ...JSON.parse(text) } as Config\n}\n```',
@@ -236,8 +183,6 @@ async function answer(request, response) {
     }
   }
 
-  // "call <tool> {json}" (several with ";;") makes the model call those
-  // tools in turn, one per step, then answer.
   const directives = [
     ...userText.matchAll(/call ([a-z_]+) (\{.*?\})(?=\s*(?:;;|$))/gs),
   ]
@@ -247,7 +192,6 @@ async function answer(request, response) {
     .filter((message) => message.role === "tool").length
   if (directives.length > 0 && done < directives.length) {
     const [, name, template] = directives[done]
-    // `$JOB`: the job that the turn's last job_start started.
     const started = messages
       .slice(lastUser + 1)
       .filter((message) => message.role === "tool")
@@ -278,9 +222,6 @@ async function answer(request, response) {
     return
   }
 
-  // "steps" makes a turn of tool steps (bash sleep 2; 6 with "slow"; "5
-  // steps" for five), so a steer has tool boundaries to go in at, and the
-  // queue has time to fill.
   const stepCount = Number(/(\d+) (?:slow )?steps/i.exec(userText)?.[1] ?? 3)
   if (/\bsteps\b/i.test(userText) && done < stepCount) {
     await sleep(150)
@@ -308,8 +249,6 @@ async function answer(request, response) {
   }
 
   const ask = /\bask\b/i.test(userText)
-  // Asked in this turn (after the last user message), so a later prompt
-  // with "ask" asks again.
   const lastUserIndex = messages.findLastIndex(
     (message) => message.role === "user"
   )
@@ -405,11 +344,7 @@ async function answer(request, response) {
               : /diagram/i.test(userText)
                 ? `${ANSWER}${DIAGRAM}`
                 : ANSWER
-    // "endless": the answer 30 times, a word each 120 ms (about 10
-    // minutes), to open an agent while it streams.
     const endless = /\bendless\b/i.test(userText)
-    // "long": the answer 100 times (about 2,000 lines), a word each
-    // millisecond, to measure the app while a long reply streams.
     const long = /\b(long|giant)\b/i.test(userText)
     const words = (
       endless || (long && !/\bgiant\b/i.test(userText))
@@ -456,9 +391,6 @@ const model = createServer((request, response) => {
 await new Promise((done) => model.listen(0, "127.0.0.1", done))
 const modelPort = model.address().port
 
-// ---------------------------------------------------------------------------
-// Folders
-
 const root = realpathSync(
   reuse ? resolve(reuse) : mkdtempSync(join(tmpdir(), "smith-ios-swift-"))
 )
@@ -485,8 +417,6 @@ writeFileSync(
               contextWindow: 128000,
               maxTokens: 4096,
             },
-            // A second model, so that a model change can be tried. The names share
-            // "Claude ", which the app leaves out (as on the web).
             {
               id: "fake-fast",
               name: "Claude Sonnet 5",
@@ -517,7 +447,6 @@ const projects = ["smith-demo", "website"].map((name) => {
   return dir
 })
 
-/** A small Git history and work-tree changes, for the Changes tab. */
 function makeRepository(dir) {
   const git = (args, env = {}) =>
     execFileSync("git", args, {
@@ -557,9 +486,6 @@ function makeRepository(dir) {
     "Jane Doe <jane@example.com>",
     3
   )
-  // A bare remote: `origin` has the first two commits, a branch, and one
-  // commit of its own, so the branch is 1 ahead and 1 behind (Push, Pull,
-  // and Force Push in the Changes tab).
   const remote = join(root, "remotes", "smith-demo.git")
   mkdirSync(remote, { recursive: true })
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote])
@@ -601,7 +527,6 @@ function makeRepository(dir) {
     "Ali Abbas <48610822+alivault@users.noreply.github.com>",
     0.1
   )
-  // The work tree: staged, not staged (two places), and untracked.
   writeFileSync(
     join(dir, "README.md"),
     `# ${"smith-demo"}\n\nA demo project with a greeting.\n`
@@ -611,11 +536,6 @@ function makeRepository(dir) {
   writeFileSync(join(dir, "NOTES.md"), "# Notes\n\n- Try the Changes tab.\n")
 }
 
-// ---------------------------------------------------------------------------
-// Smith
-
-// The "Tool tour" agent: one finished call of each tool that the clients
-// draw in their own way (`fake-tools.mjs`), imported before Smith starts.
 if (seed) {
   const sessions = join(root, "pi-sessions")
   mkdirSync(sessions, { recursive: true })
@@ -634,7 +554,6 @@ if (seed) {
   )
 }
 
-/** The exit code that asks a launcher to start Smith again. */
 const RESTART_EXIT_CODE = 75
 let smith
 function startSmith() {
@@ -728,7 +647,6 @@ if (seed) {
     )
     await waitIdle()
   }
-  // A long conversation (30 turns), to test how an agent opens.
   {
     const cwd = projects[0]
     const context = `seed-${Math.random().toString(36).slice(2)}`

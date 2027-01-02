@@ -1,8 +1,5 @@
 import Foundation
 
-/// A machine of the hub (`GET /api/machines`): the hub's own runtime
-/// (`local`) or a remote machine over SSH. The shape of `MachineInfo` in
-/// `apps/smith/src/features/smith/machine-store.ts`.
 nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   enum State: String, Sendable {
     case connecting, online, offline, attention, disabled
@@ -10,26 +7,18 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
 
   nonisolated struct Problem: Decodable, Sendable, Equatable {
     var kind: String?
-    /// A more exact cause: `tailscale-check` (Tailscale SSH waits for an
-    /// approval at `url`). Other values are ignored.
     var reason: String?
     var message: String
-    /// The raw SSH lines.
     var detail: String?
     var url: String?
   }
 
-  /// The last update from the hub (`POST /api/machines/update`).
   nonisolated struct Update: Decodable, Sendable, Equatable {
-    /// updating, done, or failed.
     var state: String
-    /// publishing, installing, restarting, or reconnecting.
     var step: String?
     var version: String?
     var message: String?
-    /// A failed update: `tailscale-check` when SSH waited for an approval.
     var reason: String?
-    /// A URL to open, for example the approval of a Tailscale SSH check.
     var url: String?
     var startedAt: Double
     var endedAt: Double?
@@ -51,23 +40,19 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   var problem: Problem?
   var summary: Summary?
   var dataDir: String?
-  /// When the state began (ms).
   var since: Double?
   var update: Update?
 
   var state: State { State(rawValue: stateName) ?? .offline }
   var isLocal: Bool { id == SmithClient.localMachine }
-  /// The machine answers requests (the local one always does).
   var reachable: Bool { isLocal || (enabled && state == .online) }
 
-  /// Its name in the list: the label, or the host name.
   var name: String {
     let label = label.trimmingCharacters(in: .whitespaces)
     if !label.isEmpty { return label }
     return summary?.hostname ?? (isLocal ? "This Mac" : id)
   }
 
-  /// The state in words, as the web's `machineStateLabel`.
   var stateText: String {
     if approval != nil { return "Needs approval" }
     if state == .attention {
@@ -88,8 +73,6 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     }
   }
 
-  /// The state, version, and connection time in one line (the web's
-  /// `machineStatusText`).
   func statusText(now: Date = .now) -> String {
     var parts = [stateText]
     if let version = shownVersion { parts.append("Smith \(version)") }
@@ -102,25 +85,17 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     return parts.joined(separator: " · ")
   }
 
-  /// The problem without the terminal command at its end (the web's
-  /// `problemText`): the app shows a Repair button in its place.
   var problemText: String? {
     guard let message = problem?.message else { return nil }
     return TailscaleCheck.problemText(message)
   }
 
-  /// The machine waits for the approval of a Tailscale SSH check (the
-  /// web's `machineNeedsApproval`).
   var approval: TailscaleCheck.Approval? {
     guard state != .online, state != .disabled, let problem else { return nil }
     return TailscaleCheck.approval(
       reason: problem.reason, message: problem.message, detail: problem.detail, url: problem.url)
   }
 
-  /// The web's `canRepairMachine`: the problems that `smith machine
-  /// reconnect` fixes (sign-in, a stopped Smith, a missing Smith). Not
-  /// while a Tailscale approval is open: a repair starts another SSH
-  /// connection that needs another approval.
   var canRepair: Bool {
     guard !isLocal, enabled, state == .attention, approval?.url == nil else { return false }
     return ["auth", "stopped", "setup"].contains(problem?.kind ?? "")
@@ -129,7 +104,6 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
 
   var updating: Bool { update?.state == "updating" }
 
-  /// What an update does now (the web's `UPDATE_STEPS`).
   var updateStepText: String {
     switch update?.step {
     case "publishing": return "Waiting for npm…"
@@ -140,8 +114,6 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     }
   }
 
-  /// The web's `canUpdateMachine`: a remote, enabled machine older than
-  /// the hub, or too old to connect.
   func canUpdate(hub: String?) -> Bool {
     guard !isLocal, enabled, let hub else { return false }
     if problem?.kind == "update" { return true }
@@ -187,16 +159,12 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   }
 }
 
-/// `GET /api/machines`, and each `machines` event of `/api/machines/events`.
 nonisolated struct MachinesSnapshot: Decodable, Sendable {
   var type: String?
   var machines: [MachineInfo]
   var fileError: String?
 }
 
-/// Semver order, as the web's `compareVersions` (`machine-update.ts`):
-/// negative when `left` is older; a prerelease is older than its release;
-/// versions that do not parse sort first.
 nonisolated enum SemVer {
   private static func parse(_ value: String) -> (numbers: [Int], pre: [String])? {
     let pattern = #"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$"#
@@ -237,8 +205,6 @@ nonisolated enum SemVer {
   }
 }
 
-/// An agent on a machine: the selection, unique across machines (agent
-/// paths such as `smith:s2` repeat on each machine).
 nonisolated struct AgentRef: Hashable, Sendable, Codable {
   var machine: String
   var path: String
@@ -249,8 +215,6 @@ nonisolated struct AgentRef: Hashable, Sendable, Codable {
   }
 }
 
-/// A project on a machine (New Agent's start, a project page, Remove from
-/// List). `project` is nil for "the machine's first project".
 nonisolated struct ProjectRef: Hashable, Sendable, Identifiable {
   var machine: String
   var project: String?
@@ -262,15 +226,10 @@ nonisolated struct ProjectRef: Hashable, Sendable, Identifiable {
   }
 }
 
-/// Tailscale SSH in check mode waits until someone approves the connection
-/// in a browser. The web's `tailscaleApproval` and `problemText`
-/// (`machine-setup.ts`): also the raw lines of an older hub, which did not
-/// set `reason`, so `#` lines never show as the message.
 nonisolated enum TailscaleCheck {
   static let reason = "tailscale-check"
 
   struct Approval: Equatable, Sendable {
-    /// The page that approves the connection.
     var url: URL?
   }
 
@@ -281,8 +240,6 @@ nonisolated enum TailscaleCheck {
         options: [.regularExpression, .caseInsensitive]) != nil
   }
 
-  /// A problem's message without the terminal command at its end; the
-  /// raw lines of a check become one plain sentence.
   static func problemText(_ message: String) -> String {
     if isCheckText(message) { return "Tailscale SSH needs approval." }
     return message.replacingOccurrences(
@@ -290,7 +247,6 @@ nonisolated enum TailscaleCheck {
     ).trimmingCharacters(in: .whitespaces)
   }
 
-  /// The approval that a problem waits for, or nil for other problems.
   static func approval(reason: String?, message: String?, detail: String?, url: String?) -> Approval? {
     let text = (message ?? "") + "\n" + (detail ?? "")
     guard reason == Self.reason || isCheckText(text) else { return nil }

@@ -1,76 +1,4 @@
 #!/usr/bin/env node
-/**
- * A fake Smith hub with remote machines, for checks of the app's machines.
- * Start two fake Smiths first (`fake-smith.mjs --port 3270` and
- * `--port 3271`), then:
- *
- *   node scripts/fake-hub.mjs [--port 3269] [--local 3270] [--remote 3271]
- *
- * - `GET /api/machines` and `/api/machines/events` list three machines:
- *   `local` (the Smith on --local), `m_fake01` "asahi" (online: the Smith
- *   on --remote), and `m_fake02` "server" (Smith stopped, on 3.2.3: it
- *   can be repaired and updated).
- * - `POST /fake/show?machine=local&agent=s2` (or `&project=<folder>`, and
- *   `&id=` to send an ID again) sends a `ui_show` event on the window
- *   streams, as `smith open` makes the hub do. `POST /api/sidebar/action`
- *   with `{action: "show", machine?, agent?, path?}` does the same.
- * - Dev servers: `GET /api/preview/forward` lists one dev server on
- *   `local` (port `--dev-port`, default 3271, job "dev", project
- *   smith-demo). `POST /api/preview/open` answers a Tailscale Serve URL
- *   (`https://studio-mac.tail9da215.ts.net:8443`). The WebSocket
- *   `/api/preview/tunnel?machine=local&port=<p>` pipes to a dev server in
- *   this process (no TCP port): `/` counts visits in a cookie, `/page2` is
- *   a second page. Each tunnel logs "tunnel open" and "tunnel closed".
- *   `POST /fake/devserver?listening=0` stops listing it as running, and
- *   `?refuse=1` makes the tunnel answer 403, and `?stopped=3` adds three
- *   dev servers that do not run.
- * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
- *   hub's proxy does. Other paths go to the --local Smith.
- * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
- *   `enabled=false` and `version=3.2.3`), and the events stream sends the new list.
- * - The hub's machine actions: `POST /api/machines/:id/retry|rename|enable|
- *   disable|remove`, and `POST /api/machines/update` (the update walks
- *   through installing, restarting, and reconnecting in about 4 s; a
- *   machine labeled "fail-update" fails).
- * - Machine setup: `POST /api/machines/setup` and `/:id/repair` start a
- *   job that walks through the steps (ssh, node, smith, install, start,
- *   connect), asks for the host key and to install Smith, and adds the
- *   machine. A target with "fail" fails at Node.js; a target with
- *   "password" fails at SSH and needs a terminal. `GET
- *   /api/machines/setup/:job` and `/events`, `POST …/answer` and
- *   `…/cancel` work as on the hub. `GET /api/tailscale/devices` answers
- *   three sample devices.
- * - Tailscale SSH checks: `m_fake03` "mini" waits for an approval (state
- *   attention, reason `tailscale-check`, a login URL); its update fails
- *   with that reason. `m_fake04` "old-box" shows the raw `#` lines of an
- *   older hub (no reason). A setup target with "tailscale" waits for an
- *   approval in the SSH step; "tailscale-timeout" fails without one.
- *   `POST /fake/approve?id=m_fake03` (or `?job=j1`) approves, as the
- *   browser would.
- * - A fake agent's browser: `POST /fake/browser?agent=s2` gives agent s2
- *   two pages (`&tabs=1..3`), `&handoff=<text>` a handoff that waits,
- *   `&closed=1` a closed browser, `&userTab=1` a tab of the user's Chrome,
- *   `&fileChooser=1` an open file dialog, `&subagents=1` two sample
- *   subagents in the Agent tab, `&clear=1` no browser. Then
- *   `/api/agent/extensions` of that agent has `browser` (and `questions`),
- *   and the WebSocket `/api/browser/ws?agent=smith:s2` sends `state` and
- *   drawn PNG frames of a 1280 × 800 page (a red dot at the last click,
- *   a bar for typed text). It logs each input ("browser input {…}") and
- *   keeps them at `GET /fake/browser/log` (`?reset=1` empties it). An
- *   answer to the fake handoff (`/api/agent/answer`) ends it. Streams of
- *   other agents go to the --local Smith (its real browser).
- * - `POST /fake/slow-prompt?ms=25000&count=1` holds the next prompts back
- *   (a Send that times out in the app; its retry must not run twice).
- *   `&fail=1` answers them with an error after `ms`, and Smith never gets
- *   them (a failed Send).
- * - APNs push (the hub's `/api/push/apns/status|register|unregister`,
- *   `/api/push/devices`, `/api/push/test`), with `apns-push` added to the
- *   features of `/api/client/manifest`. It never calls APNs: with
- *   `--simctl <simulator UDID>`, a test (and `POST /fake/push?agent=s2&
- *   machine=local&tag=done-s2`) sends the payload to that simulator with
- *   `xcrun simctl push`. `--no-apns-key` (or `POST /fake/apns?key=0`)
- *   makes the hub have no key; `--no-apns` drops the feature (an older hub).
- */
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
@@ -93,20 +21,14 @@ const devPort = Number(option("dev-port", "3271"))
 let devListening = true
 let devRefuse = false
 let extraStopped = 0
-// The server's `ws` package (a dependency of apps/smith/server).
 const { WebSocketServer, createWebSocketStream } = createRequire(
   new URL("../../smith/server/package.json", import.meta.url)
 )("ws")
 const tunnelSockets = new WebSocketServer({ noServer: true })
 const browserSockets = new WebSocketServer({ noServer: true })
 
-// MARK: The fake browser
-
-/** Fake browsers by agent ID (`/fake/browser`). */
 const fakeBrowsers = new Map()
-/** The inputs that the views sent, oldest first. */
 let browserInputs = []
-/** The open views, by agent ID. */
 const browserViews = new Map()
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -119,7 +41,6 @@ const crc32 = (bytes) => {
   for (const byte of bytes) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8)
   return (c ^ 0xffffffff) >>> 0
 }
-/** A PNG of `width` × `height`: `color(x, y)` gives [r, g, b]. */
 function png(width, height, color) {
   const raw = Buffer.alloc((width * 3 + 1) * height)
   for (let y = 0; y < height; y++) {
@@ -175,7 +96,6 @@ const TAB_COLORS = [
   [46, 160, 90],
 ]
 
-/** The page of the active tab, drawn at half size (640 × 400). */
 function drawPage(browser) {
   const index = Math.max(
     0,
@@ -190,9 +110,7 @@ function drawPage(browser) {
     if (click && (px - click.x) ** 2 + (py - click.y) ** 2 < 14 ** 2)
       return [220, 30, 30]
     if (py < 80) return accent
-    // A button at (1000…1200, 120…180) of the page.
     if (px >= 1000 && px <= 1200 && py >= 120 && py <= 180) return [20, 20, 20]
-    // A text field at (80…780, 120…180), with a bar for the typed text.
     if (px >= 80 && px <= 780 && py >= 120 && py <= 180) {
       if (px >= 90 && px < 90 + typed * 11 && py >= 140 && py <= 160)
         return [30, 30, 30]
@@ -200,7 +118,6 @@ function drawPage(browser) {
         ? [160, 160, 160]
         : [250, 250, 250]
     }
-    // Lines of text.
     if (
       py >= 240 &&
       px >= 80 &&
@@ -228,7 +145,6 @@ function browserState(browser) {
   }
 }
 
-/** Send the state and a frame to the agent's open views. */
 function showBrowser(agentId) {
   const browser = fakeBrowsers.get(agentId)
   for (const socket of browserViews.get(agentId) ?? []) {
@@ -279,11 +195,9 @@ function browserInput(agentId, message) {
   showBrowser(agentId)
 }
 
-/** The agent of a request (`agent=smith:s2`), without its prefix. */
 const agentOf = (url) =>
   (url.searchParams.get("agent") ?? "").replace(/^smith:/, "")
 
-// The dev server behind the tunnel: in this process, on no port.
 const devServer = createServer((request, response) => {
   const visits =
     Number(
@@ -411,7 +325,6 @@ const readBody = (request) =>
   })
 const later = (ms, action) => setTimeout(action, ms)
 
-// The hub's version: the local machine's.
 const hubVersion = () => machines[0].version
 
 function startUpdate(machine) {
@@ -485,7 +398,6 @@ function fail(job, step, message, extra = {}) {
   })
 }
 
-/** Walk a job through its steps; each step waits a moment. */
 function run(job) {
   const target = job.target
   setJob(job, {
@@ -892,7 +804,6 @@ async function admin(request, response, url) {
   return false
 }
 
-// APNs: the devices of the native app, kept in memory.
 const apnsFeature = !args.includes("--no-apns")
 const simulator = option("simctl", "")
 let apnsKey = !args.includes("--no-apns-key")
@@ -907,10 +818,8 @@ const apnsStatus = () => ({
 })
 const publicDevice = ({ token, ...device }) => device
 
-/** Send a payload to the simulator, as APNs would (no real APNs). */
 function simulatorPush(payload) {
   if (!simulator) return Promise.resolve(false)
-  // The sound of the last registered device, as the hub's `aps.sound`.
   const sound = apnsDevices.at(-1)?.sound ?? "default"
   if (sound === "none") delete payload.aps.sound
   else payload.aps.sound = sound
@@ -1259,7 +1168,6 @@ createServer((request, response) => {
     send(response, 200, { ok: true, inputs: browserInputs })
     return
   }
-  // A fake browser's agent: its extension state with the browser.
   if (
     url.pathname === "/api/agent/extensions" &&
     fakeBrowsers.has(agentOf(url))
@@ -1313,8 +1221,6 @@ createServer((request, response) => {
     upstream.end()
     return
   }
-  // `POST /fake/slow-prompt?ms=25000&count=1`: the next prompts reach
-  // Smith only after `ms` (to try a Send that times out in the app).
   if (url.pathname === "/fake/slow-prompt" && request.method === "POST") {
     slowPrompts = {
       ms: Number(url.searchParams.get("ms") ?? 25000),
@@ -1337,7 +1243,6 @@ createServer((request, response) => {
     )
     return
   }
-  // The answer to a fake handoff ends it.
   if (
     url.pathname === "/api/agent/answer" &&
     request.method === "POST" &&
@@ -1357,7 +1262,6 @@ createServer((request, response) => {
         send(response, 200, { ok: true })
         return
       }
-      // Another question: to the Smith.
       const upstream = httpRequest(
         {
           host: "127.0.0.1",
@@ -1394,7 +1298,6 @@ createServer((request, response) => {
     return
   }
   if (apnsFeature && url.pathname === "/api/client/manifest") {
-    // The local Smith's manifest, with the hub's push feature.
     const upstream = httpRequest(
       { host: "127.0.0.1", port: localPort, path: request.url },
       async (answer) => {
@@ -1493,9 +1396,7 @@ createServer((request, response) => {
         websocket.on("message", (data) => {
           try {
             browserInput(agent, JSON.parse(String(data)))
-          } catch {
-            // Not JSON.
-          }
+          } catch {}
         })
         websocket.on("close", () => {
           browserViews.get(agent)?.delete(websocket)
@@ -1506,8 +1407,6 @@ createServer((request, response) => {
       return
     }
     if (url.pathname !== "/api/preview/tunnel") {
-      // Other WebSockets (a real browser view, a terminal): to the Smith of
-      // the machine, as bytes.
       const match = /^\/m\/([^/]+)(\/.*)$/.exec(url.pathname)
       const target = match ? remotes[match[1]] : localPort
       if (!target) {

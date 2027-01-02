@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Serialize mutations and refreshes so a late GET cannot undo a save on screen.
 @Observable @MainActor
 final class SettingsRequest<Value> {
   var value: Value?
@@ -286,8 +285,6 @@ struct MCPSettingsView: View {
     callback = ""
   }
 
-  // Remote Smith uses loopback for its OAuth redirect. Forward only this flow's
-  // response to Smith on the chosen machine. Never request the pasted address.
   private func finish(_ link: URL) {
     Task {
       await request.run {

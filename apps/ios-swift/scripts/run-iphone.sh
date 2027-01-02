@@ -1,17 +1,4 @@
 #!/bin/sh
-# Build the working tree (no commit needed), install it on a connected
-# iPhone, and start it. Incremental: the build folder stays, so a small
-# change builds in seconds.
-#
-#   scripts/run-iphone.sh            # Debug (fastest build)
-#   scripts/run-iphone.sh release    # Release (fast app, slower build)
-#
-# SMITH_IOS_DEVICE: the iPhone's UDID (default: the first paired iPhone that
-# is connected, from `xcrun devicectl list devices`).
-# SMITH_IOS_TEAM: the signing team (default ZJDZ622NMU).
-# SMITH_IOS_SETTINGS: more build settings, for example
-#   SMITH_IOS_SETTINGS="SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG" for a
-#   Release build with the debug checks (the placement log, -openCycle).
 set -eu
 cd "$(dirname "$0")/.."
 config=Debug
@@ -34,14 +21,9 @@ if [ -z "$device" ]; then
 fi
 [ -n "$device" ] || { echo "No paired iPhone. Connect it (USB or the same network), or set SMITH_IOS_DEVICE."; exit 1; }
 
-# Signing: Xcode needs an App ID profile for Push Notifications (the
-# wildcard profile has none). Without an Xcode account, the App Store
-# Connect API key in ~/.appstoreconnect/smith.env (ASC_KEY_ID,
-# ASC_ISSUER_ID, ASC_KEY_PATH) lets xcodebuild make it.
 auth=""
 env_file="$HOME/.appstoreconnect/smith.env"
 if [ -f "$env_file" ]; then
-  # shellcheck disable=SC1090
   . "$env_file"
   key_path=$(eval echo "${ASC_KEY_PATH:-}")
   [ -n "${ASC_KEY_ID:-}" ] && [ -f "$key_path" ] && \

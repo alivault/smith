@@ -163,8 +163,6 @@ struct LinearSettingsView: View {
         let existing = data.mappings.first { $0.id == item.id && $0.kind == kind }
         NavigationLink {
           LinearMappingEditor(target: item, initial: existing) { machine, path in
-            // The route replaces the whole list. Keep other mappings that
-            // changed while this editor was open, even on another device.
             let latest: LinearStatus = try await hub.get("/api/linear/status")
             guard latest.connected, latest.workspace?.id == data.workspace?.id else {
               throw APIError(

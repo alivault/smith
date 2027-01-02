@@ -273,7 +273,6 @@ extension SmithClient {
       let result: MovedProject?
     }
     let start = try await post("/api/projects/move", ["from": .string(from), "to": .string(to)], as: Start.self)
-    // The server deliberately goes offline. Retry only the status request.
     let deadline = ContinuousClock.now + .seconds(120)
     while ContinuousClock.now < deadline {
       try await Task.sleep(for: .seconds(1))

@@ -1,7 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// Use the hub's existing job. The password goes through the terminal, never the setup form.
 struct SetupTerminal: View {
   let session: TerminalSession
   let close: () -> Void

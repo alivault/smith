@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The first screen: the address of a Smith server.
 struct ConnectView: View {
   var body: some View {
     NavigationStack {
@@ -10,16 +9,10 @@ struct ConnectView: View {
   }
 }
 
-/// Choose a server: the recent ones (with a dot that says whether each
-/// answers), and an address field. The Connect screen and Settings →
-/// Change Server.
 struct ServerForm: View {
   @Environment(AppModel.self) private var app
-  /// The logo and the introduction (the Connect screen).
   var intro = false
-  /// The Smith servers on the hub's tailnet (Settings → Change Server).
   var tailnet = false
-  /// Shows a Disconnect button at the end (Settings → Change Server).
   var onDisconnect: (() -> Void)?
   @State private var devices: TailnetDevices?
   @State private var showOthers = false
@@ -28,9 +21,7 @@ struct ServerForm: View {
   @State private var error: String?
   @State private var succeeded = 0
   @State private var failed = 0
-  /// The URL being checked, then the one that answered.
   @State private var status: String?
-  /// Whether each recent server answers (nil while it is checked).
   @State private var reachable: [URL: Bool] = [:]
   @FocusState private var focused: Bool
 
@@ -100,7 +91,6 @@ struct ServerForm: View {
           HStack {
             Spacer()
             if checking {
-              // A disabled button: muted, as the web's.
               SmithSpinner(size: .md, color: .secondary, label: "Connecting")
             } else {
               Text("Connect").bold()
@@ -151,12 +141,9 @@ struct ServerForm: View {
     devices = await client.tailnetDevices()
   }
 
-  /// "Smith on your tailnet": the devices with a Smith (not this one), to
-  /// switch to; then, folded, the other online devices.
   @ViewBuilder
   private func tailnetSections(_ devices: TailnetDevices) -> some View {
     let current = app.client?.base
-    // The hub's own Smith too, when the app reaches the hub another way.
     let all = (devices.me.map { [$0] } ?? []) + devices.devices
     let servers = all.filter { $0.smithURL != nil && !$0.isServer(current) }
     let others = devices.devices.filter { $0.smith == nil && $0.online == true }
@@ -267,7 +254,6 @@ struct ServerForm: View {
     .accessibilityHint(current ? "" : "Connects to this server")
   }
 
-  /// Check every recent server at once, with a short timeout.
   private func checkRecents() async {
     let urls = app.recents.map(\.url)
     await withTaskGroup(of: (URL, Bool).self) { group in
@@ -293,7 +279,6 @@ struct ServerForm: View {
         }
         status = "Connected to \(url.absoluteString)"
         succeeded += 1
-        // A moment to read where it connected, then the agents.
         try? await Task.sleep(for: .seconds(1.2))
         app.use(url, health: health)
       } catch {
@@ -306,7 +291,6 @@ struct ServerForm: View {
   }
 }
 
-/// The server, its version, and Change Server.
 struct SettingsView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
@@ -325,10 +309,8 @@ struct SettingsView: View {
   @AppStorage("showMessagePreviews") private var showPreviews = false
   @AppStorage(AutoScroll.key) private var autoScroll = false
 
-  /// New Agent on a machine (Settings closes first).
   var onNewAgent: (String) -> Void = { _ in }
 
-  /// `initialPath`: pages to open at once (`machines`, `machine:<id>`).
   init(initialPath: [String] = [], machine: String = SmithClient.localMachine,
     onNewAgent: @escaping (String) -> Void = { _ in }) {
     _machine = State(initialValue: machine)
@@ -339,7 +321,6 @@ struct SettingsView: View {
   private let initialPath: [String]
   @State private var openedInitialPath = false
 
-  /// "2 of 3 Online", or what needs you.
   private var machinesSummary: String {
     let all = machines.machines
     if all.contains(where: { $0.approval != nil }) { return "Needs Approval" }
@@ -349,7 +330,6 @@ struct SettingsView: View {
     return online == all.count ? "\(all.count) Online" : "\(online) of \(all.count) Online"
   }
 
-  /// "On", "Off", or what needs you.
   private var notificationsSummary: String {
     let push = PushManager.shared
     if push.authorization == .denied || !push.enabled { return "Off" }
@@ -407,7 +387,6 @@ struct SettingsView: View {
             }
           }
         }
-        // Push from the hub (an older hub has no `apns-push`).
         if PushManager.shared.supported == true {
           Section {
             NavigationLink(value: "notifications") {
@@ -515,15 +494,12 @@ struct SettingsView: View {
         }
       }
       .task { await app.refreshHealth() }
-      // The pages to open (a machine's page from its heading's menu); set
-      // once the stack shows, so that each page is pushed.
       .onAppear {
         guard !openedInitialPath else { return }
         openedInitialPath = true
         if !initialPath.isEmpty { path = initialPath }
       }
       #if DEBUG
-        // Checks of the page: `-openSheet settings -openChangeServer YES`.
         .onAppear { if UserDefaults.standard.bool(forKey: "openChangeServer") { path = ["changeServer"] } }
       #endif
     }
@@ -559,12 +535,8 @@ struct SettingsView: View {
   }
 }
 
-/// "Compact at", as in the web's agent settings: the token count where an
-/// agent's context is summarized; empty is Auto (near the full window).
-/// `GET` and `POST /api/settings/agent` with `compactAtTokens`.
 struct CompactAtSection: View {
   let client: SmithClient
-  /// The Usage sheet shows it below its own Context rows, without a header.
   var header = true
   @State private var text = ""
   @State private var saved = ""
@@ -608,7 +580,6 @@ struct CompactAtSection: View {
     .onChange(of: focused) { _, isFocused in
       if !isFocused { save() }
     }
-    // Done closes the sheet with the field still focused.
     .onDisappear(perform: save)
   }
 

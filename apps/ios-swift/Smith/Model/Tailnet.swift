@@ -1,13 +1,9 @@
 import Foundation
 
-/// The devices of the hub's tailnet (`GET /api/tailscale/devices`), and
-/// which of them run Smith over Tailscale Serve. Every field is optional:
-/// the route is new, and an older or newer server may differ.
 nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
   var ok: Bool?
   var available: Bool?
   var reason: String?
-  /// This hub's own device (its `smith` is the hub, when Serve runs).
   var me: Device?
   var devices: [Device]
 
@@ -18,7 +14,6 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
     var os: String?
     var online: Bool?
     var smith: Smith?
-    /// Its Tailscale addresses (Add Machine skips machines added by IP).
     var ips: [String]?
 
     nonisolated struct Smith: Decodable, Sendable, Equatable {
@@ -48,11 +43,8 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
       self.smith = smith
     }
 
-    /// The Smith URL, when this device runs one.
     var smithURL: URL? { smith?.url.flatMap(SmithClient.normalize) }
 
-    /// True when this device's Smith is the server at `url` (the same
-    /// host; the URLs may differ in a slash or the port).
     func isServer(_ url: URL?) -> Bool {
       guard let url, let host = url.host()?.lowercased() else { return false }
       if let smithHost = smithURL?.host()?.lowercased(), smithHost == host { return true }
@@ -72,7 +64,6 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
     available = try? container.decodeIfPresent(Bool.self, forKey: .available)
     reason = try? container.decodeIfPresent(String.self, forKey: .reason)
     me = try? container.decodeIfPresent(Device.self, forKey: .me)
-    // One bad device does not drop the others.
     var list: [Device] = []
     if var items = try? container.nestedUnkeyedContainer(forKey: .devices) {
       while !items.isAtEnd {

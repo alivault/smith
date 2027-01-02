@@ -1,29 +1,14 @@
 import SwiftUI
 
-/// A Markdown table as on the web (Tailwind Typography `prose-sm`): no
-/// card, a bold header with a stronger line under it, a thin line between
-/// the rows, and cells at the top of their row.
-///
-/// The column widths work like the browser's automatic table layout
-/// (`TableLayout`): the table fills the width, and the long columns wrap
-/// while the short ones keep their width. Only when the columns cannot fit
-/// with wrapping (many columns, or long words) does the table scroll
-/// sideways, with a soft edge to show that it scrolls.
 struct MarkdownTableView: View {
   let header: [String]
   let alignments: [MarkdownBlock.TableAlignment]
   let rows: [[String]]
-  /// The rows to draw, when the list shows a giant table in several rows:
-  /// the header is in the first part only, and every part has the whole
-  /// table's column widths, so the columns line up.
   var slice: Range<Int>?
 
   @Environment(\.dynamicTypeSize) private var typeSize
-  /// The space between two columns (2 × 1em in `prose-sm`).
   @ScaledMetric(relativeTo: .subheadline) private var gap: CGFloat = 20
-  /// The space above and below the text of a row (0.67em).
   @ScaledMetric(relativeTo: .subheadline) private var padding: CGFloat = 10
-  /// The narrowest a column gets before the table scrolls.
   @ScaledMetric(relativeTo: .subheadline) private var narrowest: CGFloat = 64
 
   @State private var copied = false
@@ -59,11 +44,9 @@ struct MarkdownTableView: View {
       TableScroller { table(scrolls: true) }
     }
     .font(.subheadline)
-    // At the table's own top and bottom (the parts of a giant table touch).
     .padding(.top, hasHeader ? 4 : 0)
     .padding(.bottom, (slice?.upperBound ?? rows.count) == rows.count ? 4 : 0)
     .accessibilityRepresentation {
-      // A row reads with its column headers: "PR: #1536. What it does: …".
       VStack {
         if hasHeader { Text("Table: \(header.map(Self.plain).joined(separator: ", "))") }
         ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
@@ -97,9 +80,6 @@ struct MarkdownTableView: View {
           cellView(cell, column: column, header: false)
         }
       }
-      // The lines under the header and between the rows (none under the
-      // last row, as on the web). A part without the header has a line at
-      // its top: the part above has none under its last row.
       ForEach(0..<max(shown.count, 1), id: \.self) { index in
         Rectangle()
           .fill(Color.primary.opacity(index == 0 && hasHeader ? 0.28 : 0.13))
@@ -115,14 +95,11 @@ struct MarkdownTableView: View {
       .fontWeight(header ? .semibold : nil)
       .foregroundStyle(header ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.8)))
       .multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
-      // Numbers in a right-aligned column line up (tabular digits).
       .font(alignment == .trailing ? Font.subheadline.monospacedDigit() : .subheadline)
       .fixedSize(horizontal: false, vertical: true)
       .layoutValue(key: TableRole.self, value: .cell(word: Self.longestWord(text, header: header, typeSize: typeSize)))
   }
 
-  /// The cell's inline Markdown, with the web's accents: bold text at full
-  /// strength (the rest is muted), and links underlined.
   static func styled(_ cell: String, header: Bool) -> AttributedString {
     var text = MarkdownBlock.inline(cell)
     for run in text.runs {
@@ -136,8 +113,6 @@ struct MarkdownTableView: View {
     return text
   }
 
-  /// The width of the cell's longest word: a column is never narrower
-  /// (the browser's min-content width).
   static func longestWord(_ text: AttributedString, header: Bool, typeSize: DynamicTypeSize) -> CGFloat {
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
     let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
@@ -155,8 +130,6 @@ struct MarkdownTableView: View {
     return longest
   }
 
-  /// A row for VoiceOver, with its column headers: "PR: #1536. What it
-  /// does: …". The links of the cells stay links (the rotor finds them).
   static func spoken(header: [String], row: [String]) -> AttributedString {
     var text = AttributedString()
     for (index, (name, cell)) in zip(header, row).enumerated() {
@@ -171,12 +144,10 @@ struct MarkdownTableView: View {
     return text
   }
 
-  /// The plain text of a cell, for VoiceOver.
   static func plain(_ cell: String) -> String {
     String(MarkdownBlock.inline(cell).characters).replacingOccurrences(of: "\n", with: " ")
   }
 
-  /// Which table this is, for the widths that `TableLayout` keeps.
   static func identity(header: [String], typeSize: DynamicTypeSize) -> Int {
     var hasher = Hasher()
     hasher.combine(header)
@@ -185,10 +156,6 @@ struct MarkdownTableView: View {
   }
 }
 
-/// The natural and least widths of a whole table's columns, from its text
-/// (for the parts of a giant table, which draw some rows each). Measured
-/// as one line of the cell's text in its font; cached by table and text
-/// size.
 @MainActor enum TableWidths {
   private static var cache: [Int: (natural: [CGFloat], least: [CGFloat])] = [:]
 
@@ -210,8 +177,6 @@ struct MarkdownTableView: View {
       let isHeader = index == 0
       let font = UIFont.systemFont(ofSize: size, weight: isHeader ? .semibold : .regular)
       for (column, cell) in row.enumerated() where column < header.count {
-        // The cell's text without its Markdown marks: close enough for the
-        // widths, and no inline parse of every cell.
         let plain = cell.filter { $0 != "*" && $0 != "`" && $0 != "_" } as NSString
         let width = ceil(plain.size(withAttributes: [.font: font]).width)
         var word: CGFloat = 0
@@ -228,33 +193,12 @@ struct MarkdownTableView: View {
   }
 }
 
-/// What a subview of `TableLayout` is.
 private enum TableRole: LayoutValueKey {
   case cell(word: CGFloat)
   case rule
   static let defaultValue = TableRole.cell(word: 0)
 }
 
-/// The browser's automatic table layout, simplified. A column's natural
-/// width is its widest cell on one line; its least width is its longest
-/// word (at least `narrowest`, at most its natural width).
-///
-/// - When the natural widths fit, each column gets its natural width, and
-///   the extra space goes to the columns by their natural widths (the web's
-///   table is 100% wide).
-/// - Else a short column (at most a third of the width) keeps its natural
-///   width, and each long column gets its least width plus a share of the
-///   rest by how much more it needs (`natural - least`): it wraps. When the
-///   short columns leave too little, every column gets its least width
-///   plus such a share.
-/// - With no width (the ideal size, for `ViewThatFits`), the layout reports
-///   the least widths: the table fits when they do.
-/// - In the sideways scroller, each column gets its natural width, at most
-///   260 pt (but never less than its least width).
-///
-/// While a table streams, the natural and least widths only grow (the
-/// cache keeps them for the same header and text size), so the columns do
-/// not move about on each token.
 private struct TableLayout: Layout {
   let columns: Int
   let alignments: [MarkdownBlock.TableAlignment]
@@ -263,9 +207,7 @@ private struct TableLayout: Layout {
   let narrowest: CGFloat
   let scrolls: Bool
   let identity: Int
-  /// False for a part of a giant table after the first: no header row.
   var hasHeader = true
-  /// The whole table's widths (a part of a giant table).
   var fixed: (natural: [CGFloat], least: [CGFloat])?
 
   struct Cache {
@@ -319,8 +261,6 @@ private struct TableLayout: Layout {
       return cache.natural.map { $0 + ($0 / natural) * (room - natural) }
     }
     guard room > least, natural > least else { return cache.least }
-    // A short column (at most a third of the room) keeps its natural
-    // width; the long columns share the rest and wrap.
     let cap = room / 3
     let short = cache.natural.map { $0 <= cap }
     let kept = zip(cache.natural, short).reduce(0) { $0 + ($1.1 ? $1.0 : 0) }
@@ -332,13 +272,10 @@ private struct TableLayout: Layout {
         short[index] ? cache.natural[index] : cache.least[index] + (cache.natural[index] - cache.least[index]) * share
       }
     }
-    // Else every column gives up width by how much more than its least it
-    // needs.
     let share = (room - least) / (natural - least)
     return zip(cache.natural, cache.least).map { natural, least in least + (natural - least) * share }
   }
 
-  /// The heights of the rows (the header first), with their padding.
   private func heights(_ widths: [CGFloat], _ subviews: Subviews) -> [CGFloat] {
     var heights: [CGFloat] = []
     var index = 0
@@ -395,8 +332,6 @@ private struct TableLayout: Layout {
         case .center: (x, horizontal) = (left + width / 2, .center)
         case .trailing: (x, horizontal) = (left + width, .trailing)
         }
-        // The header sits at the bottom of its row (as `th`), the cells at
-        // the top of theirs.
         let header = row == 0 && hasHeader
         let y = header ? tops[row] + heights[row] - padding : tops[row] + padding
         let anchor = UnitPoint(
@@ -404,7 +339,6 @@ private struct TableLayout: Layout {
         subview.place(at: CGPoint(x: x, y: y), anchor: anchor, proposal: ProposedViewSize(width: width, height: nil))
       case .rule:
         guard heights.indices.contains(rule) else { continue }
-        // Under each row; in a part without the header, above each row.
         let bottom = hasHeader ? tops[rule] + heights[rule] : tops[rule] + 1
         subview.place(
           at: CGPoint(x: bounds.minX, y: bottom - 1), anchor: .topLeading,
@@ -415,8 +349,6 @@ private struct TableLayout: Layout {
   }
 }
 
-/// The sideways scroller of a wide table, with a soft edge on each side
-/// that has more.
 private struct TableScroller<Content: View>: View {
   @ViewBuilder let content: Content
   @State private var more: Edge.Set = .trailing

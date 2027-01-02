@@ -1,12 +1,6 @@
 import Foundation
 import UIKit
 
-/// The built-in demo: a Smith server in memory, for people (and App Review)
-/// without a server. It answers the requests of the normal client for a
-/// reserved host (`demo.smith.invalid`) through `URLProtocol`, so the views
-/// and stores do not know about it. Nothing goes to the network. The data
-/// is `DemoContent`; a prompt streams a canned reply, and the waiting
-/// question takes an answer.
 final class DemoServer: URLProtocol, @unchecked Sendable {
   static let base = URL(string: "https://demo.smith.invalid")!
 
@@ -51,7 +45,6 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
     if let subscription { DemoWorld.shared.unsubscribe(subscription) }
   }
 
-  /// URLSession gives a protocol the body as a stream.
   private static func body(of request: URLRequest) -> [String: Any] {
     var data = request.httpBody ?? Data()
     if data.isEmpty, let stream = request.httpBodyStream {
@@ -68,15 +61,11 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
   }
 }
 
-/// The state of the demo server. All of it changes on one serial queue.
 final class DemoWorld: @unchecked Sendable {
-  /// The current demo. Read by URL loading threads and replaced on the
-  /// main thread (Exit Demo), so behind a lock.
   static var shared: DemoWorld { sharedLock.withLock { current } }
   nonisolated(unsafe) private static var current = DemoWorld()
   private static let sharedLock = NSLock()
 
-  /// A fresh demo (after Exit Demo).
   static func reset() {
     let fresh = DemoWorld()
     sharedLock.withLock { current = fresh }
@@ -94,7 +83,6 @@ final class DemoWorld: @unchecked Sendable {
     var lastUserAt: Date
     var lastAt: Date
     var archived = false
-    /// Changes with each turn and stop: the steps of an older turn end.
     var turn = 0
     var model = DemoContent.model
     var thinking = "medium"
@@ -128,7 +116,6 @@ final class DemoWorld: @unchecked Sendable {
       projects[project] = DemoContent.project(project)
       revisions[project] = 1
     }
-    // The client waits 45 s for data; a comment every 15 s keeps a stream open.
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 15, repeating: 15)
     timer.setEventHandler { [weak self] in
@@ -137,7 +124,6 @@ final class DemoWorld: @unchecked Sendable {
     }
     timer.resume()
     keepAlive = timer
-    // The busy agent's reply streams slowly from the start.
     if let last = agents["d2"]?.data.items.last, let key = (last["itemKey"] as? String)?.split(separator: ":").last,
       let itemKey = Int(key)
     {
@@ -155,8 +141,6 @@ final class DemoWorld: @unchecked Sendable {
   }
 
   deinit { keepAlive?.cancel() }
-
-  // MARK: - Event streams
 
   func subscribe(agent: String?, send: @escaping @Sendable (Data) -> Void) -> UUID {
     let id = UUID()
@@ -181,8 +165,6 @@ final class DemoWorld: @unchecked Sendable {
     return Data("data: ".utf8) + json + Data("\n\n".utf8)
   }
 
-  /// Send the agent's state to its streams; with `list`, the projects' new
-  /// revisions to the agent list too.
   private func broadcast(_ id: String, list: Bool) {
     let path = "smith:" + id
     if list, let project = agents[id]?.data.project { revisions[project, default: 1] += 1 }
@@ -250,8 +232,6 @@ final class DemoWorld: @unchecked Sendable {
     agent.data.items.first { $0["kind"] as? String == "user" }?["text"] as? String ?? ""
   }
 
-  // MARK: - Requests
-
   func handle(method: String, path: String, query: [String: [String]], body: [String: Any]) -> Answer {
     queue.sync { route(method: method, path: path, query: query, body: body) }
   }
@@ -270,7 +250,6 @@ final class DemoWorld: @unchecked Sendable {
     let q = { (name: String) in query[name]?.first }
     let agentKey = q("agent") ?? q("agentKey")
     let agentID = agentKey.map { $0.replacingOccurrences(of: "smith:", with: "") }
-    // The git writes, branches, search, and GitHub (`DemoGit.swift`).
     if let answer = gitRoute(method: method, path: path, q: q, body: body) { return answer }
     switch (method, path) {
     case ("GET", "/api/system/health"):
@@ -507,7 +486,6 @@ final class DemoWorld: @unchecked Sendable {
     ]
   }
 
-  /// Used on the demo's queue only.
   nonisolated(unsafe) private static let isoFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -528,7 +506,6 @@ final class DemoWorld: @unchecked Sendable {
     return value
   }
 
-  /// The last text of the conversation, on one line.
   private func preview(_ agent: Agent) -> String {
     for item in agent.data.items.reversed() {
       if let text = item["text"] as? String { return Self.oneLine(text) }
@@ -562,9 +539,6 @@ final class DemoWorld: @unchecked Sendable {
     return "\(commit.hash.prefix(7))\t" + fields.joined(separator: "\u{1F}")
   }
 
-  // MARK: - Files
-
-  /// The project of an absolute path, and the path from it.
   private func locate(_ absolute: String) -> (String, String)? {
     for project in DemoContent.projects where absolute.hasPrefix(project + "/") {
       return (project, String(absolute.dropFirst(project.count + 1)))
@@ -635,8 +609,6 @@ final class DemoWorld: @unchecked Sendable {
     return json(["version": Self.version(content)])
   }
 
-  // MARK: - Turns
-
   private func newAgent(project: String, title: String) -> String {
     let id = "n\(nextAgent)"
     nextAgent += 1
@@ -654,8 +626,6 @@ final class DemoWorld: @unchecked Sendable {
 
   private var nowMS: Double { Date().timeIntervalSince1970 * 1000 }
 
-  /// A prompt: the message, a short read of the README, then the reply,
-  /// word by word.
   private func prompt(_ id: String, _ message: String) {
     if agents[id]?.data.streaming == true { stop(id) }
     guard var agent = agents[id] else { return }
@@ -690,7 +660,6 @@ final class DemoWorld: @unchecked Sendable {
     }
   }
 
-  /// The answer to the waiting question, then the reply.
   private func answer(_ id: String, choice: String) {
     guard var agent = agents[id] else { return }
     agent.turn += 1
@@ -723,7 +692,6 @@ final class DemoWorld: @unchecked Sendable {
     }
   }
 
-  /// The reply, a few words at a time, then the end of the turn.
   private func stream(_ id: String, turn: Int, text: String) {
     guard agents[id]?.turn == turn else { return }
     let itemKey = key()
@@ -764,7 +732,6 @@ final class DemoWorld: @unchecked Sendable {
     agents[id]?.data.items[count - 1] = item
   }
 
-  /// Stop: running tools end, and the turn ends.
   private func stop(_ id: String) {
     guard var agent = agents[id], agent.data.streaming else { return }
     agent.turn += 1
@@ -806,7 +773,6 @@ final class DemoWorld: @unchecked Sendable {
   }
 }
 
-/// The demo's one image (`public/hero.png`): a banner drawn at launch.
 nonisolated enum DemoImage {
   static let hero: Data = {
     let size = CGSize(width: 1200, height: 630)
@@ -819,7 +785,6 @@ nonisolated enum DemoImage {
       ]
       let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!
       context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
-      // Mountains.
       let ground = UIBezierPath()
       ground.move(to: CGPoint(x: 0, y: 630))
       ground.addLine(to: CGPoint(x: 0, y: 470))

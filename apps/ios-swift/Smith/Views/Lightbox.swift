@@ -2,8 +2,6 @@ import SwiftUI
 import UIKit
 
 extension ToolBlock {
-  /// Only include images the tool can actually show. Screenshot results
-  /// sometimes store the sole image in details rather than in images.
   @MainActor var chatImages: [ConversationImage] {
     if name == "show" || (images?.isEmpty != false && ["browser", "preview", "preview_screenshot", "browser_screenshot"].contains(name)) {
       guard details?["kind"]?.string == "image", let path = details?["data"]?.string else { return [] }
@@ -14,24 +12,17 @@ extension ToolBlock {
   }
 }
 
-/// Opens the images of a conversation full screen. The conversation puts
-/// one in the environment; a thumbnail calls `open(_:)` and marks itself as
-/// the source of the zoom transition (`lightboxSource(_:)`).
 @MainActor
 @Observable
 final class Lightbox {
-  /// The open viewer.
   var request: Request?
   struct Reveal {
     let id = UUID()
     let url: URL
   }
   var reveal: Reveal?
-  /// The namespace of the zoom transition (set by the conversation).
   @ObservationIgnored var namespace: Namespace.ID?
-  /// All images of the conversation, in order, when the viewer opens.
   @ObservationIgnored var collect: () -> [URL] = { [] }
-  /// The URL of an image path from the server (relative or absolute).
   @ObservationIgnored var resolve: (String) -> URL? = { URL(string: $0) }
 
   struct Request: Identifiable {
@@ -48,7 +39,6 @@ final class Lightbox {
 }
 
 extension View {
-  /// A thumbnail that opens the image in the lightbox, zooming from here.
   func lightboxSource(_ url: URL?, label: String = "Image") -> some View {
     modifier(LightboxSource(url: url, label: label))
   }
@@ -75,10 +65,6 @@ private struct LightboxSource: ViewModifier {
   }
 }
 
-/// The full-screen viewer: black, pinch and double-tap zoom (a UIKit scroll
-/// view per image), swipes between the images of the conversation, a top
-/// bar with Done, "n of m", and Share; a tap hides or shows the bar. The
-/// zoom transition gives the drag down to close.
 struct LightboxView: View {
   let images: [URL]
   let namespace: Namespace.ID?
@@ -108,8 +94,6 @@ struct LightboxView: View {
     .overlay(alignment: .top) {
       if !barHidden { bar.transition(.opacity) }
     }
-    // Hidden: its style follows the conversation (dark text in light
-    // mode), unreadable on black.
     .statusBarHidden(true)
     .environment(\.colorScheme, .dark)
     .accessibilityAction(.escape) { dismiss() }
@@ -164,8 +148,6 @@ struct LightboxView: View {
   }
 }
 
-/// The zoom from the thumbnail; with Reduce Motion, the cover's own
-/// transition (the system fades it).
 private struct ZoomTransition: ViewModifier {
   let sourceID: URL
   let namespace: Namespace.ID?
@@ -179,8 +161,6 @@ private struct ZoomTransition: ViewModifier {
   }
 }
 
-/// Images from the server, kept in memory: thumbnails and the viewer share
-/// them, so the viewer shows the full image at once.
 @MainActor
 enum ImageCache {
   private static let cache: NSCache<NSURL, UIImage> = {
@@ -189,11 +169,8 @@ enum ImageCache {
     return cache
   }()
 
-  /// The SVG files, so that the other appearance draws without a fetch.
   private static var svgs: [URL: Data] = [:]
 
-  /// An SVG has one image for each appearance (its own style can follow
-  /// `prefers-color-scheme`); other images have one.
   private static func svgKey(_ url: URL, dark: Bool) -> NSURL {
     URL(string: url.absoluteString + (dark ? "#smith-svg-dark" : "#smith-svg-light"))! as NSURL
   }
@@ -210,12 +187,9 @@ enum ImageCache {
       throw URLError(.badServerResponse)
     }
     if let image = UIImage(data: data) {
-      // The cost in decoded bytes (what the image holds in memory), not
-      // the compressed file's.
       cache.setObject(image, forKey: url as NSURL, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count)
       return image
     }
-    // A project's favicon is often an SVG, which UIImage cannot draw.
     guard SVGSnapshot.isSVG(data, response: response) else { throw URLError(.cannotDecodeContentData) }
     svgs[url] = data
     return try await renderSVG(data, url: url, dark: dark)
@@ -229,15 +203,12 @@ enum ImageCache {
   }
 }
 
-/// An image from the server: a placeholder until it loads (`AsyncImage`
-/// did not load the images of your messages in the conversation).
 struct RemoteImage<Placeholder: View>: View {
   let url: URL?
   var fill = true
   @ViewBuilder var placeholder: (_ failed: Bool) -> Placeholder
   @Environment(\.colorScheme) private var colorScheme
   @State private var image: UIImage?
-  /// The appearance that `image` was drawn for (an SVG differs).
   @State private var imageDark = false
   @State private var failed = false
 
@@ -271,7 +242,6 @@ struct RemoteImage<Placeholder: View>: View {
   }
 }
 
-/// One image: loaded at full size, in a zooming UIKit scroll view.
 private struct LightboxPage: View {
   let url: URL
   let onTap: () -> Void
@@ -292,8 +262,6 @@ private struct LightboxPage: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .task(id: url) {
       failed = false
-      // Show the model image while the original loads. The server can also
-      // answer with the model image if the original has expired.
       if image == nil, let preview = try? await ImageCache.load(url, dark: true), !Task.isCancelled {
         image = preview
         onLoad(preview)
@@ -309,10 +277,6 @@ private struct LightboxPage: View {
   }
 }
 
-/// A UIKit scroll view with the image: SwiftUI's gestures gave no smooth
-/// pinch with pan and rubber-banding. Pinch up to 4×; a double tap zooms to
-/// the tapped point and back; one tap (after the double tap fails) calls
-/// `onTap`.
 struct ZoomingImage: UIViewRepresentable {
   let image: UIImage
   let onTap: () -> Void
@@ -361,7 +325,6 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     super.layoutSubviews()
     guard bounds.size != lastSize, bounds.width > 0 else { return }
     lastSize = bounds.size
-    // The image fits the view at zoom 1.
     zoomScale = 1
     let size = image.map { fit($0.size, in: bounds.size) } ?? bounds.size
     imageView.frame = CGRect(origin: .zero, size: size)
@@ -369,7 +332,6 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     center()
   }
 
-  // Keep the current pan and zoom as the sharper version arrives.
   func replaceImage(_ image: UIImage) {
     if imageView.image !== image { imageView.image = image }
   }
@@ -382,7 +344,6 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     return CGSize(width: size.width * scale, height: size.height * scale)
   }
 
-  /// Keep the image in the middle while it is smaller than the view.
   private func center() {
     let x = max(0, (bounds.width - contentSize.width) / 2)
     let y = max(0, (bounds.height - contentSize.height) / 2)

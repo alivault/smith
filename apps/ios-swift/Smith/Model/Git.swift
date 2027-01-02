@@ -1,11 +1,5 @@
 import Foundation
 
-// The Changes tab's data and actions: the web's git routes
-// (`/api/git-status`, `/api/git-changes`, `/api/git-review`,
-// `/api/git-commit-*`, and the writes: stage, discard, commit, push, pull,
-// checkout, and the commit actions of History).
-
-/// The branch line (`GitStatusSummary` on the web).
 nonisolated struct GitStatus: Decodable, Sendable, Equatable {
   var branch: String?
   var detached: Bool
@@ -30,17 +24,14 @@ nonisolated struct GitStatus: Decodable, Sendable, Equatable {
     behind = (try? c.decode(Int.self, forKey: .behind)) ?? 0
   }
 
-  /// The name for the branch line: the branch, else "detached <revision>".
   var name: String {
     if detached { return revision.map { "detached \($0)" } ?? "detached" }
     return branch ?? ""
   }
 
-  /// As the web's `getGitChangedFileCount`.
   var changedFiles: Int { changedFileCount > 0 ? changedFileCount : dirty ? 1 : 0 }
 }
 
-/// A changed file of the work tree, or a file of a commit.
 nonisolated struct GitFile: Decodable, Sendable, Hashable, Identifiable {
   var status: String
   var path: String
@@ -63,13 +54,10 @@ nonisolated struct GitFile: Decodable, Sendable, Hashable, Identifiable {
     return (characters[0], characters[1])
   }
 
-  /// The web's `gitFileCanStage`: a change in the work tree, or untracked.
   var canStage: Bool { letters.worktree != " " || letters.index == "?" }
-  /// The web's `gitFileCanUnstage`: a staged change.
   var canUnstage: Bool { letters.index != " " && letters.index != "?" }
 }
 
-/// A local branch (`GitLocalBranch` on the web).
 nonisolated struct GitLocalBranch: Decodable, Sendable, Hashable, Identifiable {
   var name: String
   var current: Bool
@@ -109,8 +97,6 @@ nonisolated struct GitLocalBranch: Decodable, Sendable, Hashable, Identifiable {
     relativeDate = try? c.decodeIfPresent(String.self, forKey: .relativeDate)
   }
 
-  /// The web's `gitLocalBranchTrackText`: "↓1 ↑2", "synced", "gone", or
-  /// empty without an upstream.
   var trackText: String {
     guard upstream != nil else { return "" }
     if upstreamGone { return "gone" }
@@ -121,7 +107,6 @@ nonisolated struct GitLocalBranch: Decodable, Sendable, Hashable, Identifiable {
   }
 }
 
-/// A remote branch (`GitRemoteBranch` on the web): "origin/main".
 nonisolated struct GitRemoteBranch: Decodable, Sendable, Hashable, Identifiable {
   var name: String
   var hash: String?
@@ -130,7 +115,6 @@ nonisolated struct GitRemoteBranch: Decodable, Sendable, Hashable, Identifiable 
 
   var id: String { name }
 
-  /// The web's `gitRemoteBranchParts`.
   var parts: (remote: String, branch: String) {
     let value = name.trimmingCharacters(in: .whitespaces)
     guard let slash = value.firstIndex(of: "/"), slash != value.startIndex else { return ("", value) }
@@ -138,15 +122,12 @@ nonisolated struct GitRemoteBranch: Decodable, Sendable, Hashable, Identifiable 
   }
 }
 
-/// What a git write answers (`GitActionResponse`).
 nonisolated struct GitActionResult: Decodable, Sendable {
   var stdout: String?
   var stderr: String?
   var pushedCommitMessages: [String]?
   var message: String?
 
-  /// The web's `formatPushedCommitMessages`: the subject, or "3 commits:
-  /// a · b · c + 2 more"; nil without pushed commits.
   var pushedSummary: String? {
     let messages = (pushedCommitMessages ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       .filter { !$0.isEmpty }
@@ -158,15 +139,12 @@ nonisolated struct GitActionResult: Decodable, Sendable {
   }
 }
 
-/// A generated commit message (`/api/git-commit-message`): from the model,
-/// or the server's heuristic with the reason.
 nonisolated struct GitGeneratedMessage: Decodable, Sendable {
   var message: String
   var source: String?
   var reason: String?
 }
 
-/// How History searches (`GitCommitSearchMode`).
 nonisolated enum GitSearchMode: String, CaseIterable, Sendable, Identifiable {
   case message, code, author, file
   var id: Self { self }
@@ -190,12 +168,9 @@ nonisolated enum GitSearchMode: String, CaseIterable, Sendable, Identifiable {
   }
 }
 
-/// A commit action of History (`git-commit-action`), with its confirmation
-/// as on the web.
 nonisolated struct GitCommitActionRequest: Sendable, Identifiable, Hashable {
   var action: String
   var commit: String
-  /// The text of the success notice ("Reverted commit").
   var label: String
   var tagName: String?
   var resetMode: String?
@@ -208,7 +183,6 @@ nonisolated struct GitCommitActionRequest: Sendable, Identifiable, Hashable {
   var id: String { "\(action):\(commit):\(resetMode ?? "")" }
 }
 
-/// One row of the history (`parseGitCommitGraphLine` on the web).
 nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
   var hash: String
   var fullHash: String
@@ -224,8 +198,6 @@ nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
     fullDate.isEmpty ? nil : (try? Date(fullDate, strategy: .iso8601))
   }
 
-  /// A commit row of `/api/git-changes` (graph, hash, a tab, then fields
-  /// split by U+001F); nil for a graph-only row.
   init?(line: String) {
     guard let tab = line.firstIndex(of: "\t") else { return nil }
     let lead = String(line[..<tab])
@@ -242,7 +214,6 @@ nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
       let hasDate = isDate(fields[4])
       fullDate = hasDate ? fields[4] : ""
       rest = Array(fields.dropFirst(hasDate ? 5 : 4))
-      // The email is a last field after the subject, in angle brackets.
       if rest.count > 1, let last = rest.last, let match = last.firstMatch(of: /^<([^<>\s]*)>$/) {
         email = String(match.1)
         rest.removeLast()
@@ -261,14 +232,12 @@ nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
       fullDate = ""
       rest = [metadata]
     }
-    // A last field after the subject is the stats.
     if rest.count > 1 { rest.removeLast() }
     self.email = email
     hash = shortHash.isEmpty ? String(fullHash.prefix(7)) : shortHash
     subject = rest.joined(separator: "\u{1F}").trimmingCharacters(in: .whitespaces)
   }
 
-  /// "2 hours ago" as "2h" (`formatGitRelativeDateCompact`).
   var compactDate: String { Self.compact(relativeDate) }
 
   static func compact(_ relativeDate: String) -> String {
@@ -290,9 +259,7 @@ nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
   }
 }
 
-/// A commit author's avatar: the web's rules (`git-author.ts`).
 nonisolated enum GitAuthor {
-  /// The GitHub avatar of an email (a noreply email gives its user's).
   static func avatarURL(email: String, size: Int = 64) -> URL? {
     let value = email.trimmingCharacters(in: .whitespaces)
     guard value.contains("@") else { return nil }
@@ -307,7 +274,6 @@ nonisolated enum GitAuthor {
     return URL(string: "https://avatars.githubusercontent.com/u/e?email=\(encoded)&s=\(size)")
   }
 
-  /// One or two letters: the first letters of the first and last word.
   static func initials(name: String, email: String) -> String {
     let words = name.split(whereSeparator: { " ._-".contains($0) })
       .compactMap { $0.first(where: { $0.isLetter || $0.isNumber }) }
@@ -320,7 +286,6 @@ nonisolated enum GitAuthor {
     0x0284c7, 0xdb2777, 0x059669, 0xd97706, 0x7c3aed, 0x0d9488, 0x4f46e5, 0xe11d48, 0xea580c, 0x2563eb,
   ]
 
-  /// The same email (or name) gives the same color (FNV-1a).
   static func color(name: String, email: String) -> UInt32 {
     let key = (email.trimmingCharacters(in: .whitespaces).isEmpty ? name : email).lowercased()
     var hash: UInt32 = 0x811c_9dc5
@@ -332,9 +297,6 @@ nonisolated enum GitAuthor {
   }
 }
 
-// MARK: - Diffs
-
-/// One line of a diff.
 nonisolated struct DiffLine: Sendable, Hashable {
   enum Kind: Sendable { case context, added, removed }
   var kind: Kind
@@ -343,8 +305,6 @@ nonisolated struct DiffLine: Sendable, Hashable {
   var text: String
 }
 
-/// A row of the diff page: a line, or a run of unchanged lines that is
-/// folded ("Show N lines"; `hidden` is empty when its text is not known).
 nonisolated enum DiffRow: Sendable, Hashable, Identifiable {
   case line(DiffLine)
   case fold(id: Int, count: Int, hidden: [DiffLine])
@@ -358,11 +318,8 @@ nonisolated enum DiffRow: Sendable, Hashable, Identifiable {
 }
 
 nonisolated enum DiffBuilder {
-  /// The unchanged lines shown around a change.
   static let context = 3
 
-  /// The diff of two texts by lines, with the long runs of unchanged lines
-  /// folded.
   static func rows(old: String, new: String) -> [DiffRow] {
     let a = split(old)
     let b = split(new)
@@ -397,8 +354,6 @@ nonisolated enum DiffBuilder {
     return fold(lines)
   }
 
-  /// Fold the runs of unchanged lines, but keep `context` lines next to
-  /// each change.
   static func fold(_ lines: [DiffLine]) -> [DiffRow] {
     var rows: [DiffRow] = []
     var index = 0
@@ -426,8 +381,6 @@ nonisolated enum DiffBuilder {
     return rows
   }
 
-  /// A unified patch (`git diff`), hunk by hunk; the unchanged lines between
-  /// hunks are folds without text. Nil for a binary patch.
   static func rows(patch: String) -> [DiffRow]? {
     if patch.contains("\nBinary files ") || patch.hasPrefix("Binary files ") { return nil }
     var rows: [DiffRow] = []
@@ -440,7 +393,6 @@ nonisolated enum DiffBuilder {
       if let match = line.firstMatch(of: /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/) {
         old = Int(match.1) ?? 0
         new = Int(match.3) ?? 0
-        // A count of 0 starts after the line it names.
         if match.2 == "0" { old += 1 }
         if match.4 == "0" { new += 1 }
         let gap = new - nextNew
@@ -462,7 +414,6 @@ nonisolated enum DiffBuilder {
         old += 1
         new += 1
       default:
-        // "\ No newline at end of file", or the next file's header.
         if line.hasPrefix("diff --git") { started = false }
         continue
       }
@@ -471,7 +422,6 @@ nonisolated enum DiffBuilder {
     return rows
   }
 
-  /// The added and removed lines of a patch.
   static func count(patch: String) -> (added: Int, deleted: Int) {
     var added = 0
     var deleted = 0
@@ -498,14 +448,11 @@ nonisolated enum DiffBuilder {
   }
 }
 
-// MARK: - Calls
-
 extension AgentAPI {
   private func gitQuery(_ cwd: String, _ more: [(String, String)] = []) -> [(String, String)] {
     [("context", context), ("cwd", cwd)] + more
   }
 
-  /// Nil when the folder is not in a Git repository.
   func gitStatus(cwd: String) async throws -> GitStatus? {
     struct Result: Decodable { var gitStatus: GitStatus? }
     let result: Result = try await client.get("/api/git-status", gitQuery(cwd))
@@ -528,7 +475,6 @@ extension AgentAPI {
     return ((result.commits ?? []).compactMap(GitCommit.init(line:)), result.commitsHasMore ?? false)
   }
 
-  /// The old and new text of a changed file (`/api/git-review`).
   func gitReview(cwd: String, file: GitFile) async throws -> (old: String, new: String, binary: Bool) {
     struct Result: Decodable {
       var oldContent: String?
@@ -541,7 +487,6 @@ extension AgentAPI {
     return (result.oldContent ?? "", result.newContent ?? "", result.binary ?? false)
   }
 
-  /// The patch of a changed file (`/api/git-diff`).
   func gitDiff(cwd: String, path: String) async throws -> String {
     struct Result: Decodable { var patch: String? }
     let result: Result = try await client.get("/api/git-diff", gitQuery(cwd, [("path", path)]))
@@ -560,13 +505,10 @@ extension AgentAPI {
     return result.message ?? ""
   }
 
-  // MARK: Writes (the web's mutations)
-
   private func gitPost<T: Decodable>(_ path: String, _ body: [String: JSONValue], as: T.Type) async throws -> T {
     try await client.post(path, body, query: [("context", context)], as: T.self)
   }
 
-  /// `stage`, `unstage`, `stage-all`, or `unstage-all`.
   @discardableResult
   func gitStage(cwd: String, action: String, file: GitFile? = nil) async throws -> GitActionResult {
     var body: [String: JSONValue] = ["cwd": .string(cwd), "action": .string(action)]
@@ -577,8 +519,6 @@ extension AgentAPI {
     return try await gitPost("/api/git-stage", body, as: GitActionResult.self)
   }
 
-  /// One file (with its status: an untracked file is deleted), or
-  /// `discard-all`, or `nuke-working-tree`.
   @discardableResult
   func gitDiscard(cwd: String, action: String? = nil, file: GitFile? = nil) async throws -> GitActionResult {
     var body: [String: JSONValue] = ["cwd": .string(cwd)]
@@ -670,8 +610,6 @@ extension AgentAPI {
     return result.remoteUrl.flatMap(URL.init(string:))
   }
 
-  /// The whole patch of a commit against HEAD (`head`) or its parent
-  /// (`previous`), all files.
   func gitCompare(cwd: String, commit: String, mode: String) async throws -> (title: String, patch: String) {
     struct Result: Decodable {
       var title: String?
@@ -682,7 +620,6 @@ extension AgentAPI {
     return (result.title ?? "", result.patch ?? "")
   }
 
-  /// The patch of one file of a commit.
   func gitCommitDiff(cwd: String, commit: String, file: GitFile) async throws -> String {
     struct Result: Decodable { var patch: String? }
     var more = [("commit", commit), ("mode", "commit"), ("path", file.path)]

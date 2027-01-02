@@ -1,13 +1,8 @@
 import SwiftUI
 
-/// The agent list: a heading for each machine of the hub (when there is
-/// more than one), and under it the machine's projects with their agents.
-/// With `project`, the "Show All" page of one project.
 struct AgentListView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(AppModel.self) private var app
-  /// The "Show All" page of one project: all its agents, without the
-  /// Pinned section or the More menu.
   var project: ProjectRef? = nil
   @Binding var selection: AgentRef?
   @Binding var showNewAgent: Bool
@@ -15,8 +10,6 @@ struct AgentListView: View {
   @Binding var showSettings: Bool
   @Binding var showArchived: Bool
   @State private var search = ""
-  /// The project that a `ui_show` asked for: highlighted for a moment
-  /// (`machine|folder`).
   @State private var highlighted: String?
   @State private var renaming: AgentRefSummary?
   @State private var newName = ""
@@ -32,17 +25,12 @@ struct AgentListView: View {
   }
 
   private var searchMessages: Bool { !app.isDemo && search.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 }
-  /// The project whose "Show All" page is open.
   @State private var projectPage: ProjectRef?
-  /// The machines whose projects the Reorder Projects sheet orders.
   @State private var reordering: ReorderTarget?
-  /// Opens Settings at a machine's page.
   var openMachine: (String) -> Void = { _ in }
 
   private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
-  /// The "Demo" label; `-hideDemoBadge YES` hides it, for the store
-  /// screenshots.
   private static var showsDemoBadge: Bool {
     #if DEBUG
       !UserDefaults.standard.bool(forKey: "hideDemoBadge")
@@ -60,7 +48,6 @@ struct AgentListView: View {
       .background(Color.accentColor.opacity(0.15), in: .capsule)
   }
 
-  /// An agent of a machine, for the rename alert.
   struct AgentRefSummary {
     var machine: String
     var agent: AgentSummary
@@ -77,7 +64,6 @@ struct AgentListView: View {
     let shown = project.map { page in machines.machines.filter { $0.id == page.machine } } ?? machines.machines
     return shown.map { machine in
       let store = machines.store(machine.id)
-      // A machine that is not online shows no rows (its stream is closed).
       let sections =
         machine.reachable || !machines.multiple ? store.sections(search: search, project: project?.project) : []
       return Group(machine: machine, store: store, sections: sections)
@@ -98,7 +84,6 @@ struct AgentListView: View {
               Text(machine.problemText ?? "\(machine.name) is \(machine.stateText.lowercased()).")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-              // A Tailscale SSH check: approve it here.
               if machine.approval?.url != nil {
                 MachineApprovalButtons(machine: machine, hub: machines.hubVersion)
               }
@@ -109,7 +94,6 @@ struct AgentListView: View {
             ) {
               withAnimation(.snappy(duration: 0.25)) { machines.setCollapsed(machine.id, !folded) }
             }
-            // Remove asks on the heading (the popover points at it).
             .modifier(MachineRemoveAnchor())
           }
         }
@@ -128,7 +112,6 @@ struct AgentListView: View {
             actions: .init(
               newAgent: { newAgent(machine.id, $0) },
               showAll: { projectPage = ProjectRef(machine.id, $0) },
-              // Confirmed on the header (its own confirmation, so it points there).
               remove: { project in
                 withAnimation { group.store.removeFromList(project) }
               },
@@ -157,9 +140,6 @@ struct AgentListView: View {
         ContentUnavailableView.search(text: search)
       }
     }
-    // `ui_show` with only a project (`smith open <project>`): unfold its
-    // machine and section, scroll to it, and highlight it for a moment, as
-    // the web's sidebar does.
     .onChange(of: machines.showRequest) { _, show in
       guard project == nil, let show, show.agentId == nil, let folder = show.project else { return }
       let key = "\(show.machineId)|\(folder)"
@@ -169,8 +149,6 @@ struct AgentListView: View {
         machines.store(show.machineId).setCollapsed(folder, false)
       }
       Task { @MainActor in
-        // After the list has the unfolded rows (and the conversation went
-        // back to the list on iPhone).
         try? await Task.sleep(for: .milliseconds(450))
         withAnimation { proxy.scrollTo(key, anchor: .top) }
         withAnimation(.easeIn(duration: 0.2)) { highlighted = key }
@@ -185,7 +163,6 @@ struct AgentListView: View {
     .navigationSubtitle(
       app.isDemo && Self.showsDemoBadge && project == nil && Self.isPad ? String(localized: "Demo · sample data") : "")
     .toolbar {
-      // The project's page: its icon before the large title.
       if let folder = project?.project {
         ToolbarItem(placement: .largeTitle) {
           HStack(spacing: 10) {
@@ -199,8 +176,6 @@ struct AgentListView: View {
           .accessibilityAddTraits(.isHeader)
         }
       } else if app.isDemo && Self.showsDemoBadge && !Self.isPad {
-        // The demo's data is made up: say so next to the title (on iPad,
-        // where the sidebar's title is inline, as its subtitle).
         ToolbarItem(placement: .largeTitle) {
           HStack(spacing: 10) {
             Text("Agents")
@@ -216,8 +191,6 @@ struct AgentListView: View {
       }
     }
     #if DEBUG
-      // Checks: `-openProject <folder>` opens the project's page (of
-      // `-openMachine`, else the local machine).
       .task {
         let defaults = UserDefaults.standard
         guard project == nil, let folder = defaults.string(forKey: "openProject") else { return }
@@ -273,7 +246,6 @@ struct AgentListView: View {
         }
       }
       ToolbarItem(placement: .primaryAction) {
-        // On a project's page, in that project.
         Button("New Agent", icon: .newAgent) {
           newAgent(project?.machine ?? SmithClient.localMachine, project?.project)
         }
@@ -316,7 +288,6 @@ struct AgentListView: View {
     }
   }
 
-  /// The machines with projects to order: online, with the shared list.
   private var reorderableMachines: [String] {
     machines.machines.filter { machine in
       let store = machines.store(machine.id)
@@ -349,21 +320,15 @@ struct AgentListView: View {
   }
 }
 
-/// A machine's heading: its icon, name, and state dot; folded, what works
-/// or waits on it. A tap folds the machine; a long press opens its menu
-/// (the web's machine context menu).
 private struct MachineHeader: View {
   let machine: MachineInfo
   let store: AgentsStore
   let folded: Bool
-  /// The hub's version, for Update.
   let hub: String?
   let toggle: () -> Void
   @Environment(\.machineCommand) private var command
   @State private var lastToggle = Date.distantPast
 
-  /// A tap runs both the menu's primary action and the tap gesture: the
-  /// second is dropped.
   private func toggleOnce() {
     guard Date.now.timeIntervalSince(lastToggle) > 0.4 else { return }
     lastToggle = .now
@@ -435,8 +400,6 @@ private struct MachineHeader: View {
   }
 }
 
-/// A machine's state as a dot: green online, orange needs attention, gray
-/// offline or turned off.
 struct MachineStateDot: View {
   let machine: MachineInfo
   var size: CGFloat = 8
@@ -459,27 +422,20 @@ struct MachineStateDot: View {
   }
 }
 
-/// The project sections of one machine (its `AgentsStore` comes from the
-/// environment): Pinned, then each project with its first agents.
 private struct MachineSections: View {
   @Environment(AgentsStore.self) private var agents
   let sections: [AgentsStore.Section]
   let search: String
-  /// The project of a "Show All" page, else nil.
   let projectPage: String?
   @Binding var selection: AgentRef?
   @Binding var feedback: Int
-  /// The project that a `ui_show` highlights (`machine|folder`).
   var highlighted: String? = nil
   let actions: Actions
   @AppStorage("showMessagePreviews") private var showPreviews = false
-  /// The header's plus and chevron, and the gap between them: they grow
-  /// with the text (measured at the default size: 17 and 12 pt wide).
   @ScaledMetric(relativeTo: .title3) private var plusWidth: CGFloat = 17
   @ScaledMetric(relativeTo: .footnote) private var chevronWidth: CGFloat = 12
   @ScaledMetric(relativeTo: .title3) private var plusGap: CGFloat = 16
 
-  /// What the list does for a row or a header (the alerts are the list's).
   struct Actions {
     var newAgent: (String?) -> Void
     var showAll: (String) -> Void
@@ -499,9 +455,6 @@ private struct MachineSections: View {
       if section.id.hasPrefix("state:") {
         Section(section.title) { sectionRows(section) }
       } else if project == nil {
-        // A tap on the header folds the section (the chevron turns). Our
-        // own header, not `Section(isExpanded:)`: the system header took
-        // a long press as a tap, so it had no context menu.
         let folded = search.isEmpty && agents.collapsed.contains(section.id)
         let key = "\(agents.machine)|\(section.id)"
         Section {
@@ -542,9 +495,6 @@ private struct MachineSections: View {
         withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
       }
         .tag(ref(agent))
-        // On a project page (pushed in the sidebar's stack), a tap
-        // opens the agent also where the list's selection takes no
-        // tap (iPhone).
         .simultaneousGesture(
           TapGesture().onEnded { if project != nil { selection = ref(agent) } }, isEnabled: project != nil)
         .swipeActions(edge: .trailing) {
@@ -561,7 +511,6 @@ private struct MachineSections: View {
         .contextMenu { menu(agent) }
     }
     if project == nil && section.hiddenCount > 0 {
-      // A navigation row to the project's page with all its agents.
       Button {
         actions.showAll(section.id)
       } label: {
@@ -589,8 +538,6 @@ private struct MachineSections: View {
     withAnimation(.snappy(duration: 0.25)) { agents.setCollapsed(id, !agents.collapsed.contains(id)) }
   }
 
-  /// A section's header: the project's icon and name (or Pinned). Folded,
-  /// it shows what works or waits, so that it is not missed.
   private func header(_ section: AgentsStore.Section, folded: Bool) -> some View {
     let statuses = section.rows.map { AgentStatus($0.agent) }
     let working = statuses.filter { $0 == .working }.count
@@ -603,8 +550,6 @@ private struct MachineSections: View {
           .foregroundStyle(.secondary)
         Text("Pinned")
       } else {
-        // On the project page the title names it, with the icon; the
-        // header tells its folder.
         if project == nil {
           ProjectIcon(project: section.id, size: 15)
         }
@@ -615,8 +560,6 @@ private struct MachineSections: View {
         FoldedActivity(working: working, waiting: waiting)
       }
     }
-    // Room for the plus and the chevron on the right (an overlay), so a
-    // long name ends before them.
     .padding(
       .trailing,
       project != nil ? 0 : max(28, chevronWidth) + (section.id == "pinned" ? 0 : plusWidth + plusGap + 8))
@@ -641,21 +584,13 @@ private struct MachineSections: View {
         reorder: agents.canReorder && agents.orderedProjects.count > 1 ? actions.reorder : nil))
     .overlay(alignment: .trailing) {
       if project == nil {
-        // About 16 pt (at the default size) between the plus and the
-        // chevron: their frames are wider than they are, so the spacing
-        // takes off the empty sides (the hit areas overlap a little).
         HStack(spacing: plusGap - max(0, (44 - plusWidth) / 2) - max(0, (28 - chevronWidth) / 2)) {
-          // New Agent in this project, as the web's heading button: a 44 pt
-          // target that does not make the header taller.
           if section.id != "pinned" {
             Button {
               newAgent(in: section.id)
             } label: {
-              // A circled plus in the header's font (it scales with the
-              // text), as in other apps' section headers.
               Image(icon: .addInProject)
                 .fontWeight(.regular)
-                // Not the accent tint of a borderless button.
                 .foregroundStyle(Color(.secondaryLabel))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
@@ -664,7 +599,6 @@ private struct MachineSections: View {
             .accessibilityLabel("New agent in \(section.title)")
             .accessibilityIdentifier("project-new-agent")
           }
-          // The folding chevron, as the system's.
           Image(icon: .chevronDown)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color(.label))
@@ -680,7 +614,6 @@ private struct MachineSections: View {
 
   private func newAgent(in project: String?) { actions.newAgent(project) }
 
-  /// Move to Top: not for the first project.
   private func canMoveToTop(_ project: String) -> Bool {
     agents.canReorder && agents.orderedProjects.first != project && agents.orderedProjects.contains(project)
   }
@@ -738,8 +671,6 @@ struct AgentRow: View {
   var showProject = false
   var showPreview = false
   var onToggle: ((Bool) -> Void)?
-  /// The columns of the nesting arrow and the status: fixed, so titles
-  /// line up, and as large as the text.
   @ScaledMetric(relativeTo: .body) private var arrowWidth: CGFloat = 14
   @ScaledMetric(relativeTo: .body) private var statusWidth: CGFloat = 16
 
@@ -748,12 +679,8 @@ struct AgentRow: View {
 
   var body: some View {
     let status = AgentStatus(agent)
-    // A subagent's row has the same text as a top-level row: only the
-    // indent and the nesting arrow differ.
     let titleFont = Font.body.weight(status == .done ? .semibold : .regular)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      // The nesting arrow and the status, each in a fixed column, centered
-      // on the title's first line (see `TitleLineIcon`).
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         if nested {
           TitleLineIcon(font: titleFont, width: arrowWidth) {
@@ -786,7 +713,6 @@ struct AgentRow: View {
         }
         if let subtitle {
           HStack(alignment: .firstTextBaseline, spacing: 4) {
-            // The project's icon before its name, as on the web.
             if showProject, let cwd = agent.cwd, !nested {
               ProjectIcon(project: cwd, size: 12)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
@@ -809,7 +735,6 @@ struct AgentRow: View {
 
   private var subtitle: String? {
     var parts: [String] = []
-    // The project first: its icon goes before the line.
     if showProject, let cwd = agent.cwd, !nested { parts.append(Format.projectName(cwd)) }
     if let branch = agent.worktreeBranch { parts.append(branch) }
     if let jobs = agent.jobs, !jobs.isEmpty {
@@ -851,8 +776,6 @@ struct AgentRow: View {
   }
 }
 
-/// The subagent count of a parent, with a chevron; a collapsed parent also
-/// shows when a hidden subagent works or waits.
 private struct Disclosure: View {
   let row: AgentTreeRow
   let action: () -> Void
@@ -871,10 +794,7 @@ private struct Disclosure: View {
           .font(.caption.weight(.bold))
           .rotationEffect(.degrees(row.expanded ? 90 : 0))
       }
-      // The size of the time beside it.
       .font(.footnote.weight(.semibold))
-      // Full contrast: the primary text color, not the accent tint of a
-      // borderless button (which looked faded), on a slightly stronger fill.
       .foregroundStyle(Color.primary)
       .padding(.horizontal, 8)
       .padding(.vertical, 3)
@@ -889,10 +809,6 @@ private struct Disclosure: View {
   }
 }
 
-/// An icon in a fixed-width column, centered on a line of text in `font`:
-/// a hidden line of that font gives the height and the first baseline, so
-/// the icon lines up with the title in a `.firstTextBaseline` stack (a
-/// spinner or a dot has no baseline of its own, and sat too high or low).
 private struct TitleLineIcon<Icon: View>: View {
   let font: Font
   let width: CGFloat
@@ -932,8 +848,6 @@ struct StatusIndicator: View {
   }
 }
 
-/// What works or waits in a folded section: a spinner and a count, an
-/// orange dot and a count.
 private struct FoldedActivity: View {
   let working: Int
   let waiting: Int
@@ -961,15 +875,11 @@ private struct FoldedActivity: View {
   }
 }
 
-/// The machines that the Reorder Projects sheet shows.
 struct ReorderTarget: Identifiable {
   var machines: [String]
   var id: String { machines.joined(separator: ",") }
 }
 
-/// Reorder Projects: the shown projects of each machine (a section each
-/// with more than one; a project stays on its machine), with drag
-/// handles. Done saves the shared order (the web's too); Cancel drops it.
 struct ReorderProjectsView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
@@ -1047,10 +957,6 @@ struct ReorderProjectsView: View {
   }
 }
 
-/// The confirmation of Remove from List on a project header. Each header
-/// has its own (in `HeaderActions`): iOS shows it as a popover with an
-/// arrow to the view it is on, and one on the list pointed at another
-/// project.
 private struct RemoveProjectDialog: ViewModifier {
   let projectName: String
   @Binding var isPresented: Bool
@@ -1067,10 +973,6 @@ private struct RemoveProjectDialog: ViewModifier {
   }
 }
 
-/// A section header that folds on a tap. A project header also has a
-/// menu on a long press (New Agent, Remove from List): a `Menu` with a
-/// primary action, because a `.contextMenu` on a List section header did
-/// not open.
 private struct HeaderActions: ViewModifier {
   enum Mode { case none, fold, foldAndMenu }
   let agents: AgentsStore
@@ -1080,7 +982,6 @@ private struct HeaderActions: ViewModifier {
   let toggle: () -> Void
   let newAgent: () -> Void
   var projectName = ""
-  /// Remove from List, after the header's confirmation.
   let remove: () -> Void
   var moveToTop: (() -> Void)? = nil
   var reorder: (() -> Void)? = nil
@@ -1135,8 +1036,6 @@ private struct HeaderActions: ViewModifier {
         toggleOnce()
       }
       .buttonStyle(.plain)
-      // In a List header, a tap did not run the primary action: the tap
-      // gesture folds. When both run, the second is dropped.
       .simultaneousGesture(TapGesture().onEnded { toggleOnce() })
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { toggle() }

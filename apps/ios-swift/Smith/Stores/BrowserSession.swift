@@ -4,22 +4,14 @@ import UIKit
 
 let browserLog = Logger(subsystem: "net.aliabbas.smith.native", category: "browser")
 
-/// The live view of an agent's browser: the WebSocket `/api/browser/ws`
-/// (server `services/browser-view.ts`). It gets `state` (the pages, the
-/// active one, a handoff) and `frame` (a JPEG of the active page, with the
-/// page's size in CSS pixels) events, and it sends the user's input. It
-/// connects again 1.5 s after a drop, as the web does. `stop()` closes it:
-/// the server stops its screencast then.
 @MainActor
 @Observable
 final class BrowserSession {
   private(set) var state: BrowserViewState?
   private(set) var frame: UIImage?
-  /// The page's size in CSS pixels, for the mapping of input.
   private(set) var pageSize: CGSize = .zero
   private(set) var error: String?
   private(set) var connected = false
-  /// Frames at most this often (0: each one), for a thumbnail.
   @ObservationIgnored var minFrameInterval: TimeInterval = 0
 
   @ObservationIgnored private let url: URL?
@@ -27,7 +19,6 @@ final class BrowserSession {
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var running = false
   @ObservationIgnored private var lastFrameAt = Date.distantPast
-  /// Sent once the socket is open (a switch to the page that was asked).
   @ObservationIgnored private var onOpen: [[String: Any]] = []
 
   init(client: SmithClient, context: String, agent: String) {
@@ -58,11 +49,8 @@ final class BrowserSession {
     connected = false
   }
 
-  /// The page to show once the first state comes: switched to only when
-  /// the browser is open and has it (a closed browser answered "No tab").
   var wantedTab: String?
 
-  /// Send a message once the socket is open (or now when it is).
   func sendWhenOpen(_ message: [String: Any]) {
     if connected { send(message) } else { onOpen.append(message) }
   }
@@ -126,7 +114,6 @@ final class BrowserSession {
       guard let base64 = head.data, let width = head.width, let height = head.height else { return }
       if minFrameInterval > 0 && Date.now.timeIntervalSince(lastFrameAt) < minFrameInterval { return }
       lastFrameAt = .now
-      // Decoded off the main thread: frames come fast.
       let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
         guard let bytes = Data(base64Encoded: base64), let image = UIImage(data: bytes) else { return nil }
         return image.preparingForDisplay() ?? image
@@ -141,8 +128,6 @@ final class BrowserSession {
     }
   }
 
-  // MARK: - Input (server `BrowserViewInput`)
-
   func send(_ message: [String: Any]) {
     guard let task, connected, let data = try? JSONSerialization.data(withJSONObject: message),
       let text = String(data: data, encoding: .utf8)
@@ -152,9 +137,6 @@ final class BrowserSession {
     }
   }
 
-  /// A tap: a move, a down, and an up at the page point, as the web's tap.
-  /// Encoding a large chooser response must not block the live frames. Check
-  /// the tab again after reading files; never queue uploads for reconnect.
   func sendFiles(_ files: [[String: String]], to page: BrowserTab?) async throws {
     let payload = try await Task.detached(priority: .userInitiated) {
       let data = try JSONSerialization.data(
@@ -184,7 +166,6 @@ final class BrowserSession {
   }
 
   func text(_ text: String) { send(["type": "text", "text": text]) }
-  /// A key as Playwright names it ("Enter", "ArrowLeft").
   func key(_ key: String) { send(["type": "key", "key": key]) }
   func navigate(_ url: String) { send(["type": "navigate", "url": url]) }
   func back() { send(["type": "back"]) }
@@ -192,6 +173,5 @@ final class BrowserSession {
   func reload() { send(["type": "reload"]) }
   func switchTab(_ id: String) { send(["type": "switch_tab", "id": id]) }
   func closeTab(_ id: String) { send(["type": "close_tab", "id": id]) }
-  /// Open the closed browser again, with its pages.
   func reopen() { send(["type": "start"]) }
 }

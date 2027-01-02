@@ -1,15 +1,5 @@
 import SwiftUI
 
-// The web's git actions on iOS: the toolbar's Commit, Fetch, Pull, Push
-// and Force Push (`right-sidebar-git-toolbar.tsx`), the commit dialog
-// (`…-git-commit-dialog.tsx`), the branch dialog (`…-git-branch-dialog.tsx`),
-// the review's bulk actions (`…-git-review.tsx`), and the commit actions of
-// History (`…-git-commits.tsx`). The texts are the web's.
-
-// MARK: - The action bar
-
-/// The icon and the title, or only the icon (the title stays for
-/// VoiceOver).
 private struct IconOrTitle: LabelStyle {
   let iconOnly: Bool
   func makeBody(configuration: Configuration) -> some View {
@@ -21,8 +11,6 @@ private struct IconOrTitle: LabelStyle {
   }
 }
 
-/// Commit…, Fetch, Pull, Push, Force Push, and the bulk actions, in glass buttons
-/// over the bottom of the Changes tab. Each shows when the web shows it.
 struct GitActionBar: View {
   let changes: GitChanges
   let commit: () -> Void
@@ -37,8 +25,6 @@ struct GitActionBar: View {
   var body: some View {
     let showMore = !changes.files.isEmpty
     if changes.status != nil || showMore {
-      // As the web's narrow toolbar: the names, or else only the icons
-      // (the names stay for VoiceOver).
       ViewThatFits(in: .horizontal) {
         bar(compact: false, showMore: showMore)
         bar(compact: true, showMore: showMore)
@@ -47,8 +33,6 @@ struct GitActionBar: View {
           bar(compact: true, iconCommit: true, showMore: showMore)
         }
       }
-      // As the system's tab bar, it grows only so far; a larger size
-      // would push it past the screen.
       .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .padding(.horizontal, 16)
       .padding(.bottom, 8)
@@ -122,7 +106,6 @@ struct GitActionBar: View {
     .accessibilityIdentifier("git-\(key)")
   }
 
-  /// The review's "Diff actions" menu.
   private var moreMenu: some View {
     Menu {
       Button("Stage All", icon: .stage) { bulk("stage-all") }
@@ -215,11 +198,6 @@ struct GitActionBar: View {
   }
 }
 
-// MARK: - Commit
-
-/// The commit dialog: the branch and the changes, the message (blank:
-/// generated first, as on the web), Generate, Include Unstaged Changes, and
-/// Commit, Commit and Push, Commit and Force Push.
 struct CommitSheet: View {
   let changes: GitChanges
   @Environment(\.dismiss) private var dismiss
@@ -418,10 +396,6 @@ struct CommitSheet: View {
   }
 }
 
-// MARK: - Branches
-
-/// The branch dialog: search, the local branches (switch), the remote
-/// branches (switch, or track a new local branch), and New Branch.
 struct BranchPicker: View {
   let changes: GitChanges
   @Environment(\.dismiss) private var dismiss
@@ -624,14 +598,9 @@ private struct RemoteBranchRow: View {
 }
 
 extension String {
-  /// Nil for an empty string.
   var nonEmpty: String? { isEmpty ? nil : self }
 }
 
-// MARK: - The banner
-
-/// The web's toasts: a glass capsule under the navigation bar for 3 s
-/// (and read by VoiceOver), and "Pushing…" while a write runs.
 struct GitNoticeBanner: View {
   let changes: GitChanges
 
@@ -700,7 +669,6 @@ struct GitNoticeBanner: View {
 }
 
 extension View {
-  /// The git writes' banner at the top of a page, under its bar.
   func gitNotice(_ changes: GitChanges?) -> some View {
     overlay(alignment: .top) {
       if let changes {
@@ -710,10 +678,6 @@ extension View {
   }
 }
 
-// MARK: - Commit actions
-
-/// The commit actions that wait for an answer: a confirmation, a name
-/// (branch, tag, squash message), or a failure.
 struct CommitDialogs {
   var confirm: GitCommitActionRequest?
   var prompt: Prompt?
@@ -730,8 +694,6 @@ struct CommitDialogs {
   }
 }
 
-/// The web's commit menu (`GitCommitActionsMenu`), as a context menu and as
-/// the commit page's More menu.
 struct CommitActionsMenu: View {
   let changes: GitChanges
   let commit: GitCommit
@@ -855,7 +817,6 @@ struct CommitActionsMenu: View {
     }
   }
 
-  /// The web's `defaultGitBranchName`: "commit/<subject-slug>".
   static func branchName(_ subject: String, _ shortHash: String) -> String {
     var slug = subject.trimmingCharacters(in: .whitespaces).lowercased()
       .replacing(/[^a-z0-9._-]+/, with: "-")
@@ -867,7 +828,6 @@ struct CommitActionsMenu: View {
 }
 
 extension View {
-  /// The confirmation, name, and failure dialogs of the commit actions.
   func commitDialogs(_ dialogs: Binding<CommitDialogs>, changes: GitChanges) -> some View {
     modifier(CommitDialogsModifier(dialogs: dialogs, changes: changes))
   }
@@ -922,7 +882,6 @@ private struct CommitDialogsModifier: ViewModifier {
     }
   }
 
-  /// "Failed to revert the commit" (the web says "Failed to Reverted commit").
   static func failureTitle(_ action: String) -> String {
     switch action {
     case "checkout": "Failed to check out the commit"
@@ -968,10 +927,6 @@ private struct CommitDialogsModifier: ViewModifier {
   }
 }
 
-// MARK: - Compare
-
-/// "Compare with HEAD" or "with the previous commit": the files of the
-/// whole patch; a tap shows one file's diff.
 struct ComparePage: View {
   @Environment(ConversationStore.self) private var store: ConversationStore?
   @Environment(\.addSourceComment) private var addComment
@@ -1041,7 +996,6 @@ struct ComparePage: View {
       do {
         let result = try await changes.api.gitCompare(
           cwd: changes.cwd, commit: commit.fullHash.isEmpty ? commit.hash : commit.fullHash, mode: mode)
-        // The server names the commit by its full hash: the short one.
         title = commit.fullHash.isEmpty ? result.title : result.title.replacing(commit.fullHash, with: commit.hash)
         files = Self.split(result.patch)
       } catch {
@@ -1050,7 +1004,6 @@ struct ComparePage: View {
     }
   }
 
-  /// The patch of each file ("diff --git a/x b/x" starts one).
   static func split(_ patch: String) -> [ComparedFile] {
     var files: [ComparedFile] = []
     var current: [Substring] = []

@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// How the conversation draws a tool call, by tool name: the web's
-/// `tool-renderers/registry.tsx`. One table; `ToolCallView` and `ToolRow`
-/// read it, and no other view picks a tool by its name.
-///
-/// - `card` replaces the whole row. It is always open, for calls whose
-///   result the user must see or act on. It returns nil to draw the
-///   default row for this call (the web's `fallback`).
-/// - `body` replaces the open content of the default row.
-/// - `summary` replaces the one-line summary after the name; nil falls
-///   back to the default summary, as `undefined` does on the web.
-/// - `summaryView` draws all of the header after the name (the web's
-///   `Summary`): for a summary with links or live parts. `spoken` is its
-///   text for VoiceOver.
-/// - `label` replaces the tool name.
-/// - `showImages`: the row shows the result's images under the header.
-///   A tool with a renderer and without it shows its images itself.
-///
-/// Every renderer draws inside the list's measured cell: a card that
-/// loads something (an image, a diagram) keeps a fixed height until it
-/// has its size, then reports one new height.
 struct ToolRenderer {
   var card: (@MainActor (ToolBlock, _ key: String) -> AnyView?)?
   var body: (@MainActor (ToolBlock) -> AnyView)?
@@ -34,14 +14,11 @@ struct ToolRenderer {
 enum ToolRenderers {
   static func renderer(_ name: String?) -> ToolRenderer? { name.flatMap { table[$0] } }
 
-  /// The tools that have a renderer, for the tests and the notes.
   static var names: [String] { table.keys.sorted() }
 
   private static let table: [String: ToolRenderer] = {
     var table: [String: ToolRenderer] = [:]
 
-    // The default bodies of the web's `DefaultToolBlockCardBody`. They
-    // keep the header images, as a tool without a renderer does.
     table["bash"] = ToolRenderer(body: { AnyView(BashBody(block: $0)) }, showImages: true)
     table["edit"] = ToolRenderer(
       body: { block in
@@ -70,22 +47,15 @@ enum ToolRenderers {
           })
       }, showImages: true)
 
-    // agent/ask.tsx
     table["ask_user"] = ToolRenderer(card: { block, _ in AnyView(QuestionCard(block: block)) })
 
-    // agent/subagents.tsx
     table["spawn_subagent"] = ToolRenderer(card: { block, key in AnyView(SubagentToolRow(block: block, key: key)) })
 
-    // agent/open-file.tsx: the card for an opened file, else the row.
     table["open_file"] = ToolRenderer(card: { block, _ in
       guard !block.isError, !block.running, OpenFileCard.target(block) != nil else { return nil }
       return AnyView(OpenFileCard(block: block))
     })
 
-    // agent/browser.tsx: a handoff or a request for a tab of the user's
-    // Chrome asks the user; other calls are a row with Open (the agent's
-    // live browser). The body is the output, or the image of the details;
-    // the header shows the result's images.
     table["browser"] = ToolRenderer(
       card: { block, key in
         if BrowserHandoffCard.isHandoff(block) { return AnyView(BrowserHandoffCard(block: block)) }
@@ -99,10 +69,8 @@ enum ToolRenderers {
         body: { AnyView(ImageResultBody(block: $0)) }, summary: ToolSummaries.table[name], showImages: true)
     }
 
-    // tool-renderers/show.tsx: always open.
     table["show"] = ToolRenderer(card: { block, _ in AnyView(ShowCard(block: block)) })
 
-    // agent/dev-tools.tsx
     table["run_tests"] = ToolRenderer(
       body: { AnyView(RunTestsBody(block: $0)) }, summary: ToolSummaries.table["run_tests"])
     table["git_diff"] = ToolRenderer(
@@ -110,18 +78,15 @@ enum ToolRenderers {
     table["gh_checks"] = ToolRenderer(
       body: { AnyView(GHChecksBody(block: $0)) }, summary: ToolSummaries.table["gh_checks"])
 
-    // agent/terminal-tool.tsx
     table["terminal"] = ToolRenderer(
       summaryView: { AnyView(TerminalSummary(block: $0)) },
       spoken: { block, store in TerminalSummary.spoken(block, store: store) },
       label: { TerminalCall.label($0) })
 
-    // agent/todo.tsx
     table["todo"] = ToolRenderer(
       body: { AnyView(TodoToolBody(block: $0)) },
       summary: ToolSummaries.table["todo"])
 
-    // agent/jobs.tsx: an interactive job's live card while it runs.
     table["job_start"] = ToolRenderer(
       card: { block, _ in
         guard JobStartCard.isLive(block) else { return nil }
@@ -129,8 +94,6 @@ enum ToolRenderers {
       },
       summary: ToolSummaries.table["job_start"])
 
-    // The tools with only a summary (and `open_file`'s row): the web's
-    // summary functions, in `ToolSummaries`.
     for (name, summary) in ToolSummaries.table {
       if table[name] == nil {
         table[name] = ToolRenderer(summary: summary)
@@ -142,8 +105,6 @@ enum ToolRenderers {
   }()
 }
 
-/// A tool call in the conversation: its renderer's card, or the default
-/// row (the web's `ToolBlockCard`).
 struct ToolCallView: View {
   let block: ToolBlock
   let key: String
@@ -157,9 +118,6 @@ struct ToolCallView: View {
   }
 }
 
-// MARK: - Default bodies
-
-/// A shell call: the command and its output (the web's `BashToolOutput`).
 struct BashBody: View {
   let block: ToolBlock
 
@@ -175,7 +133,6 @@ struct BashBody: View {
   }
 }
 
-/// An edit: its diff, and the output that is more than the success line.
 struct EditBody: View {
   let block: ToolBlock
 
@@ -194,7 +151,6 @@ struct EditBody: View {
   }
 }
 
-/// The call and the output, in a box (the web's default body).
 struct DefaultToolBody: View {
   let block: ToolBlock
 
@@ -218,15 +174,9 @@ struct DefaultToolBody: View {
   }
 }
 
-// MARK: - todo
-
-/// The plan of a `todo` call (the web's `Plan` of `PlanStep`s): each item
-/// with its state's icon; a done item struck through, the active one
-/// medium.
 struct TodoToolBody: View {
   let block: ToolBlock
 
-  /// The plan after the call, from the call's details.
   nonisolated static func items(_ block: ToolBlock) -> [TodoItem]? {
     guard let list = block.details?["items"]?.array else { return nil }
     return list.compactMap { value in
@@ -267,8 +217,6 @@ struct TodoToolBody: View {
   }
 }
 
-/// The web's `StatusIcon` of a plan item: emerald done, amber active, red
-/// blocked, muted to do.
 struct TodoStatusIcon: View {
   let status: TodoItem.Status
 
@@ -289,12 +237,6 @@ struct TodoStatusIcon: View {
   }
 }
 
-// MARK: - terminal
-
-/// The header of a `terminal` call after its name (the web's
-/// `TerminalSummary`): "read · engine builder", or for a wait "engine
-/// builder until ready" with the time left or the outcome. The job's name
-/// is a link that shows the job's output.
 struct TerminalSummary: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store: ConversationStore?
@@ -302,7 +244,6 @@ struct TerminalSummary: View {
 
   private var call: TerminalCall { TerminalCall(block) }
 
-  /// The summary for VoiceOver, with the end of a running wait.
   static func spoken(_ block: ToolBlock, store: ConversationStore?) -> String {
     let call = TerminalCall(block)
     let summary = TerminalCall.summary(block) { store?.job($0)?.name }
@@ -311,14 +252,11 @@ struct TerminalSummary: View {
     return "\(summary), at most until \(end)"
   }
 
-  /// When a running wait ends at the latest.
   static func waitDeadline(_ call: TerminalCall, _ block: ToolBlock) -> Double? {
     guard call.isWait, block.running else { return nil }
     return call.deadline(startedAt: block.startedAt ?? block.callStartedAt)
   }
 
-  /// The job of the call, as the app knows it: its name, its agent
-  /// (another agent's job), and whether a tap can show it.
   private var job: (label: String, agentId: String?, known: Bool)? {
     guard let id = call.id else { return nil }
     let found = call.name == nil ? store?.job(id) : nil
@@ -342,7 +280,6 @@ struct TerminalSummary: View {
       .lineLimit(1)
       .truncationMode(.tail)
       .monospacedDigit()
-      // A wait's time left or outcome: never cut off, as the time.
       if call.isWait, job != nil {
         if let deadline {
           TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -356,19 +293,16 @@ struct TerminalSummary: View {
           Text("· " + outcome).fixedSize().layoutPriority(1)
         }
       }
-      // A running wait shows its time left instead.
       if let span = ToolDuration.span(block), deadline == nil {
         Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
       }
     }
     .modifier(TerminalJobLink(job: job, reveal: reveal))
     .task(id: call.id) {
-      // An older call without the job's name: look it up.
       if call.id != nil, call.name == nil { store?.loadJobNames() }
     }
   }
 
-  /// "read · engine builder", or "engine builder until ready".
   private func text(_ call: TerminalCall, job: (label: String, agentId: String?, known: Bool)) -> Text {
     var name = AttributedString(job.label)
     if job.known, let id = call.id, let url = URL(string: "smith-job:\(id)") {
@@ -381,7 +315,6 @@ struct TerminalSummary: View {
     return Text("\(nameText)\(until)")
   }
 
-  /// Show the job's output: of this agent, or of the agent that started it.
   private func reveal() {
     guard let id = call.id, let job, job.known else { return }
     if let agentId = job.agentId {
@@ -394,8 +327,6 @@ struct TerminalSummary: View {
   }
 }
 
-/// The job name in a terminal call opens the job's output: a tap on the
-/// link (its own URL, caught here), or the VoiceOver action.
 private struct TerminalJobLink: ViewModifier {
   let job: (label: String, agentId: String?, known: Bool)?
   let reveal: () -> Void

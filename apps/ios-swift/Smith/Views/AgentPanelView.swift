@@ -1,22 +1,15 @@
 import SwiftUI
 
-/// The Agent tab of a conversation: the agent's subagents, plan, jobs,
-/// timers and watches, as in the web's right sidebar. It follows the
-/// server's `agent_extensions` events.
 struct AgentPanelView: View {
   @Environment(ConversationStore.self) private var store
   @Environment(AgentsStore.self) private var agents
-  /// Open another agent (a subagent).
   var onOpen: (String) -> Void
-  /// Select this job in the Terminal pane.
   var onOpenJob: (String) -> Void = { _ in }
   var openMachineAgent: (AgentRef) -> Void
 
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
-  /// The list's safe area at the sides (landscape), for its margins.
-  /// The plan: the item whose text is edited, a new item, and an error.
   @State private var editing: TodoItem?
   @State private var editText = ""
   @State private var editNote = ""
@@ -24,12 +17,9 @@ struct AgentPanelView: View {
   @FocusState private var addFocused: Bool
   @State private var todoError: String?
   @State private var showUsage = false
-  /// The dev servers of the hub's machines, and the one in the Preview.
   @State private var devServers = DevServersModel()
   var onPreview: (DevServer) -> Void
-  /// The stopped dev servers are open (folded at first).
   @State private var showStoppedServers = false
-  /// Which sections are open: one choice for each section, for all agents.
   private var sections = AgentSections.shared
 
   private var content: some View {
@@ -46,8 +36,6 @@ struct AgentPanelView: View {
   var body: some View {
     content
     .onAppear { store.refreshPanel() }
-    // The dev servers: now, every 5 s while the tab shows (whether each
-    // one listens), and on each `preview_available` of this agent.
     .task(id: store.previewChange) {
       while !Task.isCancelled {
         await devServers.load(hub)
@@ -55,7 +43,6 @@ struct AgentPanelView: View {
       }
     }
     #if DEBUG
-      // Checks: `-openDevServer <port>` opens the Preview of that dev server.
       .task(id: devServers.servers.map(\.port)) {
         let port = UserDefaults.standard.integer(forKey: "openDevServer")
         guard port > 0, !devServers.openedForCheck,
@@ -65,9 +52,6 @@ struct AgentPanelView: View {
         onPreview(server)
       }
     #endif
-    // The 5h and weekly usage of the model's provider: again when the
-    // provider is known (on open, the panel can show before the agent's
-    // state, and a refresh without a provider clears the windows).
     .task(id: store.state.model?.provider) { store.refreshProviderUsage() }
     .sheet(isPresented: $showUsage) {
       UsageSheet()
@@ -75,7 +59,6 @@ struct AgentPanelView: View {
         .composerSheet()
     }
     #if DEBUG
-      // Check of the usage sheet: `-openUsage YES` opens it.
       .task {
         try? await Task.sleep(for: .seconds(2))
         if UserDefaults.standard.bool(forKey: "openUsage") { showUsage = true }
@@ -126,12 +109,8 @@ struct AgentPanelView: View {
     }
   }
 
-  /// The context and usage meters (they were under the composer): the
-  /// first item of the tab. A tap opens the usage sheet.
   private var hub: SmithClient { store.client.on(SmithClient.localMachine) }
 
-  /// The dev servers that agents announced on the hub's machines: this
-  /// agent's first. A tap opens the Preview on localhost.
   @ViewBuilder private var devServersSection: some View {
     if !devServers.servers.isEmpty {
       let mine = { (server: DevServer) in
@@ -145,8 +124,6 @@ struct AgentPanelView: View {
           ForEach(sorted.filter(\.listening)) { server in devServerRow(server) }
           let stopped = sorted.filter { !$0.listening }
           if !stopped.isEmpty {
-            // The stopped servers: folded under one row. A row of our own,
-            // not a DisclosureGroup, so VoiceOver hears "collapsed".
             Button {
               withAnimation(.snappy(duration: 0.25)) { showStoppedServers.toggle() }
             } label: {
@@ -224,8 +201,6 @@ struct AgentPanelView: View {
   }
 
   private func listContent(_ panel: AgentPanelState) -> some View {
-    // Usage, then Subagents (as on the web), then the browser, the dev
-    // servers, the plan, and the rest.
     List {
       usageSection
       if let issue = panel.linearIssue {
@@ -280,7 +255,6 @@ struct AgentPanelView: View {
         }
       }
       let waits = store.waits
-      // Waits on the jobs of other agents: they have no row of their own.
       let otherWaits = waits.filter { wait in !panel.jobs.contains { $0.id == wait.jobId && $0.isRunning } }
       if !panel.jobs.isEmpty || !otherWaits.isEmpty {
         let running = panel.jobs.filter(\.isRunning)
@@ -345,10 +319,6 @@ struct AgentPanelView: View {
       }
     }
     .listStyle(.insetGrouped)
-    // Fixed side margins: by default the list takes its margins from the
-    // page's edges, which the pager moves, so a page that slid in laid its
-    // rows out again (290 to 278 pt on a 440 pt iPhone) at the end of the
-    // slide, in its animation.
     .pageMargins()
     #if DEBUG
       .background(PagerProbe(tag: "list"))
@@ -358,18 +328,12 @@ struct AgentPanelView: View {
     .refreshable { store.refreshPanel() }
   }
 
-  /// A section header that folds the section (a tap anywhere on it), as
-  /// the web's: the title, its summary (kept while folded), and the
-  /// system's chevron. A folded Background Jobs shows a spinner and "Agent
-  /// waiting" while the agent waits on a job.
   private func header(_ key: String, _ title: String, _ summary: String?, agentWaiting: Bool = false) -> some View {
     let open = sections.isOpen(key)
     return Button {
       withAnimation(.snappy(duration: 0.25)) { sections.setOpen(key, !open) }
     } label: {
       HStack(spacing: 6) {
-        // One line when it fits, else the status under the title (a long
-        // title, a large text size, or "Agent waiting").
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 6) {
             Text(title).lineLimit(1)
@@ -421,7 +385,6 @@ struct AgentPanelView: View {
     }
   }
 
-  /// A job row that pushes its output.
   private func jobLink(_ job: AgentJob, wait: RunningTerminalWait?) -> some View {
     Button {
       onOpenJob(job.id)
@@ -455,18 +418,13 @@ struct AgentPanelView: View {
   }
 }
 
-// MARK: - Rows
-
 extension AgentPanelView {
-  /// Sends a plan change; it shows at once. A failure shows an alert.
   fileprivate func changeTodo(_ change: TodoChange) {
     Task {
       do { try await store.changeTodo(change) } catch { todoError = error.localizedDescription }
     }
   }
 
-  /// The last row of the plan: a new item (Return adds it, and the field
-  /// stays ready for the next one).
   fileprivate var addItemRow: some View {
     HStack(spacing: 10) {
       Image(icon: .add)
@@ -519,8 +477,6 @@ private struct TodoRow: View {
         }
       }
     }
-    // Both to the left: on the Agent tab, a swipe to the right shows the
-    // conversation.
     .swipeActions(edge: .trailing) {
       Button("Delete", icon: .delete, role: .destructive) { change(.remove(id: item.id)) }
       if item.status == .done {
@@ -549,7 +505,6 @@ private struct TodoRow: View {
     }
   }
 
-  /// The four states, with a checkmark on the current one.
   private var statusPicker: some View {
     Picker("Status", selection: Binding(get: { item.status }, set: { change(.update(id: item.id, status: $0)) })) {
       ForEach(TodoItem.Status.allCases, id: \.self) { status in
@@ -564,14 +519,12 @@ private struct TodoRow: View {
     case .done: Image(icon: item.status.symbol).foregroundStyle(.green)
     case .active: Image(icon: item.status.symbol).foregroundStyle(.tint).symbolEffect(.pulse)
     case .blocked: Image(icon: item.status.symbol).foregroundStyle(.orange)
-    // Not `.tertiary`: in the menu's button it would be the tint's.
     case .pending: Image(icon: item.status.symbol).foregroundStyle(Color(.tertiaryLabel))
     }
   }
 
 }
 
-/// The mark of a job that the agent's running terminal wait waits on.
 private struct AgentWaitingBadge: View {
   var body: some View {
     Text("Agent waiting")
@@ -584,13 +537,11 @@ private struct AgentWaitingBadge: View {
       .background(.tint.opacity(0.15), in: .capsule)
   }
 
-  /// What ends the wait, for VoiceOver.
   static func hint(_ wait: RunningTerminalWait) -> String {
     wait.pattern.map { "The agent waits until \($0)." } ?? "The agent waits until the job exits or waits for input."
   }
 }
 
-/// A wait on the job of another agent, which has no row in this list.
 private struct OtherJobWaitRow: View {
   let wait: RunningTerminalWait
 
@@ -707,7 +658,6 @@ private struct TimerRow: View {
 
 private struct SubagentRow: View {
   let subagent: Subagent
-  /// The agent from the live agent list, when it is there.
   let live: AgentSummary?
 
   var body: some View {
@@ -752,10 +702,6 @@ private struct SubagentRow: View {
   }
 }
 
-// MARK: - Job output
-
-/// The output of a job, read again each second while it runs. It follows
-/// the end while you are at the end.
 struct JobOutputView: View {
   @Environment(ConversationStore.self) private var store
   let jobId: String
@@ -775,7 +721,6 @@ struct JobOutputView: View {
         .foregroundStyle(text.isEmpty ? .secondary : .primary)
         .textSelection(.enabled)
         .fixedSize()
-        // At the left, also in a wide sheet (a scroll view centers narrow content).
         .frame(minWidth: max(0, width - 32), alignment: .leading)
         .padding()
         .accessibilityIdentifier("job-output")
@@ -822,7 +767,6 @@ struct JobOutputView: View {
       Button("Stop Job", role: .destructive) { Task { await store.stopJob(jobId) } }
     }
     .task(id: jobId) {
-      // Read the log each second while the job runs, and one more time after.
       var last = false
       while !Task.isCancelled {
         if let log = try? await store.api.jobLog(jobId) {
@@ -840,13 +784,8 @@ struct JobOutputView: View {
   }
 }
 
-/// Which sections of the Agent tab are open, kept across launches (the
-/// web's `smith-agent-sections-open`): one choice for each section, for all
-/// agents. A section without a choice is open, as the web's defaults for
-/// these sections.
 @MainActor @Observable final class AgentSections {
   static let shared = AgentSections()
-  /// The web's section keys.
   static let subagents = "children"
   static let plan = "todo"
   static let jobs = "jobs"
@@ -870,9 +809,6 @@ struct JobOutputView: View {
 }
 
 #if DEBUG
-  /// Checks of the Agent page's layout at a tab switch (`-logPager YES`):
-  /// at each display frame, its place on screen and the list's margins,
-  /// printed when they change.
   struct PagerProbe: UIViewRepresentable {
     let tag: String
 
@@ -900,7 +836,6 @@ struct JobOutputView: View {
           if let found = current as? UICollectionView { list = found; break }
           view = current.superview
         }
-        // Where it shows now (the presentation layer, also in an animation).
         let shown = (layer.presentation() ?? layer).convert(
           (layer.presentation() ?? layer).bounds, to: window.layer.presentation() ?? window.layer)
         let f = { (r: CGRect) in String(format: "x%.1f w%.1f", r.minX, r.width) }
@@ -931,21 +866,18 @@ struct JobOutputView: View {
   }
 #endif
 
-/// The dev servers of the hub's machines (`GET /api/preview/forward`).
 @MainActor @Observable
 final class DevServersModel {
   private(set) var servers: [DevServer] = []
   @ObservationIgnored var openedForCheck = false
 
   func load(_ hub: SmithClient) async {
-    // An older hub has no list: no section.
     guard let list = try? await hub.devServers() else { return }
     let sorted = list.sorted { ($0.listening ? 0 : 1, -$0.seenAt) < ($1.listening ? 0 : 1, -$1.seenAt) }
     if sorted != servers { servers = sorted }
   }
 }
 
-/// A dev server: its port, its project and machine, and the job that runs it.
 private struct DevServerRow: View {
   let server: DevServer
 
@@ -983,7 +915,6 @@ private struct DevServerRow: View {
     .accessibilityHint(server.listening ? "Opens the Preview" : "")
   }
 
-  /// "tiny-next · MacBook-Pro".
   private var place: String {
     let machine = server.machineLabel.isEmpty ? server.machineId : server.machineLabel
     return server.project.isEmpty ? machine : "\(server.project) · \(machine)"

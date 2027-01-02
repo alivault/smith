@@ -1,9 +1,5 @@
 import Foundation
 
-/// The Agent panel state of an agent (`/api/agent/extensions`): what it
-/// keeps besides its transcript. The web reads the same state
-/// (`apps/smith/src/features/smith/agent/*`). Each part decodes on its own,
-/// so one part that changes shape does not hide the others.
 nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
   var profile: String?
   var scratch: [ScratchOutput] = []
@@ -13,9 +9,7 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
   var jobs: [AgentJob] = []
   var timers: [AgentTimer] = []
   var subagents: [Subagent] = []
-  /// The agent's browser: its pages (saved, also while it is closed).
   var browser: AgentBrowserState?
-  /// The questions that wait; a browser handoff has `browser`.
   var questions: [PendingQuestion] = []
 
   init(
@@ -58,18 +52,14 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
 
   var isEmpty: Bool { todo.isEmpty && jobs.isEmpty && timers.isEmpty && subagents.isEmpty && !showsBrowser }
 
-  /// The browser handoff that waits, if any.
   var browserHandoff: PendingQuestion? { questions.first(where: \.browser) }
-  /// The Agent tab shows its Browser section: pages, or a handoff.
   var showsBrowser: Bool { !(browser?.tabs.isEmpty ?? true) || browserHandoff != nil }
   var runningJobs: [AgentJob] { jobs.filter(\.isRunning) }
   var pendingTimers: [AgentTimer] { timers.filter { $0.status == .pending } }
   var workingSubagents: [Subagent] { subagents.filter { $0.busy || $0.needsInput } }
 
-  /// True when something runs: a job, or a subagent that works or waits.
   var isBusy: Bool { !runningJobs.isEmpty || !workingSubagents.isEmpty }
 
-  /// One short line for the More menu, such as "2 jobs running".
   var activity: String? {
     var parts: [String] = []
     let jobs = runningJobs.count
@@ -87,7 +77,6 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
   }
 }
 
-/// A value that decodes to nil instead of failing.
 nonisolated struct Lenient<Value: Decodable & Sendable>: Decodable, Sendable {
   var value: Value?
   init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
@@ -97,7 +86,6 @@ nonisolated struct TodoItem: Decodable, Sendable, Equatable, Identifiable {
   enum Status: String, Decodable, Sendable, CaseIterable {
     case pending, active, done, blocked
 
-    /// The web's `STATUS_LABEL`.
     var label: String {
       switch self {
       case .pending: "To do"
@@ -139,7 +127,6 @@ nonisolated struct TodoItem: Decodable, Sendable, Equatable, Identifiable {
   }
 }
 
-/// A change of the plan by the user (`POST /api/agent/todo`).
 nonisolated enum TodoChange: Sendable, Equatable {
   case update(id: String, status: TodoItem.Status? = nil, text: String? = nil, note: String? = nil)
   case add(text: String)
@@ -160,7 +147,6 @@ nonisolated enum TodoChange: Sendable, Equatable {
     }
   }
 
-  /// The change applied here at once, as the server does it (`applyTodo`).
   func applied(to items: [TodoItem]) -> [TodoItem] {
     switch self {
     case .update(let id, let status, let text, let note):
@@ -174,7 +160,6 @@ nonisolated enum TodoChange: Sendable, Equatable {
             item.note = note.isEmpty ? nil : note
           }
         } else if status == .active && item.status == .active {
-          // One item is active at a time.
           item.status = .pending
         }
         return item
@@ -195,7 +180,6 @@ nonisolated struct AgentJob: Decodable, Sendable, Equatable, Identifiable {
   enum Status: String, Decodable, Sendable { case running, exited, stopped, lost, failed }
   struct Waiting: Decodable, Sendable, Equatable {
     var prompt: String?
-    /// The job waits for a password (its echo is off).
     var secret: Bool?
   }
   struct Focus: Decodable, Sendable, Equatable { var prompt: String? }
@@ -205,20 +189,16 @@ nonisolated struct AgentJob: Decodable, Sendable, Equatable, Identifiable {
   var command: String
   var status: Status
   var exitCode: Int?
-  /// Milliseconds since 1970.
   var startedAt: Double?
   var endedAt: Double?
   var waiting: Waiting?
-  /// The agent asked the user to type into the job.
   var focus: Focus?
-  /// The tool call that started the job.
   var callId: String?
 
   var isRunning: Bool { status == .running }
   var started: Date? { startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
   var ended: Date? { endedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
-  /// "Running", "Exited with 0", "Failed (exit 1)", "Stopped".
   var stateText: String {
     switch status {
     case .running: waiting != nil ? "Waits for input" : "Running"
@@ -250,7 +230,6 @@ nonisolated struct AgentTimer: Decodable, Sendable, Equatable, Identifiable {
 
   var next: Date? { nextAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
-  /// "Fires in 2 hr", "Next check in 20 sec", "Done".
   func timeText(now: Date) -> String {
     switch status {
     case .done: return "Done"
@@ -272,7 +251,6 @@ nonisolated struct Subagent: Decodable, Sendable, Equatable, Identifiable {
   var unread: Bool
   var waiting: String?
   var lastMessagePreview: String?
-  /// When it last wrote, in epoch ms: the web's "Done" (its dot).
   var lastMessageAt: Double?
 
   private enum CodingKeys: String, CodingKey {
@@ -299,7 +277,6 @@ nonisolated struct Subagent: Decodable, Sendable, Equatable, Identifiable {
     busy = (try? container.decodeIfPresent(Bool.self, forKey: .busy)) ?? false
     needsInput = (try? container.decodeIfPresent(Bool.self, forKey: .needsInput)) ?? false
     unread = (try? container.decodeIfPresent(Bool.self, forKey: .unread)) ?? false
-    // `waiting` is text in some versions and an object in others.
     waiting = try? container.decodeIfPresent(String.self, forKey: .waiting)
     lastMessagePreview = try? container.decodeIfPresent(String.self, forKey: .lastMessagePreview)
     lastMessageAt = try? container.decodeIfPresent(Double.self, forKey: .lastMessageAt)

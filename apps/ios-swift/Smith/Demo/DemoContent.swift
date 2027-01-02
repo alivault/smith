@@ -1,8 +1,5 @@
 import Foundation
 
-/// The data of the built-in demo (`DemoServer`): three projects with a few
-/// agents, their conversations, files, and Git history. All of it is made
-/// up; nothing runs.
 nonisolated enum DemoContent {
   static let home = "/Users/demo"
   static let code = home + "/code"
@@ -11,13 +8,10 @@ nonisolated enum DemoContent {
   static let ios = code + "/field-notes-ios"
   static let projects = [storefront, ledger, ios]
 
-  // MARK: - Agents
-
   struct Agent {
     var id: String
     var project: String
     var title: String
-    /// Minutes before now of the last message.
     var minutesAgo: Double
     var unread = false
     var items: [[String: Any]]
@@ -88,8 +82,6 @@ nonisolated enum DemoContent {
     ["id": "gpt-5.2-codex", "provider": "openai-codex", "name": "GPT-5.2", "reasoning": true],
   ]
   static let thinkingLevels = ["off", "minimal", "low", "medium", "high"]
-
-  // MARK: - Items
 
   static func user(_ key: Int, _ text: String) -> [String: Any] {
     ["kind": "user", "itemKey": "entry:\(key)", "forkEntryId": "\(key)", "text": text, "images": [Any]()]
@@ -176,7 +168,6 @@ nonisolated enum DemoContent {
     ]
   }
 
-  /// The plan of the dark mode turn, as the agent set it at the start.
   static let darkModePlan: [(text: String, status: String)] = [
     ("Find where the theme is set", "active"),
     ("Add dark to the theme type", "pending"),
@@ -270,8 +261,6 @@ nonisolated enum DemoContent {
     }
     """
 
-  /// The reply of the busy agent: it streams slowly from the start of
-  /// the demo, from `flakyShown` words on.
   static let flakyReply = """
     I changed `applyCoupon` to wait for `cart.loadedTotal()`, so the discount always uses the \
     final prices. The fix is one line, and the coupon code no longer reads the cart while it \
@@ -380,7 +369,6 @@ nonisolated enum DemoContent {
     Together, these should bring launch under **1 second** on an iPhone 12.
     """
 
-  /// The reply to a prompt that you send in the demo, streamed word by word.
   static let reply = """
     Sure. Here is how I would do it:
 
@@ -395,7 +383,6 @@ nonisolated enum DemoContent {
     edits files and runs commands on your computer while you watch here.
     """
 
-  /// The reply after you answer the question.
   static func answerReply(_ choice: String) -> String {
     """
     Thanks. I'll use **\(choice)** for the order history. The plan:
@@ -408,17 +395,12 @@ nonisolated enum DemoContent {
     """
   }
 
-  // MARK: - Files
-
   struct Project {
     var files: [String: String]
-    /// The text at the last commit of the files that changed (nil: new).
     var base: [String: String?]
     var commits: [Commit]
     var branch = "main"
-    /// The changed files that are staged (the rest are not).
     var staged: Set<String> = []
-    /// Commits not pushed, and commits on the remote not pulled.
     var ahead = 0
     var behind = 0
     var branches = ["main"]
@@ -432,7 +414,6 @@ nonisolated enum DemoContent {
     var daysAgo: Double
     var subject: String
     var body: String = ""
-    /// Path, old text, new text.
     var files: [(String, String, String)]
   }
 
@@ -474,8 +455,6 @@ nonisolated enum DemoContent {
             hash: "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", author: "Sam Ortiz", email: "sam@example.com",
             daysAgo: 9, subject: "Start the storefront", files: [("README.md", "", storefrontReadme)]),
         ],
-        // One commit to push, and a second branch, so the demo shows Push and
-        // the branch picker.
         ahead: 1, branches: ["main", "feature/coupons"],
         remoteBranches: ["origin/main", "origin/feature/coupons", "origin/fix/tax-rounding"])
     case ledger:
@@ -668,8 +647,6 @@ nonisolated enum DemoContent {
     """
 }
 
-/// A unified diff of two texts, one hunk with all lines (the demo's files
-/// are short).
 nonisolated enum DemoDiff {
   static func patch(path: String, old: String, new: String) -> String {
     let a = old.isEmpty ? [] : old.components(separatedBy: "\n")

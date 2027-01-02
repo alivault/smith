@@ -35,8 +35,6 @@ struct ConversationMatch: Equatable {
   let hit: ConversationMatches.Hit
   let query: String
 
-  // One hit per item. Inside a grouped turn, find its first matching block
-  // in server order, then the visible part of a long Markdown answer.
   func matches(_ block: AssistantBlock) -> Bool {
     switch block {
     case .text(let text): contains(text.text)
@@ -159,7 +157,6 @@ struct ConversationSearch: View {
       let page = try await store.api.searchHistory(query, offset: start)
       guard !Task.isCancelled, start == offset else { return }
       failure = nil
-      // A new message can push the last result onto the next page.
       var seen = Set(hits.map(\.id))
       hits += page.items.filter { seen.insert($0.id).inserted }
       offset += page.items.count

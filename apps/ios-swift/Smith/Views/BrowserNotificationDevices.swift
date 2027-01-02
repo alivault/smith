@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Push subscriptions registered in browsers, independent of APNs registrations.
 struct BrowserNotificationDevices: View {
   let client: SmithClient
 

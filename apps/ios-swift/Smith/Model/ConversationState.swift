@@ -1,29 +1,14 @@
 import Foundation
 
-/// The state of one agent's conversation, kept up to date from its event
-/// stream. The stream starts with a `state_sync` with all items. Then
-/// `conversation_delta` events stream the answer, and each `state_sync`
-/// brings a patch (`itemsPatch`) against the items the app has. The server
-/// keeps a copy of what each client holds
-/// (`apps/smith/server/src/core/client-items.ts`), so the operations here must
-/// do exactly what that copy does, or the next patch does not fit.
 nonisolated struct ConversationState: Sendable, Equatable {
   var items: [ConversationItem] = [] { didSet { reconcileOptimistic() } }
-  /// Messages of yours that show at once, before the server has them (as
-  /// the web's optimistic user items). They come after the window, and go
-  /// when the server's item comes (`reconcileOptimistic`).
   var optimistic: [OptimisticMessage] = []
-  /// The server's item key of a message that was optimistic → the row key
-  /// it had, so the row keeps its identity (no new row, no flicker).
   var adoptedKeys: [String: String] = [:]
 
   nonisolated struct OptimisticMessage: Sendable, Hashable {
     var item: UserItem
-    /// The server's key of the last item when it was sent: its item comes
-    /// after this one.
     var afterKey: String?
   }
-  /// True after the first full `state_sync`.
   var loaded = false
   var agentId: String?
   var title: String?
@@ -32,7 +17,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var project: String?
   var streaming = false
   var compacting = false
-  /// When the running compaction started (epoch ms).
   var compactionStartedAt: Double?
   var archived = false
   var model: ModelOption?
@@ -41,42 +25,21 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var availableModels: [ModelOption] = []
   var hideThinkingBlock = false
   var pending: [PendingUserMessage] = [] { didSet { reconcileOptimisticPending() } }
-  /// Messages of yours that go into the queue (you sent them while a reply
-  /// streams), shown at once until the server's queue has them (as the
-  /// web's optimistic pending messages). Their ID starts with
-  /// `optimistic:`.
   var optimisticPending: [PendingUserMessage] = []
-  /// The index of the first item of the server's window (`items`).
   var historyOffset = 0
   var historyTotalCount = 0
-  /// Items before the window: older pages (`/api/agent/history`), and items
-  /// that the window left behind when it moved on. They end where the
-  /// window starts.
   var older: [ConversationItem] = []
 
-  /// An earlier window, starting at zero for Jump to First Message, or
-  /// around a search result. Between the head and the tail is a gap
-  /// of items that are not loaded; when the gap closes, the head goes into
-  /// `older` (the rows keep their IDs, so they do not move).
   var head: [ConversationItem] = []
   private(set) var headOffset = 0
   var headEnd: Int { head.isEmpty ? 0 : headOffset + head.count }
 
-  /// What the conversation shows: the head, then the tail.
   var shown: [ConversationItem] { head + tail }
-  /// The tail: the older items, then the window.
   var tail: [ConversationItem] { older + items + optimistic.map { .user($0.item) } }
-  /// The index of the first item of the tail.
   var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
-  /// True when the app has the first item of the conversation.
   var atStart: Bool { firstLoadedIndex == 0 || (!head.isEmpty && headOffset == 0) }
-  /// True when items between the head and the tail are not loaded.
   var hasGap: Bool { !head.isEmpty && headEnd < firstLoadedIndex }
-  /// How many items before the tail are not loaded (down to the head).
   var olderToLoad: Int { max(0, firstLoadedIndex - headEnd) }
-  /// True while an `ask_user` question waits for its answer. Then a
-  /// message from the composer answers it (as on the web: the server takes
-  /// a steer as the answer, with its images, and does not send it again).
   var waitsForAnswer: Bool {
     guard streaming else { return false }
     for item in items.reversed() {
@@ -91,14 +54,10 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var contextUsage: ContextUsage?
 
   enum Outcome: Equatable {
-    /// The state changed (or the event was not for this agent).
     case applied
-    /// The event does not fit the items: connect again for all items.
     case resync
   }
 
-  /// A tree edit cuts the loaded window, not just the visible rows. The
-  /// server starts a fresh patch sequence on the replacement's stream.
   mutating func cut(before entry: String) -> UserItem? {
     func matches(_ item: ConversationItem) -> Bool {
       if case .user(let user) = item { return user.forkEntryId == entry }
@@ -127,22 +86,17 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return message
   }
 
-  // MARK: - Optimistic messages
-
-  /// Show a message of yours at once. `id` is its request ID.
   mutating func addOptimistic(id: String, text: String, images: [ConversationImage]) {
     let key = "pending:\(id)"
     let item = UserItem(itemKey: key, renderKey: key, text: text, images: images.isEmpty ? nil : images)
     optimistic.append(OptimisticMessage(item: item, afterKey: items.last.flatMap(Self.serverKey)))
   }
 
-  /// The send failed: the message goes.
   mutating func removeOptimistic(id: String) {
     optimistic.removeAll { $0.item.itemKey == "pending:\(id)" }
     optimisticPending.removeAll { $0.pendingId == "optimistic:\(id)" }
   }
 
-  /// Show a message that goes into the queue at once.
   mutating func addOptimisticPending(id: String, text: String, images: [PendingImage], lane: QueueLane) {
     optimisticPending.append(
       PendingUserMessage(
@@ -150,8 +104,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
         streamingBehavior: lane.rawValue))
   }
 
-  /// The server's queue has a message that was optimistic: the same text,
-  /// lane, and number of images.
   private mutating func reconcileOptimisticPending() {
     guard !optimisticPending.isEmpty else { return }
     var unmatched = pending
@@ -175,9 +127,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     }
   }
 
-  /// The server's item of an optimistic message came: the same text and
-  /// number of images (the server can resize an image), after the item that
-  /// was last when it was sent. It takes the optimistic row's key.
   private mutating func reconcileOptimistic() {
     if !adoptedKeys.isEmpty {
       for index in items.indices {
@@ -234,7 +183,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     if let value = sync.streaming { streaming = value }
     if let value = sync.compacting {
       compacting = value
-      // A sync that says whether it compacts also says when it started.
       compactionStartedAt = value ? sync.compactionStartedAt : nil
     }
     if let value = sync.agentName { title = value }
@@ -259,8 +207,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return .applied
   }
 
-  /// The state of a new agent's draft (the New Agent composer): its
-  /// folder, model, and effort, and the models to choose from.
   mutating func applyDraft(_ sync: StateSync) {
     guard sync.draft == true else { return }
     loaded = true
@@ -279,20 +225,15 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return .applied
   }
 
-  /// Add an older page (`/api/agent/history` before `firstLoadedIndex`).
-  /// A page that does not reach the first loaded item does nothing; the
-  /// part of a page that the app has already is left out.
   mutating func prepend(offset: Int, items page: [ConversationItem]) -> Bool {
     let first = firstLoadedIndex
     guard offset < first, offset + page.count >= first else { return false }
-    // Not the items that the head has.
     let skip = max(0, headEnd - offset)
     older = Array(page.prefix(first - offset).dropFirst(skip)) + older
     reconcileHead()
     return true
   }
 
-  /// Replace the earlier window without disturbing the live tail.
   mutating func setHead(offset: Int, items page: [ConversationItem]) {
     guard offset >= 0, offset < firstLoadedIndex else { return }
     headOffset = offset
@@ -306,8 +247,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     head = page + head
   }
 
-  /// A forward page after the head. A page that does not start at the end
-  /// of the head (it changed meanwhile) does nothing.
   mutating func appendHead(offset: Int, items page: [ConversationItem]) -> Bool {
     guard !head.isEmpty, offset == headEnd else { return false }
     head += page.prefix(max(0, firstLoadedIndex - offset))
@@ -315,9 +254,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return true
   }
 
-  /// The head fits the tail: it goes when the conversation got shorter
-  /// than it or the tail starts at the first item; it ends where the tail
-  /// starts; and when the gap closes, it joins the tail.
   private mutating func reconcileHead() {
     guard !head.isEmpty else { return }
     if firstLoadedIndex <= headOffset || historyTotalCount < headEnd {
@@ -330,18 +266,11 @@ nonisolated struct ConversationState: Sendable, Equatable {
     }
   }
 
-  // MARK: - Pure operations
-
-  /// The older items after the window moved from `before` to `after`. When
-  /// it moves on, the items it leaves go to the end of the older items, so
-  /// the view keeps them; when it starts earlier, the older items it now
-  /// holds go.
   static func keepOlder(_ older: [ConversationItem], window: [ConversationItem], from before: Int, to after: Int)
     -> [ConversationItem]
   {
     if after > before {
       let left = after - before
-      // A gap: the app did not have all items in between.
       guard left <= window.count else { return [] }
       return older + window.prefix(left)
     }
@@ -351,7 +280,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return older
   }
 
-  /// Splice a state sync patch into the items.
   static func applyPatch(_ items: [ConversationItem], _ patch: ItemsPatch) -> [ConversationItem] {
     let start = max(0, min(patch.start, items.count))
     let deleteCount = max(0, min(patch.deleteCount, items.count - start))
@@ -360,7 +288,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return next
   }
 
-  /// The items after the delta operations; nil for an unknown operation.
   static func applyDelta(_ items: [ConversationItem], _ operations: [DeltaOperation])
     -> [ConversationItem]?
   {
@@ -416,8 +343,6 @@ nonisolated struct ConversationState: Sendable, Equatable {
         default: break
         }
         text += delta
-        // As the server's copy (`client-items.ts`): the block keeps its
-        // other fields (times, label); a new block has only these.
         let block: AssistantBlock
         switch (before, blockType) {
         case (.text(var kept)?, "text"):

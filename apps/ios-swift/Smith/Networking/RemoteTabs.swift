@@ -1,7 +1,6 @@
 import Foundation
 import Security
 
-/// Device grants are independent of the extension's own pairing with Smith.
 nonisolated struct RemoteTabs: Sendable {
   struct Browser: Decodable, Identifiable, Sendable {
     let id, name: String
@@ -18,7 +17,6 @@ nonisolated struct RemoteTabs: Sendable {
     struct Tab: Decodable, Identifiable, Sendable {
       let id, title, origin: String
 
-      // Untitled pages can use the URL itself as the tab title.
       var displayTitle: String {
         if title.isEmpty { return "Untitled" }
         if title.lowercased().hasPrefix("https://") || title.lowercased().hasPrefix("http://") {
@@ -116,7 +114,6 @@ nonisolated struct RemoteTabs: Sendable {
     return try await send(request)
   }
 
-  // A 307 or 308 could otherwise forward the code or token in the request body.
   private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(
       _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

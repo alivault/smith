@@ -3,19 +3,15 @@ import OSLog
 
 let streamLog = Logger(subsystem: "net.aliabbas.smith.native", category: "stream")
 
-/// One Server-Sent Event.
 nonisolated struct SSEEvent: Sendable, Equatable {
   var id: String?
   var data: String
 }
 
-/// An incremental Server-Sent Events parser. Feed it lines (without the line
-/// end); it returns an event at each empty line that ends one.
 nonisolated struct SSEParser: Sendable {
   private var data: [String] = []
   private var id: String?
 
-  /// The ID of the last event, for `Last-Event-ID`.
   private(set) var lastEventId: String?
 
   mutating func feed(line rawLine: String) -> SSEEvent? {
@@ -48,7 +44,6 @@ nonisolated struct SSEParser: Sendable {
     return nil
   }
 
-  /// Parse a whole text (for tests): the events and the rest that is not complete.
   static func parse(_ text: String) -> [SSEEvent] {
     var parser = SSEParser()
     var events: [SSEEvent] = []
@@ -61,7 +56,6 @@ nonisolated struct SSEParser: Sendable {
   }
 }
 
-/// A message of an event stream: its status or an event.
 nonisolated enum StreamMessage: Sendable {
   case connecting
   case open
@@ -69,13 +63,9 @@ nonisolated enum StreamMessage: Sendable {
   case event(ServerEvent)
 }
 
-/// Read a Smith event stream with URLSession. It connects again with a
-/// back-off, and (when `resume` is true) sends `Last-Event-ID`, so the server
-/// replays what the app missed. Cancel the task that reads it to close it.
 nonisolated enum EventStream {
   static let session: URLSession = {
     let configuration = URLSessionConfiguration.default
-    // The server sends a keepalive comment every 15 seconds.
     configuration.timeoutIntervalForRequest = 45
     configuration.timeoutIntervalForResource = 7 * 24 * 3600
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -119,7 +109,6 @@ nonisolated enum EventStream {
               }
             }
           } catch {
-            // Connect again below.
             streamLog.debug("error \(url.path(), privacy: .public): \(error.localizedDescription, privacy: .public)")
           }
           if Task.isCancelled { break }

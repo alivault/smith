@@ -6,7 +6,6 @@ struct SmithApp: App {
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
   init() {
-    // The demo's images load with the shared session.
     URLProtocol.registerClass(DemoServer.self)
     #if DEBUG
       KeyboardProbe.install()

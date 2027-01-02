@@ -1,12 +1,4 @@
 #!/bin/sh
-# Take the README screenshots (light and dark) on an iPhone and an iPad
-# simulator, without UI tests: the app opens a screen from its launch
-# arguments (`-openAgent`, `-appearance`), and `simctl` takes the picture.
-# The fake Smith comes from `scripts/fake-smith.mjs`, prepared with
-# `scripts/prepare-screenshots.sh` (it prints SHOT_AGENTS).
-# The images are made smaller (1400 px on the long side) and compressed.
-#
-#   SHOT_AGENTS=… scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
 set -eu
 cd "$(dirname "$0")/.."
 server="$1"; shift
@@ -14,7 +6,6 @@ out="$PWD/docs/screenshots"
 mkdir -p "$out"
 start=$(date +%s)
 app=net.aliabbas.smith.native
-# <conversation>,<working>,<question>
 conversation=$(echo "$SHOT_AGENTS" | cut -d, -f1)
 working=$(echo "$SHOT_AGENTS" | cut -d, -f2)
 question=$(echo "$SHOT_AGENTS" | cut -d, -f3)
@@ -23,7 +14,6 @@ xcodebuild -project Smith.xcodeproj -scheme Smith -derivedDataPath build \
   -destination "generic/platform=iOS Simulator" build -quiet
 bundle=build/Build/Products/Debug-iphonesimulator/Smith.app
 
-# The working agent: slow steps and a queued follow-up.
 curl -sf -X POST -H 'content-type: application/json' "$server/api/prompt?context=shots&agent=$working" \
   -d '{"message":"Do 12 slow steps, short"}' >/dev/null
 curl -sf -X POST -H 'content-type: application/json' "$server/api/prompt?context=shots&agent=$working" \
@@ -61,7 +51,6 @@ run "$1" iphone &
 wait
 curl -sf -X POST "$server/api/abort?context=shots&agent=$working" -d '{}' >/dev/null || true
 
-# Smaller files: 1400 px on the long side, 8-bit.
 find "$out" -name '*.png' -newer "$bundle/Info.plist" | while read -r file; do
   sips -Z 1400 "$file" >/dev/null
   pngquant --force --skip-if-larger --output "$file" "$file" 2>/dev/null || true

@@ -34,7 +34,6 @@ nonisolated struct ConversationTreeResponse: Decodable {
   let nodes: [Node]
   let leafId, streamingEntryId: String?
 
-  // Indent only at forks. A long sequence of messages is one level.
   func rows() -> [Node] {
     let children = Dictionary(grouping: nodes, by: { $0.entry.parentId })
     let lookup = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

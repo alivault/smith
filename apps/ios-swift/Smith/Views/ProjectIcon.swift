@@ -1,13 +1,9 @@
 import SwiftUI
 import WebKit
 
-/// A project's icon, as the web's `ProjectIcon`: its favicon when it has
-/// one, else a folder. On a load error, or an image the app cannot draw,
-/// the folder.
 struct ProjectIcon: View {
   @Environment(AgentsStore.self) private var agents
   let project: String
-  /// The size of the icon, in points at the default text size.
   var size: CGFloat = 17
   @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -38,17 +34,6 @@ struct ProjectIcon: View {
   }
 }
 
-/// Draws an SVG to a bitmap with an offscreen web view, one time for each
-/// appearance (the result goes to `ImageCache`).
-///
-/// The page draws the SVG into a `<canvas>` at the pixel size and returns
-/// it as a PNG (`toDataURL`), with its transparency. A snapshot of the web
-/// view (`takeSnapshot`) came back opaque black with the iOS 27 SDK, even
-/// for a plain circle: a black square in light mode, a white blob on black
-/// in dark mode. A favicon's own `prefers-color-scheme` style follows the
-/// app's appearance, so the caller asks for light or dark. The image in the
-/// canvas did not follow the web view's appearance, so `forAppearance`
-/// decides the SVG's `prefers-color-scheme` queries before it draws.
 @MainActor
 enum SVGSnapshot {
   static func isSVG(_ data: Data, response: URLResponse) -> Bool {
@@ -56,8 +41,6 @@ enum SVGSnapshot {
     return String(decoding: data.prefix(1024), as: UTF8.self).contains("<svg")
   }
 
-  /// The SVG's text with its `prefers-color-scheme` queries decided: the
-  /// one that matches `dark` becomes always true, the other never.
   nonisolated static func forAppearance(_ data: Data, dark: Bool) -> String {
     let text = String(decoding: data, as: UTF8.self)
     guard
@@ -68,14 +51,11 @@ enum SVGSnapshot {
     for match in query.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
       guard let whole = Range(match.range, in: text), let scheme = Range(match.range(at: 1), in: text) else { continue }
       let matches = (text[scheme].lowercased() == "dark") == dark
-      // A condition in parentheses, so that `screen and (…)` stays valid.
       result.replaceSubrange(whole, with: matches ? "(min-width: 0px)" : "(max-width: 0px)")
     }
     return result
   }
 
-  /// The SVG as an image of `side` points (square, the SVG centered and
-  /// fitted), at the screen's scale.
   static func render(_ data: Data, side: CGFloat = 64, dark: Bool) async -> UIImage? {
     let window = UIApplication.shared.connectedScenes
       .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
@@ -86,8 +66,6 @@ enum SVGSnapshot {
     view.backgroundColor = .clear
     view.overrideUserInterfaceStyle = dark ? .dark : .light
     view.isUserInteractionEnabled = false
-    // A web view out of a window may not run its page; this one is in the
-    // window, transparent, behind the app's views.
     view.alpha = 0.01
     window?.insertSubview(view, at: 0)
     defer { view.removeFromSuperview() }

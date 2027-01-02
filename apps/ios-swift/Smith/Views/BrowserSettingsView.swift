@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The hub pairs extensions. Cookie access and browser appearance belong to a machine.
 struct BrowserSettingsView: View {
   let client: SmithClient
   @Environment(MachinesStore.self) private var machines

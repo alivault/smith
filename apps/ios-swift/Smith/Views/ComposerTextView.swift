@@ -2,9 +2,6 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The composer's text input: a `UITextView`, so a paste with images (the
-/// Paste menu, or ⌘V on a hardware keyboard) adds them as attachments
-/// instead of text. A paste of text works as usual.
 struct ComposerTextView: UIViewRepresentable {
   @Binding var text: String
   var placeholder: String
@@ -44,8 +41,6 @@ struct ComposerTextView: UIViewRepresentable {
     }
     view.onPasteImages = { onPasteImages($0) }
     if view.text != text {
-      // End an autocorrection or marked text first, so the keyboard does
-      // not put it back after the field is cleared.
       view.unmarkText()
       view.text = text
     }
@@ -55,8 +50,6 @@ struct ComposerTextView: UIViewRepresentable {
     }
     view.accessibilityLabel = placeholder
     view.placeholder = placeholder
-    // Check again when the change runs: a tap on the field focuses it
-    // before the binding says so, and must not be undone.
     let coordinator = context.coordinator
     if focused && !view.isFirstResponder && view.window != nil {
       DispatchQueue.main.async { if coordinator.parent.focused { view.becomeFirstResponder() } }
@@ -112,15 +105,12 @@ struct ComposerTextView: UIViewRepresentable {
 
 enum ComposerKey { case next, previous, accept, dismiss, send, followUp, backspace }
 
-/// A text view that takes images from the pasteboard.
 final class PastingTextView: UITextView {
   var onPasteImages: (([Data]) -> Void)?
 
   var onKey: ((ComposerKey) -> Void)?
   var menuOpen = false
 
-  // Hardware Return submits; the software keyboard still adds a newline. Leave
-  // Shift-Return and selection/navigation outside a menu to the text system.
   override var keyCommands: [UIKeyCommand]? {
     guard markedTextRange == nil else { return super.keyCommands }
     var commands = super.keyCommands ?? []
@@ -193,8 +183,6 @@ final class PastingTextView: UITextView {
     placeholderLabel.isHidden = !(text ?? "").isEmpty
   }
 
-  /// The pasteboard has an image (the check does not read the data, so it
-  /// does not show the paste prompt).
   static var pasteboardHasImages: Bool {
     UIPasteboard.general.hasImages
       || UIPasteboard.general.contains(pasteboardTypes: [UTType.image.identifier])
@@ -211,7 +199,6 @@ final class PastingTextView: UITextView {
       return
     }
     let providers = UIPasteboard.general.itemProviders
-    // Text items without an image (a mixed paste) still go in as text.
     let texts = UIPasteboard.general.items.compactMap { item -> String? in
       guard !item.keys.contains(where: { UTType($0)?.conforms(to: .image) ?? false }) else { return nil }
       return item[UTType.utf8PlainText.identifier] as? String ?? item[UTType.plainText.identifier] as? String
@@ -229,7 +216,6 @@ final class PastingTextView: UITextView {
     }
   }
 
-  /// The original bytes of the provider's image (PNG, JPEG, HEIC, GIF, …).
   static func imageData(from provider: NSItemProvider) async -> Data? {
     let preferred = [UTType.png, .jpeg, .heic, .gif, .webP, .tiff, .image]
     let registered = provider.registeredTypeIdentifiers.compactMap(UTType.init)

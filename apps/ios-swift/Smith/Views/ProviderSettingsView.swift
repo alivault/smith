@@ -88,8 +88,6 @@ struct ProviderSettingsView: View {
   }
 }
 
-/// The OAuth POST waits for responses to prompts on this viewer's event stream.
-/// Subscribe before the POST. A fresh context keeps the prompts out of conversations.
 nonisolated struct ProviderPrompt: Decodable, Identifiable, Sendable {
   struct Option: Decodable, Sendable { let label, value: String }
   let id, type: String
@@ -125,7 +123,6 @@ nonisolated struct ProviderPrompt: Decodable, Identifiable, Sendable {
     receive: @escaping @MainActor @Sendable (ProviderPrompt) -> Void
   ) async throws {
     var parser = SSEParser()
-    // URLSession's lines sequence skips blank lines, which delimit SSE events.
     var line: [UInt8] = []
     for try await byte in bytes {
       if byte != 10 {
@@ -142,7 +139,6 @@ nonisolated struct ProviderPrompt: Decodable, Identifiable, Sendable {
   }
 
   private static func submit(client: SmithClient, context: String, provider: String) async throws {
-    // A login can take ten minutes. Use the stream session, not the usual 20-second request timeout.
     var login = URLRequest(url: client.url("/api/auth/oauth", [("context", context)]), timeoutInterval: 620)
     login.httpMethod = "POST"
     login.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -238,8 +234,6 @@ private struct ProviderLogin: View {
           } else if ["auth", "auth_select", "auth_input"].contains(event.method),
             !event.id.contains("/"), event.id != ".", event.id != ".."
           {
-            // After a browser link, some providers request an additional field.
-            // Keep the link accessible, but let the user answer the new prompt first.
             prompts.insert(event, at: 0)
           }
         }

@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// A file of the Files tab: text with line numbers, Markdown rendered
-/// (with Source), an image, or a video or audio file in the system player
-/// (`MediaFileView`). The lines that `open_file` or a link asked
-/// for are marked and in view. While it shows, it checks the file every
-/// 3 s with its version (no content while it is the same), as the web does.
-/// "Show in Files" on a file page that was opened outside the Files tab:
-/// the Files tab, at the file's place in the tree.
 struct ShowInFilesAction {
   var run: (FileTarget) -> Void
   func callAsFunction(_ target: FileTarget) { run(target) }
@@ -34,7 +27,6 @@ struct FilePage: View {
 
   private var text: String? { content?.text }
 
-  /// The bytes of an image or a media file, at its version.
   private var rawURL: URL? {
     content.map { files.client.rawFileURL(cwd: files.cwd, path: target.path, version: $0.version) }
   }
@@ -99,8 +91,6 @@ struct FilePage: View {
     }
   }
 
-  /// Share a media file: it downloads first (the share sheet needs the
-  /// file), with a spinner in place of More.
   private func share() {
     guard let rawURL, !sharing else { return }
     sharing = true
@@ -185,7 +175,6 @@ struct FilePage: View {
         image = try await ImageCache.load(url)
       }
     } catch {
-      // A check that fails keeps the page; a first load shows why.
       if !Task.isCancelled, content == nil || (content?.image != nil && image == nil) {
         content = nil
         self.error = error.localizedDescription
@@ -194,9 +183,6 @@ struct FilePage: View {
   }
 }
 
-/// The lines of a text file: line numbers, monospaced, a sideways scroll
-/// for long lines, and lazy rows for big files. The lines that were asked
-/// for are marked and scrolled into view.
 struct FileTextView: View {
   let text: String
   let path: String
@@ -284,7 +270,6 @@ struct FileTextView: View {
         guard let line = match ?? line else { return }
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return }
-        // The first marked line a third down, at the start of the lines.
         proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.3))
       }
     }
@@ -297,8 +282,6 @@ struct FileTextView: View {
   }
 }
 
-/// A source editor of a text file: Save checks that the file did not change
-/// on disk after it was read (409: Overwrite, or Reload the disk's text).
 private struct FileEditor: View {
   let files: ProjectFiles
   let path: String

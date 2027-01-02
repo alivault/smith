@@ -6,19 +6,8 @@ nonisolated struct APIError: LocalizedError, Sendable, Equatable {
   var errorDescription: String? { message }
 }
 
-/// HTTP calls to one Smith server. Smith has no app token: a Smith on
-/// 127.0.0.1 takes requests for a loopback or Tailscale (`*.ts.net`) host;
-/// the network controls who can reach it (`apps/smith/server/src/security.ts`).
-/// A native client sends no `Origin` header, so the cross-origin check does
-/// not apply.
-///
-/// A client names its machine (the web's rule: every request names its
-/// machine). The hub's own runtime is `local`; a remote machine's requests
-/// go through the hub's proxy at `/m/<id>/...`, except global hub data
-/// (`hubPaths`), as `machineApiUrl` in `apps/smith/src/lib/smith/machine.ts`.
 nonisolated struct SmithClient: Sendable, Hashable {
   static let localMachine = "local"
-  /// Paths that always go to the hub, whatever the machine.
   static let hubPaths = ["/api/highlight", "/api/push/", "/api/machines", "/api/preview/", "/api/browser/extensions"]
 
   let base: URL
@@ -31,12 +20,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
 
   var isRemote: Bool { machine != Self.localMachine }
 
-  /// The same hub, for another machine.
   func on(_ machine: String) -> SmithClient { SmithClient(base: base, machine: machine) }
 
-  /// A server path routed to this client's machine.
-  /// `encoded`: the machine ID percent-encoded, for a URL string; not for
-  /// `URLComponents.path`, which encodes it itself.
   func routed(_ path: String, encoded: Bool = true) -> String {
     let isServerPath = path.hasPrefix("/api/") || path == "/events" || path.hasPrefix("/events?")
     guard isRemote, isServerPath, !Self.hubPaths.contains(where: { path.hasPrefix($0) }) else { return path }
@@ -44,8 +29,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
     return "/m/\(id)" + path
   }
 
-  /// A server URL from what the user typed: adds http(s) when it is missing
-  /// and drops a trailing slash.
   static func normalize(_ input: String) -> URL? {
     var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty else { return nil }
@@ -68,7 +51,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
       + routed(path, encoded: false)
     if !query.isEmpty {
       components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
-      // `+` means a space to many servers; encode it.
       components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
     }
     return components.url!
@@ -78,7 +60,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
     let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 20
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-    // The built-in demo answers its own host in memory.
     configuration.protocolClasses = [DemoServer.self] + (configuration.protocolClasses ?? [])
     return URLSession(configuration: configuration)
   }()
@@ -170,7 +151,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
     var error: String?
   }
 
-  /// The features of the server (`GET /api/client/manifest`).
   nonisolated struct Manifest: Decodable, Sendable {
     var capabilities: Capabilities?
     nonisolated struct Capabilities: Decodable, Sendable {
@@ -178,22 +158,14 @@ nonisolated struct SmithClient: Sendable, Hashable {
     }
   }
 
-  /// The answer of a call that returns only `{ ok: true }`.
   nonisolated struct OK: Decodable, Sendable {}
-
-  // MARK: - Calls
 
   func health(timeout: TimeInterval = 8) async throws -> Health {
     try await get("/api/system/health", timeout: timeout)
   }
 
-  /// The tailnet's devices, from the hub; nil when the server has no such
-  /// route (404, an older server) or cannot list them.
   func tailnetDevices() async -> TailnetDevices? {
     #if DEBUG
-      // Checks of the section: `-fakeDevices YES` gives sample devices.
-      // `-fakeDevices empty`: only the hub has Smith (as on a tailnet
-      // whose other machines are reached over SSH).
       if UserDefaults.standard.string(forKey: "fakeDevices") == "empty" {
         let json = """
           {"ok":true,"available":true,"self":{"name":"macbook-pro","dnsName":"macbook-pro.tail9da215.ts.net.","os":"macOS","ips":[],"smith":{"url":"\(base.absoluteString)","version":"3.2.3"}},"devices":[
@@ -218,7 +190,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
         return try? JSONDecoder().decode(TailnetDevices.self, from: Data(json.utf8))
       }
     #endif
-    // An older server has no such feature (and no route).
     guard let manifest: Manifest = try? await get("/api/client/manifest", timeout: 8),
       manifest.capabilities?.features?.contains("tailscale-devices") == true,
       let devices: TailnetDevices = try? await get("/api/tailscale/devices", timeout: 15),
@@ -245,12 +216,10 @@ nonisolated struct SmithClient: Sendable, Hashable {
 
   func eventsURL(context: String, agent: String? = nil) -> URL {
     var query = [("context", context)]
-    // A new agent's draft (`draft:<folder>`) goes by its key.
     if let agent { query.append((agent.hasPrefix("draft:") ? "agentKey" : "agent", agent)) }
     return url("/events", query)
   }
 
-  /// A server path (`/api/agent-image/...`) as a URL.
   func resource(_ path: String) -> URL? {
     if path.hasPrefix("http://") || path.hasPrefix("https://") || path.hasPrefix("data:") {
       return URL(string: path)
@@ -261,18 +230,12 @@ nonisolated struct SmithClient: Sendable, Hashable {
   }
 }
 
-/// An image to send with a prompt: base64 data without a `data:` prefix.
 nonisolated struct PromptImage: Sendable, Hashable, Identifiable {
   let id = UUID()
   var mimeType: String
   var data: Data
 }
 
-/// The calls of one conversation. Each names the viewer context and the
-/// agent in the query, as the web client does. A new agent's draft
-/// (`agentPath` is `draft:<folder>`, the New Agent composer) goes by its
-/// key: its model and effort go to the draft, and its first prompt starts
-/// the agent with them.
 nonisolated struct AgentAPI: Sendable {
   let client: SmithClient
   let context: String
@@ -286,7 +249,6 @@ nonisolated struct AgentAPI: Sendable {
 
   enum StreamingBehavior: String, Sendable { case steer, followUp }
 
-  /// Returns the agent that got the prompt (for a draft: the new agent).
   @discardableResult
   func prompt(
     _ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil, thinkingLevel: String? = nil,
@@ -302,7 +264,6 @@ nonisolated struct AgentAPI: Sendable {
     ]
     if let behavior { body["streamingBehavior"] = .string(behavior.rawValue) }
     if isDraft { body["draftCwd"] = .string(String(agentPath.dropFirst("draft:".count))) }
-    // As the web's first prompt: the effort with it (the model is the draft's).
     if let thinkingLevel { body["thinkingLevel"] = .string(thinkingLevel) }
     struct Result: Decodable { var agentPath: String? }
     return try await client.post("/api/prompt", body, query: query, as: Result.self).agentPath
@@ -333,15 +294,12 @@ nonisolated struct AgentAPI: Sendable {
     var editorImages: [EditorImage]?
   }
 
-  /// The composer already has the text. Ask for images in the answer,
-  /// not a later editor fill that could overwrite new typing.
   func editFrom(entryId: String) async throws -> EditResult {
     try await client.post(
       "/api/agent/tree", ["targetId": .string(entryId), "clientEditor": .bool(true)],
       query: query, as: EditResult.self)
   }
 
-  /// Returns the effort levels of the model (and, for a draft, its effort).
   @discardableResult
   func setModel(_ model: ModelOption) async throws -> (level: String?, levels: [String]?) {
     struct Result: Decodable {
@@ -364,15 +322,11 @@ nonisolated struct AgentAPI: Sendable {
 
   func startQueue() async throws { try await client.post("/api/pending-messages/start", query: query) }
 
-  /// Hold the queue while it changes, so no prompt goes out with old text.
-  /// True when it was paused before.
   func holdQueue() async throws -> Bool {
     struct Result: Decodable { var wasPaused: Bool? }
     return try await client.post("/api/pending-messages/hold", query: query, as: Result.self).wasPaused ?? false
   }
 
-  /// Write the queue again: `messages` in the new order (with new text or
-  /// lane), `removed` withdrawn. `resume` starts a held queue afterwards.
   func reorderQueue(_ messages: [JSONValue], removed: [String] = [], resume: Bool) async throws {
     try await client.post(
       "/api/pending-messages/reorder",
@@ -403,13 +357,11 @@ nonisolated struct AgentAPI: Sendable {
       "/api/agent/search", query + [("q", text), ("offset", String(offset)), ("limit", "50")])
   }
 
-  /// A page that starts at `after` (the first page, or a forward page).
   func history(after: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("after", String(after)), ("limit", String(limit))])
   }
 
-  /// The items before index `before` (at most `limit`).
   func history(before: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("before", String(before)), ("limit", String(limit))])
@@ -427,14 +379,12 @@ nonisolated struct AgentAPI: Sendable {
     return nil
   }
 
-  /// The Agent panel state: plan, jobs, timers and watches, subagents.
   func extensions() async throws -> AgentPanelState {
     struct Result: Decodable { var state: AgentPanelState }
     let result: Result = try await client.get("/api/agent/extensions", query)
     return result.state
   }
 
-  /// The last lines of a job's output.
   func jobLog(_ jobId: String, tail: Int = 2000) async throws -> String {
     struct Result: Decodable { var text: String? }
     let result: Result = try await client.get(
@@ -442,9 +392,6 @@ nonisolated struct AgentAPI: Sendable {
     return result.text ?? ""
   }
 
-  /// The terminal of a running job, for its input (the web's
-  /// `POST /api/terminal` with the key `job:<id>`). No size: the job keeps
-  /// the size of the terminal that shows it.
   func jobTerminal(_ jobId: String) async throws -> String {
     struct Result: Decodable { var id: String }
     return try await client.post(
@@ -452,7 +399,6 @@ nonisolated struct AgentAPI: Sendable {
     ).id
   }
 
-  /// Type into a terminal: the text and keys, as the terminal sends them.
   func terminalInput(_ terminalId: String, data: String) async throws {
     let path = "/api/terminal/\(terminalId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? terminalId)/input"
     try await client.post(path, ["data": .string(data)], query: query)
@@ -462,7 +408,6 @@ nonisolated struct AgentAPI: Sendable {
     try await client.post("/api/agent/job/stop", ["jobId": .string(jobId)], query: query)
   }
 
-  /// Change the plan; the answer is the new list.
   func todo(_ change: TodoChange) async throws -> [TodoItem] {
     struct Result: Decodable { var items: [TodoItem] }
     return try await client.post("/api/agent/todo", change.body, query: query, as: Result.self).items

@@ -1,15 +1,4 @@
 #!/bin/sh
-# Archive a Release build of the working tree and upload it to App Store
-# Connect (TestFlight). It signs in with the App Store Connect API key in
-# ~/.appstoreconnect/smith.env (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH) when
-# that file exists; else with the Apple account that is signed in to Xcode,
-# whose token expires.
-# The build number is the time (yyyyMMddHHmm), set for this build only, so
-# the project does not change.
-#
-#   scripts/testflight.sh
-#
-# SMITH_IOS_TEAM: the team (default ZJDZ622NMU).
 set -eu
 cd "$(dirname "$0")/.."
 team="${SMITH_IOS_TEAM:-ZJDZ622NMU}"

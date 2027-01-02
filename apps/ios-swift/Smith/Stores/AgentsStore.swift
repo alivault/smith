@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// The agent list, grouped by project like the web sidebar, live.
-///
-/// - The list stream (`/events?context=…-list`) sends an `agents` event with a
-///   revision for each project; the store fetches the projects that changed
-///   from `/api/project-agents-indexes`.
-/// - `/api/sidebar-state` has the projects and the pins that all devices of
-///   a Smith share. A `sidebar_state` event tells that another device changed it.
 @MainActor
 @Observable
 final class AgentsStore {
@@ -16,21 +9,12 @@ final class AgentsStore {
     var title: String
     var subtitle: String?
     var rows: [AgentTreeRow]
-    /// Rows that the main list hides; "Show All" opens them all.
     var hiddenCount = 0
-    /// All rows of the project, for "Show All".
     var total = 0
   }
 
-  // MARK: - Agents per project
-
-  /// The first agents of a project that the main list shows (the web's
-  /// `INITIAL_PROJECT_AGENT_RENDER_COUNT`); busy agents show too.
   static let initialRenderCount = 3
 
-  /// The first `count` rows, and after them each busy row (it works,
-  /// waits for a job, or waits for an answer) with the rows of its parents:
-  /// the web's `withBusyAgents` with `busyAgentKeys`.
   nonisolated static func limit(_ rows: [AgentTreeRow], count: Int) -> [AgentTreeRow] {
     guard count < rows.count else { return rows }
     let rowIds = Set(rows.map(\.agent.id))
@@ -48,21 +32,17 @@ final class AgentsStore {
     return rows.enumerated().filter { $0.offset < count || busy.contains($0.element.agent.id) }.map(\.element)
   }
 
-  /// Parents that you opened or closed (agent ID → open); the rest follow
-  /// the default (open when a subagent works or waits). Kept on the device.
   private(set) var expandedOverrides: [String: Bool]
   @ObservationIgnored private let expandedKey: String
   @ObservationIgnored private let defaults: UserDefaults
 
   func setExpanded(_ row: AgentTreeRow, _ expanded: Bool) {
     expandedOverrides[row.agent.id] = expanded
-    // Keep the list short: only agents that the server still has.
     let ids = Set(allAgents.map(\.id))
     expandedOverrides = expandedOverrides.filter { ids.contains($0.key) }
     defaults.set(expandedOverrides, forKey: expandedKey)
   }
 
-  /// The direct subagents of an agent.
   func subagents(of agent: AgentSummary) -> [AgentSummary] {
     AgentOrder.sorted(allAgents.filter { $0.parent == agent.id && $0.id != agent.id })
   }
@@ -88,11 +68,9 @@ final class AgentsStore {
   private(set) var connected = false
   var error: String?
 
-  /// Called when an agent finishes a turn or starts to wait for an answer.
   @ObservationIgnored var onChange: ((AgentSummary, AgentStatus) -> Void)?
 
   @ObservationIgnored let client: SmithClient
-  /// The machine of this list (`local`, or a remote machine's ID).
   var machine: String { client.machine }
   @ObservationIgnored private let context: String
   @ObservationIgnored private let clientId = "iosn-\(UUID().uuidString.prefix(8).lowercased())"
@@ -100,10 +78,6 @@ final class AgentsStore {
   @ObservationIgnored private var revisions: [String: String] = [:]
   @ObservationIgnored private var lastStatus: [String: AgentStatus] = [:]
 
-  // MARK: - Folded sections
-
-  /// The folded sections of the list ("pinned", or a project folder), per
-  /// server, kept in UserDefaults.
   private(set) var collapsed: Set<String>
   @ObservationIgnored private let collapsedKey: String
 
@@ -130,30 +104,14 @@ final class AgentsStore {
     enqueue(body, previous: previous, previousFolds: before)
   }
 
-  // MARK: - Removed projects
-
-  /// Remove from List, as the web's "Remove from sidebar": the project
-  /// leaves the shared project list (`POST /api/sidebar-state`), so the
-  /// web and other devices drop it too, live (`sidebar_state`). Nothing is
-  /// deleted. Its agents still show in search, Pinned, and Archived. As on
-  /// the web, a project comes back when you open one of its agents, start
-  /// an agent in it, or restore one of its agents (`ensureProject`).
-  ///
-  /// A server without the shared list (no `/api/sidebar-state`) keeps a
-  /// list of removed projects on this device instead.
   private(set) var hiddenProjects: Set<String>
   @ObservationIgnored private let hiddenKey: String
-  /// The server keeps the shared sidebar state (its GET answered).
   @ObservationIgnored private var sidebarShared = false
-  /// Sends of the shared state in flight: a read meanwhile must not put
-  /// back the old list (as the web's `#sending`).
   @ObservationIgnored private var sidebarSends = 0
   @ObservationIgnored private var sharedFolds = false
   @ObservationIgnored private var sidebarTail: Task<Void, Never>?
   @ObservationIgnored private var deferredRead = false
 
-  /// Send in tap order. Two fast toggles must not arrive in the opposite order.
-  /// Only the last response can replace our optimistic local state.
   @discardableResult
   private func enqueue(_ body: [String: JSONValue], previous: SidebarState, previousFolds: Set<String>? = nil) -> Task<Void, Never> {
     sidebarSends += 1
@@ -196,32 +154,22 @@ final class AgentsStore {
   }
 
   func removeFromList(_ project: String) {
-    // As on the web, its fold state goes too.
     setCollapsed(project, false)
     guard sidebarShared else {
       hiddenProjects.insert(project)
       defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
       return
     }
-    // The list the list shows now (the agents' projects too while the
-    // server has no list yet), without this one.
     saveProjects(projects.filter { $0 != project })
   }
 
-  // MARK: - Project order
-
-  /// The projects as the list shows them, in order (not the removed ones).
   var orderedProjects: [String] { projects.filter { !hiddenProjects.contains($0) } }
 
-  /// The order is the shared list's (as the web's drag, `reorderSidebarProjects`),
-  /// so a server without it cannot keep one.
   var canReorder: Bool { sidebarShared }
 
-  /// A new order of the shown projects; the others keep their places after them.
   func reorderProjects(_ order: [String]) {
     let next = order + projects.filter { !order.contains($0) }
     guard sidebarShared, next != projects else { return }
-    // At once (in the caller's animation); the send puts it back on a failure.
     saveProjects(next)
   }
 
@@ -229,8 +177,6 @@ final class AgentsStore {
     reorderProjects([project] + orderedProjects.filter { $0 != project })
   }
 
-  /// Send the project list to the server (the web's update: the whole
-  /// list, with this client's ID, so its own event is skipped).
   @discardableResult
   private func saveProjects(_ next: [String]) -> Task<Void, Never> {
     let previous = sidebar
@@ -240,16 +186,12 @@ final class AgentsStore {
       "base": previous.changeBase()], previous: previous)
   }
 
-  /// Show the project of an agent that you open (the web adds the shown
-  /// agent's project to its list).
   func showProject(ofAgent path: String) {
     for (project, index) in indexes where index.agents.contains(where: { $0.path == path }) {
       Task { await ensureProject(project) }
     }
   }
 
-  /// The removed projects of an older build (kept on this device): send
-  /// them once to the shared list, then forget them.
   private func migrateHiddenProjects() async {
     guard sidebarShared, !hiddenProjects.isEmpty else { return }
     let hidden = hiddenProjects
@@ -259,10 +201,6 @@ final class AgentsStore {
     if next != sidebar.projects || !sidebar.initialized { await saveProjects(next).value }
   }
 
-  // MARK: - Project icons
-
-  /// A project's favicon (`/api/files/favicon`): the URL of its bytes, or
-  /// nil for none. The answer is kept for 5 minutes, as on the web.
   struct Favicon: Equatable {
     var url: URL?
     var fetched: Date
@@ -277,7 +215,6 @@ final class AgentsStore {
     defer { faviconLoads.remove(project) }
     guard let answer: FaviconAnswer = try? await client.get("/api/files/favicon", [("cwd", project), ("context", context)])
     else {
-      // No answer (an older server, or offline): the folder, until later.
       favicons[project] = Favicon(url: favicons[project]?.url, fetched: .now)
       return
     }
@@ -293,23 +230,16 @@ final class AgentsStore {
   init(client: SmithClient, context: String) {
     self.client = client
     self.context = context
-    // The keys of the local machine are the ones from before machines.
     let server = client.base.absoluteString + (client.isRemote ? "#" + client.machine : "")
-    // The demo keeps its own (`AppDefaults`).
     defaults = AppDefaults.for(client)
     collapsedKey = "smith.collapsedSections." + server
     collapsed = Set(defaults.stringArray(forKey: collapsedKey) ?? [])
     hiddenKey = "smith.hiddenProjects." + server
-    // Per server: agent IDs such as `s2` repeat across servers.
     expandedKey = "smith.agentTreeExpanded." + server
     expandedOverrides = (defaults.dictionary(forKey: expandedKey) as? [String: Bool]) ?? [:]
     hiddenProjects = Set(defaults.stringArray(forKey: hiddenKey) ?? [])
       }
 
-  // MARK: - Derived
-
-  /// The projects in sidebar order: the stored list when the server has one,
-  /// else the projects of the agents.
   var projects: [String] {
     if sidebar.initialized { return sidebar.projects }
     return sidebar.projects + serverProjects.filter { !sidebar.projects.contains($0) }
@@ -337,9 +267,6 @@ final class AgentsStore {
     sidebar.pinnedAgentKeys.contains(agent.pinKey)
   }
 
-  /// The sections of the list. With `project`, only that project, with all
-  /// its agents (the "Show All" page); else each project shows its first
-  /// agents and the busy ones.
   func sections(search: String, project only: String? = nil) -> [Section] {
     let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
     let all = allAgents
@@ -352,7 +279,6 @@ final class AgentsStore {
 
     let global = filters["machine"] ?? []
     let byState = grouping == .status && only == nil && needle.isEmpty
-    // Search and filters always show all matching subagents.
     if !needle.isEmpty || flat || byState || !global.isEmpty || filters.values.contains(where: { !$0.isEmpty }) {
       func matches(_ agent: AgentSummary) -> Bool {
         guard global.isEmpty || global.contains(where: { $0.matches(agent) }) else { return false }
@@ -375,7 +301,6 @@ final class AgentsStore {
       if only == nil && (!pinned.isEmpty || filters["pinned"]?.isEmpty == false) {
         result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row)))
       }
-      // Also the agents of projects that are not in the list (removed).
       let searched = needle.isEmpty ? orderedProjects : projects + indexes.keys.sorted().filter { !projects.contains($0) }
       if byState {
         let agents = searched.flatMap { indexes[$0]?.agents ?? [] }.filter { !pinnedKeys.contains($0.pinKey) && matches($0) }
@@ -397,8 +322,6 @@ final class AgentsStore {
       return result
     }
 
-    // Pinned: each pinned agent with its subtree. A pinned agent under a
-    // pinned parent shows only in that parent's tree.
     let children = AgentTree.children(of: all)
     var pinnedTree = Set<String>()
     let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }
@@ -423,7 +346,6 @@ final class AgentsStore {
       result.append(Section(id: "pinned", title: "Pinned", rows: rows))
     }
     for project in projects where (only == nil && !hiddenProjects.contains(project)) || project == only {
-      // The project page lists all its agents, the pinned ones too.
       let members = (indexes[project]?.agents ?? []).filter { only != nil || !pinnedTree.contains($0.id) }
       let rows = AgentTree.rows(
         roots: AgentTree.roots(of: members), members: members, all: all, isExpanded: isExpanded)
@@ -435,8 +357,6 @@ final class AgentsStore {
     }
     return result
   }
-
-  // MARK: - Stream
 
   func start() {
     guard streamTask == nil else { return }
@@ -465,7 +385,6 @@ final class AgentsStore {
     connected = false
   }
 
-  /// Connect again (the app came back to the foreground).
   func restart() {
     stop()
     start()
@@ -492,10 +411,8 @@ final class AgentsStore {
       apply(snapshot)
       await migrateHiddenProjects()
     } catch let error as APIError where error.status == 404 {
-      // An older server: no shared list.
       sidebarShared = false
     } catch {
-      // Offline: keep what is known.
     }
   }
 
@@ -515,7 +432,6 @@ final class AgentsStore {
     }
   }
 
-  /// Tell `onChange` about agents that finished or started to wait.
   private func noticeChanges() {
     let first = lastStatus.isEmpty
     var next: [String: AgentStatus] = [:]
@@ -523,8 +439,6 @@ final class AgentsStore {
       let status = AgentStatus(agent)
       next[agent.id] = status
       guard !first, let before = lastStatus[agent.id], before != status else { continue }
-      // A finished turn is unread (.done) until you look; a turn of the
-      // agent on screen goes straight to .idle.
       if status == .waiting || status == .done || (before == .working && status == .idle) {
         onChange?(agent, status)
       }
@@ -532,13 +446,10 @@ final class AgentsStore {
     lastStatus = next
   }
 
-  /// Fetch every project again (pull to refresh).
   func refresh() async {
     await loadSidebar()
     await fetch(Array(Set(projects + serverProjects)))
   }
-
-  // MARK: - Actions
 
   func togglePin(_ agent: AgentSummary) async {
     var keys = sidebar.pinnedAgentKeys
@@ -552,7 +463,6 @@ final class AgentsStore {
       "pinnedAgentKeys": .array(keys.map { .string($0) }), "clientId": .string(clientId),
       "base": previous.changeBase(),
     ]
-    // The first change stores the list that this device shows.
     if !sidebar.initialized { body["projects"] = .array(projects.map { .string($0) }) }
     sidebar.projects = projects
     sidebar.pinnedAgentKeys = keys
@@ -560,9 +470,6 @@ final class AgentsStore {
     await enqueue(body, previous: previous).value
   }
 
-  /// Show the project of an agent that this device made.
-  /// Put a project back in the list (first, as the web does for a new
-  /// or opened agent's project).
   func ensureProject(_ project: String) async {
     if hiddenProjects.remove(project) != nil {
       defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
@@ -668,7 +575,6 @@ private extension SidebarState {
   }
 }
 
-/// The answer of `/api/files/favicon`: `{ ok, cwd, favicon: { path, version } | null }`.
 nonisolated struct FaviconAnswer: Decodable, Sendable {
   nonisolated struct Icon: Decodable, Sendable {
     var path: String

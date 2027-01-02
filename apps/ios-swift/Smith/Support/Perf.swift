@@ -2,8 +2,6 @@ import Foundation
 import os
 
 #if DEBUG
-  /// Measurements of the streaming work (`-perf YES`): counts and main-thread
-  /// time per kind, logged (category "perf") when a reply ends.
   @MainActor
   enum Perf {
     static let on = UserDefaults.standard.bool(forKey: "perf")
@@ -34,7 +32,6 @@ import os
       counts["delta", default: 0] += 1
     }
 
-    /// The reply ended: log and start again.
     static func report(_ label: String) {
       guard on, let firstDelta, let lastDelta else { return }
       let names = Set(counts.keys).sorted()

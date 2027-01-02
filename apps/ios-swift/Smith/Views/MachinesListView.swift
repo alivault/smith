@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Settings → Machines, as the Wi-Fi and Bluetooth lists: a row for each
-/// machine (status dot, name, and one line of state) that leads to its
-/// page, with the machine's menu on a long press and swipe actions. Every
-/// action comes from `MachineActions`, as in the machine heading's menu.
 struct MachinesListView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.machineCommand) private var command
@@ -21,7 +17,6 @@ struct MachinesListView: View {
       }
       Section {
         ForEach(machines.machines) { machine in
-          // Remove asks on the row (the popover points at it).
           MachineListEntry(machine: machine, hub: hub)
             .modifier(MachineRemoveAnchor())
         }
@@ -66,9 +61,6 @@ struct MachinesListView: View {
   }
 }
 
-/// A machine in the list: its status dot, its name, and one line: what it
-/// does now (an update), "Disabled", its problem, "Update available", or
-/// its state.
 struct MachineListRow: View {
   let machine: MachineInfo
   let hub: String?
@@ -98,8 +90,6 @@ struct MachineListRow: View {
   }
 }
 
-/// A machine's row with its menu, swipe actions, and VoiceOver actions.
-/// Its own view, so it reads the command inside its `MachineRemoveAnchor`.
 private struct MachineListEntry: View {
   let machine: MachineInfo
   let hub: String?
@@ -114,9 +104,6 @@ private struct MachineListEntry: View {
       MachineMenuContent(actions: actions, manage: false) { command($0, machine) }
     }
     .swipeActions(edge: .trailing) {
-      // Red, but not the destructive role: that role makes the
-      // List take the row away at once, and Remove asks first (a
-      // canceled Remove lost a row of the list).
       ForEach(actions.trailingSwipe) { item in
         Button {
           command(item.command, machine)

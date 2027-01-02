@@ -10,7 +10,6 @@ private nonisolated struct AnswerImage: Transferable {
   }
 }
 
-/// The card of an `ask_user` tool call.
 struct QuestionCard: View {
   @Environment(ConversationStore.self) private var store
   let block: ToolBlock
@@ -31,7 +30,6 @@ struct QuestionCard: View {
         Text(waiting ? "\(child?.title ?? "The agent") waits for your answer" : "Question")
         Spacer()
       }
-      // An overlay, so the header keeps its height while it sends.
       .overlay(alignment: .trailing) {
         if sending { SmithSpinner(size: .sm, label: "Sending") }
       }
@@ -161,9 +159,6 @@ struct QuestionCard: View {
   }
 }
 
-/// The choices of an answered question, as they looked while it waited, but
-/// done: the chosen ones checked, the others dimmed. A typed answer that no
-/// option has shows as one more checked row (the web's `AnsweredChoices`).
 private struct AnsweredChoices: View {
   let question: Question
   let values: [String]
@@ -194,10 +189,6 @@ private struct AnsweredChoices: View {
   }
 }
 
-/// One option of a choice question: the same row while it waits (a button,
-/// empty until you tap it) and after the answer (the chosen ones filled,
-/// the others dimmed), so the card keeps its size. A radio for one choice,
-/// a checkbox for several, as the web's Questionnaire and `AnsweredChoices`.
 private struct ChoiceRow: View {
   let label: String
   let description: String?
@@ -225,7 +216,6 @@ private struct ChoiceRow: View {
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color(.tertiarySystemBackground).opacity(dimmed ? 0.5 : 1), in: .rect(cornerRadius: 12))
-    // A stroke on top: it does not change the size.
     .overlay {
       RoundedRectangle(cornerRadius: 12).stroke(.tint.opacity(checked ? 0.4 : 0), lineWidth: 1)
     }
@@ -280,7 +270,6 @@ private struct QuestionForm: View {
           if multi {
             if on { selected.removeAll { $0 == option.label } } else { selected.append(option.label) }
           } else {
-            // One choice answers at once; its radio fills first.
             selected = [option.label]
             onAnswer(.string(option.label))
           }

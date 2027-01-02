@@ -1,63 +1,24 @@
 import SwiftUI
 import UIKit
 
-// The conversation list on `UICollectionView` (see
-// `docs/list-rebuild.md`). The design, in short:
-//
-// - Segments, not turns: a row of the list is a block of a turn (your
-//   message, the "Worked for" group, a tool line, a part of the answer's
-//   Markdown, the footer). A long answer is many small rows, each cheap to
-//   measure and to draw.
-// - Exact heights only. A segment is in the layout only once it is
-//   measured (`SegmentHeights`: by ID, content version, width, and text
-//   size). At open, the segments of the last screens are measured at once;
-//   the older ones are measured in the background, from the end up, and
-//   go in above as older pages do. Nothing is estimated, so UIKit has
-//   nothing to correct.
-// - One owner of the offset. Every change of the layout goes through
-//   `ChatController.applyLayout`, which sets the offset by one rule: at the
-//   end, keep the end; a sent message under the bar, keep it there; else
-//   keep the first visible segment where it is. A jump or a Send is one
-//   glide that reads its target on each frame. `ChatCollectionView` logs
-//   every offset change with its cause (`-logEngine YES`); a change that
-//   is not ours is logged as UNOWNED, with UIKit's stack.
-
-// MARK: - Segments
-
-/// One row of the list.
 struct ChatSegment {
   enum Kind {
     case user(ConversationView.Row)
-    /// The "Worked for" group of a finished turn: the work before the
-    /// answer.
     case work(label: String, entries: [AssistantTurnView.Entry])
-    /// A tool line, thinking, a question, a compaction.
     case entry(AssistantTurnView.Entry)
-    /// A part of a text block: some of its Markdown blocks.
     case text(blocks: [MarkdownBlock], isError: Bool)
-    /// Some lines of a code block too large for one row.
     case code(ChatPart.Code)
-    /// Some rows of a table too large for one row.
     case table(ChatPart.Table)
     case footer(copyText: String, model: String?, endedAt: Double?)
-    /// The top: "Start of conversation", or a spinner while older pages
-    /// are not loaded.
     case edge(atStart: Bool)
-    /// Between the first page (the head, after First) and the rest: a
-    /// spinner while the pages between are not loaded.
     case gap
-    /// While the agent works: "Working…" (its message), or "Compacting…"
-    /// with its time.
     case working(message: String?, startedAt: Double?)
   }
 
   var id: String
-  /// The turn (`ConversationView.Row`) of the segment.
   var rowID: String
   var kind: Kind
-  /// The space above it.
   var spacing: CGFloat
-  /// What it shows, cheaply: a new value is a new height.
   var version: Int
   var match: ConversationMatch?
 
@@ -67,7 +28,6 @@ struct ChatSegment {
   }
 }
 
-/// A part of a text: Markdown blocks, or some of a giant block.
 enum ChatPart: Equatable {
   case blocks([MarkdownBlock])
   case code(Code)
@@ -76,24 +36,19 @@ enum ChatPart: Equatable {
   struct Code: Equatable {
     var language: String
     var code: String
-    /// The whole block: the copy button copies it.
     var whole: String
     var first: Bool
     var last: Bool
-    /// The longest line of the whole block: every part is as wide.
     var columns: Int
   }
 
   struct Table: Equatable {
     var header: [String]
     var alignments: [MarkdownBlock.TableAlignment]
-    /// All rows: the column widths are the whole table's.
     var rows: [[String]]
     var range: Range<Int>
   }
 
-  /// What the part's height depends on. A table part: its rows, and the
-  /// longest text of each column of the whole table (its widths).
   func hashVersion(into hasher: inout Hasher) {
     switch self {
     case .blocks(let blocks): hasher.combine(blocks)
@@ -114,18 +69,12 @@ enum ChatPart: Equatable {
 }
 
 @MainActor enum ChatSegments {
-  /// The most characters of Markdown in one text segment (a single larger
-  /// block stays whole).
   static let chunk = 600
 
   static let edgeID = "history-edge"
   static let gapID = "history-gap"
   static let workingID = "working"
 
-  /// The segments of each row and the versions of the text parts, from
-  /// the last build: a row that did not change costs one comparison (its
-  /// strings share their storage), and a part that did not change is not
-  /// hashed again. While a reply streams, only its last part is new.
   final class Cache {
     fileprivate struct Row {
       var item: ConversationItem
@@ -210,8 +159,6 @@ enum ChatPart: Equatable {
       return
     }
     let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
-    // Reveal only the requested image's tool when tool calls are hidden.
-    // Keep a live question actionable even with tool calls off.
     var revealingTool = false
     let all = turn.entries
     let target = environment.match.flatMap { match in
@@ -279,7 +226,6 @@ enum ChatPart: Equatable {
           }
           versions.append((part, version))
           let kind: ChatSegment.Kind
-          // The parts of one giant block touch.
           var gap: CGFloat = index == 0 ? space : 10
           switch part {
           case .blocks(let blocks): kind = .text(blocks: blocks, isError: text.isError == true)
@@ -295,7 +241,6 @@ enum ChatPart: Equatable {
         }
         cache.parts[key] = versions
       } else {
-        // A fresh cell reads the open state of a screenshot in tool details.
         let revealDetails: Bool = if case .tool(let tool) = entry.block {
           revealingTool && tool.images?.isEmpty != false && environment.targets(tool.chatImages)
         } else { false }
@@ -316,18 +261,11 @@ enum ChatPart: Equatable {
     }
   }
 
-  /// A code block over this size goes in parts of `codeLines` lines.
   static let giantCode = 3000
   static let codeLines = 40
-  /// A table of more rows goes in parts of `tableRows` rows.
   static let giantTable = 30
   static let tableRows = 25
 
-  /// A text's Markdown blocks in parts of at most `chunk` characters; a
-  /// giant code block or table in parts of its own (one such block cost
-  /// 350 ms to measure, and a frame of 800 ms when its cell came on the
-  /// screen). The parts before the last keep their content while the text
-  /// grows.
   static func parts(_ text: String) -> [ChatPart] {
     var parts: [ChatPart] = []
     var current: [MarkdownBlock] = []
@@ -404,7 +342,6 @@ enum ChatPart: Equatable {
   }
 }
 
-/// A segment's view, as the turn's view draws that part.
 struct SegmentView: View {
   let segment: ChatSegment
   let hideThinking: Bool
@@ -455,8 +392,6 @@ struct SegmentView: View {
   }
 }
 
-/// What the segments' views read from the environment, passed into the
-/// cells and the sizer (UIKit's cells do not get SwiftUI's environment).
 struct SegmentEnvironment {
   var store: ConversationStore?
   var lightbox: Lightbox?
@@ -479,13 +414,10 @@ private struct SegmentCell: View {
   let segment: ChatSegment
   let state: ConversationState
   let environment: SegmentEnvironment
-  /// In a cell: its own height, when it changes (an image that loaded, a
-  /// group that opened).
   var report: ((CGFloat) -> Void)?
 
   var body: some View {
     let view = VStack(spacing: 6) {
-      // Tools can be folded, or render structured details instead of raw output.
       if let match = segment.match, match.hit.role == "tool" {
         Text(match.hit.marked(match.query)).font(.caption.monospaced())
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
@@ -533,11 +465,6 @@ private struct SegmentEnvironmentModifier: ViewModifier {
   }
 }
 
-// MARK: - Heights
-
-/// Segment heights by ID, width, text size, and content version: shared by
-/// every list, so an agent opened again measures only what changed. Exact
-/// only: a segment without a height is not in the layout.
 @MainActor final class SegmentHeights {
   static let shared = SegmentHeights()
 
@@ -548,7 +475,6 @@ private struct SegmentEnvironmentModifier: ViewModifier {
   private var cache: [String: Entry] = [:]
   private var sizer: UIHostingController<AnyView>?
   private var sizerTraits: (category: UIContentSizeCategory, scale: CGFloat)?
-  /// For the log.
   private(set) var measureTime: Double = 0
   private(set) var longest: Double = 0
   private(set) var count = 0
@@ -574,14 +500,10 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     _ segment: ChatSegment, width: CGFloat, size: String, state: ConversationState, environment: SegmentEnvironment
   ) -> CGFloat {
     let start = CACurrentMediaTime()
-    // The text size as SwiftUI's environment value: the sizer's trait
-    // overrides do not reach SwiftUI while it is not in a window.
     let content = AnyView(
       SegmentCell(segment: segment, state: state, environment: environment)
         .environment(\.dynamicTypeSize, DynamicTypeSize(sizeCategory) ?? .large))
     let sizer = sizer ?? UIHostingController(rootView: content)
-    // Reading an override that is not set is an assertion in UIKit: the
-    // values set are kept here.
     if sizerTraits?.category != sizeCategory || sizerTraits?.scale != scale {
       sizer.traitOverrides.preferredContentSizeCategory = sizeCategory
       sizer.traitOverrides.displayScale = scale
@@ -601,7 +523,6 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     return height
   }
 
-  /// A cell's own height: true when it differs from the cache.
   func report(_ segment: ChatSegment, width: CGFloat, size: String, height: CGFloat) -> Bool {
     let key = Self.key(segment.id, width: width, size: size)
     let height = pixel(height)
@@ -610,30 +531,19 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     return true
   }
 
-  /// On the screen's pixel grid, the same for the sizer and the cells.
   private func pixel(_ value: CGFloat) -> CGFloat {
     (value * scale).rounded() / scale
   }
 
-  /// The display scale (the controller sets it from its view's traits).
   var scale: CGFloat = 3
-  /// The text size of the list's view: the sizer is not in a window.
   var sizeCategory: UIContentSizeCategory = .large
 }
 
-// MARK: - SwiftUI
-
-/// The list, with the jump buttons and the composer in its bottom bar.
 struct CollectionConversationList<Bar: View>: View {
   let store: ConversationStore
   let rows: [ConversationView.Row]
-  /// The rows of the head (the first page, after First), before the gap.
   let headRowCount: Int
   let autoScroll: Bool
-  /// Kept by the conversation, not by this view: a page pushed over the
-  /// tabs takes the tab's content away, and SwiftUI builds it again on
-  /// Back. The controller gives the same collection view back, with its
-  /// offset.
   let controller: ChatController
   @ViewBuilder let bar: () -> Bar
 
@@ -657,9 +567,6 @@ struct CollectionConversationList<Bar: View>: View {
           hideTools: hideTools, centerMessages: centerMessages, reveal: lightbox?.reveal, match: store.searchMatch),
         reduceMotion: reduceMotion
       )
-      // Under the bars, as a scroll view is (the soft edges and the
-      // content under them), but inside the horizontal safe area: the
-      // iPad's sidebar and the Dynamic Island in landscape.
       .ignoresSafeArea(.all, edges: .vertical)
       .accessibilityIdentifier("conversation")
     }
@@ -721,10 +628,6 @@ private struct ChatRepresentable: UIViewRepresentable {
   func updateUIView(_ view: ChatCollectionView, context: Context) {
     controller.reduceMotion = reduceMotion
     controller.autoScroll = autoScroll
-    // The keyboard (and the bar's height) changes the insets inside
-    // SwiftUI's animated transaction: the list then moves in the same
-    // animation as the composer (`context.animate` takes the transaction's
-    // curve and duration).
     let transaction = context.transaction
     let animate: ((@escaping () -> Void) -> Void)? =
       transaction.animation != nil && !transaction.disablesAnimations
@@ -735,37 +638,21 @@ private struct ChatRepresentable: UIViewRepresentable {
   }
 }
 
-// MARK: - Collection view
-
-/// The collection view, with a log of each offset change and its cause.
 final class ChatCollectionView: UICollectionView {
-  /// The cause of the offset changes that our code makes now.
   var cause: String?
-  /// For the log: the changes that were not ours.
   private(set) var unowned = 0
-  /// True while our code sets the offset.
   var settingOffset = false
-  /// The rule's target in this pass (UIKit asks the layout for it).
   var ruleTarget: CGFloat?
   var onChange: ((CGFloat, CGFloat, String) -> Void)?
 
-  /// A new width (rotation, iPad split) or text size: `true` before
-  /// UIKit's layout, `false` after it.
   var onResize: ((Bool) -> Void)?
-  /// A new height only: the rule after UIKit's layout.
   var onHeightChange: (() -> Void)?
-  /// Before a new frame size: UIKit adjusts the offset in `setFrame:`,
-  /// so the place to keep is read first.
   var onFrameWillChange: (() -> Void)?
   private var laidWidth: CGFloat = 0
   private var laidHeight: CGFloat = 0
-  /// In UIKit's layout pass: its own animated adjustment of the offset for
-  /// a new content size runs here, and must not animate.
   private var inLayout = false
-  /// Until then, the offset changes are a system scroll's (below).
   private var systemScrollUntil: CFTimeInterval = 0
 
-  /// A new size that the next layout pass lays out (a rotation).
   var resizePending: Bool {
     sizeChanged || (laidWidth > 0 && abs(bounds.width - laidWidth) > 0.5)
       || (laidHeight > 0 && abs(bounds.height - laidHeight) > 0.5)
@@ -826,17 +713,10 @@ final class ChatCollectionView: UICollectionView {
     }.joined(separator: " < ")
   }
 
-  /// Never animated: our motion is the controller's glide, which sets the
-  /// offset on each frame. UIKit animates its own adjustment for a new
-  /// content size when it runs in an animated transaction; that animation
-  /// would move the offset for 0.3 s, over ours.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     if animated, EngineLog.enabled {
       EngineLog.write(String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
     }
-    // A scroll that you ask for through the system, outside our passes and
-    // outside UIKit's layout (VoiceOver's page, a focused text field or
-    // control, Full Keyboard Access): animated as UIKit does it.
     if animated && cause == nil && !inLayout && !isTracking {
       systemScrollUntil = CACurrentMediaTime() + 0.6
       if EngineLog.enabled {
@@ -845,7 +725,6 @@ final class ChatCollectionView: UICollectionView {
       super.setContentOffset(contentOffset, animated: true)
       return
     }
-    // UIKit's own adjustment in a layout pass or in ours: at once.
     let outer = cause
     if animated { cause = outer ?? "uikit-animated" }
     super.setContentOffset(contentOffset, animated: false)
@@ -870,9 +749,6 @@ final class ChatCollectionView: UICollectionView {
     guard abs(new - old) > 0.01, EngineLog.enabled else { return }
     let reason: String
     if let cause {
-      // A change in our pass that our code did not set: UIKit's own
-      // adjustment for a new content size (our offset follows in the same
-      // pass).
       reason =
         settingOffset
         ? cause
@@ -889,9 +765,6 @@ final class ChatCollectionView: UICollectionView {
   }
 }
 
-// MARK: - Controller
-
-/// The list's segments, heights, layout, and offset: one owner.
 @MainActor final class ChatController: NSObject, UICollectionViewDataSource, UICollectionViewDelegate,
   UIGestureRecognizerDelegate
 {
@@ -905,33 +778,21 @@ final class ChatCollectionView: UICollectionView {
   private var environment = SegmentEnvironment()
   var reduceMotion = false
 
-  /// The first segment in the layout: those above are not measured yet.
   private(set) var laidFrom = 0
-  /// The layout: each laid segment's frame (y and height).
   private(set) var tops: [CGFloat] = []
   private(set) var sizes: [CGFloat] = []
   private(set) var contentHeight: CGFloat = 0
 
-  /// What holds the view when the layout changes.
   enum Hold: Equatable {
-    /// At the end: the end stays.
     case end
-    /// A sent message under the bar, with room below.
     case pinned(String)
-    /// Reading: the first visible segment stays where it is.
     case free
   }
   private var hold: Hold = .end
-  /// Auto-Scroll to Latest. On: at the end, the end follows a reply as it
-  /// grows; a sent message stays under the bar until the reply fills the
-  /// room below it, then the end follows. Off: a reply that grows below
-  /// does not move the view.
   var autoScroll = false
   private(set) var opened = false
   private var openedAt: CFTimeInterval = 0
   private var fillTask: Task<Void, Never>?
-  /// The sent message that the room below the end is for (it stays after
-  /// Previous and Next, until Latest).
   private var roomFor: String?
   private var jumpTarget: String?
   private var shownMatch: UUID?
@@ -941,7 +802,6 @@ final class ChatCollectionView: UICollectionView {
   static let edge: CGFloat = 16
 
   func make() -> ChatCollectionView {
-    // Built again (Back from a pushed page): the same view, where it was.
     if let view { return view }
     let view = ChatCollectionView(frame: .zero, collectionViewLayout: layout)
     view.dataSource = self
@@ -950,23 +810,12 @@ final class ChatCollectionView: UICollectionView {
     view.contentInsetAdjustmentBehavior = .never
     view.keyboardDismissMode = .interactive
     view.alwaysBounceVertical = true
-    // The soft scroll edge, as the app's SwiftUI lists have it
-    // (`scrollEdgeEffectStyle(.soft, for: .all)`). That modifier sets only
-    // SwiftUI's own scroll views: this one keeps `.automatic`, which UIKit
-    // draws as the hard edge (a cut and a line) under the navigation bar
-    // and above the jump buttons. The bars are known already (the system
-    // registers the navigation bar and the `safeAreaBar` content).
     for edge in [view.topEdgeEffect, view.bottomEdgeEffect, view.leftEdgeEffect, view.rightEdgeEffect] {
       edge.style = .soft
     }
     #if DEBUG
-      // Measurements of the soft edge: `-noTopEdge YES` turns it off.
       view.topEdgeEffect.isHidden = UserDefaults.standard.bool(forKey: "noTopEdge")
     #endif
-    // A tap on the conversation hides the keyboard, as in Messages (the
-    // old list had it as a simultaneous tap gesture). It does not take the
-    // tap from the rows: their buttons, links, and text selection still get
-    // it.
     let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     tap.cancelsTouchesInView = false
     tap.delegate = self
@@ -985,8 +834,6 @@ final class ChatCollectionView: UICollectionView {
     view.onHeightChange = { [weak self] in self?.heightChanged() }
     self.view = view
     #if DEBUG
-      // `-autoJumps`: "top" scrolls to the top of what is laid, "gap" brings
-      // the gap into the lower half from above, as your own scroll would.
       NotificationCenter.default.addObserver(forName: .engineJump, object: nil, queue: .main) { [weak self] note in
         let step = note.object as? String
         MainActor.assumeIsolated { self?.debugScroll(step) }
@@ -1006,8 +853,6 @@ final class ChatCollectionView: UICollectionView {
         guard let gap = frame(ChatSegments.gapID) else { return }
         y = gap.minY - view.contentInset.top - visibleHeight * 0.75
       case "drag", "drag-down":
-        // As your drag would: 1.5 screens in about half a second, by the
-        // glide's motion, with the place free (a stream does not move it).
         let target = clamp(view.contentOffset.y + (step == "drag" ? -1.5 : 1.5) * visibleHeight)
         hold = .free
         glideTarget = { target }
@@ -1024,8 +869,6 @@ final class ChatCollectionView: UICollectionView {
       EngineLog.write(String(format: "debug scroll %@ to %.1f", step ?? "", y))
     }
   #endif
-
-  // MARK: Model
 
   private var width: CGFloat { view.bounds.width }
   private var sizeKey: String {
@@ -1044,7 +887,6 @@ final class ChatCollectionView: UICollectionView {
       ?? heights.measure(segments[index], width: width, size: sizeKey, state: state, environment: environment)
   }
 
-  /// The frames of the laid segments, from their heights.
   private func computeFrames() {
     tops = Array(repeating: 0, count: segments.count)
     sizes = Array(repeating: 0, count: segments.count)
@@ -1070,7 +912,6 @@ final class ChatCollectionView: UICollectionView {
 
   var count: Int { segments.count }
 
-  /// The room below the end for a sent message under the bar.
   private var room: CGFloat {
     guard let id = roomFor, let i = index[id], i >= laidFrom, i < tops.count, tops[i] > 0 else { return 0 }
     let lastBottom = tops[segments.count - 1] + sizes[segments.count - 1]
@@ -1084,16 +925,9 @@ final class ChatCollectionView: UICollectionView {
     max(-view.contentInset.top, contentHeight + view.contentInset.bottom - view.bounds.height)
   }
 
-  // MARK: The one rule
-
-  /// Where the view is now, for the rule: the first visible segment and
-  /// its distance from the top of the view.
   private struct Anchor {
     var id: String
     var top: CGFloat
-    /// The first segment of its row, and its distance from the top of the
-    /// view: kept when the segment itself goes (a finished turn folds its
-    /// tool lines into "Worked for").
     var rowFirstID: String
     var rowTop: CGFloat
   }
@@ -1111,17 +945,13 @@ final class ChatCollectionView: UICollectionView {
     return nil
   }
 
-  /// The offset that the rule asks for after a change of the layout.
   private func ruleTarget(_ anchor: Anchor?) -> (CGFloat, String)? {
     switch hold {
     case .end:
       return (maxOffset, "rule:end")
     case .pinned(var id):
-      // The sent message's row changed its ID (the server's copy replaced
-      // the pending one): the pin moves to your last message.
       if frame(id) == nil, let last = lastUser(before: segments.count) {
         if last == pinPrevious {
-          // The sent message is gone (the Send failed): the end again.
           hold = .end
           roomFor = nil
           return (maxOffset, "rule:end-after-failed-send")
@@ -1132,7 +962,6 @@ final class ChatCollectionView: UICollectionView {
       }
       guard let frame = frame(id) else { return nil }
       let pinned = clamp(frame.minY - view.contentInset.top - Self.gap)
-      // Auto-Scroll: the reply filled the room; from now on the end holds.
       if autoScroll && maxOffset > pinned + 0.5 {
         hold = .end
         return (maxOffset, "rule:end-after-pin")
@@ -1140,8 +969,6 @@ final class ChatCollectionView: UICollectionView {
       return (pinned, "rule:pinned")
     case .free:
       guard let anchor else { return nil }
-      // Within the offsets the view can have: at the top or the end, the
-      // place stays as close as it can (UIKit clamps it there too).
       if let frame = frame(anchor.id) { return (clamp(frame.minY - anchor.top), "rule:keep-first-visible") }
       guard let frame = frame(anchor.rowFirstID) else { return nil }
       return (clamp(frame.minY - anchor.rowTop), "rule:keep-first-visible-row")
@@ -1150,38 +977,22 @@ final class ChatCollectionView: UICollectionView {
 
   private func clamp(_ y: CGFloat) -> CGFloat { min(max(y, -view.contentInset.top), maxOffset) }
 
-  /// The target that `targetContentOffset(forProposedContentOffset:)`
-  /// gives UIKit while a layout change is applied.
   private(set) var pendingTarget: CGFloat?
 
-  /// Apply a change of the model (segments, heights, insets): new frames,
-  /// then the offset by the rule, in the same pass (no frame shows the
-  /// old offset with the new layout).
-  /// The changes of the items for UIKit: all new, or a difference.
   enum ItemChanges {
     case none
     case reload
     case difference(removed: [IndexPath], inserted: [IndexPath])
   }
 
-  /// A pass runs (`applyLayout`): a pass asked for inside it does not nest.
   private var passDepth = 0
-  /// A pass with item changes was asked for inside another: the pass
-  /// after it reloads the items.
   private var passAgainReload = false
-  /// The cells' new heights wait for one pass on the next turn of the main
-  /// queue (`reported`).
   private var heightPassScheduled = false
 
   private func applyLayout(
     reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath] = [], items: ItemChanges? = nil
   ) {
-    // Never nested: a pass inside another changed and freed cells that the
-    // outer pass's `layoutIfNeeded` still laid out (a crash in UIKit's
-    // `layoutSublayersOfLayer`, on a freed cell content view). The frames
-    // come from the heights, so the next pass has every change.
     if passDepth > 0 {
-      // Item changes that did not go in: the next pass reloads the items.
       var itemsChanged = reload || !changed.isEmpty
       if let items, case .none = items {} else if items != nil { itemsChanged = true }
       if itemsChanged { passAgainReload = true }
@@ -1190,11 +1001,6 @@ final class ChatCollectionView: UICollectionView {
     }
     passDepth += 1
     defer { passDepth -= 1 }
-    // Never animated: the pass can run inside an animated SwiftUI
-    // transaction, and UIKit then animates its own adjustment of the offset
-    // for the new content size (`_adjustContentOffsetIfNecessary` in
-    // `performWhileAnimatingAutomaticContentOffsetAdjustments`): that scroll
-    // animation went on for 0.3 s to an old place, over our offset.
     UIView.performWithoutAnimation {
       applyLayoutNow(reason: reason, anchor: before, items: items ?? (reload ? .reload : .none), changed: changed)
     }
@@ -1224,8 +1030,6 @@ final class ChatCollectionView: UICollectionView {
     case .reload:
       view.reloadData()
     case .difference(let removed, let inserted):
-      // The cells that stay are kept (a new part of a streaming reply does
-      // not rebuild the cells on screen).
       view.performBatchUpdates {
         view.deleteItems(at: removed)
         view.insertItems(at: inserted)
@@ -1242,25 +1046,16 @@ final class ChatCollectionView: UICollectionView {
     if let target {
       setOffset(target.0)
     } else if glideLink != nil, let before, let frame = frame(before.id) {
-      // A glide goes on to its target; the view keeps what it shows now.
       let delta = (frame.minY - before.top) - view.contentOffset.y
       glideFrom += delta
       setOffset(view.contentOffset.y + delta)
     }
-    // A pass can run inside another (a cell reports its height during
-    // `layoutIfNeeded`): the outer pass's cause goes on.
     view.cause = outer.cause
     view.ruleTarget = outer.target
     pendingTarget = outer.target
     updateJumpState()
   }
 
-  /// The insets of the keyboard (or of the bar) and the rule's offset, in
-  /// the transaction's animation: the list moves as one piece with the
-  /// composer. The rule still sets the target (at the end: keep the end;
-  /// else the first visible segment stays, which needs no offset change).
-  /// Only this change animates: the frames are the same (no row changed),
-  /// so UIKit has no content-size adjustment to animate against us.
   private func animateInsets(_ insets: UIEdgeInsets, anchor before: Anchor?, animate: (@escaping () -> Void) -> Void) {
     var target: (CGFloat, String)?
     animate { [self] in
@@ -1276,15 +1071,12 @@ final class ChatCollectionView: UICollectionView {
       }
       view.cause = nil
     }
-    // The cells that the new offset needs, without animation (none comes
-    // in from a zero frame). UIKit's layout asks for the target: the rule's.
     pendingTarget = target?.0
     view.ruleTarget = target?.0
     UIView.performWithoutAnimation {
       view.cause = "keyboard layout"
       view.layoutIfNeeded()
       if let target, abs(view.contentOffset.y - target.0) > 0.5 {
-        // Something moved it in the pass: the rule's place, at once.
         setOffset(target.0)
       }
       view.cause = nil
@@ -1297,9 +1089,6 @@ final class ChatCollectionView: UICollectionView {
     updateJumpState()
   }
 
-  /// Not animated. While your finger is down or the view decelerates, the
-  /// offset is set without stopping that scroll: it goes on from the new
-  /// place.
   private func setOffset(_ y: CGFloat) {
     guard abs(y - view.contentOffset.y) > 0.25 else { return }
     view.settingOffset = true
@@ -1311,8 +1100,6 @@ final class ChatCollectionView: UICollectionView {
     }
     view.layoutIfNeeded()
   }
-
-  // MARK: Updates
 
   private let buildCache = ChatSegments.Cache()
   private static let streamInterval: CFTimeInterval = 0.1
@@ -1330,10 +1117,6 @@ final class ChatCollectionView: UICollectionView {
     animate: ((@escaping () -> Void) -> Void)? = nil
   ) {
     guard view != nil else { return }
-    // While a reply streams, at most one update in 100 ms: the reply's
-    // text grows about 10 to 20 times a second, and each update measures
-    // and draws the growing part again. New rows, the keyboard, and the end
-    // of the stream go through at once.
     let now = CACurrentMediaTime()
     let sameRows = rows.count == newRows.count && rows.last?.id == newRows.last?.id
     let insetsSame =
@@ -1373,13 +1156,7 @@ final class ChatCollectionView: UICollectionView {
     let revealChanged = environment.reveal?.id != newEnvironment.reveal?.id
     environment = newEnvironment
     let old = segments
-    // The first laid segment that is a row (not the top's marker): the
-    // laid part starts there again. An older page goes in above it, and
-    // `fill` measures and lays it, as at open (no wait, nothing moves).
     let oldLaidFrom = laidFrom
-    // The state can be a step ahead of the rows of this update (the head is
-    // in the state, not yet in the rows): the head's gap, the top, and First
-    // wait for the rows.
     let headReady = newState.head.isEmpty || headRowCount > 0
     let oldLaid = old.indices.dropFirst(laidFrom).lazy.filter { old[$0].id != ChatSegments.edgeID }.map { old[$0].id }
     let buildStart = CACurrentMediaTime()
@@ -1392,8 +1169,6 @@ final class ChatCollectionView: UICollectionView {
           newState.compacting ? newState.compactionStartedAt : nil
         ) : nil,
       environment: environment, cache: buildCache)
-    // Centered columns have a different effective width at the same screen
-    // size. Keep their height versions distinct and reconfigure live cells.
     if environment.centerMessages {
       for i in segments.indices { segments[i].version = ~segments[i].version }
     }
@@ -1412,16 +1187,8 @@ final class ChatCollectionView: UICollectionView {
     let insetsChanged =
       abs(view.contentInset.top - insets.top) > 0.5 || abs(view.contentInset.bottom - insets.bottom) > 0.5
     let newInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
-    // The keyboard's motion: the insets and the rule's offset go into the
-    // keyboard's animation together (below), when nothing else changes in
-    // this update.
-    // The keyboard's change comes inside UIKit's keyboard animation block
-    // (its duration and curve); a bar's change can come in an animated
-    // SwiftUI transaction.
     let inKeyboardBlock = UIView.inheritedAnimationDuration > 0
     let animate: ((@escaping () -> Void) -> Void)? = inKeyboardBlock ? { $0() } : animate
-    // Not with a new size (a rotation with the keyboard up): the resize
-    // lays the list again, and the rule follows it, at once.
     let animatesInsets =
       insetsChanged && animate != nil && opened && glideLink == nil && !view.isTracking && !view.resizePending
     if insetsChanged && !animatesInsets {
@@ -1437,12 +1204,7 @@ final class ChatCollectionView: UICollectionView {
       open()
       return
     }
-    // The laid part starts at the same segment (a page of older rows above
-    // it goes in later, by `fill`).
-    // The first that is still there: the first row of the tail can change
-    // its ID when an older page brings the start of its turn.
     laidFrom = oldLaid.lazy.compactMap { self.index[$0] }.first ?? 0
-    // The top's marker stays laid when nothing went in above the first row.
     if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
     if old.count != segments.count || oldLaidFrom != laidFrom {
       EngineLog.write("update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(newState.atStart) gap=\(newState.hasGap)"
@@ -1468,7 +1230,6 @@ final class ChatCollectionView: UICollectionView {
         items = .reload
       }
     }
-    // The segments that stay but changed, at their new index.
     let oldVersions = Dictionary(old.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first })
     let changed: [IndexPath] =
       if case .reload = items { [] } else {
@@ -1476,15 +1237,12 @@ final class ChatCollectionView: UICollectionView {
           oldVersions[segments[i].id].map { $0 != segments[i].version } ?? false
         }.map { IndexPath(item: $0, section: 0) }
       }
-    // Auto-Scroll off: what grows below does not move the view (the end
-    // holds again when nothing grew). The keyboard keeps the end.
     let follows = autoScroll || insetsChanged
     if hold == .end && !follows { hold = .free }
     if animatesInsets, let animate, case .none = items, changed.isEmpty {
       animateInsets(newInsets, anchor: before, animate: animate)
     } else {
       if animatesInsets {
-        // Rows changed in the same update: as before, at once.
         view.cause = "insets"
         UIView.performWithoutAnimation {
           view.contentInset = newInsets
@@ -1507,8 +1265,6 @@ final class ChatCollectionView: UICollectionView {
     loadHistoryIfNear()
   }
 
-  /// The open: the segments of the last 2.5 screens, measured now; the
-  /// rest by `fill`. The first frame shows the end.
   private func open() {
     openedAt = CACurrentMediaTime()
     heights.resetStats()
@@ -1526,9 +1282,6 @@ final class ChatCollectionView: UICollectionView {
     fill()
   }
 
-  /// The older segments, measured a few at a time (about 6 ms in each
-  /// frame), from the end up; each batch goes in above with its exact
-  /// height, by the rule.
   private func fill() {
     fillTask?.cancel()
     fillTask = Task { @MainActor [weak self] in
@@ -1554,13 +1307,7 @@ final class ChatCollectionView: UICollectionView {
     }
   }
 
-  /// A new width or text size: every height has a new key. The view
-  /// keeps its first visible segment (or the end): it and the segments
-  /// below are measured now, inside UIKit's layout pass; those above go in
-  /// by `fill`, as at open. The offset follows the rule after UIKit's
-  /// layout.
   private var resizeTarget: (CGFloat, String)?
-  /// The place before a new frame size.
   private var frameAnchor: Anchor?
 
   private func heightChanged() {
@@ -1580,13 +1327,11 @@ final class ChatCollectionView: UICollectionView {
       frameAnchor = nil
       heights.resetStats()
       if let anchor, let i = index[anchor.id], i > laidFrom { laidFrom = i }
-      // As at open: at least 2.5 screens, so that the first frame is full.
       var used = (laidFrom..<segments.count).reduce(CGFloat(0)) { $0 + measure($1) + segments[$1].spacing }
       while laidFrom > 0 && used < view.bounds.height * 2.5 {
         laidFrom -= 1
         used += measure(laidFrom) + segments[laidFrom].spacing
       }
-      // The top's marker stays laid with the first row.
       if laidFrom == 1 { laidFrom = 0 }
       computeFrames()
       resizeTarget = ruleTarget(anchor)
@@ -1612,7 +1357,6 @@ final class ChatCollectionView: UICollectionView {
     }
   }
 
-  /// Lay out everything now (a jump to a segment that is not laid yet).
   private func layAll() {
     guard laidFrom > 0 else { return }
     let before = anchor()
@@ -1620,18 +1364,6 @@ final class ChatCollectionView: UICollectionView {
     applyLayout(reason: "lay-all", anchor: before, reload: false)
   }
 
-  /// A cell's real height changed.
-  /// A cell's height, for the version of the segment that it drew (a
-  /// report of an older version, while a reply streams, is not the height
-  /// of the new one).
-  ///
-  /// The report comes from the cell's SwiftUI layout, inside UIKit's layout
-  /// of the collection view (ours in `applyLayoutNow`, or UIKit's at the
-  /// frame's commit). A pass there changed and freed cells that this
-  /// layout still walked: the crash of build 202612182030 in
-  /// `layoutSublayersOfLayer`. The height is kept at once; the pass runs
-  /// on the next turn of the main queue, after that layout, one for all the
-  /// reports of the frame.
   fileprivate func reported(_ id: String, version: Int, height: CGFloat) {
     guard opened, let i = index[id], i >= laidFrom, segments[i].version == version else { return }
     let was = exact(i)
@@ -1653,15 +1385,8 @@ final class ChatCollectionView: UICollectionView {
     }
   }
 
-  // MARK: Send, jumps
-
-  /// A sent message that is not in the segments yet (SwiftUI's change
-  /// comes before the update with its row): pinned at that update.
   private var pendingPin: String?
 
-  /// Your message before the pinned one: when the pin would move to it,
-  /// the sent message is gone (a failed Send puts its text back in the
-  /// composer).
   private var pinPrevious: String?
 
   private func lastUser(before index: Int) -> String? {
@@ -1669,8 +1394,6 @@ final class ChatCollectionView: UICollectionView {
   }
 
   func pin(_ id: String) {
-    // The message before a failed Send became your last one again: not a
-    // new message.
     if id == pinPrevious, case .end = hold { return }
     guard frame(id) != nil else {
       pendingPin = id
@@ -1678,8 +1401,6 @@ final class ChatCollectionView: UICollectionView {
     }
     pendingPin = nil
     pinPrevious = index[id].flatMap { lastUser(before: $0) }
-    // The room grows in this pass, with the view kept; then one glide to
-    // the message, and the hold keeps it there.
     roomFor = id
     hold = .free
     applyLayout(reason: "pin", anchor: anchor(), reload: false)
@@ -1697,8 +1418,6 @@ final class ChatCollectionView: UICollectionView {
     glide(to: nil)
   }
 
-  /// First: when the first message is loaded, one glide to the top;
-  /// else the first page (the head) loads, then the same.
   func jumpFirst() {
     jumpTarget = nil
     guard let store = environment.store else { return }
@@ -1713,7 +1432,6 @@ final class ChatCollectionView: UICollectionView {
     }
   }
 
-  /// Waiting for the head after First.
   private var pendingFirst = false {
     didSet { updateJumpState() }
   }
@@ -1728,13 +1446,6 @@ final class ChatCollectionView: UICollectionView {
     startGlide()
   }
 
-  // MARK: History
-
-  /// The top's marker or the gap within a screen of the view: load the
-  /// page there. The gap loads from the side it came from: from above (it
-  /// is in the lower half of the view), the next page of the head goes in
-  /// below the rows on screen; from below, an older page goes in above
-  /// them. The rule keeps the first visible segment in both.
   private func loadHistoryIfNear() {
     guard opened, glideLink == nil, let store = environment.store, !store.loadingOlder, !store.loadingForward else {
       return
@@ -1780,9 +1491,6 @@ final class ChatCollectionView: UICollectionView {
     glide(to: segment.id)
   }
 
-  /// To the previous or next message of yours, as on the web: Previous is
-  /// the last one above the line under the bar, Next the first below it,
-  /// each one that the view can move to.
   func jump(previous: Bool) {
     let ids = ConversationView.jumpStops(rows)
     if ids.contains(where: { frame($0) == nil }) { layAll() }
@@ -1811,17 +1519,12 @@ final class ChatCollectionView: UICollectionView {
     }
   }
 
-  // MARK: Glide
-
-  /// One animated scroll: a critically damped spring (0.38 s, no bounce)
-  /// toward a target that is read again on each frame, so it ends on it.
   private var glideLink: CADisplayLink?
   private var glideStart: CFTimeInterval = 0
   private var glideFrom: CGFloat = 0
   private var glideMoved = false
   private var glideTarget: () -> CGFloat? = { nil }
 
-  /// To a message under the bar, or to the end (nil).
   private func glide(to id: String?) {
     glideTarget = { [weak self] in
       guard let self else { return nil }
@@ -1841,10 +1544,6 @@ final class ChatCollectionView: UICollectionView {
       return
     }
     glideLink?.invalidate()
-    // A far jump (more than 3 screens): the view goes at once to 2 screens
-    // before the target, then glides those 2 screens. A glide over tens of
-    // thousands of points draws new cells in each frame and drops frames;
-    // the last 2 screens show the direction and where it lands.
     if let target = glideTarget() {
       let screens = max(visibleHeight, 200)
       let distance = target - view.contentOffset.y
@@ -1890,8 +1589,6 @@ final class ChatCollectionView: UICollectionView {
     glideLink = nil
   }
 
-  // MARK: Scrolling
-
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     dragged = true
     stopGlide()
@@ -1904,7 +1601,6 @@ final class ChatCollectionView: UICollectionView {
     if !willDecelerate { settle() }
   }
 
-  /// After your scroll: at the end, the end holds again.
   private func settle() {
     guard dragged else { return }
     dragged = false
@@ -1916,18 +1612,13 @@ final class ChatCollectionView: UICollectionView {
     updateJumpState()
   }
 
-  // MARK: Jump buttons
-
-  /// What the jump buttons can do now.
   let jumpState = ChatJumpState()
-  /// Your messages: the stops of Previous and Next (`jumpStops`).
   private var stops: [String] = []
 
   fileprivate func updateJumpState() {
     guard opened, view != nil else { return }
     let y = view.contentOffset.y
     let atTop = y <= -view.contentInset.top + 1
-    // The end is the last segment, not the room below it.
     let lastBottom = segments.indices.last.map { tops.indices.contains($0) ? tops[$0] + sizes[$0] : 0 } ?? 0
     let atBottom = lastBottom <= y + view.bounds.height - view.contentInset.bottom + 2
     let current = clamp(y)
@@ -1935,7 +1626,6 @@ final class ChatCollectionView: UICollectionView {
     var next = false
     for id in stops {
       guard let frame = frame(id) else {
-        // Not laid yet: above the laid part.
         previous = true
         continue
       }
@@ -1958,12 +1648,9 @@ final class ChatCollectionView: UICollectionView {
   ) -> Bool { true }
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-    // The status bar: to the first message, by the same glide.
     jumpFirst()
     return false
   }
-
-  // MARK: Data source
 
   func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
     segments.count
@@ -1980,13 +1667,9 @@ final class ChatCollectionView: UICollectionView {
       }
     }
     .margins(.all, 0)
-    // VoiceOver reads a segment's elements together, in order (a code
-    // block's sideways scroller came after the other segments).
     cell.shouldGroupAccessibilityChildren = true
     return cell
   }
-
-  // MARK: Log
 
   private func visibility(of id: String?) -> (any: Bool, shows: Bool) {
     let low = view.contentOffset.y + view.contentInset.top
@@ -2034,7 +1717,6 @@ final class ChatCollectionView: UICollectionView {
   }
 }
 
-/// The display link's target (it keeps the controller weakly).
 @MainActor private final class ChatGlideTarget: NSObject {
   weak var controller: ChatController?
   init(_ controller: ChatController) { self.controller = controller }
@@ -2044,10 +1726,6 @@ final class ChatCollectionView: UICollectionView {
   }
 }
 
-// MARK: - Layout
-
-/// The frames of the laid segments, from the controller: exact, so the
-/// content size and every frame are final when UIKit asks.
 final class ChatLayout: UICollectionViewLayout {
   weak var controller: ChatController?
 
@@ -2061,7 +1739,6 @@ final class ChatLayout: UICollectionViewLayout {
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
     MainActor.assumeIsolated {
       guard let controller, controller.opened, controller.laidFrom < controller.count else { return [] }
-      // The segments are in order: the first that reaches the rect.
       var low = controller.laidFrom
       var high = controller.count - 1
       while low < high {
@@ -2092,8 +1769,6 @@ final class ChatLayout: UICollectionViewLayout {
     }
   }
 
-  /// UIKit's own offset changes during a layout update go to the rule's
-  /// target.
   override func targetContentOffset(forProposedContentOffset proposed: CGPoint) -> CGPoint {
     MainActor.assumeIsolated {
       guard let target = controller?.pendingTarget else { return proposed }
@@ -2106,10 +1781,6 @@ final class ChatLayout: UICollectionViewLayout {
   }
 }
 
-// MARK: - Jump buttons
-
-/// What the jump buttons can do now (set only when a value changes: it is
-/// read by SwiftUI, and the scroll sets it on each frame).
 @MainActor @Observable final class ChatJumpState {
   private(set) var first = false
   private(set) var previous = false
@@ -2117,7 +1788,6 @@ final class ChatLayout: UICollectionViewLayout {
   private(set) var atBottom = true
   private(set) var loadingFirst = false
 
-  /// Whether a button has something to do (else the row goes away).
   var any: Bool { first || previous || next || !atBottom }
   var values: [Bool] { [first, previous, next, atBottom, loadingFirst] }
 
@@ -2130,9 +1800,6 @@ final class ChatLayout: UICollectionViewLayout {
   }
 }
 
-/// A round jump button, as on the web (`ConversationJumpButtons`). A button
-/// with nothing to do hides but keeps its place, so a button does not move
-/// under your finger when another one comes.
 private struct ChatJumpButton: View {
   let icon: Icon
   let label: String
@@ -2167,9 +1834,6 @@ private struct ChatJumpButton: View {
   }
 }
 
-/// The web's spinner on a jump button (`app-shell-conversation.tsx`): the
-/// `loader-circle` icon 2 pt larger than the button, with a 1.5 stroke, in
-/// the accent color. The first page loads, or a reply streams below.
 private struct ChatSpinnerRing: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

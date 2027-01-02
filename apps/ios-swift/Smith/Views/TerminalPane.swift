@@ -1,8 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// The app remembers tabs for this launch. Only the visible tab has a web
-/// view or subscribes to output. Switching tabs never kills a PTY.
 @MainActor @Observable private final class TerminalTabs {
   private struct Scope: Hashable {
     let client: SmithClient
@@ -180,8 +178,6 @@ struct TerminalPane: View {
     .onDisappear { tab.setActive(false) }
     .task(id: autoClose) {
       guard autoClose else { return }
-      // Match the web panel: keep failed and unseen jobs, dismiss a successful
-      // job five seconds after the user sees its exit.
       do { try await Task.sleep(for: .seconds(5)) } catch { return }
       if model.selected === tab { close(tab) }
     }
@@ -239,7 +235,6 @@ struct TerminalPane: View {
   }
 }
 
-/// UITextView supports range selection on phones, not just Copy All.
 private struct TerminalTranscript: UIViewRepresentable {
   let text: String
   func makeUIView(context: Context) -> UITextView {

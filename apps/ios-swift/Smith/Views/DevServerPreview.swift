@@ -1,12 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// The Preview of a dev server: a web view on `http://localhost:<port>`
-/// of this iPhone, which `LocalForwarder` sends through the hub to the
-/// server's machine, so cookies and OAuth callbacks bound to localhost
-/// work. The listener lives while the tab shows and the app is in the
-/// foreground. When the tunnel fails, the page loads from the hub's preview
-/// listener (Tailscale), with a note.
 struct DevServerPreview: View {
   @State private var selected: DevServer
   let hub: SmithClient
@@ -34,10 +28,8 @@ private struct PreviewPage: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var forwarder: LocalForwarder
   @State private var browser = PreviewBrowser()
-  /// The hub's preview listener (Tailscale Serve), once the hub opened it.
   @State private var tailscaleURL: URL?
   @State private var tailscaleError: String?
-  /// The page loads from Tailscale: why.
   @State private var fallback: String?
   @State private var copied = 0
   @State private var picking = false
@@ -60,7 +52,6 @@ private struct PreviewPage: View {
     forwarder.localPort.flatMap { URL(string: "http://localhost:\($0)\(server.path)") }
   }
 
-  /// "localhost:3000 → MacBook-Pro:3000 (tiny-next)".
   private var routeText: String {
     "localhost:\(forwarder.localPort ?? server.port) → \(server.remoteText)"
   }
@@ -117,8 +108,6 @@ private struct PreviewPage: View {
       }
     }
     .onDisappear { forwarder.stop() }
-    // The listener only while the app shows: closed in the background,
-    // open again on return.
     .onChange(of: scenePhase) { _, phase in
       switch phase {
       case .background: forwarder.stop()
@@ -128,7 +117,6 @@ private struct PreviewPage: View {
     }
     .onChange(of: browser.failure) { _, failure in
       guard let failure, fallback == nil, browser.loadingLocal else { return }
-      // The tunnel did not carry the page: load it from Tailscale.
       let why = forwarder.lastError ?? failure
       Task { await loadFromTailscale(note: "The localhost tunnel failed (\(why)). The page loads from Tailscale.") }
     }
@@ -180,9 +168,7 @@ private struct PreviewPage: View {
     }
   }
 
-  /// The host and port stay; the path shortens.
   private var address: some View {
-    // The page that loads (also one that did not load), else the shown one.
     let url = browser.target ?? browser.url
     let host =
       url.map { "\($0.host() ?? "")\($0.port.map { ":\($0)" } ?? "")" } ?? "localhost:\(forwarder.localPort ?? server.port)"
@@ -198,7 +184,6 @@ private struct PreviewPage: View {
     .accessibilityIdentifier("preview-address")
   }
 
-  /// ⇄: where localhost goes.
   private var routeMenu: some View {
     Menu {
       Section(fallback == nil ? "Forwarded Port" : "Loaded from Tailscale") {
@@ -268,7 +253,6 @@ private struct PreviewPage: View {
   }
 
   private func open() async {
-    // The hub's listener first, so Open in Safari and the fallback are ready.
     if let port = await forwarder.start(), let url = URL(string: "http://localhost:\(port)\(server.path)") {
       browser.load(url, local: true)
     } else {
@@ -285,7 +269,6 @@ private struct PreviewPage: View {
     }
   }
 
-  /// The hub's listener for the server (opened again: the hub can drop it).
   private func ensureTailscale() async -> URL? {
     await refreshTailscale()
     return tailscaleError == nil ? tailscaleURL : nil
@@ -301,7 +284,6 @@ private struct PreviewPage: View {
   }
 }
 
-/// Keep the viewport with the project on this machine.
 private struct PreviewViewport: Codable, Equatable {
   enum Mode: String, Codable, CaseIterable {
     case fit = "Fit", mobile = "Mobile", tablet = "Tablet", custom = "Custom…"
@@ -346,17 +328,13 @@ private struct PreviewViewport: Codable, Equatable {
 
 @MainActor @Observable
 final class PreviewBrowser: NSObject, WKNavigationDelegate {
-  /// The default data store: persistent, so logins stay.
   @ObservationIgnored let webView: WKWebView
   private(set) var url: URL?
   private(set) var canGoBack = false
   private(set) var canGoForward = false
   private(set) var loading = false
-  /// The last page that did not load.
   private(set) var failure: String?
-  /// The page loads from localhost (not from Tailscale).
   private(set) var loadingLocal = false
-  /// The URL that loads, until its page shows (it stays when it fails).
   private(set) var target: URL?
   @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
@@ -395,7 +373,6 @@ final class PreviewBrowser: NSObject, WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
     let error = error as NSError
-    // A new load stopped this one: not a failure.
     if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
     failure = error.localizedDescription
   }

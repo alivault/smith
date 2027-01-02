@@ -40,8 +40,6 @@ enum ConversationTab: Hashable, Codable {
   }
 }
 
-/// Keep the open tools and file paths, never file contents, browser sessions,
-/// or live connections. Opening an agent always starts on Conversation.
 @MainActor
 struct ConversationTabs {
   private(set) var selected = ConversationTab.conversation
@@ -82,17 +80,10 @@ struct ConversationTabs {
   }
 }
 
-/// Recognize only a deliberate horizontal pan, and report it while it
-/// moves: the pages follow the finger (`TabPager`). Give the tab pan
-/// priority over iOS 26's full-width Back, never the separate edge
-/// gesture. This requirement lasts for one touch, so pushed pages retain
-/// normal Back.
 struct TabSwipe: UIGestureRecognizerRepresentable {
   enum Event {
     case began
-    /// The distance from where the pan began, in points.
     case moved(CGFloat)
-    /// The distance, and the speed in points each second.
     case ended(CGSize, speed: CGFloat)
     case cancelled
   }
@@ -113,7 +104,6 @@ struct TabSwipe: UIGestureRecognizerRepresentable {
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
     switch pan.state {
     case .began:
-      // The pages start under the finger, not a touch slop away.
       pan.setTranslation(.zero, in: nil)
       handle(.began)
     case .changed:
@@ -163,7 +153,6 @@ struct TabSwipe: UIGestureRecognizerRepresentable {
       return abs(speed.x) > abs(speed.y) * 1.5 && (speed.x < 0 || selection != .conversation)
     }
 
-    // Give list row swipe actions first refusal, but not the vertical scroll pan.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
       guard let list = other.view as? UICollectionView else { return false }
       return other is UIPanGestureRecognizer && other !== list.panGestureRecognizer
@@ -187,20 +176,14 @@ struct ConversationTabStrip: View {
   @State private var viewport: CGFloat = 0
   @State private var actualOffset: CGFloat = 0
 
-  /// Whether tabs are scrolled out of view at each edge.
   private struct HiddenTabs: Equatable {
     var leading = false
     var trailing = false
   }
 
-  /// The width of the soft edge of the row.
   private static let fade: CGFloat = 28
 
   var body: some View {
-    // One glass bar for the tabs and "+", as the system's tab bar: the
-    // labels stay readable over any content that scrolls behind the row.
-    // "+" stays at the end of the bar while the tabs scroll, so it is
-    // always in reach.
     HStack(spacing: 0) {
       row
       Menu {
@@ -210,21 +193,16 @@ struct ConversationTabStrip: View {
           }
         }
       } label: {
-        // The label color, as the tabs: the accent is lost on glass over
-        // a message bubble of the same color.
         Image(icon: .add).font(.body.weight(.medium)).foregroundStyle(Color.primary)
           .frame(width: 44, height: 44).contentShape(.rect)
       }
       .accessibilityLabel("Open Tab")
       .accessibilityIdentifier("open-tab")
     }
-    // The contrast setting first, so the glass can still take the shape of
-    // the bar.
     .background { if contrast == .increased { Capsule().fill(.background) } }
     .clipShape(.capsule)
     .glassEffect(.regular, in: .capsule)
     .fixedSize(horizontal: false, vertical: true)
-    // In line with the navigation bar's buttons.
     .padding(.horizontal, 16)
     .padding(.top, 2)
     .padding(.bottom, 6)
@@ -238,10 +216,6 @@ struct ConversationTabStrip: View {
         }
       }
       .padding(.horizontal, 4)
-      // One filled capsule lies between the frames of two tabs, as far
-      // along as the pages are (`SelectionCapsule`): it follows a drag
-      // of the pages, and slides for a tap. A plain fill, not glass:
-      // Liquid Glass does not sample other glass.
       .backgroundPreferenceValue(TabFrames.self) { anchors in
         GeometryReader { proxy in
           SelectionCapsule(pager: pager, frames: tabs.all.map { tab in anchors[tab].map { proxy[$0] } },
@@ -259,7 +233,6 @@ struct ConversationTabStrip: View {
         leading: geometry.contentOffset.x > 1,
         trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
     }
-    // Fade only the tabs, and only at edges where more tabs continue.
     .mask {
       HStack(spacing: 0) {
         LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
@@ -307,8 +280,6 @@ struct ConversationTabStrip: View {
     }
     .font(.subheadline.weight(.medium))
     .buttonStyle(.plain)
-    // The label color, not the accent: a tint has low contrast on glass.
-    // Stronger than secondary, which is faint over busy content.
     .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.7))
     .anchorPreference(key: TabFrames.self, value: .bounds) { [tab: $0] }
     .contextMenu {
@@ -318,7 +289,6 @@ struct ConversationTabStrip: View {
   }
 }
 
-/// The frame of each tab in the bar, for the selection capsule.
 private struct TabFrames: PreferenceKey {
   static let defaultValue: [ConversationTab: Anchor<CGRect>] = [:]
   static func reduce(value: inout [ConversationTab: Anchor<CGRect>], nextValue: () -> [ConversationTab: Anchor<CGRect>]) {
@@ -326,11 +296,8 @@ private struct TabFrames: PreferenceKey {
   }
 }
 
-/// Only this part of the bar reads the pager's position. The capsule and
-/// the scroll view use the same pair of tabs and the same fraction.
 private struct SelectionCapsule: View {
   let pager: TabPager
-  /// The frames of the tabs in order, in the row.
   let frames: [CGRect?]
   let overflow: CGFloat
   let viewport: CGFloat
@@ -353,25 +320,18 @@ private struct SelectionCapsule: View {
       let index = Int(position)
       if let from = frames[index], let to = frames[min(index + 1, frames.count - 1)] {
         let part = position - CGFloat(index)
-        // The selection is shorter than the 44 pt touch target.
         Capsule().fill(style)
           .frame(width: from.width + (to.width - from.width) * part, height: max(from.height - 8, 0))
           .offset(x: from.minX + (to.minX - from.minX) * part, y: from.minY + 4)
-          // Counts can arrive after selection and push a close button out of view.
           .onChange(of: Placement(position: position, moving: pager.moving,
             viewport: viewport, overflow: overflow, count: frames.count), initial: true) { old, new in
             guard viewport > 0 else { return }
-            // A manual scroll can leave the current tab anywhere. Substitute
-            // its real offset until we reach another page. A cancelled drag
-            // retraces the same path, even if a new drag interrupts the spring.
             if !old.moving {
               origin = new.moving ? (Int(old.position.rounded()), actualOffset) : nil
             }
             if let origin, abs(position - CGFloat(origin.index)) >= 1 {
               self.origin = nil
             }
-            // Clamp each destination before interpolating, not the result:
-            // even a tab near an end moves for the whole slide.
             let start = destination(from, at: index)
             let end = destination(to, at: index + 1)
             scroll.scrollTo(x: start + (end - start) * part)
@@ -386,7 +346,6 @@ private struct SelectionCapsule: View {
   }
 }
 
-/// The branch line in Changes opens the current PR, or a draft for a new one.
 struct BranchPullRequest: View {
   let hub: GitHubRuns
   let branch: String
@@ -405,7 +364,6 @@ struct BranchPullRequest: View {
     }
     .onChange(of: branch) { open = nil }
     .ghRefresh(hub, key: [branch]) {
-      // The server caches branch summaries and invalidates them on a live change.
       let result: Result? = try? await hub.work.get("branch-prs", query: [("branches", branch)])
       if !Task.isCancelled, let result {
         let pr = result.prs[branch] ?? nil
@@ -416,7 +374,6 @@ struct BranchPullRequest: View {
   }
 }
 
-/// One collector of the hub's existing dev servers, only while Preview is visible.
 struct PreviewTab: View {
   let hub: SmithClient
   @Binding var selection: DevServer?

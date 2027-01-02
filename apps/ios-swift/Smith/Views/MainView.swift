@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The agent list and the open conversation: a sidebar on iPad, a stack on
-/// iPhone. The list shows every machine of the hub; the open agent's views
-/// get the list of its machine (`AgentsStore`, with that machine's client).
 struct MainView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
@@ -11,18 +8,11 @@ struct MainView: View {
   let machines: MachinesStore
   @State private var linear = LinearReferences()
   @State private var selection: AgentRef?
-  /// An edit changes the sidebar selection, not the navigation stack,
-  /// scroll position or first responder of the open conversation.
   @State private var replacement: (original: AgentRef, current: AgentRef)?
-  /// Grows at each open of an agent: the conversation starts on its
-  /// Conversation tab also when that agent already shows.
   @State private var openRequest = 0
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var showNewAgent = false
-  /// The machine and project that New Agent starts in (a project
-  /// header's button).
   @State private var newAgentProject: ProjectRef?
-  /// The open New Agent sheet, with its project.
   @State private var newAgentRequest: NewAgentRequest?
 
   struct NewAgentRequest: Identifiable {
@@ -31,7 +21,6 @@ struct MainView: View {
     var prompt: String?
   }
   @State private var showSettings = false
-  /// The page Settings opens at (a machine's page from its heading menu).
   @State private var settingsPath: [String] = []
   @State private var settingsRequest: SettingsRequest?
 
@@ -40,7 +29,6 @@ struct MainView: View {
     var path: [String]
   }
 
-  /// New Agent on a machine, from Settings: it opens when Settings closes.
   @State private var newAgentAfterSettings: String?
   @State private var showArchived = false
 
@@ -57,13 +45,9 @@ struct MainView: View {
         })
     } detail: {
       if let selection, !machines.hasStore(selection.machine) {
-        // A remote agent (a notification, a launch argument) before the
-        // machines load: not the local agent with the same path.
         SmithLoader()
       } else if let selection {
         let route = replacement.flatMap { $0.current == selection ? $0.original : nil } ?? selection
-        // Diffs and subagents push above both panes. The detail's
-        // available width, after the sidebar, decides whether to split.
         NavigationStack {
           ConversationView(
             agentPath: route.path,
@@ -93,7 +77,6 @@ struct MainView: View {
     .task(id: settingsRequest?.id) {
       if settingsRequest == nil { await linear.load(machines.hub) }
     }
-    // An item, so that the sheet gets the project of this tap.
     .onChange(of: showNewAgent) { _, show in
       guard show else { return }
       newAgentRequest = NewAgentRequest(project: newAgentProject)
@@ -103,8 +86,6 @@ struct MainView: View {
       NewAgentView(initial: request.project, initialPrompt: request.prompt) { ref in open(ref) }
         .environment(machines)
     }
-    // An item with the pages to open: a value read only in the sheet's
-    // content was stale (Settings opened at its root).
     .onChange(of: showSettings) { _, show in
       if show && settingsRequest == nil { settingsRequest = SettingsRequest(path: settingsPath) }
       if !show { settingsRequest = nil }
@@ -129,7 +110,6 @@ struct MainView: View {
     }
     .alert(
       machines.notice?.title ?? "",
-      // Settings shows it while it is open.
       isPresented: Binding(
         get: { machines.notice != nil && settingsRequest == nil }, set: { if !$0 { machines.notice = nil } })
     ) {
@@ -149,8 +129,6 @@ struct MainView: View {
         await Notifier.shared.setUp()
         await PushManager.shared.start(client: machines.local.client)
       }
-      // Weak: the store keeps this closure (`AppModel` stops and clears
-      // it when the server changes).
       let store = machines
       store.onChange = { [weak store] ref, agent, status in
         let name = store?.multiple == true ? store?.machine(ref.machine)?.name : nil
@@ -161,9 +139,6 @@ struct MainView: View {
       await app.refreshHealth()
       applyLaunchArguments()
     }
-    // `ui_show` (`smith open`, the `sidebar` tool): open the agent as a tap
-    // in the list does; with only a project, back to the list, which shows
-    // the project (`AgentListView`).
     .onChange(of: machines.showRequest) { _, show in
       guard let show else { return }
       if let agent = show.agentId {
@@ -175,10 +150,8 @@ struct MainView: View {
     .onChange(of: selection) { _, ref in
       if replacement?.current != ref { replacement = nil }
       Notifier.shared.visibleAgent = ref
-      // An agent you open brings its removed project back, as on the web.
       if let ref { machines.store(ref.machine).showProject(ofAgent: ref.path) }
     }
-    // After the background only (see `ConversationView`).
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { wasInBackground = true }
       if phase == .active && wasInBackground {
@@ -189,27 +162,19 @@ struct MainView: View {
     }
   }
 
-  /// Open an agent: on its Conversation tab, also when it already shows.
   private func open(_ ref: AgentRef) {
     openRequest += 1
     selection = ref
   }
 
-  /// For screenshots and checks: `-openAgent smith:s2`, `-openSheet new|settings|archived`.
   private func applyLaunchArguments() {
     #if DEBUG
       let defaults = UserDefaults.standard
-      // Checks of the place at open: `-openCycle smith:s2,smith:s50,…`
-      // opens the agents in turn (rounds of `-openRounds`, default 4), with
-      // a step in each before Back: none, the Agent tab, the keyboard, a
-      // send, a scroll up.
       if let cycle = defaults.string(forKey: "openCycle") {
         var paths = cycle.split(separator: ",").map(String.init)
         let rounds = max(1, defaults.integer(forKey: "openRounds"))
         Task {
           try? await Task.sleep(for: .seconds(2))
-          // `-openCycle list:20`: the first 20 agents of the list (once it
-          // has loaded), for checks on a real hub.
           if cycle.hasPrefix("list:") {
             for _ in 0..<40 where agents.allAgents.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             paths = Array(agents.allAgents.prefix(Int(cycle.dropFirst(5)) ?? 20).map(\.path))
@@ -219,8 +184,6 @@ struct MainView: View {
             for path in paths {
               selection = AgentRef(SmithClient.localMachine, path)
               try? await Task.sleep(for: .seconds(3))
-              // `-openSteps none` (only opens) or a list of steps, as
-              // `agentTab,keyboard,scrollUp` (no send: for a real hub).
               let steps =
                 defaults.string(forKey: "openSteps").map {
                   $0 == "none" ? [""] : $0.split(separator: ",").map(String.init)
@@ -236,14 +199,12 @@ struct MainView: View {
         }
         return
       }
-      // `-openMachine m_…` for an agent of a remote machine.
       if let path = defaults.string(forKey: "openAgent") {
         selection = AgentRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, path)
       }
       switch defaults.string(forKey: "openSheet") {
       case "new": showNewAgent = true
       case "settings":
-        // `-settingsPath machines,machine:m_…` opens these pages.
         settingsPath = defaults.string(forKey: "settingsPath")?.split(separator: ",").map(String.init) ?? []
         showSettings = true
       case "archived": showArchived = true

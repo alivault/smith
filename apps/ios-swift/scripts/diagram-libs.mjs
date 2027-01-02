@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * Copy the web's diagram libraries into the app, so the app draws Mermaid
- * diagrams and Vega-Lite charts with the same versions as the web (the
- * `show` tool and ```mermaid blocks). The app runs them in a hidden web
- * view (`Smith/Views/Diagrams.swift`), offline.
- *
- *   pnpm install   # one time, from the repo root
- *   node apps/ios-swift/scripts/diagram-libs.mjs
- *
- * - The source: `apps/smith/node_modules` (the web's pinned versions).
- * - It writes the minified builds to `Smith/Resources/Diagrams/` and the
- *   versions and licenses to `NOTICE`. Run it again when the web updates
- *   mermaid, vega, vega-lite, or vega-embed.
- */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -43,7 +29,6 @@ for (const [name, file, license] of libraries) {
   console.log(`${name} ${version}`)
 }
 
-// NOTICE: keep the part before the diagram libraries, then write theirs.
 const noticePath = join(app, "NOTICE")
 const marker = "\n\n--- Diagram libraries ---\n\n"
 const notice = readFileSync(noticePath, "utf8")

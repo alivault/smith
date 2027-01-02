@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Drafts and running agents share display settings and provider sheets.
 struct SlashActions: ViewModifier {
   let store: ConversationStore
   var agentAction: ((SlashAction) -> Void)?
@@ -46,33 +45,22 @@ struct ConversationView: View {
   private var currentPath: String { store?.api.agentPath ?? agentPath }
   var onReplacement: (String, String) -> Void = { _, _ in }
   var onArchived: () -> Void
-  /// Open another agent (the parent or a subagent).
   var onOpen: (String) -> Void = { _ in }
   var openMachineAgent: (AgentRef) -> Void
   var newDraft: (ProjectRef, String) -> Void
   @Environment(LinearReferences.self) private var linear
   @State private var issuePreview: LinearLink?
-  /// Grows at each open of this agent (the list, a notification, a link):
-  /// an open while the agent shows starts on Conversation too.
   var openRequest = 0
-  /// `-openTab` and `-openPanel` apply to the first open after launch
-  /// only. Read at each open, they sent every agent of the process to that
-  /// tab (a launch with `-openTab history` kept History for all opens).
   private static var launchTabUsed = false
 
   @State private var store: ConversationStore?
-  /// Auto-Scroll to Latest (Settings; off by default, as on the web).
   @AppStorage(AutoScroll.key) private var autoScroll = false
   @State private var renaming = false
   @State private var newName = ""
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var tabs = ConversationTabs()
-  /// Where the tab pages are (a drag, a slide).
   @State private var pager = TabPager()
-  /// The pages that are built: a page is built when it is first selected
-  /// or when a drag first reveals it, and then stays (see `rest`).
   @State private var mounted: Set<ConversationTab> = []
-  /// The page that a drag reveals: it loads as a selected page does.
   @State private var revealed: ConversationTab?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var browser = BrowserRequest()
@@ -86,27 +74,18 @@ struct ConversationView: View {
   @State private var management: AgentManagement?
   @State private var searchingConversation = false
   @AppStorage("openAgentFiles") private var openAgentFiles = false
-  /// A subagent opened from its `spawn_subagent` row: pushed over this
-  /// conversation, so Back returns to the same place.
   @State private var pushedAgent: PushedAgent?
   struct PushedAgent: Identifiable, Hashable {
     let path: String
     var id: String { path }
   }
-  /// The Git state of the agent's folder (the Changes tab), and its page.
   @State private var changes: GitChanges?
-  /// The Files tab: the agent's folder and the pushed file pages.
   @State private var files: ProjectFiles?
   @State private var changesRoute: ChangesRoute?
-  /// The GitHub tab's Actions runs (when the folder is on GitHub).
   @State private var github: GitHubRuns?
   @State private var pushedRun: GitHubRun?
-  /// `-openTab history`: the Changes tab starts at History.
   @State private var startAtHistory = false
-  /// The full-screen image viewer, and the namespace of its zoom.
   @State private var lightbox = Lightbox()
-  /// The collection list's controller, one per agent (see
-  /// `CollectionConversationList.controller`).
   @State private var chat = ChatController()
   @Namespace private var imageSpace
 
@@ -135,8 +114,6 @@ struct ConversationView: View {
             store.agentOpenedFile = nil
             store.fileToShow = opened.target
           }
-          // A link to a file in a message: the file tab (see
-          // `fileLink`). Other links open as before.
           .environment(\.openURL, OpenURLAction { url in
             if let issue = linear.reference(url, session: store.panel?.linearIssue) {
               issuePreview = issue
@@ -215,17 +192,6 @@ struct ConversationView: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { rename() }
     }
-    // The stream follows the conversation's place in a window (UIKit's
-    // `didMoveToWindow`), not `onAppear` and `onDisappear`. SwiftUI sent
-    // `onDisappear` to a conversation it had just opened (the list row of
-    // a streaming agent changes all the time, and the detail column was
-    // built again), with no `onAppear` after it: a stop there ended the
-    // stream before its first `state_sync`, and the agent showed "Loading
-    // agent…" for ever. And a conversation left with the keyboard up got
-    // no `onDisappear` at all, and kept its stream. A page that the
-    // conversation pushes (a diff, a job's output or a subagent)
-    // takes it out of the window too, but its stream goes on: see
-    // `WindowProbe`.
     .background(
       WindowProbe { inWindow in
         if inWindow { store?.start() } else { store?.stop() }
@@ -235,9 +201,6 @@ struct ConversationView: View {
       onReplacement(old, new)
     }
     .task(id: agentPath) {
-      // Back from a pushed page runs this task again (a covered page's
-      // tasks end): the same conversation keeps its store and its list
-      // (the stream follows the window, see `WindowProbe`).
       if store != nil { return }
       let store = ConversationStore.open(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
@@ -247,7 +210,6 @@ struct ConversationView: View {
       if chat.opened { chat = ChatController() }
       applyEditor(store)
       store.start()
-      // A job of this agent that a terminal call of another agent showed.
       if let pending = ConversationStore.pendingReveal, pending.agentPath == agentPath {
         ConversationStore.pendingReveal = nil
         showJob(pending.jobId)
@@ -256,10 +218,7 @@ struct ConversationView: View {
         AutoJumps.start()
         if !Self.launchTabUsed {
           Self.launchTabUsed = true
-          // For screenshots and checks: `-openPanel YES` opens the Agent tab.
           if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
-          // `-openTab changes|agent` opens that tab (`diffs` and `history`
-          // open Changes; `history` scrolls to History).
           switch UserDefaults.standard.string(forKey: "openTab") {
           case "changes", "diffs": tab = .changes
           case "history":
@@ -275,8 +234,6 @@ struct ConversationView: View {
           default: break
           }
         }
-        // Checks of the tab switch on a device: `-autoTabs YES` goes
-        // through the tabs twice, 2.5 s apart (see `PagerProbe`).
         if UserDefaults.standard.bool(forKey: "autoTabs") {
           for step in 1...6 {
             try? await Task.sleep(for: .seconds(2.5))
@@ -285,17 +242,12 @@ struct ConversationView: View {
             print("[pager] switch to \(tab)")
           }
         }
-        // Checks of the jump to a job: `-revealJob <id>` does what a tap
-        // on the job's name in a terminal line does, after 3 s.
         if let job = UserDefaults.standard.string(forKey: "revealJob") {
           try? await Task.sleep(for: .seconds(3))
           store.revealJob = job
         }
       #endif
     }
-    // Connect again after the background only (iOS cuts the connection
-    // there), not after Control Center or a system alert (`.inactive`):
-    // each restart loads all the items again.
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { wasInBackground = true }
       if phase == .active && wasInBackground {
@@ -303,8 +255,6 @@ struct ConversationView: View {
         store?.restart()
       }
     }
-    // Opened again while it shows (a notification, a link): Conversation,
-    // with no page pushed over the tabs.
     .onChange(of: openRequest) {
       changesRoute = nil
       terminalJob = nil
@@ -316,12 +266,8 @@ struct ConversationView: View {
     }
   }
 
-  /// The file of a link in a message: a link with no scheme (a path from
-  /// the agent's folder, `src/app.ts`), an absolute or `~` path, or a
-  /// `file:` URL. A line is `#L12`, `#L12-L20`, or `:12` at the end.
   static func fileLink(_ url: URL) -> FileTarget? {
     var scheme = url.scheme?.lowercased()
-    // `notes.md:12` parses with the scheme `notes.md`: a path with a line.
     if scheme != nil, scheme != "file", url.absoluteString.wholeMatch(of: /[\w.~\/-]+\.[\w]+:\d+(-\d+)?/) != nil {
       scheme = nil
     }
@@ -343,27 +289,6 @@ struct ConversationView: View {
     return FileTarget(path: text, line: line, endLine: endLine)
   }
 
-  /// The pages lie side by side, in the order of the tabs, and move
-  /// together (`TabPager`): a drag moves them with the finger, and a
-  /// release or a tap on a tab slides them to that page.
-  ///
-  /// The chat is always built: replacing its collection view would lose
-  /// the reading position and the composer. Another page is built when it
-  /// is first selected, or when a drag first reveals it, and then stays
-  /// for as long as this screen is open, with its scroll position. Some
-  /// pages are built only while they show: see `staysBuilt`. The pages
-  /// move by an offset only: no frame and no identity changes during a
-  /// drag.
-  ///
-  /// In the wide layout (iPad) the chat stays on the left, and the pages
-  /// move inside the panel on the right. The panel itself slides in from
-  /// the right edge between Conversation and the first page.
-  ///
-  /// The tab row is a `safeAreaBar`: it floats over the content, its height
-  /// is part of the top safe area (so each list rests below it, with its
-  /// scroll indicator), and the system draws its soft scroll edge behind
-  /// the row and the navigation bar as one. Content that does not ignore
-  /// the safe area (Terminal, Browser, Preview) starts below the row.
   private func workspace(_ store: ConversationStore) -> some View {
     GeometryReader { geometry in
       let width = geometry.size.width
@@ -372,9 +297,6 @@ struct ConversationView: View {
       let split = wide && tab != .conversation
       let side = wide ? (width * 0.46).rounded() : width
       let order = tabs.all
-      // Lists draw through the safe area (under the tab row and the
-      // navigation bar, and to the bottom of the screen), so extend only
-      // the clip, not the layout.
       let top = geometry.safeAreaInsets.top
       let tall = height + top + geometry.safeAreaInsets.bottom
       ZStack(alignment: .leading) {
@@ -399,29 +321,23 @@ struct ConversationView: View {
         .overlay(alignment: .leading) {
           if wide { Rectangle().fill(.separator).frame(width: 0.5) }
         }
-        // The pages stay inside the panel.
         .clipShape(Path(CGRect(x: 0, y: -top, width: side, height: tall)))
         .modifier(PagerSlot(pager: pager, width: side, reduceMotion: reduceMotion) { wide ? 1 - min($0, 1) : 0 })
         .frame(width: width, alignment: .trailing)
       }
-      // Keep the pages inside the workspace during a drag.
       .clipShape(Path(CGRect(x: 0, y: -top, width: width, height: tall)))
       .contentShape(.rect)
       .gesture(TabSwipe(selection: tab) { drag($0, pageWidth: side) })
-      // The chat gets its new width in the wide layout.
       .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: split)
     }
     .modifier(PagerRest(pager: pager, action: rest))
     .onChange(of: tabs.selected, initial: true) { old, selected in
       mounted.insert(selected)
-      // The page is built first, then it slides in.
       pager.settle(to: tabs.all.firstIndex(of: selected) ?? 0, animated: !reduceMotion && old != selected)
-      // No slide (Reduce Motion, or the page shows already).
       if !pager.moving { rest() }
     }
     .onChange(of: tabs.all) { old, all in
       mounted.formIntersection(all)
-      // A closed tab moves the pages after it: no slide for that.
       if all.count < old.count { pager.jump(to: all.firstIndex(of: tabs.selected) ?? 0) }
     }
     .overlay(alignment: .top) {
@@ -458,10 +374,6 @@ struct ConversationView: View {
     }
   }
 
-  /// A pan across the pages (`TabSwipe`). The pages follow the finger; the
-  /// release goes to the nearer page, or with a flick to the next page
-  /// that way. With Reduce Motion the pages do not move: the release
-  /// changes the tab, as a deliberate swipe did before.
   private func drag(_ event: TabSwipe.Event, pageWidth: CGFloat) {
     let order = tabs.all
     let current = order.firstIndex(of: tab) ?? 0
@@ -477,8 +389,6 @@ struct ConversationView: View {
     case .moved(let distance):
       guard !reduceMotion, pageWidth > 0 else { return }
       let position = pager.drag(by: -distance / pageWidth, pages: order.count)
-      // Build the page that comes in, the first time. It loads as a
-      // selected page does.
       let before = Int(position.rounded(.down))
       let shown = [before, before + 1].filter { order.indices.contains($0) && $0 != current }
       for index in shown where !mounted.contains(order[index]) { mounted.insert(order[index]) }
@@ -494,7 +404,6 @@ struct ConversationView: View {
       }
       guard pageWidth > 0 else { return select(current) }
       let position = pager.drag(by: -delta.width / pageWidth, pages: order.count)
-      // A flick goes one page on from where the finger is.
       if speed < -350 { return select(Int(position.rounded(.down)) + 1, speed: -speed / pageWidth) }
       if speed > 350 { return select(Int(position.rounded(.up)) - 1, speed: -speed / pageWidth) }
       select(Int(position.rounded()), speed: -speed / pageWidth)
@@ -503,26 +412,12 @@ struct ConversationView: View {
     }
   }
 
-  /// The pages stopped: take down the pages that do not stay built.
   private func rest() {
     if revealed != nil { revealed = nil }
     let gone = mounted.filter { $0 != tab && !staysBuilt($0) }
     if !gone.isEmpty { mounted.subtract(gone) }
   }
 
-  /// Whether a page stays built while another page shows, so that it
-  /// keeps its scroll position and comes back at once.
-  ///
-  /// Not the live pages (the browser's frames, a terminal, a dev server's
-  /// page): no hidden stream or web view runs. Each of them keeps its
-  /// state outside its view (the browser session of the server, the
-  /// terminal tabs, the selected dev server) and connects again when it
-  /// shows.
-  ///
-  /// And not a page that puts a title and buttons in the conversation's
-  /// navigation bar (a file, and Files inside a folder): a page that is
-  /// built shows them there also while it is hidden, and SwiftUI has no
-  /// way to hold them back. Files keeps its folder in `ProjectFiles`.
   private func staysBuilt(_ page: ConversationTab) -> Bool {
     switch page {
     case .conversation, .agent, .changes, .github, .linear: true
@@ -531,7 +426,6 @@ struct ConversationView: View {
     }
   }
 
-  /// A page loads its data when it is selected, or when a drag reveals it.
   private func shows(_ page: ConversationTab) -> Bool { tab == page || revealed == page }
 
   @ViewBuilder private func panel(_ store: ConversationStore, _ page: ConversationTab) -> some View {
@@ -579,12 +473,8 @@ struct ConversationView: View {
 
   private func pages(_ store: ConversationStore) -> some View {
     workspace(store)
-    // A haptic for each git write that works or fails (each page shows
-    // the banner: `gitNotice`).
     .sensoryFeedback(.success, trigger: changes?.successes ?? 0)
     .sensoryFeedback(.error, trigger: changes?.failures ?? 0)
-    // The Git state of the agent's folder: its branch line at once (the
-    // count on Diffs), again on each `git_changed` of the folder.
     .task(id: [store.state.cwd, currentPath]) {
       guard let cwd = store.state.cwd,
         changes?.cwd != cwd || changes?.api.agentPath != currentPath else { return }
@@ -604,18 +494,15 @@ struct ConversationView: View {
       }
       github = hub
       await value.loadStatus()
-      // A folder in a repository: is it on GitHub (for the GitHub tab)?
       if !value.notRepository { await hub.loadRepo() }
     }
     .onChange(of: store.state.agentId) { _, id in
       if let id { github?.agentId = id }
     }
-    // The Git status colors of the Files tab come from the changed files.
     .task(id: shows(.files) ? changes?.cwd : nil) {
       guard shows(.files) else { return }
       await changes?.loadFiles()
     }
-    // Links, tool cards and the Open banner use the same path-keyed tab.
     .onChange(of: store.fileToShow) { _, target in
       guard let target else { return }
       store.fileToShow = nil
@@ -625,7 +512,6 @@ struct ConversationView: View {
     }
     .task(id: store.gitChange) {
       guard store.gitChange > 0 else { return }
-      // A burst of changes loads once.
       try? await Task.sleep(for: .milliseconds(300))
       guard !Task.isCancelled else { return }
       await changes?.refresh()
@@ -642,7 +528,6 @@ struct ConversationView: View {
       if let github { RunPage(github: github, changes: changes, run: run) }
     }
     .onChange(of: tab) { _, now in
-      // The composer is on the Conversation tab only.
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     .navigationDestination(item: $pushedAgent) { pushed in
@@ -657,7 +542,6 @@ struct ConversationView: View {
     }
   }
 
-  /// The Git status of each changed file, by its path from the folder.
   private var gitStatus: [String: String] {
     Dictionary((changes?.files ?? []).map { ($0.path, $0.status) }, uniquingKeysWith: { a, _ in a })
   }
@@ -685,8 +569,6 @@ struct ConversationView: View {
     }
   }
 
-  /// What runs for the Agent tab's label: jobs, timers and watches, and
-  /// subagents that work or wait.
   private func runningCount(_ store: ConversationStore) -> Int {
     let panel = store.panel
     let jobs = panel?.runningJobs.count ?? 0
@@ -698,9 +580,6 @@ struct ConversationView: View {
     return jobs + timers + subagents
   }
 
-  /// The More menu. It gets plain values and is `Equatable`, so a change
-  /// elsewhere (a list update while a subagent works) does not build the
-  /// menu again; an open menu that is built again loses taps.
   private var moreMenu: some View {
     let agent = agents.agent(path: currentPath)
     return MoreMenu(
@@ -751,8 +630,6 @@ struct ConversationView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  // MARK: - Conversation
-
   @ViewBuilder
   private func content(_ store: ConversationStore) -> some View {
     if store.missing {
@@ -774,7 +651,6 @@ struct ConversationView: View {
       return Self.images(store.state.shown) { store.client.resource($0) }
     }
     #if DEBUG
-      // Checks of the viewer: `-openImage 2` opens the second image.
       let number = UserDefaults.standard.integer(forKey: "openImage")
       if number > 0 {
         Task {
@@ -786,8 +662,6 @@ struct ConversationView: View {
     #endif
   }
 
-  /// The images of the conversation in order, for the viewer's swipes:
-  /// the images of your messages, of tools, and of markdown.
   static func images(_ items: [ConversationItem], resolve: (String) -> URL?) -> [URL] {
     var result: [URL] = []
     var seen = Set<URL>()
@@ -813,8 +687,6 @@ struct ConversationView: View {
     return result
   }
 
-  /// The conversation: a collection view with exact heights, one row per
-  /// block of a turn (`ChatList.swift`).
   private func list(_ store: ConversationStore) -> some View {
     let state = store.state
     let headRows = Self.rows(state.head, base: state.headOffset)
@@ -826,19 +698,12 @@ struct ConversationView: View {
     }
   }
 
-  /// One user message, or the assistant items of a turn (as on the web: the
-  /// work before the final answer shows as one "Worked for…" row).
   struct Row {
     var id: String
     var item: ConversationItem
-    /// The assistant items of the turn (empty for a user message).
     var assistants: [AssistantItem] = []
   }
 
-  /// The stops of Previous and Next: your messages. A server's pending row
-  /// (`pending:`) right after the server's item of the same message (both
-  /// show for a moment after a send) is not a stop: a jump from one to the
-  /// other went nowhere, or down.
   static func jumpStops(_ rows: [Row]) -> [String] {
     rows.indices.compactMap { index in
       guard case .user(let user) = rows[index].item else { return nil }
@@ -851,27 +716,19 @@ struct ConversationView: View {
     }
   }
 
-  /// The key of the last user item, cheaply (each update reads it): a
-  /// change of it is a new last user row. (`lastUserRowID` gives its row
-  /// ID.)
   static func lastUserRowKey(_ items: [ConversationItem]) -> String? {
     guard let last = items.last(where: { if case .user = $0 { true } else { false } }) else { return nil }
     return last.key ?? lastUserRowID(items)
   }
 
-  /// The items with unique IDs: the item key, or the position.
-  /// The row ID of the last user message (as `rows` makes it).
   static func lastUserRowID(_ items: [ConversationItem]) -> String? {
     rows(items).last { if case .user = $0.item { true } else { false } }?.id
   }
 
-  /// `base` is the index of the first item in the conversation, for the
-  /// IDs of items without a key.
   static func rows(_ items: [ConversationItem], base: Int = 0) -> [Row] {
     var seen = Set<String>()
     var rows: [Row] = []
     for (index, item) in items.enumerated() {
-      // The next assistant item of a turn joins the row of the first.
       if case .assistant(let assistant) = item, let last = rows.last, !last.assistants.isEmpty {
         rows[rows.count - 1].assistants.append(assistant)
         continue
@@ -884,8 +741,6 @@ struct ConversationView: View {
     }
     return rows
   }
-
-  // MARK: - Actions
 
   private func showJob(_ id: String) {
     terminalJob = id
@@ -955,16 +810,6 @@ struct ConversationView: View {
   }
 }
 
-/// The scroll geometry and where the rows on screen are. A reference, so a
-/// scroll does not draw the view again.
-///
-/// When an older page goes in above, the app holds the top row on screen:
-/// it scrolls to that row with an anchor that puts it where it was. The
-/// lazy stack first guesses the height of the new rows, so the app scrolls
-/// to the row again a few times while the stack measures them (until you
-/// scroll).
-/// The items between the head and the tail that are not loaded: a spinner
-/// that loads them when it comes into view.
 struct HistoryGap: View {
   var body: some View {
     SmithSpinner(size: .sm, label: "Loading earlier messages")
@@ -975,8 +820,6 @@ struct HistoryGap: View {
   }
 }
 
-/// The top of the conversation: a spinner while older messages load (it
-/// starts the load when it shows), or the start of the conversation.
 struct HistoryEdge: View {
   let atStart: Bool
   let hasItems: Bool
@@ -1012,7 +855,6 @@ struct HistoryEdge: View {
 
 struct WorkingIndicator: View {
   let message: String?
-  /// A compaction counts up from its start.
   var startedAt: Double?
 
   var body: some View {
@@ -1036,7 +878,6 @@ private struct MoreMenu: View, Equatable {
     case manage(AgentManagement.Action)
   }
 
-  /// Nil when the agent is not in the list.
   let pinned: Bool?
   let archived: Bool
   let canManage: Bool
@@ -1069,19 +910,12 @@ private struct MoreMenu: View, Equatable {
   }
 }
 
-/// Tells when a SwiftUI view goes into a window and out of it (an empty
-/// UIKit view in its background). Out of the window counts after 1 s, so a
-/// view that moves between containers does not stop and start.
-/// Tells whether a page is in a window: true when it comes in; false when
-/// it stays out for 1 s, except while a page pushed over it covers it (its
-/// own page is still in the navigation stack, and the stack in a window).
 struct WindowProbe: UIViewRepresentable {
   let changed: (Bool) -> Void
 
   final class Probe: UIView {
     var changed: (Bool) -> Void = { _ in }
     private var pending: Task<Void, Never>?
-    /// The page of the navigation stack that holds this probe.
     private weak var page: UIViewController?
 
     override func didMoveToWindow() {
@@ -1091,7 +925,6 @@ struct WindowProbe: UIViewRepresentable {
         page = Self.stackPage(of: self)
         changed(true)
       } else {
-        // A probe that is gone (the view was taken down) is out too.
         let changed = changed
         pending = Task { [weak self] in
           try? await Task.sleep(for: .seconds(1))
@@ -1101,14 +934,11 @@ struct WindowProbe: UIViewRepresentable {
       }
     }
 
-    /// A page pushed over this one: this page is still in its stack, and
-    /// the stack shows.
     private var isCovered: Bool {
       guard let page, let stack = page.navigationController else { return false }
       return stack.viewControllers.contains(page) && stack.view.window != nil
     }
 
-    /// The child of a navigation controller that holds `view`.
     private static func stackPage(of view: UIView) -> UIViewController? {
       var responder: UIResponder? = view
       while let next = responder?.next {
@@ -1132,8 +962,6 @@ struct WindowProbe: UIViewRepresentable {
   func updateUIView(_ view: Probe, context: Context) { view.changed = changed }
 }
 
-/// "Agent opened greet.ts:3-5", with Open: an `open_file` of the agent
-/// that shows the conversation does not switch tabs by itself.
 private struct OpenedFileBanner: View {
   let opened: ConversationStore.OpenedFile
   let open: () -> Void
@@ -1174,8 +1002,6 @@ private struct OpenedFileBanner: View {
   }
 }
 
-/// The Auto-Scroll to Latest setting (Settings, Conversation). A launch
-/// argument sets it too: `-smith.autoScroll YES`.
 enum AutoScroll {
   static let key = "smith.autoScroll"
 }

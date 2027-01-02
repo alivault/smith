@@ -1,14 +1,6 @@
 import UIKit
 
 #if DEBUG
-  /// `-logKeyboard YES` (Debug): while the keyboard moves (and 0.3 s after),
-  /// logs on each frame the keyboard's top, the composer's top, and the end
-  /// of the conversation on screen, from the presentation layers (what the
-  /// screen shows), to `Documents/engine.log`. At the end of a conversation
-  /// the list and the composer move as one piece: their gap stays the same
-  /// on every frame.
-  /// It reads any list: the biggest vertical scroll view of the window (the
-  /// collection view, or the old list's SwiftUI scroll view).
   @MainActor final class KeyboardProbe: NSObject {
     static let shared = KeyboardProbe()
     private var link: CADisplayLink?
@@ -33,9 +25,6 @@ import UIKit
           }
         }
       }
-      // Always on (the interactive dismiss moves the keyboard with no
-      // notification): a frame is logged when the keyboard moved in the
-      // last 0.3 s.
       shared.run(for: .infinity)
     }
 
@@ -56,7 +45,6 @@ import UIKit
       UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 
-    /// A view on the keyboard's top: the system moves it with the keyboard.
     private func keyboardTop(in window: UIWindow) -> CGFloat {
       if tracker?.window !== window, let root = window.rootViewController?.view {
         let view = UIView()
@@ -110,10 +98,7 @@ import UIKit
       let windowLayer = window.layer.presentation() ?? window.layer
       let layer = list.layer.presentation() ?? list.layer
       let offset = layer.bounds.origin.y
-      // The end of the content on screen (the presentation layers: what
-      // the screen shows in this frame).
       let end = layer.convert(CGPoint(x: 0, y: list.contentSize.height), to: windowLayer).y
-      // The composer's text view: its top on screen.
       guard let composer = composerText(in: window) else { return }
       let composerLayer = composer.layer.presentation() ?? composer.layer
       let composerTop = composerLayer.convert(CGPoint.zero, to: windowLayer).y

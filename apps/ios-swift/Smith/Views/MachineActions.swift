@@ -1,17 +1,11 @@
 import SwiftUI
 
-/// What a machine can do: one source for the machine heading's menu, the
-/// rows of Settings → Machines (context menu, swipe actions, VoiceOver),
-/// and the machine's page, so they cannot drift apart. The rules are the
-/// web's (`machines.tsx`: the machine context menu and `MachineRow`;
-/// `machine-update.ts`; `machine-setup.ts`).
 enum MachineCommand: String, Hashable, CaseIterable {
   case approve, newAgent, update, retry, repair, copyTarget, manage, addMachine, rename, enable, disable, remove
 }
 
 struct MachineActions {
   let machine: MachineInfo
-  /// The hub's version, for Update.
   let hub: String?
 
   struct Item: Identifiable {
@@ -22,7 +16,6 @@ struct MachineActions {
     var enabled = true
     var id: MachineCommand { command }
 
-    /// The label of a swipe action: one word.
     var shortTitle: String {
       switch command {
       case .remove: "Remove"
@@ -34,14 +27,11 @@ struct MachineActions {
       }
     }
 
-    /// The name of a VoiceOver action: without the ellipsis.
     var spokenTitle: String { title.replacingOccurrences(of: "…", with: "") }
   }
 
   private var remote: Bool { !machine.isLocal }
 
-  /// The item of a command, or nil when the machine does not offer it.
-  /// `enabled` is the web's rule for it.
   func item(_ command: MachineCommand) -> Item? {
     let name = machine.name
     switch command {
@@ -60,7 +50,6 @@ struct MachineActions {
       return Item(command: command, title: "Update to \(hub)", icon: .update)
     case .retry:
       guard remote else { return nil }
-      // Try Again while a Tailscale approval waits: a new attempt at once.
       return Item(
         command: command, title: machine.approval != nil ? "Try Again" : "Reconnect", icon: .reconnect,
         enabled: machine.enabled && machine.state != .connecting)
@@ -90,20 +79,14 @@ struct MachineActions {
     }
   }
 
-  /// Repair as its own item at the top: only for the problems that the
-  /// web repairs (`canRepairMachine`). The Connection menu always has it.
   var repairShown: Bool { machine.canRepair }
 
-  /// Leading swipe actions: Approve in Tailscale (first, when it waits),
-  /// Disable or Enable, and Update when available.
   var leadingSwipe: [Item] {
     [item(.approve), item(.disable) ?? item(.enable), machine.updating ? nil : item(.update)].compactMap { $0 }
   }
 
-  /// Trailing swipe actions: Remove.
   var trailingSwipe: [Item] { [item(.remove)].compactMap { $0 } }
 
-  /// VoiceOver's custom actions: the enabled items, in the menu's order.
   func accessibilityItems(manage: Bool) -> [Item] {
     let order: [MachineCommand] =
       [.approve, .newAgent, .update, .retry, .repair, .copyTarget] + (manage ? [.manage] : [])
@@ -112,10 +95,6 @@ struct MachineActions {
   }
 }
 
-/// The menu of a machine, in the web's order: its status, Repair (when
-/// the web offers it), new agents and the update, the connection, its
-/// settings, and Remove. `manage`: with "Manage Machines…" (the heading;
-/// Settings is where that goes).
 struct MachineMenuContent: View {
   let actions: MachineActions
   var manage = true
@@ -137,7 +116,6 @@ struct MachineMenuContent: View {
     }
     if !machine.isLocal {
       Menu("Connection", icon: .connection) {
-        // No Repair while a Tailscale approval waits (as the web).
         items(machine.approval?.url != nil ? [.retry, .copyTarget] : [.retry, .repair, .copyTarget])
       }
     }
@@ -158,17 +136,10 @@ struct MachineMenuContent: View {
   }
 }
 
-/// Runs machine commands: the hub calls, and the questions and sheets they
-/// need (the rename alert, the remove confirmation with the web's text,
-/// the setup sheet, and an alert with the hub's error). Put it once above
-/// the views that show machine actions; they get `machineCommand` from the
-/// environment.
 struct MachineActionHost: ViewModifier {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.openURL) private var openURL
-  /// New Agent on a machine.
   var newAgent: (String) -> Void
-  /// Manage Machines: the machine's page.
   var manage: (String) -> Void = { _ in }
 
   @State private var renaming: MachineInfo?
@@ -193,7 +164,6 @@ struct MachineActionHost: ViewModifier {
       } message: {
         if renaming?.isLocal == true { Text("Leave the name empty to restore the hub’s default name.") }
       }
-      // For a Remove without a `MachineRemoveAnchor` around it.
       .modifier(RemoveMachineDialog(removing: $removing) { machine in run(machine) { try await machines.act(machine.id, "remove") } })
       .sheet(item: $setupMode) { mode in MachineSetupView(mode: mode) }
       .alert("Something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -207,8 +177,6 @@ struct MachineActionHost: ViewModifier {
   private func perform(_ command: MachineCommand, _ machine: MachineInfo) {
     switch command {
     case .approve:
-      // The machine goes online by itself after the approval (machine
-      // events); nothing to do when the app comes back.
       if let url = machine.approval?.url { openURL(url) }
     case .newAgent: newAgent(machine.id)
     case .manage: manage(machine.id)
@@ -244,10 +212,8 @@ struct MachineActionHost: ViewModifier {
   }
 }
 
-/// Runs a machine command through the nearest `MachineActionHost`.
 struct MachineCommandAction {
   var run: (MachineCommand, MachineInfo) -> Void = { _, _ in }
-  /// Remove, after the confirmation (the host runs it and shows an error).
   var confirmedRemove: (MachineInfo) -> Void = { _ in }
 
   init(
@@ -265,9 +231,6 @@ extension EnvironmentValues {
   @Entry var machineCommand = MachineCommandAction()
 }
 
-/// Shows the Remove confirmation on this view, so iOS's popover points at
-/// it (a machine's heading, row, or Remove button), not at the view of the
-/// host. Inside it, Remove asks here; the other commands go to the host.
 struct MachineRemoveAnchor: ViewModifier {
   @Environment(\.machineCommand) private var parent
   @State private var removing: MachineInfo?
@@ -285,7 +248,6 @@ struct MachineRemoveAnchor: ViewModifier {
   }
 }
 
-/// The confirmation of Remove for a machine, with the web's text.
 struct RemoveMachineDialog: ViewModifier {
   @Binding var removing: MachineInfo?
   let remove: (MachineInfo) -> Void
@@ -303,8 +265,6 @@ struct RemoveMachineDialog: ViewModifier {
   }
 }
 
-/// Approve in Tailscale and Try Again, side by side (a row under a machine
-/// heading that waits for a Tailscale SSH check).
 struct MachineApprovalButtons: View {
   let machine: MachineInfo
   let hub: String?

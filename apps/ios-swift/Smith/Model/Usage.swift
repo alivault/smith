@@ -1,13 +1,10 @@
 import Foundation
 
-/// One window of a provider's usage (`GET /api/provider-usage`): "5h" or
-/// "Week" for Anthropic.
 nonisolated struct ProviderUsageWindow: Decodable, Sendable, Hashable {
   var label: String
   var usedPercent: Double
   var model: String?
   var resetsIn: String?
-  /// How much of the window passed, for the pace mark.
   var elapsedPercent: Double?
 }
 
@@ -15,8 +12,6 @@ nonisolated struct ProviderUsageResponse: Decodable, Sendable {
   var windows: [ProviderUsageWindow]?
 }
 
-/// The context window and the session and weekly usage of an agent, as the
-/// web builds them (`features/smith/context-usage.tsx`).
 nonisolated struct UsageView: Sendable, Equatable {
   struct Quota: Sendable, Equatable {
     var label: String
@@ -38,7 +33,6 @@ nonisolated struct UsageView: Sendable, Equatable {
   var compactAt: Double?
   var backgroundAt: Double?
   var compactions: Int
-  /// The rounded percent of the context window, 0 to 100.
   var percent: Double?
   var fiveHour: Quota?
   var weekly: Quota?
@@ -72,8 +66,6 @@ nonisolated struct UsageView: Sendable, Equatable {
     return text
   }
 
-  // MARK: - Build
-
   init?(_ usage: ContextUsage?, windows: [ProviderUsageWindow], model: ModelOption? = nil, now: Date = .now) {
     guard let raw = usage?.raw, let contextWindow = raw["contextWindow"]?.number, contextWindow > 0 else {
       return nil
@@ -105,8 +97,6 @@ nonisolated struct UsageView: Sendable, Equatable {
     rings = Self.rings(contextPercent: percent, fiveHour: fiveHour, weekly: weekly, windows: windows, model: model)
   }
 
-  /// The keys that a quota inside the usage object itself must not read:
-  /// they belong to the context.
   private static let genericKeys: Set<String> = [
     "used", "tokens", "usage", "limit", "total", "max", "percent", "percentage", "timeLeft", "remaining",
     "resetAt", "resetsAt", "expiresAt",
@@ -207,7 +197,6 @@ nonisolated struct UsageView: Sendable, Equatable {
 
   private static func clamp(_ value: Double) -> Double { min(100, max(0, value)) }
 
-  /// 45.2k, 200k, 1M (the web's `formatContextUsageCompactNumber`).
   static func compact(_ value: Double) -> String {
     func trim(_ text: String) -> String { text.hasSuffix(".0") ? String(text.dropLast(2)) : text }
     if value >= 1_000_000 {
@@ -220,10 +209,7 @@ nonisolated struct UsageView: Sendable, Equatable {
   }
 }
 
-/// Token counts as the agent settings write them (the web's
-/// `parseTokenCount` and `formatTokenCount`).
 nonisolated enum TokenCount {
-  /// "200k" or "1.5M" as tokens; empty is 0; nil when it is not a count.
   static func parse(_ text: String) -> Int? {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if value.isEmpty { return 0 }

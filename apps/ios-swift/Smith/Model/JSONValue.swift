@@ -1,7 +1,5 @@
 import Foundation
 
-/// Any JSON value. Tool arguments and details have no fixed shape, so they
-/// stay as JSON until a view reads them.
 nonisolated enum JSONValue: Sendable, Hashable, Codable {
   case null
   case bool(Bool)
@@ -69,8 +67,6 @@ nonisolated enum JSONValue: Sendable, Hashable, Codable {
     return nil
   }
 
-  /// The value as an object: a JSON string is parsed first (some tools send
-  /// their arguments as a string).
   var asObject: [String: JSONValue]? {
     if let object { return object }
     if let string, let data = string.data(using: .utf8),
@@ -81,7 +77,6 @@ nonisolated enum JSONValue: Sendable, Hashable, Codable {
     return nil
   }
 
-  /// Pretty JSON for the tool details view; a plain string stays as it is.
   var pretty: String {
     if case .string(let value) = self { return value }
     let encoder = JSONEncoder()

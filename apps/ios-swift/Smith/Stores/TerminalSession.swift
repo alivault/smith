@@ -8,7 +8,6 @@ private extension AgentAPI {
   }
 }
 
-/// One tab. Keep the PTY when the view disappears; only Close ends a shell.
 @MainActor @Observable final class TerminalSession: Identifiable {
   nonisolated let id: String
   let api: AgentAPI
@@ -57,7 +56,7 @@ private extension AgentAPI {
     lastSeq = 0
     hasOutput = false
     succeeded = false
-    exited = false // Replay the final output and exit status on a new screen.
+    exited = false
   }
 
   func rendererFailed() {
@@ -130,7 +129,6 @@ private extension AgentAPI {
 
   func close() async throws {
     if job == nil {
-      // A close can arrive while the initial POST is still in flight.
       let created = try await creation?.value
       if let target = terminalID ?? created {
         try await api.client.post("/api/terminal/\(target)/close", query: api.terminalQuery)
@@ -196,7 +194,6 @@ private extension AgentAPI {
     ws.resume()
     let (stream, continuation) = AsyncStream<String>.makeStream()
     sender = continuation
-    // A single writer preserves key order, including unacknowledged input.
     let writer = Task {
       do { for await message in stream { try await ws.send(.string(message)) } }
       catch { ws.cancel() }
@@ -271,7 +268,6 @@ private extension AgentAPI {
       failed = true
       if !connected {
         terminalID = nil
-        // Never replay keystrokes into a replacement shell.
         pending.removeAll()
         viewer = UUID().uuidString
         nextInput = 1

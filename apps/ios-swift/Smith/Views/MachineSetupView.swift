@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// What the setup sheet does: add a machine, or repair one.
 enum MachineSetupMode: Identifiable, Hashable {
   case add
   case repair(String)
@@ -13,11 +12,6 @@ enum MachineSetupMode: Identifiable, Hashable {
   }
 }
 
-/// Add Machine and Repair Connection, as the web's `MachineSetupDialog`:
-/// a form (add), then the hub's setup job, live from its event stream, as
-/// a list of steps. The job's questions (the host key, to install or
-/// update Smith) show in the sheet with their buttons. A step that needs a
-/// terminal (SSH asks for a password) runs in a job on the hub.
 struct MachineSetupView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
@@ -67,7 +61,6 @@ struct MachineSetupView: View {
     return false
   }
 
-  /// A step runs or a question waits: Cancel asks first.
   private var running: Bool { job.map { !$0.ended } ?? false }
 
   var body: some View {
@@ -116,8 +109,6 @@ struct MachineSetupView: View {
     }
     .onDisappear { streamTask?.cancel() }
   }
-
-  // MARK: - Form
 
   @ViewBuilder
   private var form: some View {
@@ -171,8 +162,6 @@ struct MachineSetupView: View {
     }
   }
 
-  /// The online computers of the tailnet that are not machines yet. A tap
-  /// puts the name into the SSH target.
   @ViewBuilder
   private var tailnetSection: some View {
     if let devices {
@@ -189,7 +178,6 @@ struct MachineSetupView: View {
                 target = MachineSetup.tailnetTarget(current: target, name: device.name)
               } label: {
                 HStack(spacing: 12) {
-                  // The label color, not the button's tint.
                   Image(icon: .computer)
                     .foregroundStyle(Color(.secondaryLabel))
                     .frame(width: 24)
@@ -215,8 +203,6 @@ struct MachineSetupView: View {
       }
     }
   }
-
-  // MARK: - Progress
 
   @ViewBuilder
   private func progress(_ job: SetupJob) -> some View {
@@ -292,8 +278,6 @@ struct MachineSetupView: View {
     }
   }
 
-  /// SSH waits for a Tailscale SSH check (the web's `SetupApprovalCard`),
-  /// or failed because nobody approved it in time.
   private func approvalSection(message: String, url: URL?, after: String, detail: String? = nil) -> some View {
     Section {
       Text("\(message) Approve the connection in Tailscale. \(after)")
@@ -372,8 +356,6 @@ struct MachineSetupView: View {
     }
   }
 
-  // MARK: - Toolbar
-
   @ToolbarContentBuilder
   private var toolbar: some ToolbarContent {
     ToolbarItem(placement: .cancellationAction) {
@@ -398,8 +380,6 @@ struct MachineSetupView: View {
       }
     }
   }
-
-  // MARK: - Calls
 
   private func openTerminal(_ job: SetupJob) async {
     guard !starting else { return }
@@ -446,7 +426,6 @@ struct MachineSetupView: View {
     if job.kind == "add" && job.added != true {
       await start()
     } else {
-      // An added machine, or a repair: repair it.
       streamTask?.cancel()
       starting = true
       defer { starting = false }
@@ -460,8 +439,6 @@ struct MachineSetupView: View {
     }
   }
 
-  /// The job, live from its event stream (it sends the whole job first,
-  /// also after a reconnect).
   private func follow(_ first: SetupJob) {
     terminalError = nil
     job = first
@@ -478,8 +455,6 @@ struct MachineSetupView: View {
     }
   }
 
-  /// Success: the machine is in the list (machine events); the sheet
-  /// shows it and closes.
   private func finished() {
     succeeded += 1
     Task {
@@ -515,7 +490,6 @@ struct MachineSetupView: View {
   }
 }
 
-/// One step: its state as an icon, its label, and its detail.
 private struct StepRowView: View {
   let row: MachineSetup.StepRow
 

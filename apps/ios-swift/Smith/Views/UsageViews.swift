@@ -1,11 +1,5 @@
 import SwiftUI
 
-// The usage button of the composer and its sheet, as on the web
-// (`ContextUsageRings`, `ContextUsageWindowDetails`,
-// `ContextUsageQuotaDetails` in `features/smith/context-usage.tsx`).
-
-/// The color of a usage ring or bar. With a pace (how much of the window
-/// passed), usage is yellow only when it is ahead of the pace, never red.
 private func usageColor(_ percent: Double, pace: Double?) -> Color {
   if let pace { return percent <= pace ? .primary : .yellow }
   if percent >= 90 { return .red }
@@ -13,12 +7,7 @@ private func usageColor(_ percent: Double, pace: Double?) -> Color {
   return .primary
 }
 
-/// The usage under the composer: small labeled bars for the context
-/// window, the 5h, and the weekly usage, each with its percent. A mark on a
-/// bar is the compaction point, or how much of the window passed (usage
-/// left of it is on pace).
 extension VerticalAlignment {
-  /// The middle of the capitals and digits of a line of text.
   private enum CapCenter: AlignmentID {
     static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
   }
@@ -27,18 +16,12 @@ extension VerticalAlignment {
 }
 
 struct UsageGauges: View {
-  /// Labels, bars, and percents; bars and percents; or only the bars, in
-  /// one line. `stacked`: one meter under the other, with the web's full
-  /// labels ("Context", "5h", "Week") and full-width bars (the Agent tab).
   enum Style { case full, bars, barsOnly, stacked }
 
   let view: UsageView
   let style: Style
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  /// The cap height of the footnote font at the current text size: the
-  /// bars line up with the middle of the capitals and digits, not with the
-  /// middle of the text's line (which has room for descenders).
   private var capHeight: CGFloat {
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
     return UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).capHeight
@@ -120,7 +103,6 @@ struct UsageGauges: View {
     }
   }
 
-  /// The web's long labels (`context-usage.tsx`).
   private func fullLabel(_ ring: UsageView.Ring) -> String {
     switch ring.id {
     case "context": "Context"
@@ -138,8 +120,6 @@ struct UsageGauges: View {
   }
 }
 
-/// The details: the context window, compactions, and the 5h and weekly
-/// usage with the time to their reset.
 struct UsageSheet: View {
   @Environment(ConversationStore.self) private var store
   @Environment(\.dismiss) private var dismiss
@@ -159,8 +139,6 @@ struct UsageSheet: View {
             } footer: {
               if let text = view.compactionText { Text(text) }
             }
-            // The setting behind the mark on the Context bar, as the web's
-            // usage menu opens it. It belongs to the agent's machine.
             CompactAtSection(client: store.client, header: false).id(store.client)
             let quotas = quotaRows(view)
             if !quotas.isEmpty {
@@ -204,7 +182,6 @@ struct UsageSheet: View {
     var pace: Double?
   }
 
-  /// The provider's windows, or else the quotas in the context usage.
   private func quotaRows(_ view: UsageView) -> [QuotaRow] {
     if !view.providerWindows.isEmpty {
       return view.providerWindows.map { window in
@@ -228,7 +205,6 @@ struct UsageSheet: View {
   }
 }
 
-/// One usage line: the label, details, and the percent, with a bar below.
 private struct UsageRow: View {
   let label: String
   let detail: String?
@@ -261,7 +237,6 @@ private struct UsageRow: View {
   }
 }
 
-/// A thin bar with marks (the compaction point, or the pace).
 private struct UsageBar: View {
   let percent: Double
   let marks: [Double]
@@ -272,7 +247,6 @@ private struct UsageBar: View {
     GeometryReader { proxy in
       let width = proxy.size.width
       ZStack(alignment: .leading) {
-        // Strong enough to read on glass, in light and dark.
         Capsule().fill(Color.primary.opacity(0.16)).frame(height: height)
         Capsule().fill(color).frame(width: max(4, width * min(max(percent, 0), 100) / 100), height: height)
         ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
@@ -282,9 +256,6 @@ private struct UsageBar: View {
             .offset(x: width * min(max(mark, 0), 100) / 100 - 1)
         }
       }
-      // Centered in the bar's height: a GeometryReader puts its content at
-      // the top, and the marks make the stack taller than the bar, so the
-      // bar was drawn lower than its frame (2 pt for a 4 pt bar).
       .frame(width: width, height: proxy.size.height)
     }
     .frame(height: height)

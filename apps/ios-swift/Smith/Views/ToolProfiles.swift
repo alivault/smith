@@ -28,7 +28,6 @@ private struct ToolProfiles: Decodable {
 
   var editable: String {
     if let custom { return JSONValue.object(custom).pretty }
-    // Servers through 3.2.12 only return the effective list.
     var values: [String: JSONValue] = [:]
     for var profile in profiles {
       guard let name = profile.removeValue(forKey: "name")?.string,
@@ -135,8 +134,6 @@ struct ToolProfilesView: View {
   }
 }
 
-/// Used both by the Agent tab and the new-agent sheet. A draft owns the
-/// profile on the server, in the same viewer context as the first prompt.
 struct AgentProfileSection: View {
   let store: ConversationStore
   var body: some View {
@@ -166,8 +163,6 @@ private struct ProfileControls: View {
       Button(store.api.isDraft ? "Preview System Prompt" : "System Prompt and Instructions") {
         showPrompt = true
       }
-      // Present on a single row, not the section: List distributes section
-      // modifiers to its rows, which can present the same sheet repeatedly.
       .sheet(isPresented: $showPrompt) {
         NavigationStack {
           SystemPromptView(store: store, profile: request.value?.current)

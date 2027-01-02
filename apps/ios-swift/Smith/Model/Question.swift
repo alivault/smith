@@ -1,8 +1,5 @@
 import Foundation
 
-/// The question of an `ask_user` tool call. Kinds: choice (one option),
-/// multi (some options), confirm (yes or no), text, and form (named fields).
-/// The answer goes to `/api/agent/answer`.
 nonisolated struct Question: Sendable, Equatable {
   enum Kind: String, Sendable { case choice, multi, confirm, text, form }
 
@@ -14,7 +11,7 @@ nonisolated struct Question: Sendable, Equatable {
   struct Field: Sendable, Equatable, Hashable {
     var name: String
     var label: String
-    var type: String  // text, textarea, number, boolean, select
+    var type: String
     var options: [String]
     var required: Bool
     var placeholder: String?
@@ -34,8 +31,6 @@ nonisolated struct Question: Sendable, Equatable {
   var allowOther: Bool
   var placeholder: String?
   var status: Status
-  /// The chosen values of an answer from the app or the web (a string, or
-  /// labels): the card shows the choices done. Nil for an answer in chat.
   var answerValues: [String]?
 
   init(_ block: ToolBlock) {

@@ -1,30 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// A fenced code block: the language, a copy button, and the code with
-/// syntax colors (Xcode's default light and dark themes). The colors come
-/// from a child task off the main actor and a cache; a block that streams
-/// gets them when it rests.
 struct CodeBlockView: View {
   let language: String
   let code: String
-  /// Some lines of a giant block (the list shows it in several rows): the
-  /// first has the header, and the corners are round only at the two ends.
   var part: Part?
 
   struct Part: Equatable {
     var first: Bool
     var last: Bool
-    /// The whole block, for Copy.
     var whole: String
-    /// The longest line of the whole block: every part is as wide, so the
-    /// parts scroll sideways the same distance.
     var columns: Int
   }
 
   @Environment(\.dynamicTypeSize) private var typeSize
-  /// The colored code, with the code it is of (a block that streams shows
-  /// its plain new code until it rests).
   @State private var highlighted: (key: CodeKey, text: AttributedString)?
   @State private var copied = 0
   @State private var width: CGFloat = 0
@@ -70,9 +59,6 @@ struct CodeBlockView: View {
         highlighted = (key, cached)
         return
       }
-      // A block that streams changes at each token, and each change
-      // cancels this task: color it when it rests for 0.3 s (one highlight,
-      // not one per token). A child task, off the main actor.
       try? await Task.sleep(for: .milliseconds(300))
       guard !Task.isCancelled else { return }
       async let result = HighlightCache.shared.highlight(key)
@@ -88,8 +74,6 @@ struct CodeBlockView: View {
       topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top)
   }
 
-  /// The width of the whole block's longest line (a part's own lines can
-  /// be shorter).
   private var partWidth: CGFloat? {
     guard let part else { return nil }
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
@@ -125,10 +109,8 @@ struct CodeBlockView: View {
   }
 }
 
-/// A diff: each line with a green or red background across the block.
 private struct DiffLines: View {
   let code: String
-  /// The block's width, so that a short line's color goes across the block.
   let minWidth: CGFloat
 
   var body: some View {
@@ -179,8 +161,6 @@ nonisolated struct CodeKey: Hashable, Sendable {
   var code: String
 }
 
-/// Highlighted code blocks, kept so that a view that comes back (a scroll, a
-/// new state of the conversation) does not tokenize again.
 nonisolated final class HighlightCache: @unchecked Sendable {
   static let shared = HighlightCache()
   private let cache = NSCache<Box, Value>()
@@ -209,8 +189,6 @@ nonisolated final class HighlightCache: @unchecked Sendable {
   }
 }
 
-/// The colors of Xcode's default light and dark themes. The colors adapt to
-/// the appearance by themselves, so one highlight serves both.
 nonisolated enum CodeTheme {
   static func attributed(_ tokens: [SyntaxHighlighter.Token]) -> AttributedString {
     var result = AttributedString()

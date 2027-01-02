@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Each confirmation page fetches its own preconditions. The server checks
-/// them again at write time, including dirty worktrees and protected branches.
 struct GHLoad<Value, Content: View>: View {
   let fetch: () async throws -> Value
   @ViewBuilder let content: (Value) -> Content

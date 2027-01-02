@@ -115,8 +115,6 @@ struct GHDetail: View {
     }
   }
 
-  // A binding setter also runs while the detail is below the top of the
-  // navigation stack. A view's onChange alone can miss those edits.
   private var review: Binding<GHReviewDraft> {
     Binding(
       get: { draft },

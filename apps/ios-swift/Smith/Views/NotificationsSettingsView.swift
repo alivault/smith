@@ -1,9 +1,6 @@
 import SwiftUI
 import UserNotifications
 
-/// Settings → Notifications: push from the hub to this iPhone (APNs), the
-/// hub's key, when the hub notifies (the web's Settings → Notifications,
-/// `agent-settings.tsx`), a test, and the hub's iOS devices.
 struct NotificationsSettingsView: View {
   let client: SmithClient
   @Environment(\.openURL) private var openURL
@@ -31,8 +28,6 @@ struct NotificationsSettingsView: View {
 
   init(client: SmithClient) { self.client = client }
 
-  /// The hub's `notifyTurnDone` and `notifyNeedsInput`
-  /// (`/api/settings/agent`): they apply to every channel.
   struct HubSettings: Decodable, Equatable {
     var notifyTurnDone: Bool?
     var notifyNeedsInput: Bool?
@@ -69,7 +64,6 @@ struct NotificationsSettingsView: View {
       }
     }
     .onChange(of: scenePhase) { _, phase in
-      // Back from the system's Settings.
       if phase == .active { Task { await push.resume() } }
     }
     .confirmationDialog(
@@ -86,8 +80,6 @@ struct NotificationsSettingsView: View {
       Text("The hub stops sending push notifications to it. The Smith app on it registers again when it opens.")
     }
   }
-
-  // MARK: - Sections
 
   private var thisDevice: some View {
     Section {
@@ -244,8 +236,6 @@ struct NotificationsSettingsView: View {
     }
   }
 
-  // MARK: - Actions
-
   private func hubBinding(_ path: KeyPath<HubSettings, Bool?>, key: String) -> Binding<Bool> {
     Binding(
       get: { hub?[keyPath: path] ?? true },
@@ -291,8 +281,6 @@ struct NotificationsSettingsView: View {
   }
 }
 
-/// The sound of notifications: a tap plays it and picks it (the list stays,
-/// as the system's Sounds lists).
 private struct SoundPicker: View {
   private var push = PushManager.shared
 

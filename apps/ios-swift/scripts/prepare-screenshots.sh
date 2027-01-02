@@ -1,9 +1,4 @@
 #!/bin/sh
-# Prepare a fresh fake Smith (scripts/fake-smith.mjs) for the screenshots:
-# a pinned and renamed agent, two agents that wait for an answer (choice
-# and form), and two archived agents. Prints the SHOT_AGENTS line for screenshots.sh.
-#
-#   scripts/prepare-screenshots.sh http://127.0.0.1:3263
 set -eu
 server="$1"
 json='content-type: application/json'

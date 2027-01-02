@@ -3,12 +3,9 @@ import OSLog
 import SwiftUI
 import WebKit
 
-/// A diagram to draw: a Mermaid diagram or a Vega-Lite (or Vega) chart, in
-/// one appearance.
 nonisolated struct DiagramKey: Hashable, Sendable {
   enum Kind: String, Sendable { case mermaid, chart }
   var kind: Kind
-  /// The Mermaid text, or the chart's spec as JSON.
   var source: String
   var dark: Bool
 }
@@ -18,15 +15,6 @@ enum DiagramResult {
   case error(String)
 }
 
-/// Draws diagrams with the web's libraries (Mermaid, Vega, Vega-Lite,
-/// vega-embed: the same versions, in `Resources/Diagrams`, copied by
-/// `scripts/diagram-libs.mjs`) in one hidden web view, and keeps the
-/// images. The list's cells show plain images: no web view lives in the
-/// list, and a drawn diagram has its height at once (the list measures it
-/// the first time).
-///
-/// The web view loads on the first diagram and goes away 60 s after the
-/// last one, with its memory (Mermaid alone is 5.5 MB of script).
 @MainActor
 final class Diagrams {
   static let shared = Diagrams()
@@ -36,7 +24,6 @@ final class Diagrams {
   private var waiting: [DiagramKey: [CheckedContinuation<DiagramResult, Never>]] = [:]
   private var queue: [DiagramKey] = []
   private var drawing = false
-  /// Diagrams not on disk: not looked for again until they are drawn.
   private var missing = Set<DiagramKey>()
   private var view: WKWebView?
   private var idle: Task<Void, Never>?
@@ -57,9 +44,6 @@ final class Diagrams {
     cache.totalCostLimit = 60 * 1024 * 1024
   }
 
-  /// A drawn diagram: from memory, else from the disk cache (a PNG in
-  /// Caches, from an earlier launch), so a diagram seen before has its
-  /// size when the list measures it.
   func cached(_ key: DiagramKey) -> DiagramResult? {
     if let hit = cache.object(forKey: Box(key))?.result { return hit }
     guard !missing.contains(key) else { return nil }
@@ -80,13 +64,11 @@ final class Diagrams {
     cache.setObject(Entry(result), forKey: Box(key), cost: cost)
   }
 
-  /// The screen's scale: the images are drawn for it.
   private static var scale: CGFloat {
     UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
       .traitCollection.displayScale ?? 3
   }
 
-  /// The disk cache's file of a diagram: a hash of what draws it.
   private static func file(_ key: DiagramKey) -> URL? {
     guard let folder = folder else { return nil }
     let text = "\(key.kind.rawValue)|\(key.dark)|\(scale)|\(key.source)"
@@ -114,9 +96,6 @@ final class Diagrams {
     }
   }
 
-  /// Draw the diagrams of a conversation before they show, so that the
-  /// list measures their final height. The last ones first: a
-  /// conversation opens at its end.
   func prefetch(_ keys: [DiagramKey]) {
     for key in keys where cached(key) == nil && waiting[key] == nil {
       waiting[key] = []
@@ -125,8 +104,6 @@ final class Diagrams {
     pump()
   }
 
-  /// The diagrams of a turn's blocks: `show` calls with a diagram or a
-  /// chart, and closed ```mermaid fences, in the app's appearance now.
   func prefetch(_ entries: [AssistantTurnView.Entry]) {
     let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     let dark = window?.traitCollection.userInterfaceStyle == .dark
@@ -202,7 +179,6 @@ final class Diagrams {
     }
   }
 
-  /// The hidden web view with the libraries, loaded on first use.
   private func webView() async -> WKWebView? {
     if let view { return view }
     guard let page = Bundle.main.url(forResource: "diagrams", withExtension: "html") else { return nil }
@@ -215,8 +191,6 @@ final class Diagrams {
     view.backgroundColor = .clear
     view.isUserInteractionEnabled = false
     view.accessibilityElementsHidden = true
-    // A web view out of a window may not run its page; this one is in the
-    // window, transparent, behind the app's views (as `SVGSnapshot`).
     view.alpha = 0.01
     window?.insertSubview(view, at: 0)
     let waiter = PageWaiter()
@@ -260,16 +234,10 @@ final class Diagrams {
   }
 }
 
-/// A drawn diagram: as wide as it is drawn, smaller when the row is
-/// narrower (the web's `max-w-full`, `h-auto`), centered. A tap opens it
-/// full screen to zoom. Until it is drawn, a 64 pt place (the web's
-/// `min-h-16`).
 struct DiagramView: View {
   let kind: DiagramKey.Kind
   let source: String
   var label = "Diagram"
-  /// Called with Mermaid's message when it cannot read the source; then
-  /// this view shows nothing (the caller shows the code).
   var onError: ((String) -> Void)?
   @Environment(\.colorScheme) private var colorScheme
   @State private var result: (key: DiagramKey, value: DiagramResult)?
@@ -328,7 +296,6 @@ struct DiagramView: View {
   }
 }
 
-/// A diagram full screen: pinch and double tap to zoom, Close and Share.
 private struct DiagramViewer: View {
   let image: UIImage
   let label: String
@@ -368,11 +335,6 @@ private struct DiagramViewer: View {
   }
 }
 
-/// A complete ```mermaid block in a message, as the web's
-/// `MermaidCodeBlock`: the code block's box with "MERMAID", a switch to
-/// the code, and Copy; the diagram, or the code with Mermaid's error when
-/// it cannot read it. While the reply streams, the block is code (the
-/// parser makes this block only for a closed fence).
 struct MermaidCodeBlock: View {
   let code: String
   @State private var showCode = false

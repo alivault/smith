@@ -1,7 +1,5 @@
 import AVFoundation
 
-/// Checks of the camera tile on a device: `-logCamera YES` prints its
-/// steps (read them with `devicectl device process launch --console`).
 nonisolated func cameraLog(_ text: @autoclosure () -> String) {
   #if DEBUG
     if UserDefaults.standard.bool(forKey: "logCamera") {
@@ -12,22 +10,11 @@ nonisolated func cameraLog(_ text: @autoclosure () -> String) {
 import Photos
 import SwiftUI
 
-/// What the attach panel asks the composer to do. The composer runs it
-/// when the panel has closed (a sheet cannot show over a closing sheet).
 enum AttachAction: Equatable {
   case camera, allPhotos, files, paste
 }
 
-/// The composer's attach panel, as in Messages: a live camera tile and the
-/// latest photos (tap to select, then Add), All Photos (the system
-/// picker), Files, and Paste Image. A sheet over the composer: the
-/// composer's interactive glass took the taps of a menu that opened over
-/// it.
-///
-/// Compared as always equal: the composer builds it again while the agent
-/// streams, and its own state keeps it (the photos, the selection).
 struct AttachPanel: View, Equatable {
-  /// The image data of the chosen photos.
   let onAdd: ([Data]) -> Void
   let onAction: (AttachAction) -> Void
 
@@ -96,8 +83,6 @@ struct AttachPanel: View, Equatable {
     }
     .buttonStyle(.glass)
   }
-
-  // MARK: - The strip
 
   private static let tile: CGFloat = 96
 
@@ -179,9 +164,6 @@ struct AttachPanel: View, Equatable {
   }
 }
 
-// MARK: - Photos
-
-/// The latest photos of the library, newest first, with their access.
 @MainActor @Observable final class PhotoStrip {
   enum Access { case unknown, denied, limited, full }
 
@@ -195,8 +177,6 @@ struct AttachPanel: View, Equatable {
   func load() async {
     var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     if status == .notDetermined {
-      // Reading the library has no read-only level: `.readWrite` is the one
-      // that lists photos.
       status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
     switch status {
@@ -224,7 +204,6 @@ struct AttachPanel: View, Equatable {
     assets = list
   }
 
-  /// Limited access: the system's picker of the photos that Smith sees.
   func manageLimited() {
     guard
       let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow?
@@ -235,7 +214,6 @@ struct AttachPanel: View, Equatable {
     PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top)
   }
 
-  /// The image data of these photos, in this order (also from iCloud).
   func data(for ids: [String]) async -> [Data] {
     let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
     var byID: [String: PHAsset] = [:]
@@ -261,20 +239,16 @@ struct AttachPanel: View, Equatable {
   }
 }
 
-/// Tells when the library changes (a photo taken, or the limited choice).
 private final class LibraryObserver: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
   let changed: @Sendable () -> Void
   init(_ changed: @escaping @Sendable () -> Void) { self.changed = changed }
   func photoLibraryDidChange(_ changeInstance: PHChange) { changed() }
 }
 
-/// A photo of the strip: a square thumbnail; selected, it has a numbered
-/// check, as in Messages.
 private struct PhotoTile: View {
   let asset: PHAsset
   let manager: PHCachingImageManager
   let size: CGFloat
-  /// Its place in the selection, from 1.
   let order: Int?
   let toggle: () -> Void
   @State private var image: UIImage?
@@ -340,11 +314,6 @@ private struct PhotoTile: View {
   }
 }
 
-// MARK: - Camera
-
-/// The first tile: the back camera live (muted, no capture), while the
-/// panel shows. A tap opens the full camera. Without a camera (the
-/// simulator) or without access, a plain tile that explains or asks.
 private struct CameraTile: View {
   let size: CGFloat
   let open: () -> Void
@@ -359,7 +328,6 @@ private struct CameraTile: View {
     Button(action: tap) {
       ZStack(alignment: .bottomLeading) {
         if hasCamera && status == .authorized {
-          // Dark until the first frame, then the preview fades in.
           Color(white: 0.12)
           CameraPreview()
         } else {
@@ -384,7 +352,6 @@ private struct CameraTile: View {
     .buttonStyle(.plain)
     .disabled(!hasCamera)
     .task {
-      // Asked when the panel opens, so the tile shows the camera at once.
       status = AVCaptureDevice.authorizationStatus(for: .video)
       cameraLog("tile: camera \(hasCamera), access \(status.rawValue)")
       if hasCamera && status == .notDetermined {
@@ -421,8 +388,6 @@ private struct CameraTile: View {
   }
 }
 
-/// The live view of the back camera. The shared session runs while a
-/// preview is in a window. The view fades in at the first frame.
 private struct CameraPreview: UIViewRepresentable {
   final class PreviewView: UIView {
     override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -471,10 +436,6 @@ private struct CameraPreview: UIViewRepresentable {
   func updateUIView(_ view: PreviewView, context: Context) {}
 }
 
-/// The one capture session of the camera tiles, with the back camera as
-/// its only input. It runs while a preview is in a window, and stops a
-/// second after the last one leaves (a tile built again does not stop it).
-/// All its work is on its own queue (`startRunning` blocks).
 final class CameraSession: @unchecked Sendable {
   static let shared = CameraSession()
   let session = AVCaptureSession()

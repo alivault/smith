@@ -1,9 +1,5 @@
 import Foundation
 
-// The parts of the Smith API that the app uses. They follow the server
-// (`apps/smith/server/src/core/items.ts`) and the web client
-// (`apps/smith/src/lib/smith/index.ts`).
-
 nonisolated struct Health: Decodable, Sendable, Equatable {
   var ok: Bool
   var version: String
@@ -12,7 +8,6 @@ nonisolated struct Health: Decodable, Sendable, Equatable {
   var apiContractVersion: Int?
 }
 
-/// A job in an agent summary (the agent list).
 nonisolated struct AgentSummaryJob: Codable, Sendable, Hashable {
   var id: String?
   var name: String?
@@ -38,7 +33,6 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
   var needsInput: Bool?
   var waiting: String?
   var jobs: [AgentSummaryJob]?
-  /// Only in `/api/agents/archived`.
   var project: String?
   var archivedAt: String?
 
@@ -53,10 +47,8 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
     return name.isEmpty ? "New Agent" : name
   }
 
-  /// The key of the agent in the shared sidebar state (pins).
   var pinKey: String { path.isEmpty ? "id:\(id)" : "path:\(path)" }
 
-  /// The time of the last activity, for the list.
   var activity: Date? {
     SmithDate.parse(lastMessageAt ?? lastUserMessageAt ?? modified)
   }
@@ -84,7 +76,6 @@ nonisolated struct SidebarState: Codable, Sendable, Equatable {
   var projects: [String] = []
   var pinnedAgentKeys: [String] = []
   var initialized: Bool = false
-  /// Each change on the server increases it; -1 when unknown.
   var revision: Int = -1
 
   init() {}
@@ -105,12 +96,8 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
   var reasoning: Bool?
 
   var label: String { name?.isEmpty == false ? name! : id }
-  /// The provider's name for grouping, as on the web.
   var group: String { provider?.isEmpty == false ? provider! : "Models" }
 
-  /// The first word and its space (as "Claude ") when every name starts
-  /// with it and is longer, or "". One name alone keeps its full text.
-  /// The same as `sharedFirstWord` in the web's `model-label.ts`.
   static func sharedFirstWord(_ names: [String]) -> String {
     guard names.count > 1, let first = names[0].split(separator: " ", omittingEmptySubsequences: false).first
     else { return "" }
@@ -118,7 +105,6 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
     return names.allSatisfy { $0.hasPrefix(prefix) && $0.count > prefix.count } ? prefix : ""
   }
 
-  /// For each provider, the family word that all its model names share.
   static func familyPrefixes(_ models: [ModelOption]) -> [String: String] {
     var names: [String: [String]] = [:]
     for model in models { names[model.group, default: []].append(model.label) }
@@ -129,8 +115,6 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
     !prefix.isEmpty && name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
   }
 
-  /// The name without the family word, as "Opus 5.5" (the web's
-  /// `shortModelLabel`). The catalog's name wins when the model has none.
   static func shortLabel(_ model: ModelOption?, in models: [ModelOption]) -> String {
     guard let model else { return "Select model" }
     let catalog = models.first { $0.id == model.id && $0.provider == model.provider }
@@ -140,7 +124,6 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
 }
 
 extension ModelOption {
-  /// The server can change a model's name or capabilities between visits.
   var choiceKey: String { (provider ?? "") + "\n" + id }
 
   var providerName: String {
@@ -151,7 +134,6 @@ extension ModelOption {
     }.joined(separator: " ")
   }
 
-  /// Alphabetical families, then numeric descending versions (5.10 before 5.9).
   private var family: String {
     label.lowercased().split { !$0.isLetter && !$0.isNumber }.flatMap { word in
       word.split(whereSeparator: \.isNumber)
@@ -166,7 +148,6 @@ extension ModelOption {
     return a.id.localizedStandardCompare(b.id) == .orderedDescending
   }
 
-  /// Only show the differing part of duplicate names' IDs, not a second label.
   func pickerName(in models: [Self]) -> String {
     let duplicates = models.filter { $0.label == label }
     let siblings = duplicates.filter { $0.group == group }
@@ -192,15 +173,10 @@ nonisolated struct ConversationImage: Codable, Sendable, Hashable {
   var url: String
 }
 
-// MARK: - Conversation items
-
 nonisolated struct TextBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var text: String
   var isError: Bool?
-  /// Text that Claude wrote between tool calls, which the API sent as a
-  /// summarized thinking block ("narration"). While it streams, the server
-  /// replaces the thinking block with this one under the same `blockKey`.
   var narration: Bool?
 }
 
@@ -208,7 +184,6 @@ nonisolated struct ThinkingBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var text: String
   var summaryLabel: String?
-  /// When it started and ended to stream, in epoch ms (newer servers).
   var startedAt: Double?
   var endedAt: Double?
 }
@@ -223,11 +198,8 @@ nonisolated struct ToolBlock: Codable, Sendable, Hashable {
   var images: [ConversationImage]?
   var isError: Bool
   var running: Bool
-  /// When the call started and when its result came, in epoch ms (newer
-  /// servers; old conversations have neither).
   var startedAt: Double?
   var endedAt: Double?
-  /// When the model started to write the call (its arguments), in epoch ms.
   var callStartedAt: Double?
 
   init(
@@ -269,7 +241,6 @@ nonisolated struct CompactionBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var summary: String
   var tokensBefore: Double?
-  /// When the compaction ran, in epoch ms (newer servers).
   var startedAt: Double?
   var endedAt: Double?
 }
@@ -279,7 +250,6 @@ nonisolated enum AssistantBlock: Sendable, Hashable, Codable {
   case thinking(ThinkingBlock)
   case tool(ToolBlock)
   case compaction(CompactionBlock)
-  /// A block type that this app does not know; kept so patches still fit.
   case other(type: String, blockKey: String?)
 
   private enum Keys: String, CodingKey { case type, blockKey }
@@ -335,7 +305,6 @@ nonisolated struct UserItem: Codable, Sendable, Hashable {
   var text: String
   var images: [ConversationImage]?
   var queued: Bool?
-  /// The entry to go back to for an edit (`POST /api/agent/tree`).
   var forkEntryId: String?
 }
 
@@ -355,7 +324,6 @@ nonisolated struct AssistantItem: Codable, Sendable, Hashable {
 nonisolated enum ConversationItem: Sendable, Hashable, Codable {
   case user(UserItem)
   case assistant(AssistantItem)
-  /// An item kind that this app does not know.
   case other(kind: String, itemKey: String?)
 
   private enum Keys: String, CodingKey { case kind, itemKey }
@@ -431,7 +399,6 @@ nonisolated enum DeltaOperation: Sendable, Hashable, Decodable {
         contentIndex: try container.decodeIfPresent(Int.self, forKey: .contentIndex) ?? 0,
         block: try container.decode(AssistantBlock.self, forKey: .block))
     case "updateTool":
-      // `details` present (also as null) replaces the details; absent keeps them.
       let details: JSONValue?? =
         container.contains(.details)
         ? .some(try container.decodeIfPresent(JSONValue.self, forKey: .details) ?? .null) : .none
@@ -449,7 +416,6 @@ nonisolated enum DeltaOperation: Sendable, Hashable, Decodable {
 
 nonisolated struct PendingImage: Codable, Sendable, Hashable {
   var mimeType: String?
-  /// Base64 without a `data:` prefix.
   var data: String?
   var url: String?
 }
@@ -465,7 +431,6 @@ nonisolated struct PendingUserMessage: Codable, Sendable, Hashable {
 nonisolated struct UIStateInfo: Codable, Sendable, Hashable {
   var title: String?
   var workingMessage: String?
-  /// Images to put back in the composer, sent one time (after an edit).
   var editorImages: [EditorImage]?
   var editorText: String?
 }
@@ -475,8 +440,6 @@ nonisolated struct EditorImage: Codable, Sendable, Hashable {
   var data: String
 }
 
-/// The agent's context usage, as the server sends it. The whole object
-/// stays, because `Usage` reads quota fields by several keys, as the web does.
 nonisolated struct ContextUsage: Codable, Sendable, Hashable {
   var raw: [String: JSONValue]
 
@@ -508,7 +471,6 @@ nonisolated struct StateSync: Decodable, Sendable {
   var draft: Bool?
   var streaming: Bool?
   var compacting: Bool?
-  /// When the running compaction started (epoch ms), with `compacting`.
   var compactionStartedAt: Double?
   var items: [ConversationItem]?
   var itemsPatch: ItemsPatch?
@@ -530,26 +492,18 @@ nonisolated struct ConversationDelta: Decodable, Sendable {
   var operations: [DeltaOperation]
 }
 
-/// One event of a Smith event stream (`/events`).
 nonisolated enum ServerEvent: Sendable {
   case stateSync(StateSync)
   case delta(ConversationDelta)
   case agents(AgentsEvent)
   case sidebarState(clientId: String?)
-  /// The Agent panel state of an agent changed.
   case agentExtensions(agentId: String?)
   case extensionUI(ExtensionRequest)
-  /// A Git work tree or its refs changed (the server's git watcher).
   case gitChanged(cwd: String, root: String?)
   case githubChanged(GitHubChange)
-  /// The hub's machines (`/api/machines/events`).
   case machines(MachinesSnapshot)
-  /// A setup job after a change (`/api/machines/setup/<job>/events`).
   case machineSetup(SetupJob)
-  /// Show an agent or a project (`ui_show`, from `smith open` or the
-  /// `sidebar` tool's `show`; `/api/machines/events`).
   case uiShow(UIShow)
-  /// An agent called `open_file` (its own event stream).
   case openFile(OpenFileEvent)
   case other(String)
 
@@ -559,7 +513,6 @@ nonisolated enum ServerEvent: Sendable {
     var agentId: String?
   }
 
-  /// Decode an event's `data`; nil for data that is not a JSON object with a type.
   static func decode(_ data: Data) -> ServerEvent? {
     let decoder = JSONDecoder()
     guard let head = try? decoder.decode(Head.self, from: data), let type = head.type else {
@@ -596,16 +549,12 @@ nonisolated enum ServerEvent: Sendable {
   }
 }
 
-/// A `ui_show` event (`docs/sidebar-protocol.md`): open the agent, or
-/// with only `project`, show that project's section in the list.
 nonisolated struct UIShow: Decodable, Sendable, Equatable {
   var id: String
   var machineId: String
   var project: String?
   var agentId: String?
 }
-
-// MARK: - Dates
 
 nonisolated enum SmithDate {
   static func parse(_ value: String?) -> Date? {

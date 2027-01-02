@@ -1,31 +1,21 @@
 import Foundation
 
-/// A row of the agent list: an agent at a depth of the subagent tree.
 nonisolated struct AgentTreeRow: Identifiable, Equatable, Sendable {
   var agent: AgentSummary
   var depth: Int
-  /// All subagents under this agent (the whole subtree).
   var descendantCount: Int
   var expanded: Bool
-  /// A subagent whose parent is archived or gone: it shows at the top level.
   var orphan: Bool
-  /// The state of the hidden subagents of a collapsed row: waiting wins.
   var hiddenStatus: AgentStatus?
-  /// The parent's title, for a search result.
   var parentTitle: String?
 
   var id: String { agent.id }
   var hasChildren: Bool { descendantCount > 0 }
 }
 
-/// The subagent tree of the agent list, like the web sidebar
-/// (`apps/smith/src/features/smith/pinned-agent-tree.ts`): each subagent
-/// under its parent, subagents of subagents further in.
 nonisolated enum AgentTree {
-  /// The most levels that the list indents.
   static let maxDepth = 4
 
-  /// The direct subagents of each agent ID, in list order.
   static func children(of agents: [AgentSummary]) -> [String: [AgentSummary]] {
     let ids = Set(agents.map(\.id))
     var children: [String: [AgentSummary]] = [:]
@@ -36,7 +26,6 @@ nonisolated enum AgentTree {
     return children
   }
 
-  /// The IDs of an agent's subtree, without the agent.
   static func descendants(of id: String, children: [String: [AgentSummary]]) -> [AgentSummary] {
     var result: [AgentSummary] = []
     var seen: Set<String> = [id]
@@ -49,7 +38,6 @@ nonisolated enum AgentTree {
     return result
   }
 
-  /// By default a parent is open when one of its subagents works or waits.
   static func defaultExpanded(_ id: String, children: [String: [AgentSummary]]) -> Bool {
     descendants(of: id, children: children).contains {
       let status = AgentStatus($0)
@@ -57,8 +45,6 @@ nonisolated enum AgentTree {
     }
   }
 
-  /// The rows of a list: `roots` in their order, each with its subtree.
-  /// `all` holds every agent the app knows (to find a missing parent).
   static func rows(
     roots: [AgentSummary], members: [AgentSummary], all: [AgentSummary], drawUnreached: Bool = true,
     isExpanded: (AgentSummary, Bool) -> Bool
@@ -67,7 +53,6 @@ nonisolated enum AgentTree {
     let allIds = Set(all.map(\.id))
     var rows: [AgentTreeRow] = []
     var drawn = Set<String>()
-    /// Drawn agents and the hidden subtrees of collapsed rows.
     var covered = Set<String>()
 
     func visit(_ agent: AgentSummary, depth: Int) {
@@ -91,14 +76,12 @@ nonisolated enum AgentTree {
       }
     }
     for root in roots { visit(root, depth: 0) }
-    // Agents in a parent loop have no root: show them at the top level.
     if drawUnreached {
       for agent in AgentOrder.sorted(members) where !covered.contains(agent.id) { visit(agent, depth: 0) }
     }
     return rows
   }
 
-  /// The top-level agents of a group: those whose parent is not in it.
   static func roots(of members: [AgentSummary]) -> [AgentSummary] {
     let ids = Set(members.map(\.id))
     return AgentOrder.sorted(members).filter { agent in

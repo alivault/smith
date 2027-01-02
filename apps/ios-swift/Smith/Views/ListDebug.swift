@@ -1,13 +1,6 @@
 import SwiftUI
 import UIKit
 
-// Debug tools of the conversation list (`ChatList.swift`): `-logEngine YES`
-// writes `Documents/engine.log`; `-autoJumps "prev next …"` taps the jump
-// buttons; the probes measure motion and streaming.
-
-/// The same counters for every engine: at open, whether the first shown
-/// frame and the next seconds show rows and the last row; after Send,
-/// whether your message shows and how far it is from its place.
 enum EngineLog {
   static let enabled: Bool = {
     #if DEBUG
@@ -30,19 +23,9 @@ enum EngineLog {
     }
   }
 
-  /// Checks at these times after an event (seconds).
   static let checkTimes: [Double] = [0, 0.1, 0.3, 1, 2, 4]
 }
 
-// MARK: - Motion probe
-
-/// Debug measures of a jump's motion, for any engine (`-logEngine YES`):
-/// from the tap, each display frame reads the list's scroll view. It logs
-/// the time to the first frame that moved, the motion's length, the frames
-/// that took longer than 25 ms (dropped frames), and the longest frame.
-/// The cost of a stream, for the log: the main thread's CPU time over the
-/// stream's span (its share of the wall time), the frames and dropped
-/// frames of a display link, and the time in the list's updates.
 @MainActor final class StreamProbe: NSObject {
   static let shared = StreamProbe()
   private var link: CADisplayLink?
@@ -80,7 +63,6 @@ enum EngineLog {
 
   private var parts: [String: CFTimeInterval] = [:]
 
-  /// Time of one part of the work, by name.
   func add(_ name: String, since start: CFTimeInterval) {
     guard link != nil else { return }
     parts[name, default: 0] += CACurrentMediaTime() - start
@@ -131,7 +113,6 @@ enum EngineLog {
           separator: " "))
   }
 
-  /// The main thread's CPU time (user and system), in seconds.
   private static func mainCPU() -> Double {
     let thread = pthread_mach_thread_np(pthread_self())
     var info = thread_basic_info()
@@ -164,8 +145,6 @@ enum EngineLog {
     #endif
   }
 
-  /// The tallest vertical scroll view on screen with more than two screens
-  /// of content: the conversation.
   static func listScrollView() -> UIScrollView? {
     let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     var best: UIScrollView?
@@ -235,9 +214,6 @@ enum EngineLog {
   }
 }
 
-/// `-autoJumps "prev prev next latest first latest"` (Debug): taps the
-/// jump buttons by itself, 2.5 s apart, 4 s after the open, for device
-/// measures without a UI test. Each button listens for its step.
 extension Notification.Name {
   static let engineJump = Notification.Name("engineJump")
 }
@@ -264,7 +240,6 @@ extension Notification.Name {
     #endif
   }
 
-  /// The step of a jump button, from its label.
   static func step(_ label: String) -> String? {
     if label.hasPrefix("Jump to first") { return "first" }
     if label.hasPrefix("Jump to your previous") { return "prev" }
@@ -274,7 +249,6 @@ extension Notification.Name {
   }
 }
 
-/// A jump button that `AutoJumps` can tap.
 struct AutoJumpTarget: ViewModifier {
   let label: String
   let action: () -> Void

@@ -1,10 +1,5 @@
 import Foundation
 
-/// The demo's git and GitHub: the branch line, the changed files (staged or
-/// not), the branches, and the writes (stage, discard, commit, push, pull,
-/// checkout, the commit actions), on the demo's own state; History's
-/// search; and a repository on GitHub with a few Actions runs. Nothing
-/// leaves the phone.
 extension DemoWorld {
   func gitRoute(method: String, path: String, q: (String) -> String?, body: [String: Any]) -> Answer? {
     let cwd = (body["cwd"] as? String) ?? q("cwd") ?? ""
@@ -179,7 +174,6 @@ extension DemoWorld {
       guard let commit = q("commit") else { return missing() }
       return json(["cwd": cwd, "commit": commit, "remoteUrl": "https://github.com/example/storefront/commit/\(commit)"])
     case ("GET", "/api/git-commit-diff") where q("path") == nil:
-      // Compare with HEAD or with the parent: the commit's files.
       guard let project = projects[cwd], let target = q("commit"),
         let index = project.commits.firstIndex(where: { $0.hash.hasPrefix(target) })
       else { return missing("No such commit.") }
@@ -237,7 +231,6 @@ extension DemoWorld {
   }
 }
 
-/// The demo's GitHub Actions runs.
 enum DemoRuns {
   private static func iso(_ minutesAgo: Double) -> String {
     ISO8601DateFormatter().string(from: Date().addingTimeInterval(-minutesAgo * 60))

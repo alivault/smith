@@ -40,7 +40,6 @@ nonisolated struct ComposerCommand: Equatable {
     return (String(name), String(trimmed[name.endIndex...].drop(while: \.isWhitespace)))
   }
 
-  /// Rank exact, prefix, substring and subsequence matches, ignoring punctuation as on the web.
   static func matching(_ commands: [Self], query: String) -> [Self] {
     func normalize(_ text: String) -> String { text.filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
     let raw = query.lowercased()
@@ -74,7 +73,6 @@ nonisolated struct ComposerMatch: Decodable, Sendable, Equatable {
   let isDirectory: Bool
 }
 
-/// UIKit selection and replacement offsets are UTF-16, including in a draft with emoji.
 nonisolated struct ComposerQuery: Equatable, Sendable {
   enum Kind: Sendable { case reference, path, slash }
   let kind: Kind

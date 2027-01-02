@@ -1,15 +1,5 @@
 import SwiftUI
 
-/// An interactive `job_start` call while it runs, as the web's
-/// `JobStartCard` (`features/smith/agent/jobs.tsx`): a sky box with the
-/// job's name and what the agent asks, the job's output, and a field to
-/// type into the job (a secure field when the job waits for a password).
-///
-/// The web shows a live xterm here. The app shows the job's plain-text
-/// log (read each second, as the Agent tab's output page) and sends each
-/// line with Return; Output opens the full output in the Agent tab.
-/// The output box has a fixed height (the web's `h-56`), so new output
-/// does not change the row's height.
 struct JobStartCard: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store
@@ -19,7 +9,6 @@ struct JobStartCard: View {
   @State private var sending = false
   @State private var error: String?
 
-  /// The card shows for an interactive call that runs; else the row.
   static func isLive(_ block: ToolBlock) -> Bool {
     block.running && ToolText.args(block)?["interactive"]?.bool == true
   }
@@ -64,7 +53,6 @@ struct JobStartCard: View {
     .accessibilityIdentifier("job-start-card")
     .task(id: job?.id) {
       guard let id = job?.id else { return }
-      // Read the log each second while the job runs.
       while !Task.isCancelled {
         if let text = try? await store.api.jobLog(id, tail: 200), text != log { log = text }
         if self.job?.isRunning != true { break }
@@ -73,7 +61,6 @@ struct JobStartCard: View {
     }
   }
 
-  /// Tailwind's sky-600, and sky-400 in dark mode.
   static let sky = Color(
     uiColor: UIColor { traits in
       traits.userInterfaceStyle == .dark
@@ -156,7 +143,6 @@ struct JobStartCard: View {
     }
   }
 
-  /// Send the line and Return to the job's terminal.
   private func send() {
     guard let job, !sending else { return }
     let data = input + "\r"

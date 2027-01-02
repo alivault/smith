@@ -1,9 +1,5 @@
 import SwiftUI
 
-// The bodies of the web's dev tools (`features/smith/agent/dev-tools.tsx`)
-// and of the browser's image results (`agent/browser.tsx`).
-
-/// The colors of the web's results: emerald passed, amber pending.
 enum ResultColor {
   static let passed = Color(
     uiColor: UIColor { traits in
@@ -13,9 +9,6 @@ enum ResultColor {
   static let pending = Color(red: 0.96, green: 0.62, blue: 0.04)
 }
 
-/// A `run_tests` report: the counts as badges, the runner and the time,
-/// the command, and each failure in a red box (or the end of the output
-/// when the run failed with no failure listed).
 struct RunTestsBody: View {
   let block: ToolBlock
 
@@ -96,7 +89,6 @@ struct RunTestsBody: View {
   }
 }
 
-/// An outlined badge (the web's `Badge variant="outline"`).
 private struct Badge: View {
   let text: String
   let color: Color
@@ -111,8 +103,6 @@ private struct Badge: View {
   }
 }
 
-/// `gh_checks`: each check with its state's icon, "workflow / name", and
-/// "details" (its page, in Safari).
 struct GHChecksBody: View {
   let block: ToolBlock
   @Environment(\.openURL) private var openURL
@@ -150,7 +140,6 @@ struct GHChecksBody: View {
         Button {
           openURL(url)
         } label: {
-          // A 44 pt place to tap, with the row's height in the layout.
           Text("details")
             .padding(.vertical, 12)
             .padding(.horizontal, 8)
@@ -170,8 +159,6 @@ struct GHChecksBody: View {
   }
 }
 
-/// The web's `ImageResult`: the call's output as plain text (the header
-/// shows the result's images), or the image of the details.
 struct ImageResultBody: View {
   let block: ToolBlock
 
@@ -185,7 +172,6 @@ struct ImageResultBody: View {
   }
 }
 
-/// Output as the web's `<pre class="text-xs whitespace-pre-wrap">`.
 struct PlainText: View {
   let text: String
 
@@ -198,10 +184,6 @@ struct PlainText: View {
   }
 }
 
-/// The images of a tool's result, as the web's `ToolResultImages`: each at
-/// its own shape, at most 256 pt high, with a border; a tap opens the
-/// viewer. An image that is not loaded yet keeps a place of 160 pt, so
-/// it changes the row's height one time, when it loads.
 struct ToolResultImages: View {
   @Environment(ConversationStore.self) private var store
   let images: [ConversationImage]
@@ -241,7 +223,6 @@ struct ToolResultImages: View {
       }
     }
 
-    /// The image's size, at most 256 pt high and 320 pt wide.
     private func fitted(_ size: CGSize?) -> CGSize {
       guard let size, size.width > 0, size.height > 0 else { return CGSize(width: 240, height: 160) }
       let scale = min(1, 256 / size.height, 320 / size.width)
@@ -250,9 +231,6 @@ struct ToolResultImages: View {
   }
 }
 
-/// The sizes of the result images that the app loaded, kept in Caches:
-/// an image that is not in memory (a new launch) keeps its final place
-/// while it loads, so the list measures the row's height once.
 @MainActor
 final class ImageSizes {
   static let shared = ImageSizes()
@@ -274,7 +252,6 @@ final class ImageSizes {
     let pair = [Double(size.width), Double(size.height)]
     guard sizes[url.absoluteString] != pair else { return }
     sizes[url.absoluteString] = pair
-    // At most 2,000: the oldest go first (any of them, as a dictionary).
     while sizes.count > 2000, let key = sizes.keys.first { sizes[key] = nil }
     saving?.cancel()
     saving = Task { [sizes, file] in
@@ -285,8 +262,6 @@ final class ImageSizes {
   }
 }
 
-/// An image that the server saved (a path on its machine), at most 384 pt
-/// high, as the web's `ImageView`; a tap opens the viewer.
 struct ShowImageView: View {
   @Environment(ConversationStore.self) private var store
   let path: String
@@ -306,7 +281,6 @@ struct ShowImageView: View {
   }
 }
 
-/// Views in rows that wrap, left to right (the web's `flex flex-wrap`).
 struct FlowLayout: Layout {
   var spacing: CGFloat = 8
 
@@ -355,13 +329,6 @@ struct FlowLayout: Layout {
   }
 }
 
-// MARK: - Patches
-
-/// A unified patch as the web's `DiffView` (`@pierre/diffs`' `FileDiff`,
-/// unified, lines wrapped): for each file, its name and its counts, then
-/// the lines with their numbers, green and red. Text that is not a patch
-/// shows as it is, in a box. (The web also marks the changed words in a
-/// line; this view does not.)
 struct PatchView: View {
   let patch: String
 
@@ -379,7 +346,6 @@ struct PatchView: View {
     var removed = 0
   }
 
-  /// The files of a patch; empty when the text is not one.
   static func files(_ patch: String) -> [File] {
     var files: [File] = []
     var old = 0
@@ -528,8 +494,6 @@ struct PatchView: View {
   }
 }
 
-/// `git_diff`: the patch, "The diff is cut." when the tool cut it, and Open
-/// Changes (the Changes tab).
 struct GitDiffBody: View {
   let block: ToolBlock
   @Environment(\.openChanges) private var openChanges
@@ -562,6 +526,5 @@ struct GitDiffBody: View {
 }
 
 extension EnvironmentValues {
-  /// Show the conversation's Changes tab.
   @Entry var openChanges = OpenAgentPathAction()
 }

@@ -1,20 +1,14 @@
 import SwiftUI
 
-/// What the Changes tab pushes.
 enum ChangesRoute: Hashable, Identifiable {
-  /// The diff of a file of a list (the work tree, or a commit), with
-  /// Previous and Next for the others.
   case diff(DiffSource, index: Int)
   case commit(GitCommit)
-  /// The whole history, a page at a time.
   case allHistory
-  /// A commit against HEAD (`head`) or its parent (`previous`).
   case compare(GitCommit, mode: String)
 
   var id: Self { self }
 }
 
-/// The files of a diff page and where their diffs come from.
 enum DiffSource: Hashable {
   case workTree([GitFile])
   case commit(hash: String, files: [GitFile])
@@ -26,27 +20,17 @@ enum DiffSource: Hashable {
   }
 }
 
-/// The Changes tab, as the web's: the branch line (a tap: Branches), the
-/// changed files of the agent's folder (swipe or touch and hold: Stage,
-/// Unstage, Discard), then its latest commits (History, which folds; touch
-/// and hold: the commit actions). Commit, Pull, Push, and the bulk actions
-/// float over the bottom. "Show All History" pushes the whole history.
 struct ChangesView: View {
   let changes: GitChanges
-  /// The tab shows: it loads only then (and each minute, so the server
-  /// keeps watching the folder, as the web does).
   let visible: Bool
-  /// Scroll to History when it loads (`-openTab history`).
   var startAtHistory = false
   var pullRequest: BranchPullRequest?
   let open: (ChangesRoute) -> Void
 
   @State private var fileFilter = ""
 
-  /// The commits that the tab shows; the rest are in Show All History.
   static let historyRows = 20
 
-  /// History is open (for all agents).
   @AppStorage("smith.changesHistoryOpen") private var historyOpen = true
   @State private var scrolledToHistory = false
   @State private var committing = false
@@ -138,11 +122,7 @@ struct ChangesView: View {
     }
   }
 
-  /// The last row of Changes: History's header is right under it (a
-  /// List scrolls to rows, not to section headers).
   private static let historyID = "before-history"
-
-  // MARK: Changes
 
   @ViewBuilder private var filesSection: some View {
     let files = fileFilter.isEmpty ? changes.files : changes.files.filter { $0.path.localizedCaseInsensitiveContains(fileFilter) }
@@ -156,7 +136,6 @@ struct ChangesView: View {
       } else if files.isEmpty && !fileFilter.isEmpty {
         ContentUnavailableView.search(text: fileFilter).id(Self.historyID)
       } else if files.isEmpty {
-        // One quiet row, so History stays in view.
         Label("No Changes", icon: .noChanges)
           .foregroundStyle(.secondary)
           .accessibilityHint("The files match the last commit.")
@@ -180,14 +159,12 @@ struct ChangesView: View {
             }
           }
           .swipeActions(edge: .trailing) {
-            // No destructive role: the row stays until the discard is confirmed.
             Button("Discard", icon: .discard) { discardFile = file }
               .tint(.red)
           }
           .contextMenu {
             fileMenu(file)
           }
-          // On the row, so its arrow points at the file.
           .confirmationDialog(
             "Discard changes to \(file.name)?",
             isPresented: Binding(get: { discardFile == file }, set: { if !$0 { discardFile = nil } }),
@@ -210,8 +187,6 @@ struct ChangesView: View {
     }
   }
 
-  // MARK: History
-
   @ViewBuilder private var historySection: some View {
     Section {
       if historyOpen {
@@ -224,7 +199,6 @@ struct ChangesView: View {
           ForEach(changes.commits.prefix(Self.historyRows)) { commit in
             CommitButton(changes: changes, commit: commit, open: open, dialogs: $dialogs)
           }
-          // Always a way to the History page, which has the search.
           do {
             let more = changes.commits.count > Self.historyRows || changes.hasMoreCommits
             Button {
@@ -250,7 +224,6 @@ struct ChangesView: View {
     }
   }
 
-  /// "History", the count of commits, and the fold chevron.
   private var historyHeader: some View {
     let count = changes.commits.count
     let countText: String? =
@@ -289,9 +262,6 @@ struct ChangesView: View {
       .listRowBackground(Color.clear)
   }
 
-  // MARK: File actions
-
-  /// The review's file menu: Open File, Stage, Unstage, Discard.
   @ViewBuilder private func fileMenu(_ file: GitFile) -> some View {
     let disabled = changes.busy != nil
     if let store {
@@ -335,8 +305,6 @@ struct ChangesView: View {
   }
 }
 
-/// A commit's row: a tap opens it; touch and hold shows the web's commit
-/// actions.
 private struct CommitButton: View {
   let changes: GitChanges
   let commit: GitCommit
@@ -357,8 +325,6 @@ private struct CommitButton: View {
   }
 }
 
-/// All the commits of the branch, a page at a time (Show All History), and
-/// the web's history search: by message, code, author, or file.
 struct HistoryPage: View {
   @Environment(ConversationStore.self) private var store: ConversationStore?
   @Environment(\.addSourceComment) private var addComment
@@ -373,7 +339,6 @@ struct HistoryPage: View {
   @State private var resultsLimit = GitChanges.pageSize
   @State private var searchError: String?
 
-  /// The web's `GIT_COMMIT_SEARCH_MAX_LENGTH`.
   static let maxQuery = 200
 
   private var trimmed: String {
@@ -419,7 +384,6 @@ struct HistoryPage: View {
         .environment(store)
         .environment(\.addSourceComment, addComment)
     }
-    // The web waits 250 ms after the last key.
     .task(id: "\(mode.rawValue):\(trimmed):\(resultsLimit)") {
       guard !trimmed.isEmpty else {
         results = nil
@@ -489,7 +453,6 @@ struct HistoryPage: View {
   }
 }
 
-/// The branch, and how far it is ahead of and behind its upstream.
 private struct BranchLine: View {
   let status: GitStatus
 
@@ -518,14 +481,12 @@ private struct BranchLine: View {
   }
 }
 
-/// "3 Changed Files" and the line counts of all of them.
 private struct FilesHeader: View {
   let files: [GitFile]
 
   var body: some View {
     let added = files.reduce(0) { $0 + $1.added }
     let deleted = files.reduce(0) { $0 + $1.deleted }
-    // The counts go under the title when they do not fit beside it.
     ViewThatFits(in: .horizontal) {
       HStack {
         title.fixedSize()
@@ -551,20 +512,14 @@ private struct FilesHeader: View {
   }
 }
 
-/// A file: its Git status, name, folder, and line counts.
 struct GitFileRow: View {
   let file: GitFile
-  /// A work-tree file has two status letters (index and work tree); a
-  /// commit's file has one.
   let workTree: Bool
-  /// A write on this file runs ("Staging…").
   var busy: String?
 
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    // At the accessibility sizes, the name gets the whole width and wraps;
-    // the counts go under it.
     let large = typeSize.isAccessibilitySize
     HStack(alignment: large ? .firstTextBaseline : .center, spacing: 10) {
       GitStatusLetters(status: file.status, workTree: workTree)
@@ -610,8 +565,6 @@ struct GitFileRow: View {
   }
 }
 
-/// The web's status letters and colors (`gitFileStatusTone`): staged
-/// green, not staged orange, untracked blue, a conflict red.
 struct GitStatusLetters: View {
   let status: String
   let workTree: Bool
@@ -639,7 +592,6 @@ struct GitStatusLetters: View {
     }
   }
 
-  /// For VoiceOver, as the web's tooltips.
   static func description(_ status: String, workTree: Bool) -> String {
     let characters = Array(status.padding(toLength: 2, withPad: " ", startingAt: 0).prefix(2))
     if !workTree {
@@ -664,8 +616,6 @@ struct GitStatusLetters: View {
   }
 }
 
-/// A commit: the author's avatar, the subject, and the short hash, author,
-/// and time. A search's text is marked in the subject.
 private struct CommitRow: View {
   let commit: GitCommit
   var highlight = ""
@@ -696,8 +646,6 @@ private struct CommitRow: View {
 }
 
 extension CommitRow {
-  /// The text with each match of `query` in bold and the tint (the web's
-  /// `gitSearchHighlightParts`, ignoring case).
   static func marked(_ text: String, _ query: String) -> AttributedString {
     var value = AttributedString(text)
     let needle = query.trimmingCharacters(in: .whitespaces)
@@ -712,7 +660,6 @@ extension CommitRow {
   }
 }
 
-/// A commit author's GitHub avatar, or the initials on the author's color.
 struct AuthorAvatar: View {
   let name: String
   let email: String
@@ -741,9 +688,6 @@ struct AuthorAvatar: View {
   }
 }
 
-// MARK: - Pages
-
-/// The page a route pushes.
 struct ChangesDestination: View {
   let changes: GitChanges
   let route: ChangesRoute
@@ -758,7 +702,6 @@ struct ChangesDestination: View {
   }
 }
 
-/// A commit: its message, its files, then the diff of each file.
 struct CommitPage: View {
   @Environment(ConversationStore.self) private var store: ConversationStore?
   @Environment(\.addSourceComment) private var addComment
@@ -849,8 +792,6 @@ struct CommitPage: View {
   }
 }
 
-/// The unified diff of one file, with Previous and Next for the other files
-/// of the list.
 struct DiffPage: View {
   let changes: GitChanges
   let source: DiffSource
@@ -920,8 +861,6 @@ struct DiffPage: View {
     do {
       switch source {
       case .workTree:
-        // The whole old and new text, so the folds open with their lines;
-        // the patch for a very large file.
         if (file.sizeBytes ?? 0) <= 1_000_000 {
           let review = try await api.gitReview(cwd: cwd, file: file)
           try Task.checkCancellation()
@@ -951,9 +890,6 @@ struct DiffPage: View {
   }
 }
 
-/// The lines of a diff: monospaced, with line numbers and green and red
-/// backgrounds, in a lazy stack that scrolls both ways (long lines are not
-/// wrapped). A fold of unchanged lines opens on a tap when its text is known.
 struct DiffView: View {
   let rows: [DiffRow]
   let path: String
@@ -965,8 +901,6 @@ struct DiffView: View {
   @State private var viewWidth: CGFloat = 0
   @ScaledMetric(relativeTo: .footnote) private var fontSize: CGFloat = 13
 
-  /// The longest line, for the width of the rows (their backgrounds go
-  /// to the end of the longest one).
   private var longest: Int {
     rows.reduce(0) { result, row in
       switch row {
@@ -985,7 +919,6 @@ struct DiffView: View {
     }
   }
 
-  /// A line as it shows: tabs as spaces, at most 2,000 characters.
   static func shown(_ text: String) -> String {
     let value = text.replacingOccurrences(of: "\t", with: "    ")
     return value.count > 2000 ? String(value.prefix(2000)) + "…" : value
@@ -1078,7 +1011,6 @@ struct DiffView: View {
   }
 }
 
-/// "Show 24 lines" (or, without their text, "24 unchanged lines").
 private struct FoldRow: View {
   let count: Int
   let canOpen: Bool

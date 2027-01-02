@@ -1,8 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// A local renderer only. Networking, credentials, pasteboard and navigation
-/// are not available to the document. Output is an argument, never source.
 struct TerminalScreen: UIViewRepresentable {
   let session: TerminalSession
 

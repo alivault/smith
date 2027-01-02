@@ -1,17 +1,9 @@
 import SwiftUI
 
-/// Start an agent: pick a machine (with several) and a project (or type a
-/// folder on it), then send the first prompt from the conversation's
-/// composer ("+", the model and effort, Send). The server keeps the choice
-/// in a draft of this screen's viewer context (`/api/agent/new`): the
-/// composer works on that draft, so its model and effort go to the draft,
-/// and its first prompt starts the agent with them, as on the web.
 struct NewAgentView: View {
   @Environment(AppModel.self) private var app
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
-  /// The machine and project chosen when the sheet opens (a project's New
-  /// Agent button); nil for the local machine's first project.
   var initial: ProjectRef? = nil
   var initialPrompt: String?
   @State private var insertedPrompt = false
@@ -20,7 +12,6 @@ struct NewAgentView: View {
   @State private var machine: String?
   @State private var project: String?
   @State private var otherPath = ""
-  /// The draft of the chosen folder, which the composer uses.
   @State private var draft: ConversationStore?
   @State private var error: String?
   @State private var started = 0
@@ -123,10 +114,7 @@ struct NewAgentView: View {
           Button("Cancel", role: .cancel) { dismiss() }.disabled(saving || starting)
         }
       }
-      // The conversation's composer, on the draft: Send starts the agent.
       .safeAreaBar(edge: .bottom, spacing: 0) {
-        // Keep the composer's text and attachments when switching folders.
-        // It cannot send until the server has confirmed the new draft.
         if let draft {
           ComposerView(placeholder: "What should the agent do?", focusOnAppear: true)
             .environment(draft)
@@ -146,7 +134,6 @@ struct NewAgentView: View {
           }
         }
       }
-      // A draft for each machine and folder (a typed folder after a pause).
       .task(id: key) {
         guard !starting else { return }
         await makeDraft()
@@ -162,7 +149,6 @@ struct NewAgentView: View {
         onStarted(AgentRef(draft.client.machine, path.isEmpty ? draft.api.agentPath : path))
       }
       .onChange(of: agents.projects) { _, projects in
-        // The list loaded after the sheet opened.
         if !starting && project == Self.other && otherPath.isEmpty, let first = projects.first { project = first }
       }
     }
@@ -187,7 +173,6 @@ struct NewAgentView: View {
     }
   }
 
-  /// A new machine starts at its first project.
   private var machineBinding: Binding<String> {
     Binding(
       get: { machineId },
@@ -199,10 +184,6 @@ struct NewAgentView: View {
       })
   }
 
-  /// The draft of the chosen folder (`/api/agent/new`), with the model
-  /// and effort chosen in the one before. A new draft starts at the
-  /// server's default model and effort (the settings default), as on the
-  /// web.
   private func makeDraft() async {
     let request = key
     readyKey = nil
@@ -213,7 +194,6 @@ struct NewAgentView: View {
       return
     }
     if project == Self.other || agents.projects.isEmpty {
-      // A typed folder: after a pause.
       try? await Task.sleep(for: .milliseconds(600))
       guard !Task.isCancelled else { return }
     }
@@ -236,7 +216,7 @@ struct NewAgentView: View {
       if !app.isDemo {
         do {
           option = try await client.get("/api/agent/draft-worktree", [("context", context), ("cwd", made.cwd)])
-        } catch let failure as APIError where failure.status == 404 { /* Older server. */ }
+        } catch let failure as APIError where failure.status == 404 {  }
       }
       guard !Task.isCancelled, request == key else { return }
       gitFolder = option?.gitRepository == true ? made.cwd : nil
@@ -244,8 +224,6 @@ struct NewAgentView: View {
       savedBranch = option?.branch ?? ""
       branch = savedBranch
       readyKey = request
-      // Each server draft has its own key. Move unsent input to an empty
-      // draft when switching folders, but never move it to another machine.
       if let previous = draft, previous.client == next.client,
         previous.composerDraft !== next.composerDraft, !previous.composerDraft.sending,
         previous.composerDraft.importing == 0, next.composerDraft.serialized.isEmpty,
@@ -273,8 +251,6 @@ struct NewAgentView: View {
   }
 }
 
-/// The archived agents of a machine, newest first. Restore brings one back
-/// to the list. With several machines, a picker chooses the machine.
 struct ArchivedView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss

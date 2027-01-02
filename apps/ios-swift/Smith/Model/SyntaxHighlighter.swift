@@ -1,16 +1,9 @@
 import Foundation
 
-/// A small tokenizer for code blocks: keywords, strings, comments, numbers,
-/// types, function calls, and the special parts of JSON, YAML, HTML, CSS,
-/// diffs, and Markdown. It does not parse; it reads left to right with a few
-/// rules for each language, which is enough to color a code block the way
-/// Xcode does.
 nonisolated enum SyntaxHighlighter {
   enum Kind: String, Sendable, Equatable {
     case plain, keyword, string, comment, number, type, function, attribute, tag, variable
-    /// Diff lines.
     case inserted, deleted, hunk
-    /// Markdown.
     case heading, emphasis
   }
 
@@ -41,7 +34,6 @@ nonisolated enum SyntaxHighlighter {
     }
   }
 
-  /// The tokens of `code`; one plain token for an unknown language.
   static func tokens(_ code: String, language name: String) -> [Token] {
     guard let language = language(name) else { return code.isEmpty ? [] : [Token(text: code, kind: .plain)] }
     var scanner = Scanner(Array(code))
@@ -57,25 +49,18 @@ nonisolated enum SyntaxHighlighter {
     return scanner.tokens
   }
 
-  // MARK: - Languages
-
   struct Spec {
     var keywords: Set<String> = []
     var literals: Set<String> = []
     var lineComments: [String] = []
     var blockComment: (String, String)?
     var quotes: Set<Character> = ["\"", "'"]
-    /// Quotes whose strings can span lines (template strings, raw strings).
     var multilineQuotes: Set<Character> = []
     var tripleQuotes = false
-    /// Characters that can start an identifier besides letters and "_".
     var identifierStarts: Set<Character> = []
-    /// Capitalized names are types.
     var capitalTypes = true
     var types: Set<String> = []
-    /// `$name` and `${...}` are variables (shell).
     var dollarVariables = false
-    /// JSON: a string before ":" is a key.
     var keyStrings = false
 
     static let json = Spec(
@@ -160,8 +145,6 @@ nonisolated enum SyntaxHighlighter {
     }
   }
 
-  // MARK: - Scanner
-
   struct Scanner {
     let chars: [Character]
     var index = 0
@@ -185,7 +168,6 @@ nonisolated enum SyntaxHighlighter {
       return true
     }
 
-    /// Add `chars[start..<end]` as one token; plain text joins the plain token before it.
     mutating func emit(_ start: Int, _ end: Int, _ kind: Kind) {
       guard end > start else { return }
       let text = String(chars[start..<end])
@@ -205,8 +187,6 @@ nonisolated enum SyntaxHighlighter {
       character.isLetter || character.isNumber || character == "_"
     }
 
-    // MARK: Code
-
     mutating func code(_ spec: Spec) {
       var plainStart = index
       func flush(_ scanner: inout Scanner, _ end: Int) {
@@ -215,7 +195,6 @@ nonisolated enum SyntaxHighlighter {
       while !atEnd {
         let start = index
         let character = chars[index]
-        // Comments.
         if let comment = spec.lineComments.first(where: { starts(with: $0) }),
           comment != "#" || start == 0 || !Self.isIdentifier(chars[start - 1])
         {
@@ -233,7 +212,6 @@ nonisolated enum SyntaxHighlighter {
           plainStart = index
           continue
         }
-        // Strings.
         if spec.quotes.contains(character) {
           flush(&self, start)
           string(quote: character, spec: spec)
@@ -242,7 +220,6 @@ nonisolated enum SyntaxHighlighter {
           plainStart = index
           continue
         }
-        // Shell variables.
         if spec.dollarVariables && character == "$" {
           flush(&self, start)
           index += 1
@@ -261,7 +238,6 @@ nonisolated enum SyntaxHighlighter {
           plainStart = index
           continue
         }
-        // Numbers.
         if character.isNumber && (start == 0 || !Self.isIdentifier(chars[start - 1])) {
           flush(&self, start)
           index += 1
@@ -272,7 +248,6 @@ nonisolated enum SyntaxHighlighter {
           plainStart = index
           continue
         }
-        // Identifiers.
         if character.isLetter || character == "_" || spec.identifierStarts.contains(character) {
           if start > 0 && (Self.isIdentifier(chars[start - 1])) {
             index += 1
@@ -312,7 +287,6 @@ nonisolated enum SyntaxHighlighter {
         return word.count > 1 ? .attribute : .plain
       }
       if spec.keywords.contains(word) || spec.literals.contains(word) {
-        // `obj.default` is a property, not a keyword.
         if start > 0 && chars[start - 1] == "." && !spec.literals.contains(word) { return .plain }
         return .keyword
       }
@@ -322,7 +296,6 @@ nonisolated enum SyntaxHighlighter {
       return .plain
     }
 
-    /// Read a string that starts at `index` with `quote`.
     private mutating func string(quote: Character, spec: Spec) {
       if spec.tripleQuotes && starts(with: String(repeating: quote, count: 3)) {
         let fence = String(repeating: quote, count: 3)
@@ -349,8 +322,6 @@ nonisolated enum SyntaxHighlighter {
       index = min(index, chars.count)
     }
 
-    // MARK: Diff
-
     mutating func diff() {
       while !atEnd {
         let start = index
@@ -368,8 +339,6 @@ nonisolated enum SyntaxHighlighter {
         }
       }
     }
-
-    // MARK: Markdown
 
     mutating func markdown() {
       var plainStart = index
@@ -451,13 +420,10 @@ nonisolated enum SyntaxHighlighter {
       emit(plainStart, index, .plain)
     }
 
-    // MARK: YAML
-
     mutating func yaml() {
       let spec = Spec(
         literals: ["true", "false", "null", "yes", "no", "on", "off", "~"], lineComments: ["#"], capitalTypes: false)
       while !atEnd {
-        // A key at the start of a line: `key:` or `- key:`.
         let lineStart = index
         var position = index
         while position < chars.count && (chars[position] == " " || chars[position] == "\t") { position += 1 }
@@ -479,7 +445,6 @@ nonisolated enum SyntaxHighlighter {
           emit(keyStart, position, .attribute)
           index = position
         }
-        // The rest of the line as code.
         let restStart = index
         let end = toEndOfLine()
         var line = Scanner(Array(chars[restStart..<end]))
@@ -498,8 +463,6 @@ nonisolated enum SyntaxHighlighter {
       }
     }
 
-    // MARK: HTML
-
     mutating func html() {
       var plainStart = index
       while !atEnd {
@@ -514,13 +477,11 @@ nonisolated enum SyntaxHighlighter {
         }
         if chars[index] == "<", let next = peek(1), next.isLetter || next == "/" || next == "!" || next == "?" {
           emit(plainStart, index, .plain)
-          // The tag name.
           let start = index
           index += 1
           if !atEnd && "/!?".contains(chars[index]) { index += 1 }
           while !atEnd && (Self.isIdentifier(chars[index]) || "-:".contains(chars[index])) { index += 1 }
           emit(start, index, .tag)
-          // Attributes up to ">".
           var attrStart = index
           while !atEnd && chars[index] != ">" {
             let character = chars[index]
@@ -568,8 +529,6 @@ nonisolated enum SyntaxHighlighter {
       }
       emit(plainStart, index, .plain)
     }
-
-    // MARK: CSS
 
     mutating func css() {
       var plainStart = index
@@ -635,10 +594,8 @@ nonisolated enum SyntaxHighlighter {
           while !atEnd && (Self.isIdentifier(chars[index]) || chars[index] == "-") { index += 1 }
           let kind: Kind
           if depth > 0 {
-            // A property before ":", else a value.
             kind = nextNonSpace() == ":" && character != ":" ? .attribute : .plain
           } else {
-            // Selectors: tags, .classes, :pseudo.
             kind = character == "." || character == ":" ? .type : .tag
           }
           if kind == .plain { continue }

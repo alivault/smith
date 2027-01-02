@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Markdown with native Text views, so selection, Dynamic Type, and dark
-/// mode stay native.
 struct MarkdownView: View {
   let text: String
 
@@ -20,8 +18,6 @@ struct MarkdownView: View {
   }
 }
 
-/// Some blocks of a Markdown text, with `MarkdownView`'s spacing: a part
-/// of a long text that the conversation list shows as one row.
 struct MarkdownBlocksView: View {
   let blocks: [MarkdownBlock]
 
@@ -35,8 +31,6 @@ struct MarkdownBlocksView: View {
   }
 }
 
-/// One block. Equatable: while a reply streams, only its last block
-/// changes, and SwiftUI skips the others.
 private struct MarkdownBlockView: View, Equatable {
   let block: MarkdownBlock
 
@@ -91,7 +85,6 @@ private struct MarkdownBlockView: View, Equatable {
   }
 }
 
-/// An image of the markdown: fitted, at most 260 pt high; a tap opens it.
 private struct MarkdownImage: View {
   @Environment(Lightbox.self) private var lightbox: Lightbox?
   let alt: String

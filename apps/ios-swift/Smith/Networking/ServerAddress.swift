@@ -1,14 +1,7 @@
 import Darwin
 import Foundation
 
-/// What the user typed on Connect, and the URLs to try for it. A Smith on a
-/// phone is reached through Tailscale Serve, whose certificate names the
-/// machine's full MagicDNS name (`mac.tailnet.ts.net`): a short machine
-/// name (`macbook-pro`) or a Tailscale IP fails TLS. So a short name or a
-/// Tailscale IP is first looked up to its `.ts.net` name on the device.
 nonisolated enum ServerAddress {
-  /// The host of an input without a scheme ("macbook-pro" from
-  /// "macbook-pro:3141/x"); nil when the input has a scheme.
   static func bareHost(_ input: String) -> String? {
     let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty, value.range(of: "^[a-z][a-z0-9+.-]*://", options: [.regularExpression, .caseInsensitive]) == nil
@@ -18,31 +11,24 @@ nonisolated enum ServerAddress {
     return host.split(separator: ":", maxSplits: 1).first.map(String.init)
   }
 
-  /// The port and path after the host ("…:3141/x" → ":3141/x").
   static func rest(_ input: String) -> String {
     let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let host = bareHost(value), let range = value.range(of: host) else { return "" }
     return String(value[range.upperBound...])
   }
 
-  /// A Tailscale IPv4 address (100.64.0.0/10).
   static func isTailscaleIP(_ host: String) -> Bool {
     let parts = host.split(separator: ".").compactMap { Int($0) }
     guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
     return parts[0] == 100 && (64...127).contains(parts[1])
   }
 
-  /// True when the host should be looked up first: a short name (no dot,
-  /// not localhost) or a Tailscale IP.
   static func needsLookup(_ input: String) -> Bool {
     guard let host = bareHost(input) else { return false }
     if host.lowercased() == "localhost" || host.hasPrefix("[") { return false }
     return !host.contains(".") || isTailscaleIP(host)
   }
 
-  /// The URLs to try, in order: `https://<canonical>` when the lookup gave
-  /// a `.ts.net` name, then the input as typed (https unless it is a local
-  /// address), then `http://<input>`. No duplicates.
   static func candidates(_ input: String, canonical: String?) -> [URL] {
     var result: [URL] = []
     func add(_ url: URL?) {
@@ -63,9 +49,6 @@ nonisolated enum ServerAddress {
     return result
   }
 
-  /// The canonical name of a host, from the system resolver (with
-  /// MagicDNS's search domain): `getaddrinfo` with `AI_CANONNAME`, or a
-  /// reverse lookup for an IP. Off the main thread; nil when it fails.
   static func canonicalName(_ host: String) async -> String? {
     await Task.detached(priority: .userInitiated) { () -> String? in
       if isTailscaleIP(host) { return reverse(host) }
@@ -81,7 +64,6 @@ nonisolated enum ServerAddress {
     }.value
   }
 
-  /// The name of an IPv4 address (PTR), as MagicDNS answers it.
   private static func reverse(_ ip: String) -> String? {
     var address = sockaddr_in()
     address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
