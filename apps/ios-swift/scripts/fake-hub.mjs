@@ -17,6 +17,7 @@ const option = (name, fallback) => {
 const port = Number(option("port", "3269"))
 const localPort = Number(option("local", "3270"))
 const remotePort = Number(option("remote", "3271"))
+const oldPort = Number(option("old", "0"))
 const devPort = Number(option("dev-port", "3271"))
 let devListening = true
 let devRefuse = false
@@ -299,6 +300,45 @@ machines.push(
   }
 )
 const remotes = { m_fake01: remotePort }
+const offlineAgents = ["Back up the photos", "Check the disks"].map(
+  (title, index) => ({
+    id: `s${index + 1}`,
+    title,
+    cwd: "/home/ali/backup",
+    project: "/home/ali/backup",
+    busy: false,
+    needsInput: false,
+    lastMessageAt: Date.now() - (index + 2) * 3_600_000,
+    lastUserMessageAt: Date.now() - (index + 2) * 3_600_000,
+    lastMessagePreview: "All good.",
+  })
+)
+machines.find(({ id }) => id === "m_fake04").summary = {
+  hostname: "old-box",
+  version: "3.2.4",
+  projects: ["/home/ali/backup"],
+  agents: offlineAgents,
+}
+if (oldPort) {
+  remotes.m_fake05 = oldPort
+  machines.push({
+    id: "m_fake05",
+    label: "older-mac",
+    target: "ali@older-mac",
+    dataDir: null,
+    enabled: true,
+    state: "online",
+    since: Date.now(),
+    version: "3.2.3",
+  })
+}
+if (args.includes("--healthy"))
+  machines.splice(
+    2,
+    machines.length,
+    ...machines.slice(2).filter(({ state }) => state === "online")
+  )
+const agentFields = new Map()
 const streams = new Set()
 
 const snapshot = () => ({ type: "machines", machines })
@@ -996,6 +1036,28 @@ async function apns(request, response, url) {
 
 let slowPrompts = { ms: 0, count: 0, fail: false }
 
+const NEW_FIELDS =
+  /,?"(family|question|pinOrder|dark)":(\[[^\]]*\]|"(\\.|[^"\\])*")/g
+
+function proxyOld(request, response, path) {
+  if (/^\/api\/(files\/favicon|machine\/agent\/search)/.test(path)) {
+    send(response, 404, { ok: false, error: "Not found" })
+    return
+  }
+  if (request.method === "GET" && path.startsWith("/api/")) {
+    void fetch(`http://127.0.0.1:${oldPort}${path}`)
+      .then(async (answer) => {
+        response.writeHead(answer.status, {
+          "content-type": "application/json",
+        })
+        response.end((await answer.text()).replace(NEW_FIELDS, ""))
+      })
+      .catch(() => send(response, 502, { ok: false }))
+    return
+  }
+  proxy(request, response, oldPort, path)
+}
+
 function proxy(request, response, target, path) {
   const upstream = httpRequest(
     {
@@ -1340,6 +1402,25 @@ createServer((request, response) => {
     response.end(JSON.stringify({ ok: Boolean(machine || job) }))
     return
   }
+  if (url.pathname === "/fake/agent" && request.method === "POST") {
+    void readBody(request).then((fields) => {
+      agentFields.set(url.searchParams.get("id"), fields)
+      send(response, 200, { ok: true })
+    })
+    return
+  }
+  if (url.pathname === "/api/project-agents-indexes" && agentFields.size > 0) {
+    void fetch(`http://127.0.0.1:${localPort}${request.url}`)
+      .then((answer) => answer.json())
+      .then((body) => {
+        for (const index of Object.values(body.projectIndexes))
+          for (const agent of index.agents)
+            Object.assign(agent, agentFields.get(agent.id))
+        send(response, 200, body)
+      })
+      .catch(() => send(response, 502, { ok: false }))
+    return
+  }
   if (url.pathname === "/fake/machine") {
     const machine = machines.find(
       (entry) => entry.id === url.searchParams.get("id")
@@ -1380,7 +1461,9 @@ createServer((request, response) => {
       )
       return
     }
-    proxy(request, response, target, match[2] + url.search)
+    if (match[1] === "m_fake05")
+      proxyOld(request, response, match[2] + url.search)
+    else proxy(request, response, target, match[2] + url.search)
     return
   }
   proxy(request, response, localPort, request.url ?? "/")

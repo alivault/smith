@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MachineCommand: String, Hashable, CaseIterable {
-  case approve, newAgent, update, retry, repair, copyTarget, manage, addMachine, rename, enable, disable, remove
+  case approve, newAgent, update, retry, repair, copyTarget, addMachine, rename, enable, disable, remove
 }
 
 struct MachineActions {
@@ -61,8 +61,6 @@ struct MachineActions {
     case .copyTarget:
       guard remote, let target = machine.target, !target.isEmpty else { return nil }
       return Item(command: command, title: "Copy SSH Target", icon: .copy)
-    case .manage:
-      return Item(command: command, title: "Manage Machines…", icon: .manage)
     case .addMachine:
       return Item(command: command, title: "Add Machine…", icon: .add)
     case .rename:
@@ -87,17 +85,16 @@ struct MachineActions {
 
   var trailingSwipe: [Item] { [item(.remove)].compactMap { $0 } }
 
-  func accessibilityItems(manage: Bool) -> [Item] {
-    let order: [MachineCommand] =
-      [.approve, .newAgent, .update, .retry, .repair, .copyTarget] + (manage ? [.manage] : [])
-      + [.addMachine, .rename, .enable, .disable, .remove]
+  var accessibilityItems: [Item] {
+    let order: [MachineCommand] = [
+      .approve, .newAgent, .update, .retry, .repair, .copyTarget, .addMachine, .rename, .enable, .disable, .remove,
+    ]
     return order.compactMap { item($0) }.filter(\.enabled)
   }
 }
 
 struct MachineMenuContent: View {
   let actions: MachineActions
-  var manage = true
   let perform: (MachineCommand) -> Void
 
   var body: some View {
@@ -120,7 +117,7 @@ struct MachineMenuContent: View {
       }
     }
     Section {
-      items((manage ? [.manage] : []) + [.addMachine, .rename, .enable, .disable])
+      items([.addMachine, .rename, .enable, .disable])
     }
     items([.remove])
   }
@@ -140,7 +137,6 @@ struct MachineActionHost: ViewModifier {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.openURL) private var openURL
   var newAgent: (String) -> Void
-  var manage: (String) -> Void = { _ in }
 
   @State private var renaming: MachineInfo?
   @State private var newName = ""
@@ -179,7 +175,6 @@ struct MachineActionHost: ViewModifier {
     case .approve:
       if let url = machine.approval?.url { openURL(url) }
     case .newAgent: newAgent(machine.id)
-    case .manage: manage(machine.id)
     case .addMachine: setupMode = .add
     case .repair: setupMode = .repair(machine.id)
     case .rename:
@@ -261,33 +256,6 @@ struct RemoveMachineDialog: ViewModifier {
       Button("Remove", role: .destructive) { remove(machine) }
     } message: { machine in
       Text("Its agents keep running.")
-    }
-  }
-}
-
-struct MachineApprovalButtons: View {
-  let machine: MachineInfo
-  let hub: String?
-  @Environment(\.machineCommand) private var command
-
-  var body: some View {
-    let actions = MachineActions(machine: machine, hub: hub)
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 10) { buttons(actions) }
-      VStack(alignment: .leading, spacing: 8) { buttons(actions) }
-    }
-  }
-
-  @ViewBuilder
-  private func buttons(_ actions: MachineActions) -> some View {
-    if let approve = actions.item(.approve) {
-      Button(approve.title, icon: approve.icon) { command(.approve, machine) }
-        .buttonStyle(.borderedProminent)
-    }
-    if let retry = actions.item(.retry) {
-      Button(retry.title) { command(.retry, machine) }
-        .buttonStyle(.bordered)
-        .disabled(!retry.enabled)
     }
   }
 }

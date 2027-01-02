@@ -54,7 +54,7 @@ final class AppModel {
   private func setClient(_ next: SmithClient?) {
     guard next != client else { return }
     machines?.stop()
-    machines?.onChange = nil
+    machines?.onNotice = nil
     Notifier.shared.onOpen = nil
     client = next
     machines = next.map { MachinesStore(client: $0, listContext: listContext) }

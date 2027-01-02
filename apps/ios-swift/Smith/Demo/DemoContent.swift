@@ -20,6 +20,7 @@ nonisolated enum DemoContent {
     var workingMessage: String?
     var todo: [[String: Any]] = []
     var contextPercent: Double = 18
+    var parent: String?
   }
 
   static func agents(now: Date) -> [Agent] {
@@ -47,6 +48,10 @@ nonisolated enum DemoContent {
         items: databaseConversation(t), streaming: true, needsInput: true,
         workingMessage: "Waiting for your answer…", contextPercent: 9),
       Agent(
+        id: "d8", project: storefront, title: "New product page", minutesAgo: 4,
+        items: productPageConversation(t), streaming: true, needsInput: true,
+        workingMessage: "Waiting for your answer…", contextPercent: 11),
+      Agent(
         id: "d4", project: ledger, title: "Add rate limiting to the public API", minutesAgo: 42, unread: true,
         items: rateLimitConversation(t), contextPercent: 44),
       Agent(
@@ -59,6 +64,11 @@ nonisolated enum DemoContent {
         items: simpleConversation(
           t(60 * 26), "Launch takes 3 seconds on an iPhone 12. Find out why and suggest fixes.", launchReply),
         contextPercent: 52),
+      Agent(
+        id: "d7", project: storefront, title: "Find the race in the cart total", minutesAgo: 1,
+        items: simpleConversation(
+          t(1), "Find out why the cart total is sometimes 0 in the checkout test.",
+          "The test reads the total before the price request ends."), contextPercent: 6, parent: "d2"),
     ]
   }
 
@@ -298,6 +308,33 @@ nonisolated enum DemoContent {
                 ["label": "DynamoDB", "description": "Managed, pay per request"],
               ], "allow_other": true,
             ], output: "", details: ["questionId": "ask1", "status": "waiting"], running: true, start: s),
+        ], start: s, end: s + 1500),
+    ]
+  }
+
+  static func productPageConversation(_ t: (Double) -> Double) -> [[String: Any]] {
+    let s = t(4)
+    let options = [("Large photo", "The product fills the screen"), ("Details first", "Price and sizes at the top")]
+    let files = Dictionary(
+      uniqueKeysWithValues: options.indices.map { index in
+        ("mockups/\(index + 1).png",
+          ["path": "mockups/\(index + 1).png", "url": "/api/files/raw?path=mockups/\(index + 1).png", "width": 600, "height": 1000]
+            as [String: Any])
+      })
+    return [
+      user(1, "Design a new product page for the phone. Show me two versions first."),
+      assistant(
+        2,
+        [
+          tool(
+            2, "ask2", "ask_user",
+            [
+              "question": "Which **product page** do you like more?", "kind": "choice",
+              "options": options.enumerated().map { index, option in
+                ["label": option.0, "description": option.1, "image": "mockups/\(index + 1).png"]
+              },
+            ], output: "", details: ["questionId": "ask2", "status": "waiting", "imageFiles": files], running: true,
+            start: s)
         ], start: s, end: s + 1500),
     ]
   }

@@ -27,8 +27,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   version and lets you change the server.
 - **Demo**: Try the Demo, on the Connect screen, opens a sample Smith that
   runs in the app's memory (`Smith/Demo`), for App Review and for people
-  without a server. It has three projects with six agents (one works, one
-  waits for an answer), a conversation with Markdown, code, and tool rows,
+  without a server. It has three projects with seven agents (one works with a
+  subagent, one waits for an answer), a conversation with Markdown, code, and tool rows,
   Changes with diffs and History, Files with Markdown and an image, the
   plan, and usage meters. A message streams a canned reply; the question
   takes an answer. The list title has a "Demo" label; Settings has Exit
@@ -36,24 +36,15 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   recent servers, and push stay as they were. It has no push and no dev
   servers.
 - **Machines**: with a hub that has remote machines (Smith's machines over
-  SSH), the list has a heading for each machine: this Mac first, then the
-  remote machines in the hub's order. Each heading has the machine's name,
-  a state dot (green online, orange needs attention, gray offline or
-  turned off), and folds with a tap; folded, it shows what works or waits
-  there. Under it are the machine's projects and agents, as for the local
-  machine. A machine that is not online shows its state or problem and no
-  rows. Conversations, New Agent (with a machine picker), Archived (with a
-  machine picker), and all actions go to the agent's machine.
-- **Machine actions**: touch and hold a machine heading for its menu (as
-  the web's machine context menu): the status, New Agent on it, Update to
-  the hub's version, Connection (Reconnect, Copy SSH Target), Manage
-  Machines (its page in Settings), Rename, Disable or Enable, and Remove
-  (with the web's confirmation).
+  SSH), the list shows the agents of all machines together; a row names the
+  machine when it is not the hub. Conversations, New Agent, Archived (with a
+  machine picker), and all actions go to the agent's machine. When a machine
+  needs an approval, a sign-in or a repair, or is offline while it has pinned
+  agents, one line above the list opens Settings, Machines.
 - **Settings, Machines** (as the Wi-Fi and Bluetooth lists): a row for
   each machine with its status dot, name, and one line (an update in
   progress, Disabled, its problem, "Update available", or its state).
-  Touch and hold a row for the heading's menu (without Manage Machines);
-  swipe left to Remove, right to Disable or Enable and Update. The
+  Touch and hold a row for its actions; swipe left to Remove, right to Disable or Enable and Update. The
   toolbar has Add Machine (+) and Update All (when machines are behind
   the hub). A row opens the machine's page: a header with a large status
   symbol, the state, and the problem; Status (Version with Update and its
@@ -62,50 +53,44 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Enabled); and Remove on its own. The local machine (this hub) only
   shows information and New Agent, as on the web.
 - **Tailscale SSH approval**: when Tailscale SSH in check mode waits for
-  an approval, the machine shows "Needs approval" (heading, rows, page,
-  Settings) with a plain message, and Approve in Tailscale (opens the
-  login page in Safari) with Try Again next to it: under the heading,
-  first in its menu, in the row's swipe and menu, and in the page's
-  header. The raw SSH lines are under Show Details. The machine goes
+  an approval, the machine shows "Needs approval" (the line above the list,
+  its row and page, Settings) with a plain message, and Approve in Tailscale (opens the
+  login page in Safari) with Try Again: in the row's swipe and menu,
+  and in the page's header. The raw SSH lines are under Show Details. The machine goes
   online by itself after the approval. Add Machine and Repair show a
   Needs Approval card while SSH waits, and Approve with Try Again when
   nobody approved in time. A failed update with this reason has Approve
   in its alert.
 - **Add Machine and Repair Connection**: Settings, Machines, Add Machine
-  (also in a heading's menu) asks for the SSH target, with the online
+  asks for the SSH target, with the online
   tailnet computers that are not machines yet, a name, and a data folder
   (Advanced). Then the hub's setup shows as a list of steps, live. Its
   questions (trust the host key, with its fingerprint; install or update
-  Smith) show in the sheet. Repair Connection (a heading's menu or the
+  Smith) show in the sheet. Repair Connection (the row's menu or the
   machine's page, for sign-in, a stopped Smith, or a missing Smith)
   starts the same flow for that machine. A failed step shows the error,
   Details, Retry, and Back. A step that needs terminal input opens the
   setup terminal. The new machine shows in the list live.
-- **Agents**: grouped by project in the order of the web sidebar, with a
-  Pinned section, the time of the last activity, and the state (working,
-  waiting for you, pending, unread). Search, pull to refresh, and live
-  updates from the event stream. Swipe or touch and hold a row to pin,
-  mark as read or unread, rename, or archive. Archived agents (in the More
-  menu) can be restored. Reorder Projects (in the More menu and a project
-  header's menu) and Move to Top change the project order, shared with
-  the web. Each project shows its first 3 agents (as on
-  the web), and agents that work, wait for a job, or wait for your answer,
-  with their parents. When it has more, its last row is "Show All" with
-  the count; it opens a page with all the agents of the project (in the
-  sidebar's column on iPad), with the same rows, actions, and search. The last message under
-  each row is off by default (Settings, Show Message Previews). Each
-  project header has the project's favicon (else a folder), as do pinned
-  rows next to the project name and the project page's large title. Tap a
-  header to fold the project (or Pinned); a folded one shows a spinner
-  and an orange dot with counts when its agents work or wait for you.
-- **Subagents** show under their parent, one step in for each level, with a
-  turn arrow, the same state dot, and the same text as a top-level row. A parent has a count
-  and a chevron to open or close its subagents; a closed parent shows a
-  spinner when a hidden subagent works and an orange dot when one waits for
-  you. A subagent whose parent is archived shows at the top level with
-  "Subagent". Search lists the matching subagents flat, with "in <parent>".
-  In a conversation, a subagent shows a link to its parent above the title,
-  and a parent lists its subagents first on the Agent tab.
+- **Agents**: one list over all machines and projects: Pinned, then Recent
+  (agents that work, wait or finished, the newest 5, and the last 7 days),
+  then Show Older, in the order of the web sidebar. A row has the project's
+  favicon (else the same robot avatar as the web), the title, the project,
+  and the state or the time of the last activity. Rows do not move while an
+  agent works. Touch and hold, then drag to reorder pinned agents; the order
+  is shared with the web. Swipe or touch and hold a row to pin, mark as read
+  or unread, rename, or archive. Search finds all agents, also subagents and
+  older ones, and messages. Archived agents (in the More menu) can be
+  restored. The last message under each row is off by default (Settings,
+  Show Message Previews).
+- **Inbox**: the button above the list counts the agents that need you. The
+  sheet lists the agents that wait for an answer, then those that finished.
+  Tap to open, swipe to mark as read.
+- **Subagents** have no rows. Their count shows on the parent, in orange when
+  one waits for your answer. In a conversation, a subagent shows a link to
+  its parent above the title.
+- **Projects** are in New Agent: choose one, search or paste a path to add a
+  folder of any machine, or swipe to remove one from the list (its files and
+  agents stay).
 - **Header**: Back (and the parent link) and one More button (…) with
   Search Conversation, Rename, Pin, Mark as Unread, and Archive or Restore,
   on every tab. Search Conversation finds messages and tool output in this
@@ -475,7 +460,8 @@ node apps/ios-swift/scripts/fake-smith.mjs --port 3263
 
 It starts a fake OpenAI-compatible model and a Smith on
 `http://127.0.0.1:3263` with temporary data and Pi folders (in
-`$TMPDIR/smith-ios-swift-*`), and makes a few agents in two demo projects.
+`$TMPDIR/smith-ios-swift-*`), and makes a few agents in two demo projects
+(`--agents 300` makes that many short ones instead).
 A prompt with "slow" streams slowly (to try Stop and the queue), "think"
 streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
@@ -517,6 +503,10 @@ node apps/ios-swift/scripts/fake-smith.mjs --port 3270
 node apps/ios-swift/scripts/fake-smith.mjs --port 3271
 node apps/ios-swift/scripts/fake-hub.mjs --port 3269 --local 3270 --remote 3271
 ```
+
+`--old <port>` adds a machine with an older Smith, `--healthy` leaves out the
+machines that need attention, and `POST /fake/agent?id=<id>` sets fields of an
+agent of the local machine in the list.
 
 The hub on 3269 lists `local`, `m_fake01` "asahi" (the Smith on 3271,
 online, through `/m/m_fake01/`) and `m_fake02` "server" (Smith stopped,

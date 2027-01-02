@@ -101,7 +101,7 @@ private struct MachineListEntry: View {
       MachineListRow(machine: machine, hub: hub)
     }
     .contextMenu {
-      MachineMenuContent(actions: actions, manage: false) { command($0, machine) }
+      MachineMenuContent(actions: actions) { command($0, machine) }
     }
     .swipeActions(edge: .trailing) {
       ForEach(actions.trailingSwipe) { item in
@@ -124,9 +124,31 @@ private struct MachineListEntry: View {
       }
     }
     .accessibilityActions {
-      ForEach(actions.accessibilityItems(manage: false)) { item in
+      ForEach(actions.accessibilityItems) { item in
         Button(item.spokenTitle) { command(item.command, machine) }
       }
+    }
+  }
+}
+
+struct MachineStateDot: View {
+  let machine: MachineInfo
+  var size: CGFloat = 8
+
+  var body: some View {
+    Circle()
+      .fill(color)
+      .frame(width: size, height: size)
+      .accessibilityHidden(true)
+  }
+
+  private var color: Color {
+    if !machine.enabled { return Color(.tertiaryLabel) }
+    switch machine.state {
+    case .online: return .green
+    case .attention: return .orange
+    case .connecting: return .yellow
+    case .offline, .disabled: return Color(.tertiaryLabel)
     }
   }
 }

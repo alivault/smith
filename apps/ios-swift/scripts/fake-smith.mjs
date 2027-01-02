@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { writeAgents } from "./fake-agents.mjs"
 import { writeToolTour } from "./fake-tools.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -18,7 +19,8 @@ const option = (name, fallback) => {
 const port = Number(option("port", "3263"))
 const host = option("host", "127.0.0.1")
 const reuse = option("root", "")
-const seed = !args.includes("--no-seed") && !reuse
+const agentCount = option("agents", "")
+const seed = !args.includes("--no-seed") && !reuse && !agentCount
 if ([3141, 3142, 3150, 8081, 8097, 3197].includes(port)) {
   console.error("Do not use port 3141, 3142, 3150, 8081, 8097, or 3197.")
   process.exit(1)
@@ -538,6 +540,7 @@ writeFileSync(
   join(agentDir, "settings.json"),
   JSON.stringify({ defaultProvider: "fake", defaultModel: "fake" }, null, 2)
 )
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>rect{fill:#0f766e}@media (prefers-color-scheme:dark){rect{fill:#5eead4}circle{fill:#134e4a}}</style><rect width="32" height="32" rx="7"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>`
 const projects = ["smith-demo", "website"].map((name) => {
   const dir = join(root, "projects", name)
   if (reuse) return dir
@@ -546,6 +549,7 @@ const projects = ["smith-demo", "website"].map((name) => {
   writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
   writeMockups(dir)
   if (name === "smith-demo") makeRepository(dir)
+  else writeFileSync(join(dir, "favicon.svg"), FAVICON)
   return dir
 })
 
@@ -638,10 +642,11 @@ function makeRepository(dir) {
   writeFileSync(join(dir, "NOTES.md"), "# Notes\n\n- Try the Changes tab.\n")
 }
 
-if (seed) {
+if (seed || Number(agentCount) > 0) {
   const sessions = join(root, "pi-sessions")
   mkdirSync(sessions, { recursive: true })
-  writeToolTour(sessions, projects[0])
+  if (seed) writeToolTour(sessions, projects[0])
+  else writeAgents(sessions, projects, Number(agentCount))
   execFileSync(
     process.execPath,
     [smithBin, "import-pi", "--data-dir", dataDir, "--source-dir", sessions],
@@ -745,7 +750,10 @@ if (seed) {
     await post(`/api/agent/new?context=${context}`, { cwd })
     await post(
       `/api/prompt?context=${context}&agentKey=${encodeURIComponent(key)}`,
-      { message, draftCwd: cwd }
+      {
+        message,
+        draftCwd: cwd,
+      }
     )
     await waitIdle()
   }
@@ -761,7 +769,9 @@ if (seed) {
     for (let part = 2; part <= 30; part += 1) {
       await post(
         `/api/prompt?context=${context}&agent=${encodeURIComponent(first.agentPath)}`,
-        { message: `Long conversation, part ${part}` }
+        {
+          message: `Long conversation, part ${part}`,
+        }
       )
       await waitIdle()
     }

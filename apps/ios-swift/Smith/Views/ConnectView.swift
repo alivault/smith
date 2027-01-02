@@ -515,9 +515,7 @@ struct SettingsView: View {
       Text(machines.notice?.message ?? "")
     }
     .modifier(
-      MachineActionHost(
-        newAgent: onNewAgent,
-        manage: { id in path = ["machines", "machine:" + id] }))
+      MachineActionHost(newAgent: onNewAgent))
   }
 
   private var changeServer: some View {

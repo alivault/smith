@@ -98,7 +98,8 @@ final class DemoWorld: @unchecked Sendable {
   var projects: [String: DemoContent.Project] = [:]
   private var revisions: [String: Int] = [:]
   private var sidebarProjects = DemoContent.projects
-  private var pinned: [String] = []
+  private var pinned = ["path:smith:d1"]
+  private var pinOrder: [String] = []
   private var sidebarRevision = 1
   private var subscribers: [UUID: Subscriber] = [:]
   private var nextKey = 100
@@ -273,6 +274,7 @@ final class DemoWorld: @unchecked Sendable {
     case ("POST", "/api/sidebar-state"):
       if let value = body["projects"] as? [String] { sidebarProjects = value }
       if let value = body["pinnedAgentKeys"] as? [String] { pinned = value }
+      if let value = body["pinOrder"] as? [String] { pinOrder = value }
       sidebarRevision += 1
       return json(sidebarState())
     case ("GET", "/api/project-agents-indexes"):
@@ -329,7 +331,8 @@ final class DemoWorld: @unchecked Sendable {
       return json([
         "agentId": agentID ?? "",
         "state": [
-          "profile": "full", "todo": ["items": todo], "jobs": [Any](), "timers": [Any](), "subagents": [Any](),
+          "profile": "full", "todo": ["items": todo], "jobs": [Any](), "timers": [Any](),
+          "subagents": subagents(of: agentID ?? ""),
         ],
       ])
     case ("GET", "/api/provider-usage"):
@@ -436,7 +439,8 @@ final class DemoWorld: @unchecked Sendable {
     case ("GET", "/api/files/read"):
       return read(cwd: q("cwd") ?? "", path: q("path") ?? "", version: q("version"))
     case ("GET", "/api/files/raw"):
-      return Answer(status: 200, data: DemoImage.hero, type: "image/png")
+      let version = ["mockups/1.png", "mockups/2.png"].firstIndex(of: q("path") ?? "")
+      return Answer(status: 200, data: version.map { DemoImage.productPages[$0] } ?? DemoImage.hero, type: "image/png")
     case ("POST", "/api/files/write"):
       return write(body)
     case ("GET", "/api/git-review"):
@@ -479,9 +483,19 @@ final class DemoWorld: @unchecked Sendable {
     }
   }
 
+  private func subagents(of id: String) -> [[String: Any]] {
+    agents.values.filter { $0.data.parent == id && !$0.archived }.sorted { $0.lastAt > $1.lastAt }.map { agent in
+      [
+        "id": agent.data.id, "title": agent.data.title, "cwd": agent.data.project, "busy": agent.data.streaming,
+        "needsInput": agent.data.needsInput, "unread": agent.data.unread, "messageCount": agent.data.items.count,
+        "lastMessagePreview": preview(agent), "lastMessageAt": agent.lastAt.timeIntervalSince1970 * 1000,
+      ]
+    }
+  }
+
   private func sidebarState() -> [String: Any] {
     [
-      "projects": sidebarProjects, "pinnedAgentKeys": pinned, "collapsedProjects": [String: Any](),
+      "projects": sidebarProjects, "pinnedAgentKeys": pinned, "pinOrder": pinOrder, "collapsedProjects": [String: Any](),
       "revision": sidebarRevision, "initialized": true,
     ]
   }
@@ -502,6 +516,8 @@ final class DemoWorld: @unchecked Sendable {
       "messageCount": agent.data.items.count, "streaming": agent.data.streaming, "unread": agent.data.unread,
       "needsInput": agent.data.needsInput,
     ]
+    if let parent = agent.data.parent { value["parent"] = parent }
+    if agent.data.needsInput { value["question"] = preview(agent) }
     if agent.data.streaming { value["turnStartedAt"] = iso(agent.lastUserAt) }
     return value
   }
@@ -774,6 +790,30 @@ final class DemoWorld: @unchecked Sendable {
 }
 
 nonisolated enum DemoImage {
+  static let productPages: [Data] = [productPage(photo: 620, lines: 3), productPage(photo: 300, lines: 8)]
+
+  private static func productPage(photo: CGFloat, lines: Int) -> Data {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 600, height: 1000), format: format).image { context in
+      UIColor.white.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 600, height: 1000))
+      UIColor(red: 0.13, green: 0.36, blue: 0.29, alpha: 1).setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 600, height: photo))
+      NSAttributedString(
+        string: "Trail Jacket",
+        attributes: [.font: UIFont.systemFont(ofSize: 52, weight: .bold), .foregroundColor: UIColor.black]
+      ).draw(at: CGPoint(x: 40, y: photo + 30))
+      for line in 0..<lines {
+        UIColor(white: 0.86, alpha: 1).setFill()
+        UIBezierPath(
+          roundedRect: CGRect(x: 40, y: photo + 120 + CGFloat(line) * 52, width: line % 2 == 0 ? 520 : 400, height: 24),
+          cornerRadius: 12
+        ).fill()
+      }
+    }.pngData() ?? Data()
+  }
+
   static let hero: Data = {
     let size = CGSize(width: 1200, height: 630)
     let format = UIGraphicsImageRendererFormat()

@@ -55,6 +55,5 @@ projects.
 
 ### What the iPhone app does
 
-With `agentId`, it opens that agent. With only `project`, it goes back to the
-list, expands the project's section of that machine, scrolls to it, and
-highlights it for a moment. The code is on the `ios-list` branch.
+The same as the web: with `agentId`, it opens that agent. With only `project`,
+New Agent opens with the project chosen.

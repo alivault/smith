@@ -11,8 +11,6 @@ struct MainView: View {
   @State private var replacement: (original: AgentRef, current: AgentRef)?
   @State private var openRequest = 0
   @State private var columns = NavigationSplitViewVisibility.all
-  @State private var showNewAgent = false
-  @State private var newAgentProject: ProjectRef?
   @State private var newAgentRequest: NewAgentRequest?
 
   struct NewAgentRequest: Identifiable {
@@ -31,18 +29,24 @@ struct MainView: View {
 
   @State private var newAgentAfterSettings: String?
   @State private var showArchived = false
+  @State private var showInbox = false
 
   private var agents: AgentsStore { machines.local }
 
   var body: some View {
     NavigationSplitView(columnVisibility: $columns) {
       AgentListView(
-        selection: $selection, showNewAgent: $showNewAgent, newAgentProject: $newAgentProject,
-        showSettings: $showSettings, showArchived: $showArchived,
-        openMachine: { id in
-          settingsPath = ["machines", "machine:" + id]
-          showSettings = true
-        })
+        selection: $selection,
+        actions: .init(
+          newAgent: { newAgentRequest = NewAgentRequest() },
+          inbox: { showInbox = true },
+          archived: { showArchived = true },
+          settings: { showSettings = true },
+          machines: { id in
+            settingsPath = ["machines"] + (id.map { ["machine:" + $0] } ?? [])
+            showSettings = true
+          }))
+        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
     } detail: {
       if let selection, !machines.hasStore(selection.machine) {
         SmithLoader()
@@ -76,11 +80,6 @@ struct MainView: View {
     .environment(linear)
     .task(id: settingsRequest?.id) {
       if settingsRequest == nil { await linear.load(machines.hub) }
-    }
-    .onChange(of: showNewAgent) { _, show in
-      guard show else { return }
-      newAgentRequest = NewAgentRequest(project: newAgentProject)
-      showNewAgent = false
     }
     .sheet(item: $newAgentRequest) { request in
       NewAgentView(initial: request.project, initialPrompt: request.prompt) { ref in open(ref) }
@@ -120,6 +119,10 @@ struct MainView: View {
     } message: {
       Text(machines.notice?.message ?? "")
     }
+    .sheet(isPresented: $showInbox) {
+      InboxView(shown: selection) { ref in open(ref) }
+        .environment(machines)
+    }
     .sheet(isPresented: $showArchived) {
       ArchivedView { ref in open(ref) }
         .environment(machines)
@@ -129,11 +132,7 @@ struct MainView: View {
         await Notifier.shared.setUp()
         await PushManager.shared.start(client: machines.local.client)
       }
-      let store = machines
-      store.onChange = { [weak store] ref, agent, status in
-        let name = store?.multiple == true ? store?.machine(ref.machine)?.name : nil
-        Notifier.shared.notify(ref, agent, status: status, machineName: name)
-      }
+      machines.onNotice = { ref, notice in Notifier.shared.notify(ref, notice) }
       Notifier.shared.onOpen = { ref in open(ref) }
       machines.start()
       await app.refreshHealth()
@@ -143,8 +142,8 @@ struct MainView: View {
       guard let show else { return }
       if let agent = show.agentId {
         open(AgentRef(show.machineId, "smith:\(agent)"))
-      } else if show.project != nil {
-        selection = nil
+      } else if let project = show.project {
+        newAgentRequest = NewAgentRequest(project: ProjectRef(show.machineId, project))
       }
     }
     .onChange(of: selection) { _, ref in
@@ -203,7 +202,8 @@ struct MainView: View {
         selection = AgentRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, path)
       }
       switch defaults.string(forKey: "openSheet") {
-      case "new": showNewAgent = true
+      case "new": newAgentRequest = NewAgentRequest()
+      case "inbox": showInbox = true
       case "settings":
         settingsPath = defaults.string(forKey: "settingsPath")?.split(separator: ",").map(String.init) ?? []
         showSettings = true

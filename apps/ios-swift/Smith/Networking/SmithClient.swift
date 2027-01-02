@@ -198,10 +198,6 @@ nonisolated struct SmithClient: Sendable, Hashable {
     return devices
   }
 
-  func sidebarState() async throws -> SidebarState {
-    try await get("/api/sidebar-state")
-  }
-
   func projectIndexes(_ projects: [String]) async throws -> [String: ProjectIndex] {
     struct Result: Decodable { var projectIndexes: [String: ProjectIndex] }
     let result: Result = try await get("/api/project-agents-indexes", projects.map { ("project", $0) })

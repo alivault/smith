@@ -4,47 +4,21 @@ import Observation
 @MainActor
 @Observable
 final class AgentsStore {
-  struct Section: Identifiable, Equatable {
-    var id: String
-    var title: String
-    var subtitle: String?
-    var rows: [AgentTreeRow]
-    var hiddenCount = 0
-    var total = 0
-  }
-
-  static let initialRenderCount = 3
-
-  nonisolated static func limit(_ rows: [AgentTreeRow], count: Int) -> [AgentTreeRow] {
-    guard count < rows.count else { return rows }
-    let rowIds = Set(rows.map(\.agent.id))
-    let byId = Dictionary(rows.map { ($0.agent.id, $0.agent) }, uniquingKeysWith: { first, _ in first })
-    var busy = Set<String>()
-    for row in rows {
-      let status = AgentStatus(row.agent)
-      let hiddenBusy = row.hiddenStatus.map { $0 == .waiting || $0 == .working || $0 == .pending } ?? false
-      guard status == .working || status == .pending || status == .waiting || hiddenBusy else { continue }
-      var id: String? = row.agent.id
-      while let current = id, rowIds.contains(current), busy.insert(current).inserted {
-        id = byId[current]?.parent
-      }
-    }
-    return rows.enumerated().filter { $0.offset < count || busy.contains($0.element.agent.id) }.map(\.element)
-  }
-
-  private(set) var expandedOverrides: [String: Bool]
-  @ObservationIgnored private let expandedKey: String
-  @ObservationIgnored private let defaults: UserDefaults
-
-  func setExpanded(_ row: AgentTreeRow, _ expanded: Bool) {
-    expandedOverrides[row.agent.id] = expanded
-    let ids = Set(allAgents.map(\.id))
-    expandedOverrides = expandedOverrides.filter { ids.contains($0.key) }
-    defaults.set(expandedOverrides, forKey: expandedKey)
-  }
-
   func subagents(of agent: AgentSummary) -> [AgentSummary] {
-    AgentOrder.sorted(allAgents.filter { $0.parent == agent.id && $0.id != agent.id })
+    allAgents.filter { $0.parent == agent.id && $0.id != agent.id }.sorted { $0.promptTime > $1.promptTime }
+  }
+
+  func descendants(of agent: AgentSummary) -> [AgentSummary] {
+    let children = Dictionary(grouping: allAgents.filter { $0.parent != nil }, by: { $0.parent ?? "" })
+    var found: [AgentSummary] = []
+    var seen: Set<String> = [agent.id]
+    var next = children[agent.id] ?? []
+    while let child = next.popLast() {
+      guard seen.insert(child.id).inserted else { continue }
+      found.append(child)
+      next += children[child.id] ?? []
+    }
+    return found
   }
 
   func parent(of agent: AgentSummary) -> AgentSummary? {
@@ -56,19 +30,18 @@ final class AgentsStore {
 
   func takeEditor(path: String) -> AgentEditorSeed? { editorSeeds.removeValue(forKey: path) }
 
-  var filters = [String: Set<SidebarStatus>]()
-  var grouping = SidebarGrouping.project
-  var flat = false
-  private(set) var markingRead = false
-
   private(set) var indexes: [String: ProjectIndex] = [:]
   private(set) var sidebar = SidebarState()
   private(set) var serverProjects: [String] = []
+  private(set) var tree = AgentTree()
+  private(set) var pinnedKeys: [String]
   private(set) var loaded = false
   private(set) var connected = false
   var error: String?
 
-  @ObservationIgnored var onChange: ((AgentSummary, AgentStatus) -> Void)?
+  @ObservationIgnored var onQuestion: ((AgentSummary) -> Void)?
+  @ObservationIgnored var onDone: ((AgentDone) -> Void)?
+  @ObservationIgnored var onUnpin: ((AgentSummary) -> Void)?
 
   @ObservationIgnored let client: SmithClient
   var machine: String { client.machine }
@@ -78,59 +51,44 @@ final class AgentsStore {
   @ObservationIgnored private var revisions: [String: String] = [:]
   @ObservationIgnored private var lastStatus: [String: AgentStatus] = [:]
 
-  private(set) var collapsed: Set<String>
-  @ObservationIgnored private let collapsedKey: String
-
-  func setCollapsed(_ id: String, _ value: Bool) {
-    setCollapsed([id], value)
-  }
-
-  func setCollapsed(_ ids: [String], _ value: Bool) {
-    let before = collapsed
-    if value { collapsed.formUnion(ids) } else { collapsed.subtract(ids) }
-    guard before != collapsed else { return }
-    defaults.set(collapsed.sorted(), forKey: collapsedKey)
-    guard sharedFolds else { return }
-    var body: [String: JSONValue] = [
-      "collapsedProjects": SidebarSnapshot.folds(collapsed), "clientId": .string(clientId),
-      "base": sidebar.changeBase(folds: before),
-    ]
-    let previous = sidebar
-    if !sidebar.initialized {
-      sidebar.projects = projects
-      sidebar.initialized = true
-      body["projects"] = .array(sidebar.projects.map(JSONValue.string))
-    }
-    enqueue(body, previous: previous, previousFolds: before)
-  }
-
-  private(set) var hiddenProjects: Set<String>
-  @ObservationIgnored private let hiddenKey: String
+  @ObservationIgnored private let defaults: UserDefaults
+  @ObservationIgnored private let pinsKey: String
   @ObservationIgnored private var sidebarShared = false
+  @ObservationIgnored private var sidebarLoaded = false
   @ObservationIgnored private var sidebarSends = 0
-  @ObservationIgnored private var sharedFolds = false
   @ObservationIgnored private var sidebarTail: Task<Void, Never>?
   @ObservationIgnored private var deferredRead = false
+  @ObservationIgnored private var fetchTail: Task<Void, Never>?
+  @ObservationIgnored private var readChanges: [String: Bool] = [:]
+  @ObservationIgnored private var seenDone = Set<String>()
+  @ObservationIgnored private var hasOnlySnapshot = false
 
   @discardableResult
-  private func enqueue(_ body: [String: JSONValue], previous: SidebarState, previousFolds: Set<String>? = nil) -> Task<Void, Never> {
+  private func change(_ edit: (inout SidebarState) -> Void) -> Task<Void, Never> {
+    let previous = sidebar
+    var next = previous
+    next.projects = projects
+    edit(&next)
+    next.initialized = true
+    guard next != previous else { return Task {} }
+    var body: [String: JSONValue] = ["clientId": .string(clientId), "base": .object(previous.lists)]
+    for (field, value) in next.lists where value != previous.lists[field] { body[field] = value }
+    sidebar = next
+    sidebarChanged()
     sidebarSends += 1
     let prior = sidebarTail
     let task = Task {
       await prior?.value
       do {
-        let answer = try await client.post("/api/sidebar-state", body, as: SidebarSnapshot.self)
+        let answer = try await client.post("/api/sidebar-state", body, as: SidebarState.self)
         if sidebarSends == 1 { apply(answer) }
       } catch {
         deferredRead = true
         if sidebarSends == 1 {
           sidebar = previous
-          if let previousFolds {
-            collapsed = previousFolds
-            defaults.set(collapsed.sorted(), forKey: collapsedKey)
-          }
+          sidebarChanged()
         }
-        self.error = "Could not update the sidebar: \(error.localizedDescription)"
+        self.error = "Could not save the change: \(error.localizedDescription)"
       }
       sidebarSends -= 1
       if sidebarSends == 0 {
@@ -142,48 +100,47 @@ final class AgentsStore {
     return task
   }
 
-  private func apply(_ snapshot: SidebarSnapshot) {
-    let state = snapshot.state
+  private func apply(_ state: SidebarState) {
     guard state.revision >= sidebar.revision || state.revision < 0 || !state.initialized else { return }
+    guard state != sidebar else { return }
     sidebar = state
-    sharedFolds = snapshot.collapsed != nil
-    if let folds = snapshot.collapsed, state.initialized, folds != collapsed {
-      collapsed = folds
-      defaults.set(folds.sorted(), forKey: collapsedKey)
+    sidebarChanged()
+  }
+
+  private func sidebarChanged() {
+    if pinnedKeys != sidebar.pinnedAgentKeys {
+      pinnedKeys = sidebar.pinnedAgentKeys
+      defaults.set(pinnedKeys, forKey: pinsKey)
     }
+    rebuildTree()
   }
 
-  func removeFromList(_ project: String) {
-    setCollapsed(project, false)
-    guard sidebarShared else {
-      hiddenProjects.insert(project)
-      defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
-      return
-    }
-    saveProjects(projects.filter { $0 != project })
+  private func rebuildTree() {
+    let next = AgentTree(projects.flatMap { indexes[$0]?.agents ?? [] })
+    if next != tree { tree = next }
   }
 
-  var orderedProjects: [String] { projects.filter { !hiddenProjects.contains($0) } }
+  var canChangeProjects: Bool { sidebarShared }
 
-  var canReorder: Bool { sidebarShared }
-
-  func reorderProjects(_ order: [String]) {
-    let next = order + projects.filter { !order.contains($0) }
-    guard sidebarShared, next != projects else { return }
-    saveProjects(next)
+  var unlistedProjects: [String] {
+    let listed = Set(projects)
+    return serverProjects.filter { !listed.contains($0) }
   }
 
-  func moveToTop(_ project: String) {
-    reorderProjects([project] + orderedProjects.filter { $0 != project })
+  var projectsByLastUse: [String] {
+    let used = lastUse
+    return projects.enumerated().sorted {
+      let (left, right) = (used[$0.element] ?? 0, used[$1.element] ?? 0)
+      return left != right ? left > right : $0.offset < $1.offset
+    }.map(\.element)
   }
 
-  @discardableResult
-  private func saveProjects(_ next: [String]) -> Task<Void, Never> {
-    let previous = sidebar
-    sidebar.projects = next
-    sidebar.initialized = true
-    return enqueue(["projects": .array(next.map(JSONValue.string)), "clientId": .string(clientId),
-      "base": previous.changeBase()], previous: previous)
+  var lastUse: [String: Double] {
+    indexes.mapValues { $0.agents.map(\.promptTime).max() ?? 0 }
+  }
+
+  func removeProject(_ project: String) {
+    change { $0.projects.removeAll { $0 == project } }
   }
 
   func showProject(ofAgent path: String) {
@@ -192,17 +149,9 @@ final class AgentsStore {
     }
   }
 
-  private func migrateHiddenProjects() async {
-    guard sidebarShared, !hiddenProjects.isEmpty else { return }
-    let hidden = hiddenProjects
-    hiddenProjects = []
-    defaults.removeObject(forKey: hiddenKey)
-    let next = projects.filter { !hidden.contains($0) }
-    if next != sidebar.projects || !sidebar.initialized { await saveProjects(next).value }
-  }
-
   struct Favicon: Equatable {
     var url: URL?
+    var darkURL: URL?
     var fetched: Date
   }
 
@@ -215,16 +164,19 @@ final class AgentsStore {
     defer { faviconLoads.remove(project) }
     guard let answer: FaviconAnswer = try? await client.get("/api/files/favicon", [("cwd", project), ("context", context)])
     else {
-      favicons[project] = Favicon(url: favicons[project]?.url, fetched: .now)
+      favicons[project] = Favicon(url: favicons[project]?.url, darkURL: favicons[project]?.darkURL, fetched: .now)
       return
     }
-    let url = answer.favicon?.value.map { icon in
+    func file(_ icon: FaviconAnswer.File?) -> URL? {
+      guard let icon else { return nil }
       var query = [("cwd", project), ("path", icon.path)]
       if let version = icon.version { query.append(("v", version)) }
       query.append(("context", context))
       return client.url("/api/files/raw", query)
     }
-    favicons[project] = Favicon(url: url, fetched: .now)
+    let icon = answer.favicon?.value
+    favicons[project] = Favicon(
+      url: file(icon.map { .init(path: $0.path, version: $0.version) }), darkURL: file(icon?.dark), fetched: .now)
   }
 
   init(client: SmithClient, context: String) {
@@ -232,13 +184,9 @@ final class AgentsStore {
     self.context = context
     let server = client.base.absoluteString + (client.isRemote ? "#" + client.machine : "")
     defaults = AppDefaults.for(client)
-    collapsedKey = "smith.collapsedSections." + server
-    collapsed = Set(defaults.stringArray(forKey: collapsedKey) ?? [])
-    hiddenKey = "smith.hiddenProjects." + server
-    expandedKey = "smith.agentTreeExpanded." + server
-    expandedOverrides = (defaults.dictionary(forKey: expandedKey) as? [String: Bool]) ?? [:]
-    hiddenProjects = Set(defaults.stringArray(forKey: hiddenKey) ?? [])
-      }
+    pinsKey = "smith.pinnedAgents." + server
+    pinnedKeys = defaults.stringArray(forKey: pinsKey) ?? []
+  }
 
   var projects: [String] {
     if sidebar.initialized { return sidebar.projects }
@@ -264,98 +212,17 @@ final class AgentsStore {
   }
 
   func isPinned(_ agent: AgentSummary) -> Bool {
-    sidebar.pinnedAgentKeys.contains(agent.pinKey)
+    pinnedKeys.contains(agent.pinKey)
   }
 
-  func sections(search: String, project only: String? = nil) -> [Section] {
-    let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-    let all = allAgents
-    let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    let overrides = expandedOverrides
-    let isExpanded = { (agent: AgentSummary, fallback: Bool) in overrides[agent.id] ?? fallback }
-    var byKey: [String: AgentSummary] = [:]
-    for agent in all { byKey[agent.pinKey] = agent }
-    let pinnedKeys = Set(sidebar.pinnedAgentKeys)
-
-    let global = filters["machine"] ?? []
-    let byState = grouping == .status && only == nil && needle.isEmpty
-    if !needle.isEmpty || flat || byState || !global.isEmpty || filters.values.contains(where: { !$0.isEmpty }) {
-      func matches(_ agent: AgentSummary) -> Bool {
-        guard global.isEmpty || global.contains(where: { $0.matches(agent) }) else { return false }
-        return needle.isEmpty || agent.id.lowercased().contains(needle)
-          || agent.displayTitle.lowercased().contains(needle)
-          || (agent.lastMessagePreview ?? "").lowercased().contains(needle)
-          || Format.projectName(agent.cwd ?? "").lowercased().contains(needle)
-      }
-      func row(_ agent: AgentSummary) -> AgentTreeRow {
-        AgentTreeRow(
-          agent: agent, depth: 0, descendantCount: 0, expanded: false, orphan: false, hiddenStatus: nil,
-          parentTitle: agent.parent.flatMap { byId[$0]?.displayTitle })
-      }
-      func included(_ agent: AgentSummary, group: String) -> Bool {
-        let filter = filters[group] ?? []
-        return matches(agent) && (filter.isEmpty || filter.contains { $0.matches(agent) })
-      }
-      var result: [Section] = []
-      let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter { included($0, group: "pinned") }
-      if only == nil && (!pinned.isEmpty || filters["pinned"]?.isEmpty == false) {
-        result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row)))
-      }
-      let searched = needle.isEmpty ? orderedProjects : projects + indexes.keys.sorted().filter { !projects.contains($0) }
-      if byState {
-        let agents = searched.flatMap { indexes[$0]?.agents ?? [] }.filter { !pinnedKeys.contains($0.pinKey) && matches($0) }
-        for state in SidebarStatus.allCases where state != .live {
-          let rows = AgentOrder.sorted(agents.filter { state.matches($0) }).map(row)
-          if !rows.isEmpty { result.append(Section(id: "state:" + state.rawValue, title: state.rawValue, rows: rows)) }
-        }
-        return result
-      }
-      for project in searched where only == nil || project == only {
-        let agents = AgentOrder.sorted(
-          (indexes[project]?.agents ?? []).filter { (only != nil || !pinnedKeys.contains($0.pinKey)) && included($0, group: project) })
-        if agents.isEmpty && (!needle.isEmpty || (!global.isEmpty && filters[project]?.isEmpty != false)) { continue }
-        result.append(
-          Section(
-            id: project, title: Format.projectName(project), subtitle: Format.shortPath(project),
-            rows: agents.map(row)))
-      }
-      return result
+  func showSnapshot(_ summary: MachineInfo.Summary) {
+    guard !loaded, indexes.isEmpty, let agents = summary.agents else { return }
+    hasOnlySnapshot = true
+    serverProjects = summary.projects ?? []
+    indexes = Dictionary(grouping: agents.map(\.summary), by: { $0.cwd ?? "" }).reduce(into: [:]) {
+      $0[$1.key] = ProjectIndex(project: $1.key, revision: "", agents: $1.value)
     }
-
-    let children = AgentTree.children(of: all)
-    var pinnedTree = Set<String>()
-    let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }
-    let pinnedIds = Set(pinned.map(\.id))
-    let pinnedRoots = pinned.filter { agent in
-      var seen: Set<String> = [agent.id]
-      var parent = agent.parent.flatMap { byId[$0] }
-      while let current = parent, seen.insert(current.id).inserted {
-        if pinnedIds.contains(current.id) { return false }
-        parent = current.parent.flatMap { byId[$0] }
-      }
-      return true
-    }
-    for root in pinnedRoots {
-      pinnedTree.insert(root.id)
-      for agent in AgentTree.descendants(of: root.id, children: children) { pinnedTree.insert(agent.id) }
-    }
-    var result: [Section] = []
-    if only == nil && !pinnedRoots.isEmpty {
-      let rows = AgentTree.rows(
-        roots: pinnedRoots, members: all, all: all, drawUnreached: false, isExpanded: isExpanded)
-      result.append(Section(id: "pinned", title: "Pinned", rows: rows))
-    }
-    for project in projects where (only == nil && !hiddenProjects.contains(project)) || project == only {
-      let members = (indexes[project]?.agents ?? []).filter { only != nil || !pinnedTree.contains($0.id) }
-      let rows = AgentTree.rows(
-        roots: AgentTree.roots(of: members), members: members, all: all, isExpanded: isExpanded)
-      let shown = only == nil ? Self.limit(rows, count: Self.initialRenderCount) : rows
-      result.append(
-        Section(
-          id: project, title: Format.projectName(project), subtitle: Format.shortPath(project), rows: shown,
-          hiddenCount: rows.count - shown.count, total: rows.count))
-    }
-    return result
+    rebuildTree()
   }
 
   func start() {
@@ -368,9 +235,11 @@ final class AgentsStore {
         case .open: self.connected = true
         case .closed:
           self.connected = false
+          self.sidebarLoaded = false
           self.loaded = true
         case .connecting: break
         case .event(.agents(let event)): await self.onAgents(event)
+        case .event(.agentDone(let done)): self.onAgentDone(done)
         case .event(.sidebarState(let id)) where id != self.clientId:
           await self.loadSidebar()
         case .event: break
@@ -394,56 +263,87 @@ final class AgentsStore {
     let states = event.projectStates ?? []
     let all = event.projects ?? states.map(\.path)
     serverProjects = all
-    await loadSidebar()
+    if !sidebarLoaded { await loadSidebar() }
     let shown = Set(projects + all)
+    indexes = indexes.filter { shown.contains($0.key) }
+    revisions = revisions.filter { shown.contains($0.key) }
     let changed = shown.filter { project in
-      revisions[project] == nil
-        || states.contains { $0.path == project && $0.revision != revisions[project] }
+      guard let state = states.first(where: { $0.path == project }) else {
+        return revisions[project] == nil || indexes[project]?.agents.isEmpty == false
+      }
+      return state.revision != revisions[project]
     }
     await fetch(Array(changed))
   }
 
+  private func onAgentDone(_ done: AgentDone) {
+    guard done.parent == nil, done.waiting == nil, done.id.map({ seenDone.insert($0).inserted }) != false else { return }
+    onDone?(done)
+  }
+
   private func loadSidebar() async {
     do {
-      let snapshot: SidebarSnapshot = try await client.get("/api/sidebar-state")
+      let state: SidebarState = try await client.get("/api/sidebar-state")
       sidebarShared = true
+      sidebarLoaded = true
       guard sidebarSends == 0 else { deferredRead = true; return }
-      apply(snapshot)
-      await migrateHiddenProjects()
+      apply(state)
     } catch let error as APIError where error.status == 404 {
       sidebarShared = false
+      sidebarLoaded = true
     } catch {
     }
   }
 
-  private func fetch(_ projects: [String]) async {
+  private func fetch(_ projects: [String], settling path: String? = nil) async {
+    let prior = fetchTail
+    let task = Task {
+      await prior?.value
+      await load(projects, settling: path)
+    }
+    fetchTail = task
+    await task.value
+  }
+
+  private func load(_ projects: [String], settling path: String?) async {
     defer { loaded = true }
-    guard !projects.isEmpty else { return }
+    guard !projects.isEmpty else { rebuildTree(); return }
     do {
       let result = try await client.projectIndexes(projects)
+      if hasOnlySnapshot {
+        hasOnlySnapshot = false
+        indexes = [:]
+      }
+      if let path { readChanges[path] = nil }
       for (project, index) in result {
         revisions[project] = index.revision
-        indexes[project] = index
+        if indexes[project] != index { indexes[project] = withReadChanges(index) }
       }
       error = nil
-      noticeChanges()
+      rebuildTree()
+      noticeQuestions()
     } catch {
+      if let path { readChanges[path] = nil }
       self.error = error.localizedDescription
     }
   }
 
-  private func noticeChanges() {
-    let first = lastStatus.isEmpty
-    var next: [String: AgentStatus] = [:]
-    for agent in allAgents {
-      let status = AgentStatus(agent)
-      next[agent.id] = status
-      guard !first, let before = lastStatus[agent.id], before != status else { continue }
-      if status == .waiting || status == .done || (before == .working && status == .idle) {
-        onChange?(agent, status)
-      }
+  private func withReadChanges(_ index: ProjectIndex) -> ProjectIndex {
+    guard !readChanges.isEmpty else { return index }
+    var index = index
+    for (offset, agent) in index.agents.enumerated() {
+      if let unread = readChanges[agent.path] { index.agents[offset].unread = unread }
     }
-    lastStatus = next
+    return index
+  }
+
+  private func noticeQuestions() {
+    let known = !lastStatus.isEmpty
+    let agents = allAgents
+    for agent in agents where known && agent.parent == nil && agent.needsAnswer && lastStatus[agent.id] != .waiting {
+      onQuestion?(agent)
+    }
+    lastStatus = Dictionary(agents.map { ($0.id, AgentStatus($0)) }, uniquingKeysWith: { first, _ in first })
   }
 
   func refresh() async {
@@ -452,47 +352,35 @@ final class AgentsStore {
   }
 
   func togglePin(_ agent: AgentSummary) async {
-    var keys = sidebar.pinnedAgentKeys
-    if let index = keys.firstIndex(of: agent.pinKey) {
-      keys.remove(at: index)
-    } else {
-      keys.append(agent.pinKey)
-    }
-    let previous = sidebar
-    var body: [String: JSONValue] = [
-      "pinnedAgentKeys": .array(keys.map { .string($0) }), "clientId": .string(clientId),
-      "base": previous.changeBase(),
-    ]
-    if !sidebar.initialized { body["projects"] = .array(projects.map { .string($0) }) }
-    sidebar.projects = projects
-    sidebar.pinnedAgentKeys = keys
-    sidebar.initialized = true
-    await enqueue(body, previous: previous).value
+    let key = agent.pinKey
+    if isPinned(agent) { onUnpin?(agent) }
+    await change {
+      if $0.pinnedAgentKeys.contains(key) {
+        $0.pinnedAgentKeys.removeAll { $0 == key }
+      } else {
+        $0.pinnedAgentKeys.insert(key, at: 0)
+      }
+    }.value
+  }
+
+  func movePin(_ key: String, before: String?) {
+    change { $0.pinnedAgentKeys = PinOrder.moving(key, before: before, in: $0.pinnedAgentKeys) }
+  }
+
+  func setPinOrder(_ order: [String]) {
+    change { $0.pinOrder = order }
   }
 
   func ensureProject(_ project: String) async {
-    if hiddenProjects.remove(project) != nil {
-      defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
-    }
     guard sidebarShared, !projects.contains(project) else { return }
-    await saveProjects([project] + projects).value
+    await change { $0.projects = [project] + $0.projects.filter { $0 != project } }.value
   }
 
   func addProject(_ path: String) async throws {
     guard sidebarShared else { throw APIError(status: 0, message: "Shared projects are unavailable.") }
     await ensureProject(path)
     guard projects.contains(path) else { throw APIError(status: 0, message: error ?? "Could not add project.") }
-    setCollapsed(path, false)
     await fetch([path])
-  }
-
-  func didMoveProject(from: String, to: String) async {
-    indexes[from] = nil
-    revisions[from] = nil
-    serverProjects.removeAll { $0 == from }
-    if collapsed.contains(from) { setCollapsed(from, false); setCollapsed(to, true) }
-    await refresh()
-    await fetch([to])
   }
 
   func rename(_ agent: AgentSummary, to name: String) async throws {
@@ -511,6 +399,7 @@ final class AgentsStore {
       index.agents.removeAll { ids.contains($0.id) }
       indexes[project] = index
     }
+    rebuildTree()
   }
 
   func restore(_ agent: AgentSummary) async throws {
@@ -528,57 +417,37 @@ final class AgentsStore {
   }
 
   func setUnread(_ agent: AgentSummary, _ unread: Bool) async {
+    readChanges[agent.path] = unread
+    indexes = indexes.mapValues(withReadChanges)
+    rebuildTree()
+    var failure: String?
     do {
       try await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(unread)])
-      await refresh()
-    } catch { self.error = error.localizedDescription }
-  }
-
-  func markRead(_ group: String) async {
-    guard !markingRead else { return }
-    markingRead = true
-    defer { markingRead = false }
-    let members = group == "machine" ? allAgents : group == "pinned" ? allAgents.filter(isPinned) : indexes[group]?.agents ?? []
-    var failures = 0
-    for agent in members where agent.isUnread {
-      do { try await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(false)]) }
-      catch { failures += 1 }
-    }
-    await refresh()
-    if failures > 0 { error = "Could not mark \(failures) agents as read." }
-  }
-}
-
-private struct SidebarSnapshot: Decodable {
-  static let pinned = "__smith_pinned_sessions__"
-  let state: SidebarState
-  let collapsed: Set<String>?
-  enum CodingKeys: CodingKey { case collapsedProjects }
-
-  init(from decoder: Decoder) throws {
-    state = try SidebarState(from: decoder)
-    let keys = try decoder.container(keyedBy: CodingKeys.self)
-    let flags = try keys.decodeIfPresent([String: Bool].self, forKey: .collapsedProjects)
-    collapsed = flags.map { values in Set(values.filter(\.value).keys.map { $0 == Self.pinned ? "pinned" : $0 }) }
-  }
-
-  static func folds(_ ids: Set<String>) -> JSONValue {
-    .object(Dictionary(ids.map { ($0 == "pinned" ? pinned : $0, JSONValue.bool(true)) }, uniquingKeysWith: { first, _ in first }))
+    } catch { failure = error.localizedDescription }
+    await fetch(indexes.filter { $0.value.agents.contains { $0.path == agent.path } }.map(\.key), settling: agent.path)
+    if let failure { error = failure }
   }
 }
 
 private extension SidebarState {
-  func changeBase(folds: Set<String>? = nil) -> JSONValue {
-    var base: [String: JSONValue] = ["projects": .array(projects.map(JSONValue.string)), "pinnedAgentKeys": .array(pinnedAgentKeys.map(JSONValue.string))]
-    if let folds { base["collapsedProjects"] = SidebarSnapshot.folds(folds) }
-    return .object(base)
+  var lists: [String: JSONValue] {
+    [
+      "projects": .array(projects.map(JSONValue.string)),
+      "pinnedAgentKeys": .array(pinnedAgentKeys.map(JSONValue.string)),
+      "pinOrder": .array(pinOrder.map(JSONValue.string)),
+    ]
   }
 }
 
 nonisolated struct FaviconAnswer: Decodable, Sendable {
+  nonisolated struct File: Decodable, Sendable {
+    var path: String
+    var version: String?
+  }
   nonisolated struct Icon: Decodable, Sendable {
     var path: String
     var version: String?
+    var dark: File?
   }
   var favicon: Lenient<Icon>?
 }

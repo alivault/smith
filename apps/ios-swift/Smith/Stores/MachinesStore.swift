@@ -9,7 +9,7 @@ final class MachinesStore {
   private(set) var forwardsRevision = 0
   private(set) var stores: [String: AgentsStore] = [:]
 
-  @ObservationIgnored var onChange: ((AgentRef, AgentSummary, AgentStatus) -> Void)?
+  @ObservationIgnored var onNotice: ((AgentRef, NoticeText) -> Void)?
 
   @ObservationIgnored let hub: SmithClient
   @ObservationIgnored private let listContext: String
@@ -19,8 +19,6 @@ final class MachinesStore {
     hub = client.on(SmithClient.localMachine)
     self.listContext = listContext
     machines = [MachineInfo(id: SmithClient.localMachine, label: "")]
-    collapsedKey = "smith.collapsedMachines." + client.base.absoluteString
-    collapsed = Set(AppDefaults.for(hub).stringArray(forKey: collapsedKey) ?? [])
     let local = AgentsStore(client: hub, context: listContext)
     stores[SmithClient.localMachine] = local
     wire(local)
@@ -112,12 +110,56 @@ final class MachinesStore {
   var showRequest: UIShow?
   @ObservationIgnored private var followedShows = Set<String>()
 
-  private(set) var collapsed: Set<String>
-  @ObservationIgnored private let collapsedKey: String
+  private var listed: [(machine: MachineInfo, store: AgentsStore)] {
+    machines.filter { $0.isLocal || $0.enabled }.map { ($0, store($0.id)) }
+  }
 
-  func setCollapsed(_ id: String, _ value: Bool) {
-    if value { collapsed.insert(id) } else { collapsed.remove(id) }
-    AppDefaults.for(hub).set(collapsed.sorted(), forKey: collapsedKey)
+  func lists(older: Int) -> AgentLists {
+    AgentLists(
+      listed.map { .init(machine: $0.machine.id, tree: $0.store.tree, pinnedKeys: $0.store.pinnedKeys) },
+      older: older, pinOrder: local.sidebar.pinOrder)
+  }
+
+  func rowRef(_ ref: AgentRef) -> AgentRef {
+    let store = store(ref.machine)
+    guard let agent = store.agent(path: ref.path) else { return ref }
+    let key = store.tree.rowKey(agent.pinKey, pinned: Set(store.pinnedKeys))
+    return store.tree.byKey[key].map { AgentRef(ref.machine, $0.path) } ?? ref
+  }
+
+  func machineName(_ id: String) -> String? {
+    id == SmithClient.localMachine ? nil : machine(id)?.name
+  }
+
+  func movePin(_ row: AgentRow, to gap: Int, in pinned: [AgentRow]) {
+    let drop = PinOrder.drop(row, at: gap, in: pinned, order: local.sidebar.pinOrder)
+    if machine(row.machine)?.reachable == true { store(row.machine).movePin(row.agent.pinKey, before: drop.before) }
+    local.setPinOrder(drop.order)
+  }
+
+  private func forgetPinPlace(_ machine: String, _ agent: AgentSummary) {
+    let id = PinOrder.id(machine, agent.pinKey)
+    guard local.sidebar.pinOrder.contains(id) else { return }
+    local.setPinOrder(local.sidebar.pinOrder.filter { $0 != id })
+  }
+
+  func inbox(shown: AgentRef?) -> [InboxItem] {
+    listed.filter(\.machine.reachable).flatMap { machine, store in
+      store.tree.entries.compactMap { InboxItem(machine: machine.id, agent: $0.agent) }
+    }.filter { $0.id != shown }.sorted(by: InboxItem.precedes)
+  }
+
+  var needingAttention: [MachineInfo] {
+    machines.filter { !$0.isLocal && $0.needsAttention }
+  }
+
+  var firstError: String? { listed.filter(\.machine.reachable).compactMap(\.store.error).first }
+
+  var lastUsedProject: ProjectRef? {
+    listed.filter(\.machine.reachable).flatMap { machine, store in
+      let used = store.lastUse
+      return store.projects.map { (ref: ProjectRef(machine.id, $0), time: used[$0] ?? 0) }
+    }.max { $0.time < $1.time }?.ref
   }
 
   func start() {
@@ -172,6 +214,13 @@ final class MachinesStore {
     supported = true
     if self.fileError != fileError { self.fileError = fileError }
     defer { reportEndedUpdates() }
+    let summaries = Dictionary(list.map { ($0.id, $0.summary) }, uniquingKeysWith: { first, _ in first })
+    let list = list.map { machine in
+      var machine = machine
+      machine.summary?.projects = nil
+      machine.summary?.agents = nil
+      return machine
+    }
     var next = list.filter { $0.isLocal } + list.filter { !$0.isLocal }
     if next.first?.isLocal != true { next.insert(MachineInfo(id: SmithClient.localMachine, label: ""), at: 0) }
     if next != machines { machines = next }
@@ -184,6 +233,7 @@ final class MachinesStore {
         wire(store)
         stores[machine.id] = store
       }
+      if let summary = summaries[machine.id] ?? nil { store.showSnapshot(summary) }
       if machine.reachable { store.start() } else { store.stop() }
     }
     let ids = Set(next.map(\.id))
@@ -195,8 +245,13 @@ final class MachinesStore {
 
   private func wire(_ store: AgentsStore) {
     let machine = store.machine
-    store.onChange = { [weak self] agent, status in
-      self?.onChange?(AgentRef(machine, agent.path), agent, status)
+    store.onQuestion = { [weak self] agent in
+      self?.onNotice?(AgentRef(machine, agent.path), .question(agent))
     }
+    store.onDone = { [weak self] done in
+      guard let path = done.agentPath ?? done.agentId.map({ "smith:" + $0 }) else { return }
+      self?.onNotice?(AgentRef(machine, path), .done(done))
+    }
+    store.onUnpin = { [weak self] agent in self?.forgetPinPlace(machine, agent) }
   }
 }
