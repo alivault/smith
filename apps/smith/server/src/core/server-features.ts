@@ -61,6 +61,7 @@ const FEATURES = [
   "system-resources",
   "agent-context",
   "no-project",
+  "main-agent",
 ] as const
 
 const MAC_FEATURES = ["reveal-in-finder"]

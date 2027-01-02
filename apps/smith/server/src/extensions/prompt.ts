@@ -7,6 +7,7 @@ import {
 
 import type { PrivateFolders } from "../core/no-project.ts"
 import type { ResourceCache } from "../core/resources.ts"
+import { AgentMetaDoc } from "../core/agents.ts"
 import { deferredParts } from "../core/deferred.ts"
 
 const DEFAULT_PREAMBLE =
@@ -14,6 +15,13 @@ const DEFAULT_PREAMBLE =
 
 const NO_PROJECT_NOTE =
   "You have no project; this folder is your own place for files."
+
+const MAIN_AGENT_NOTE = [
+  "You are the main agent of this project. The user brings everything about it to you: ideas, bugs, questions.",
+  "- Do small things yourself. Give larger or parallel work to subagents, each with a complete brief, and in its own worktree when it edits files.",
+  "- Check the work of a subagent before you report or merge it.",
+  "- Tell the user the result, not the process. Ask only when the decision is the user's.",
+].join("\n")
 
 const TOOL_GUIDELINES: Record<string, string[]> = {
   read: ["Use read to examine files instead of cat or sed."],
@@ -80,6 +88,14 @@ export function createPromptExtension(
         { tag: false }
       ),
       section("rules", (input) => rules(toolNames(input))),
+      section("main_agent", async (input, context) => {
+        const meta = await input.read.snapshot(
+          AgentMetaDoc,
+          input.conversationId,
+          context
+        )
+        return meta?.main ? MAIN_AGENT_NOTE : undefined
+      }),
       ...deferredParts.sections,
       section("addendum", async (input) => {
         const append = (await resources.get(cwdOf(input))).appendSystemPrompt

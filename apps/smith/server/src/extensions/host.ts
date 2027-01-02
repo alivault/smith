@@ -122,6 +122,7 @@ export type HostCreateOptions = {
   group?: string
   worktree?: { repoRoot: string; path: string; branch: string }
   linearIssue?: LinearIssueLink
+  main?: boolean
 }
 
 export type HostEvents = {

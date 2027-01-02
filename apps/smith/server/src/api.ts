@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 
@@ -559,6 +559,7 @@ export function createApi(api: ApiContext) {
         thinkingLevel?: string
         draftOwnerKey?: string
         draftCwd?: string
+        mainAgent?: boolean
         editsQueue?: boolean
       }>()
       const message = typeof body.message === "string" ? body.message : ""
@@ -626,6 +627,9 @@ export function createApi(api: ApiContext) {
                     branch: worktree.branch,
                   },
                 }
+              : {}),
+            ...(body.mainAgent === true && !isNoProject(cwd)
+              ? { main: true, name: basename(cwd) }
               : {}),
             ...(draft?.model ? { model: draft.model } : {}),
             ...((stringField(body.thinkingLevel) ?? draft?.thinkingLevel)
@@ -2780,6 +2784,12 @@ export function createApi(api: ApiContext) {
       String(body.name ?? "")
     )
     return { ok: true, name }
+  })
+
+  router.post("/api/agent/main", async (request) => {
+    const body = await request.body<{ path?: string }>()
+    agents.makeMain(agentFromPath(body.path))
+    return { ok: true }
   })
 
   router.post("/api/agent/name", async (request) => {

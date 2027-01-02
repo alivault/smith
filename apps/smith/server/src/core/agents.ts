@@ -154,6 +154,7 @@ export type AgentMeta = {
   group?: string
   worktree?: { repoRoot: string; path: string; branch: string }
   linearIssue?: LinearIssueLink
+  main?: true
 }
 
 export const AgentMetaDoc = defineDoc<AgentMeta>({
@@ -178,6 +179,7 @@ export type AgentListEntry = {
   family?: string
   cwd: string
   noProject?: true
+  main?: true
   name?: string
   title: string
   modified: string
@@ -1869,6 +1871,7 @@ export class Agents implements HostAgents {
       ...(meta.family ? { family: meta.family } : {}),
       cwd: meta.cwd,
       ...(hasNoProject(meta) ? { noProject: true as const } : {}),
+      ...(meta.main && !meta.archived ? { main: true as const } : {}),
       ...(meta.name ? { name: meta.name } : {}),
       title: this.#title(id),
       modified: iso(meta.modifiedAt) ?? new Date(0).toISOString(),
@@ -1933,6 +1936,7 @@ export class Agents implements HostAgents {
           id,
           String(meta.modifiedAt),
           meta.name ?? "",
+          meta.main ? "1" : "0",
           String(meta.messageCount),
           this.isBusy(id) ? "1" : "0",
           unread.has(id) ? "1" : "0",
@@ -2231,6 +2235,7 @@ export class Agents implements HostAgents {
         : {}),
       ...(meta.worktree ? { worktree: meta.worktree } : {}),
       ...(meta.archived ? { archived: true } : {}),
+      ...(meta.main ? { main: true } : {}),
       firstMessage: meta.firstMessage,
       cwd: meta.cwd,
       project: projectOf(meta),
@@ -2394,6 +2399,7 @@ export class Agents implements HostAgents {
       ...(options.worktree ? { worktree: options.worktree } : {}),
       ...(options.linearIssue ? { linearIssue: options.linearIssue } : {}),
     }
+    if (options.main && canBeMain(meta)) meta.main = true
     const conversation = await this.#harness.createConversation(
       {
         ownership: { kind: "ownerless" },
@@ -2414,6 +2420,7 @@ export class Agents implements HostAgents {
     )
     const id = publicId(conversation.id)
     meta.family = id
+    if (meta.main) this.#dropMainOf(projectOf(meta))
     this.#metas.set(id, meta)
     this.#docs.set(id, {})
     this.#transcripts.set(id, { entries: [], bytes: 0 })
@@ -3226,6 +3233,28 @@ export class Agents implements HostAgents {
     return trimmed
   }
 
+  makeMain(id: string) {
+    const meta = this.meta(id)
+    if (meta.main) return
+    if (meta.archived) throw badRequest("Restore the agent first.")
+    if (!canBeMain(meta))
+      throw badRequest("Only an agent of a project can be its main agent.")
+    this.#dropMainOf(projectOf(meta))
+    this.#setMain(id, true)
+  }
+
+  #dropMainOf(project: string) {
+    for (const [id, meta] of this.#metas)
+      if (meta.main && projectOf(meta) === project) this.#setMain(id, undefined)
+  }
+
+  #setMain(id: string, main: true | undefined) {
+    this.#updateMeta(id, { main })
+    this.#persistMetaNow(id)
+    this.#scheduleAgentsBroadcast()
+    void this.publishStateIfWatched(id)
+  }
+
   async generateName(id: string) {
     const meta = this.meta(id)
     const transcript = await this.transcript(id)
@@ -3316,7 +3345,8 @@ export class Agents implements HostAgents {
     await conversation.configure({ cwd }, ctx)
     this.#updateMeta(id, {
       cwd,
-      ...(hasNoProject(meta) ? { group: undefined } : {}),
+      group: undefined,
+      ...(cwd === projectOf(meta) ? {} : { main: undefined }),
       modifiedAt: Date.now(),
     })
     this.#scheduleAgentsBroadcast()
@@ -3567,7 +3597,7 @@ export class Agents implements HostAgents {
     const now = Date.now()
     const base: AgentMeta = {
       cwd: sourceMeta.cwd,
-      ...(hasNoProject(sourceMeta) ? { group: NO_PROJECT } : {}),
+      ...(sourceMeta.group ? { group: sourceMeta.group } : {}),
       createdAt: now,
       modifiedAt: now,
       firstMessage: "",
@@ -3737,14 +3767,15 @@ export class Agents implements HostAgents {
     const meta = this.meta(id)
     const replacement = await this.#forkConversation(owner, at, {
       cwd: meta.cwd,
-      group: hasNoProject(meta) ? NO_PROJECT : undefined,
+      group: meta.group,
+      ...(meta.main ? { main: true as const } : {}),
       ...(meta.name
         ? { name: meta.name, nameSource: meta.nameSource ?? "auto" }
         : {}),
       ...(meta.labels ? { labels: meta.labels } : {}),
       family: meta.family ?? id,
     })
-    this.#updateMeta(id, { replacedBy: replacement })
+    this.#updateMeta(id, { replacedBy: replacement, main: undefined })
     for (const [subagentId, subagentMeta] of this.#metas) {
       if (subagentMeta.parent === id)
         this.#updateMeta(subagentId, { parent: replacement })
@@ -3794,6 +3825,10 @@ function editorContent(entry: EntryRecord): EditorContent {
     editorText: messageText(message),
     ...(images.length > 0 ? { editorImages: images } : {}),
   }
+}
+
+function canBeMain(meta: AgentMeta) {
+  return !meta.parent && !hasNoProject(meta)
 }
 
 function activity(meta: AgentMeta) {

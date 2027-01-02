@@ -47,6 +47,7 @@ export type AgentStatusSummary = {
   title: string
   cwd: string
   project: string
+  main?: boolean
   busy: boolean
   needsInput: boolean
   question?: string
@@ -164,6 +165,7 @@ export function parseSummary(value: unknown): MachineSummary | undefined {
               : typeof entry.cwd === "string"
                 ? entry.cwd
                 : "",
+          ...(entry.main === true ? { main: true } : {}),
           busy: entry.busy === true,
           needsInput: entry.needsInput === true,
           ...(typeof entry.question === "string" && entry.question

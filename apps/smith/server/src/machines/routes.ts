@@ -59,7 +59,7 @@ export function localSummary(
     projects: runtime.sidebar.snapshot().projects,
     agents: agents
       .list({})
-      .slice(0, 200)
+      .filter(({ id }, index) => index < 200 || agents.meta(id).main)
       .map((agent) => {
         const meta = agents.meta(agent.id)
         const question = agents.question(agent.id)
@@ -69,6 +69,7 @@ export function localSummary(
           title: agent.title,
           cwd: agent.cwd,
           project: projectOf(meta),
+          ...(meta.main ? { main: true } : {}),
           busy: agent.busy,
           needsInput: agent.needsInput,
           ...(question ? { question } : {}),
