@@ -706,6 +706,9 @@ function SidebarAgentItem({
                   <ProjectIcon
                     project={project}
                     agent={entry}
+                    fallback={
+                      pinnedAgentKeys.includes(entryKey) ? "avatar" : "folder"
+                    }
                     className="size-3.5"
                   />
                   <span className="truncate">{place}</span>

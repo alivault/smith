@@ -1,4 +1,5 @@
 import * as React from "react"
+import { FolderIcon } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 
 import {
@@ -90,7 +91,7 @@ export function ProjectIcon({
 }: {
   project: string
   agent?: AvatarOwner
-  fallback?: "avatar" | "initials"
+  fallback?: "avatar" | "initials" | "folder"
   className?: string
 }) {
   const machineId = useMachineId()
@@ -144,6 +145,17 @@ export function ProjectIcon({
       : fileSrc
 
   if (!src || src === failedSrc) {
+    if (fallback === "folder")
+      return (
+        <FolderIcon
+          data-project-folder=""
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground",
+            className,
+            isLoading && "invisible"
+          )}
+        />
+      )
     if (fallback === "initials")
       return (
         <ProjectInitials
