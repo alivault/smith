@@ -121,14 +121,21 @@ function guessHome(path: string) {
 
 export function treeBreadcrumbs(
   folder: string,
-  home?: string
+  home?: string,
+  named?: TreeBreadcrumb
 ): Array<TreeBreadcrumb> {
   const path = trimFolder(folder)
   if (!path.startsWith("/")) return []
   const homeFolder = home ? trimFolder(home) : guessHome(path)
   let start: TreeBreadcrumb
   let rest: string
-  if (homeFolder && (path === homeFolder || isInsideFolder(path, homeFolder))) {
+  if (named && (path === named.path || isInsideFolder(path, named.path))) {
+    start = named
+    rest = path.slice(named.path.length)
+  } else if (
+    homeFolder &&
+    (path === homeFolder || isInsideFolder(path, homeFolder))
+  ) {
     start = { label: "~", path: homeFolder }
     rest = path.slice(homeFolder.length)
   } else {

@@ -32,6 +32,7 @@ import {
   type TreeFolderState,
 } from "@/features/smith/file-tree-browse"
 import { formatShortcutLabel } from "@/features/smith/keyboard-shortcuts"
+import { NoProjectContext } from "@/features/smith/machine-store"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import type { ProjectFileListResponse } from "@/lib/smith/api"
@@ -42,6 +43,7 @@ import {
   treeBreadcrumbs,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
+import { NO_PROJECT_LABEL } from "@/lib/smith/no-project"
 
 type ProjectFileListData = Extract<ProjectFileListResponse, { ok: true }>
 
@@ -206,7 +208,12 @@ export function FileTreePathBar({
   onBack: () => void
   onForward: () => void
 }) {
-  const crumbs = treeBreadcrumbs(root)
+  const hasNoProject = React.use(NoProjectContext)
+  const crumbs = treeBreadcrumbs(
+    root,
+    undefined,
+    hasNoProject ? { label: NO_PROJECT_LABEL, path: cwd } : undefined
+  )
   const { head, hidden, tail } = collapseBreadcrumbs(crumbs, compact ? 3 : 4)
   const back = canGoBack(history)
   const forward = canGoForward(history)
@@ -270,7 +277,9 @@ export function FileTreePathBar({
         onNavigate={onNavigate}
       />
       <Breadcrumb
-        title={root}
+        title={
+          hasNoProject ? crumbs.map((crumb) => crumb.label).join("/") : root
+        }
         className="hidden min-w-0 flex-1 overflow-hidden px-1 @[22rem]/pathbar:block"
       >
         <BreadcrumbList className="flex-nowrap gap-0.5 font-mono text-xs whitespace-nowrap sm:gap-0.5">

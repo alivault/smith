@@ -165,3 +165,13 @@ describe("tree breadcrumbs", () => {
     })
   })
 })
+
+it("starts the breadcrumbs at a named folder and hides its parents", () => {
+  const named = { label: "No project", path: "/Users/ali/.smith/no-project/12" }
+  const labels = (folder: string) =>
+    treeBreadcrumbs(folder, undefined, named).map((crumb) => crumb.label)
+
+  expect(labels(named.path)).toEqual(["No project"])
+  expect(labels(`${named.path}/src`)).toEqual(["No project", "src"])
+  expect(labels("/Users/ali/code")).toEqual(["~", "code"])
+})
