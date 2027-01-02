@@ -2887,9 +2887,17 @@ function useAppShellAgentWorkspaceView({
     (view === undefined || overviewComposer.state().isOpen)
 
   const openProjectOnMachine = (targetMachine: string, project: string) => {
-    if (choosesProjectForDraft()) moveDraftToMachine(targetMachine, project)
-    else
-      openMachine(targetMachine, { action: { type: "open-project", project } })
+    if (choosesProjectForDraft()) {
+      moveDraftToMachine(targetMachine, project)
+      return
+    }
+    const main = mainAgentOf(targetMachine, project)
+    openMachine(
+      targetMachine,
+      main?.id
+        ? { agentId: main.id }
+        : { action: { type: "open-project", project } }
+    )
   }
 
   const addProjectPathForDialog = async (

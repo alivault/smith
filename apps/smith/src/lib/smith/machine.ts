@@ -261,22 +261,30 @@ export function onMachineAction(machineId: string, listener: () => void) {
   }
 }
 
+function viewOfAction({
+  agentId,
+  action,
+}: {
+  agentId?: string
+  action?: MachineAction
+}): WindowView | undefined {
+  if (agentId) return undefined
+  if (action?.type === "open-project") return "start"
+  const staysInOverview =
+    action?.type === "new-agent" || action?.type === "add-project"
+  return staysInOverview && overviewComposer.isOverviewShown()
+    ? "overview"
+    : undefined
+}
+
 export function openMachine(
   machineId: string,
   options: { agentId?: string; action?: MachineAction } = {}
 ) {
-  const overview =
-    !options.agentId &&
-    overviewComposer.isOverviewShown() &&
-    (options.action?.type === "new-agent" ||
-      options.action?.type === "add-project")
+  const view = viewOfAction(options)
   if (options.action) queueMachineAction(machineId, options.action)
   if (machineNavigator) {
-    machineNavigator(
-      machineId,
-      options.agentId,
-      overview ? { view: "overview" } : {}
-    )
+    machineNavigator(machineId, options.agentId, view ? { view } : {})
     return
   }
   window.location.assign(machinePageUrl(machineId, options.agentId))

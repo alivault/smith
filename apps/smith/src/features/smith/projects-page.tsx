@@ -294,7 +294,7 @@ function ProjectMenu({
               removeProjectWithUndo(project, source.projectActions)
             }
           >
-            Remove from the sidebar
+            Remove project
           </ContextMenuItem>
         </>
       ) : null}

@@ -738,6 +738,7 @@ function SidebarAgentItem({
     !isMobile &&
     (status === "done" || status === "idle")
   )
+  const isOneLine = !placeLabel && !entry.worktreeBranch && !lastMessagePreview
   const fadeUnderArchive =
     canArchive &&
     (entry.worktreeBranch
@@ -782,12 +783,17 @@ function SidebarAgentItem({
       {hasIcon ? (
         <ProjectIcon
           project={project}
-          agent={entry}
+          agent={tab || mainSummary ? undefined : entry}
           className="mt-0.5 size-8.5 rounded-[7px]"
         />
       ) : null}
       <span className="flex min-w-0 flex-1 items-start gap-2">
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 flex-col gap-0.5",
+            hasIcon && isOneLine && "pt-2"
+          )}
+        >
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-medium">
               {entry.title}
@@ -843,7 +849,14 @@ function SidebarAgentItem({
   )
 
   const agentTrailingControls = (
-    <span className="absolute top-(--sidebar-row-icon-top) right-(--sidebar-item-pad) z-10 flex min-w-4 items-center justify-end gap-2 empty:hidden">
+    <span
+      className={cn(
+        "absolute top-(--sidebar-row-icon-top) right-(--sidebar-item-pad) z-10 flex min-w-4 items-center justify-end gap-2 empty:hidden",
+        canArchive &&
+          isOneLine &&
+          "group-hover/agent:opacity-0 group-has-[[data-agent-archive]_:focus-visible]/agent:opacity-0 [@media(hover:none)]:opacity-100"
+      )}
+    >
       {subagents ? (
         <TitleTooltip title={subagentsLabel} side="right">
           <SubagentCount
@@ -887,7 +900,11 @@ function SidebarAgentItem({
             rowProps?.ref(element)
           }}
           className={cn("group/agent relative", rowProps?.className)}
-          style={AGENT_ROW_STYLE as React.CSSProperties}
+          style={
+            (hasIcon && isOneLine
+              ? CENTERED_ROW_STYLE
+              : AGENT_ROW_STYLE) as React.CSSProperties
+          }
         >
           {agentButton}
           <SidebarAgentJobBadge
@@ -905,7 +922,12 @@ function SidebarAgentItem({
           {canArchive ? (
             <span
               data-agent-archive=""
-              className="absolute top-6.5 right-0.5 z-10 flex opacity-0 group-hover/agent:opacity-100 has-focus-visible:opacity-100 [@media(hover:none)]:hidden"
+              className={cn(
+                "absolute right-0.5 z-10 flex opacity-0 group-hover/agent:opacity-100 has-focus-visible:opacity-100 [@media(hover:none)]:hidden",
+                isOneLine
+                  ? "top-[calc(var(--sidebar-row-icon-top)-0.25rem)]"
+                  : "top-6.5"
+              )}
             >
               {entry.worktreeBranch ? (
                 <IconAction
@@ -1028,6 +1050,11 @@ const AGENT_ROW_STYLE = {
   "--agent-slot-left": "var(--sidebar-item-pad)",
   "--agent-text-left":
     "calc(var(--agent-slot-left) + var(--sidebar-icon) + var(--sidebar-gap))",
+}
+
+const CENTERED_ROW_STYLE = {
+  ...AGENT_ROW_STYLE,
+  "--sidebar-row-icon-top": "1.125rem",
 }
 
 function buildProjectAgentsState(

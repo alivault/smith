@@ -135,7 +135,7 @@ function StripAgent({
             >
               <ProjectIcon
                 project={project}
-                agent={entry}
+                agent={summary ? undefined : entry}
                 fallback={
                   pinnedAgentKeys.includes(entryKey) ? "avatar" : "initials"
                 }

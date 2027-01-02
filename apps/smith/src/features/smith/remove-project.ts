@@ -12,7 +12,7 @@ export function removeProjectWithUndo(
   }
 ) {
   onRemoveProject?.(project)
-  toast.success(`Removed ${formatFolderName(project)} from the sidebar`, {
+  toast.success(`Removed ${formatFolderName(project)}`, {
     description: "Its files and agents are not deleted.",
     action: { label: "Undo", onClick: () => onAddProject?.(project) },
   })
