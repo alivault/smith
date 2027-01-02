@@ -231,9 +231,13 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   and output in a box, an edit its diff, a write or read the file with
   syntax colors, and other tools their call and output; a box is at most
   384 pt high and scrolls. Thinking is a "Thinking" line (or its title).
-  When a turn is done, everything before the final answer folds into one
-  "Worked for 1m 4s" line. Notices from agents, jobs, watches, and timers
-  are light boxes. Open rows stay open while the app runs. The answer
+  While the agent works, the tool calls between two texts roll by in one
+  line; a tap opens all of them. When a turn is done, everything before
+  the final answer folds into one line that says what it did ("Read 1
+  file, ran 6 commands") and how long it took. Questions, shown images and
+  errors stay outside it. Notices from agents, jobs, watches, and timers
+  are one line each. Times and chevrons are at the right edge. Open rows
+  stay open while the app runs. The answer
   streams live. As on the
   web, a message you send shows at once (before the server has it) and
   moves to the top of the view in one motion (the keyboard goes away), and
@@ -343,15 +347,26 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   reorder, also into the other section (an empty section has a drop
   target). Swipe right for Steer Now (or Move to Follow-up), left to
   remove; tap to edit. After a Stop the queue is paused: the line and the
-  drawer have Resume, and the drawer has Clear. Notices of other agents, jobs, watches, and timers show
+  drawer have Resume, and the drawer has Clear. While the agent waits for
+  an answer, Answer sends the first waiting message as the answer (Smith
+  with the `queue-answer` feature). Notices of other agents, jobs, watches, and timers show
   with their icon and are not editable; in the conversation they are
   compact cards. The queue follows the server live, also when the web
   changes it.
+- **Buttons above the composer**, in the row of the jump buttons, only
+  when there is something: the open question when it is out of view (a tap
+  scrolls to it), the subagents with the number that works (a tap opens
+  the list: first who works or waits, then the newest finished ones), and
+  what the agent waits for. The row's room is always there, so the text
+  does not move.
 - **Image paste**: paste images from Photos, Safari, screenshots, or any
   app with the Paste menu or ⌘V; they become attachments (up to 8), not
   text. A paste of text works as usual.
 - **Questions** (`ask_user`): choice, multi, confirm, text, and form cards,
-  with "Other answer" when the agent allows it. An answered choice or
+  with "Other answer" when the agent allows it. A tap on a choice only
+  chooses; Send sends. Options and questions can have pictures: two tall
+  ones beside each other, wide ones below each other. A tap enlarges one,
+  a swipe shows the next, and Choose picks it there. An answered choice or
   multi question (answered in the app or on the web) keeps its options,
   done, as on the web: the chosen ones checked, the others dimmed, and a
   typed answer as one more checked row. Other answers show in a "Your
@@ -416,7 +431,7 @@ checks and screenshots (they are not saved):
 | `-openDevServer <port>`                           | With `-openTab agent`, open the Preview of that dev server.                                                          |
 | `-logCamera YES`                                  | Print the camera tile's steps (access, session, first frame) to the console.                                         |
 | `-historyDelay <seconds>`                         | Hold back each earlier page.                                                                                         |
-| `-openRows all\|work`                             | Open all rows, or "Worked for".                                                                                      |
+| `-openRows all\|work`                             | Open all rows, or the steps of finished turns.                                                                       |
 | `-keyboardCycle YES\|fast`                        | Show and hide the keyboard.                                                                                          |
 | `-editLast YES`                                   | Edit your last message.                                                                                              |
 | `-openQueue YES`                                  | Open the queue drawer.                                                                                               |
@@ -464,7 +479,10 @@ It starts a fake OpenAI-compatible model and a Smith on
 A prompt with "slow" streams slowly (to try Stop and the queue), "think"
 streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
-"form" for the other kinds; it asks again in a later turn). It has two
+"form" for the other kinds; it asks again in a later turn). "pictures 2
+tall" asks with 1 to 4 pictures ("wide", "tall", or "missing"), "mixed 3"
+writes texts with tool calls between them, and "20 fast steps" makes only
+tool calls. It has two
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
 each language. "say: <text>" answers with that text (for
 links in a message). "endless" streams for about 10 minutes (to open an agent

@@ -188,6 +188,7 @@ struct QuestionCard: View {
 }
 
 private struct AnsweredChoices: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let question: Question
   let options: [Question.Option]
   let values: [String]
@@ -196,7 +197,7 @@ private struct AnsweredChoices: View {
     let labels = Set(options.map(\.label))
     let other = values.filter { !$0.isEmpty && !labels.contains($0) }
     VStack(alignment: .leading, spacing: 8) {
-      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil) {
+      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil, oneColumn: typeSize.isAccessibilitySize) {
         ForEach(options, id: \.self) { option in
           row(option, checked: values.contains(option.label))
         }
@@ -216,6 +217,7 @@ private struct AnsweredChoices: View {
 }
 
 private struct ChoiceTile: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let option: Question.Option
   let question: Question
   let picture: Question.Picture?
@@ -227,7 +229,7 @@ private struct ChoiceTile: View {
     VStack(spacing: 0) {
       if let picture {
         QuestionPictureView(picture: picture, question: question)
-          .aspectRatio(question.optionRatio, contentMode: .fit)
+          .aspectRatio(max(question.optionRatio, typeSize.isAccessibilitySize ? 0.9 : 0), contentMode: .fit)
           .opacity(dimmed ? 0.6 : 1)
       }
       if let choose {
@@ -281,6 +283,7 @@ private nonisolated struct HasPicture: LayoutValueKey {
 
 private struct OptionGrid: Layout {
   let ratio: Double?
+  let oneColumn: Bool
   private let gap: CGFloat = 8
 
   private struct Line {
@@ -290,8 +293,8 @@ private struct OptionGrid: Layout {
   }
 
   private func columns(_ width: CGFloat, pictures: Int) -> Int {
-    guard let ratio, pictures > 1 else { return 1 }
-    let smallest: CGFloat = ratio > 1.4 ? 260 : 150
+    guard let ratio, pictures > 1, !oneColumn else { return 1 }
+    let smallest: CGFloat = ratio > 1.4 ? 220 : 150
     let fit = max(1, Int((width + gap) / (smallest + gap)))
     return min(fit, pictures == 2 || pictures == 4 ? 2 : 3)
   }
@@ -402,12 +405,13 @@ private struct ZoomSource: ViewModifier {
 }
 
 private struct QuestionPictures: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let question: Question
 
   var body: some View {
     let pictures = question.questionPictures
     if !pictures.isEmpty {
-      OptionGrid(ratio: pictures[0].ratio) {
+      OptionGrid(ratio: pictures[0].ratio, oneColumn: typeSize.isAccessibilitySize) {
         ForEach(pictures) { picture in
           QuestionPictureView(picture: picture, question: question)
             .aspectRatio(min(2.4, max(0.75, pictures[0].ratio)), contentMode: .fit)
@@ -420,6 +424,7 @@ private struct QuestionPictures: View {
 }
 
 private struct QuestionForm<Attachments: View>: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let question: Question
   let disabled: Bool
   @Binding var draft: QuestionDraft
@@ -460,7 +465,7 @@ private struct QuestionForm<Attachments: View>: View {
     let multi = question.kind == .multi
     let value = question.value(draft)
     return VStack(alignment: .leading, spacing: 8) {
-      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil) {
+      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil, oneColumn: typeSize.isAccessibilitySize) {
         ForEach(question.options, id: \.self) { option in
           ChoiceTile(
             option: option, question: question, picture: question.picture(option),

@@ -39,8 +39,9 @@ commit on `ios-list-delete`.
 
 ## The design (`Smith/Views/ChatList.swift`)
 
-- **Segments.** A turn is several rows: your message; the "Worked for"
-  group of a finished turn; each tool line, thinking block, or question;
+- **Segments.** A turn is several rows: your message; the one line of the
+  steps (live, or of a finished turn) and, when it is open, each step;
+  each thinking block, card, or question;
   each part of an answer's Markdown (blocks of up to 600 characters); the
   footer; "Working…" at the end while the agent works. A code block of
   more than 3,000 characters goes in parts of 40 lines (the header and
@@ -54,7 +55,8 @@ commit on `ios-list-delete`.
   agent opened again measures nothing). The sizer is a
   `UIHostingController` with the same view as the cell, with the view's
   text size as SwiftUI's `dynamicTypeSize`; both round to the pixel grid.
-  A cell reports its own height when it changes (an image that loads, a
+  Rows of one line share one height (`heightClass`), so a new step
+  measures nothing. A cell reports its own height when it changes (an image that loads, a
   group that opens), for the content version it drew.
 - **Open.** The segments of the last 2.5 screens are measured before the
   first layout; the view is at the end in the first frame. The older
@@ -68,7 +70,11 @@ commit on `ios-list-delete`.
   message under the bar, keep it there (with Auto-Scroll, the end holds
   once the reply fills the room); else keep the first visible segment
   where it is (its row's first segment when it went away, as when a
-  finished turn folds its tool lines). The layout's
+  finished turn folds its tool lines). A segment's ID comes from its own
+  entry, never from the turn's first loaded item, which changes with each
+  older page. A tap on the steps keeps that line in place, with room at
+  the end when the content gets too short. A fold that would take away the
+  text being read waits until it is out of view. The layout's
   `targetContentOffset(forProposedContentOffset:)` gives UIKit the same
   target. UIKit never animates the offset (`ChatCollectionView` turns an
   animated `setContentOffset` into a direct one).
