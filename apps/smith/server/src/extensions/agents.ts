@@ -17,6 +17,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable"
 
+import { NO_REPLY_NOTE } from "../../../src/lib/smith/agent-notice.ts"
 import {
   aroundText,
   formatSearchResult,
@@ -1355,7 +1356,7 @@ export function createAgentsExtension(host: HostBridge) {
     if (!args.id || args.message === undefined)
       return errorResult("send needs id and message.")
     const message = args.message
-    const noticeNote = args.noReply ? ", a notice: no reply expected" : ""
+    const noticeNote = args.noReply ? NO_REPLY_NOTE : ""
     const remote = resolveRemote(services, args.machine, args.id)
     if ((args.add?.length || args.remove?.length) && remote.target)
       return errorResult(

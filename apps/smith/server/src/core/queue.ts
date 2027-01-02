@@ -8,6 +8,7 @@ import {
   type SubmissionId,
 } from "@earendil-works/pi-durable"
 
+import { agentMessageSender } from "../../../src/lib/smith/agent-notice.ts"
 import { messageImages, messageText } from "./items.ts"
 
 const ctx = BACKGROUND_CONTEXT
@@ -59,8 +60,8 @@ export function inferQueueOrigin(
   requestId: string | undefined,
   text: string
 ): string | undefined {
-  const message = /^\[Message from agent (\S+?)(?: on the hub)?\]/.exec(text)
-  if (message) return message[1]
+  const sender = agentMessageSender(text)
+  if (sender) return sender
   const report = /^\[(?:Subagent|Agent) (\S+?): /.exec(text)
   if (report) return report[1]
   if (requestId?.startsWith("hub:")) return "external"

@@ -81,7 +81,15 @@ function parseAgentReport(text: string): AgentNotice | null {
   }
 }
 
-const MESSAGE_HEAD = /^\[Message from agent (\S+)( on the hub)?\] /
+export const NO_REPLY_NOTE = ", a notice: no reply expected"
+
+const MESSAGE_HEAD = new RegExp(
+  `^\\[Message from agent ([^\\s,\\]]+)( on the hub)?(${NO_REPLY_NOTE})?\\] `
+)
+
+export function agentMessageSender(text: string) {
+  return MESSAGE_HEAD.exec(text)?.[1]
+}
 
 function parseAgentMessage(text: string): AgentNotice | null {
   const head = MESSAGE_HEAD.exec(text)
@@ -91,7 +99,7 @@ function parseAgentMessage(text: string): AgentNotice | null {
     kind: "agent",
     label: "Agent",
     agentId: head[1],
-    state: head[2] ? "message, on the hub" : "message",
+    state: `${head[3] ? "notice" : "message"}${head[2] ? ", on the hub" : ""}`,
     tone: "default",
     summary: splitFirstLine(body).first.trim(),
     body,
