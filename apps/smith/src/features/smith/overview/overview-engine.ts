@@ -724,9 +724,11 @@ export class OverviewEngine {
     this.#strokeCurve(context, drawn < 1 ? curveStart(curve, drawn) : curve)
     const flows = node.status === "working" || node.status === "job"
     if (!flows || drawn < 1 || prefersReducedMotion()) return
+    const towardParent = this.#curveBetween(node.key, parentKey)
+    if (!towardParent) return
     const head = ((now / FLOW_MS + phaseOf(node.key)) % 1) * 1.3
     context.lineWidth = 2
-    this.#drawTrail(context, curve, head, 0.3, 0.75)
+    this.#drawTrail(context, towardParent, head, 0.3, 0.75)
   }
 
   #drawRings(context: CanvasRenderingContext2D, item: Item, now: number) {
