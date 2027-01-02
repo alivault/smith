@@ -38,8 +38,14 @@ const DESKTOP_FRAME = {
   minFitZoom: 0.5,
 }
 const PHONE_FRAME = {
-  insets: { top: 72, right: 16, bottom: 96, left: 16 },
+  insets: { top: 16, right: 16, bottom: 96, left: 16 },
   minFitZoom: 0.62,
+}
+
+function phoneFrame(bar: HTMLElement | null) {
+  const barBottom = bar ? bar.offsetTop + bar.offsetHeight : 0
+  const { insets, minFitZoom } = PHONE_FRAME
+  return { insets: { ...insets, top: insets.top + barBottom }, minFitZoom }
 }
 
 function useClock() {
@@ -63,6 +69,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
   const surfaceRef = React.useRef<HTMLDivElement>(null)
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
   const worldRef = React.useRef<HTMLDivElement>(null)
+  const phoneBarRef = React.useRef<HTMLDivElement>(null)
   const view = React.useSyncExternalStore(engine.subscribe, engine.view)
   const now = useClock()
   const pins = useOrderedAgentSources(machines)
@@ -100,7 +107,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
       surfaceRef.current,
       canvasRef.current,
       worldRef.current,
-      isMobile ? PHONE_FRAME : DESKTOP_FRAME
+      isMobile ? phoneFrame(phoneBarRef.current) : DESKTOP_FRAME
     )
   }, [engine, isMobile])
 
@@ -132,6 +139,8 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
     lastShown.current[status] = key
     engine.show(key)
   }
+  const startNewAgent = () =>
+    openMachine(shownMachineId, { action: { type: "new-agent" } })
   const isEmpty = loaded && view.places.length === 0 && forest.length === 0
 
   return (
@@ -175,8 +184,24 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
         </div>
       </OverviewMenu>
       {isMobile ? (
-        <div className="absolute top-[calc(env(safe-area-inset-top)+0.5rem)] left-2">
+        <div
+          ref={phoneBarRef}
+          className={cn(
+            BAR_CLASS,
+            "absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 gap-1"
+          )}
+        >
           <SidebarTrigger />
+          {isEmpty ? null : (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="New agent"
+              onClick={startNewAgent}
+            >
+              <SquarePenIcon />
+            </Button>
+          )}
         </div>
       ) : null}
       {isEmpty ? (
@@ -187,12 +212,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
               Nothing is running, and you have read everything.
             </p>
           </div>
-          <Button
-            className="pointer-events-auto"
-            onClick={() =>
-              openMachine(shownMachineId, { action: { type: "new-agent" } })
-            }
-          >
+          <Button className="pointer-events-auto" onClick={startNewAgent}>
             <SquarePenIcon />
             New agent
           </Button>
