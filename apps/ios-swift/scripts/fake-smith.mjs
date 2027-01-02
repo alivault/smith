@@ -316,7 +316,9 @@ async function answer(request, response) {
     return
   }
 
-  const stepCount = Number(/(\d+) (?:slow |fast )?steps/i.exec(userText)?.[1] ?? 3)
+  const stepCount = Number(
+    /(\d+) (?:slow |fast )?steps/i.exec(userText)?.[1] ?? 3
+  )
   if (/\bsteps\b/i.test(userText) && done < stepCount) {
     await sleep(150)
     write(
@@ -373,34 +375,34 @@ async function answer(request, response) {
           kind === "multi" ? "multi" : "choice"
         )
       : {
-      question: "Which **database** should the app use?",
-      kind,
-      ...(kind === "choice" || kind === "multi"
-        ? {
-            options: [
-              { label: "SQLite", description: "One file, no server" },
-              { label: "Postgres", description: "A server, more features" },
-              { label: "None", description: "Keep the data in memory" },
-            ],
-            allow_other: true,
-          }
-        : {}),
-      ...(kind === "form"
-        ? {
-            fields: [
-              { name: "name", label: "Project name", required: true },
-              { name: "port", label: "Port", type: "number" },
-              { name: "tests", label: "Add tests", type: "boolean" },
-              {
-                name: "db",
-                label: "Database",
-                type: "select",
-                options: ["SQLite", "Postgres"],
-              },
-            ],
-          }
-        : {}),
-    }
+          question: "Which **database** should the app use?",
+          kind,
+          ...(kind === "choice" || kind === "multi"
+            ? {
+                options: [
+                  { label: "SQLite", description: "One file, no server" },
+                  { label: "Postgres", description: "A server, more features" },
+                  { label: "None", description: "Keep the data in memory" },
+                ],
+                allow_other: true,
+              }
+            : {}),
+          ...(kind === "form"
+            ? {
+                fields: [
+                  { name: "name", label: "Project name", required: true },
+                  { name: "port", label: "Port", type: "number" },
+                  { name: "tests", label: "Add tests", type: "boolean" },
+                  {
+                    name: "db",
+                    label: "Database",
+                    type: "select",
+                    options: ["SQLite", "Postgres"],
+                  },
+                ],
+              }
+            : {}),
+        }
     write(
       chunk(id, {
         tool_calls: [
