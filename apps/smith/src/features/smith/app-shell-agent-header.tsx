@@ -262,7 +262,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         >
           <span>{hideToolBlocks ? "Show tools" : "Hide tools"}</span>
           <DropdownMenuShortcut>
-            {formatShortcutLabel(appShortcut("O"))}
+            {formatShortcutLabel(appShortcut("H"))}
           </DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

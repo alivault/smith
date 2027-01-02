@@ -45,7 +45,7 @@ export function OverviewButton({
     <TitleTooltip
       title="Overview"
       side="right"
-      kbd={formatShortcutLabel(appShortcut("H"))}
+      kbd={formatShortcutLabel(appShortcut("O"))}
       group={stripTooltips}
     >
       <Button

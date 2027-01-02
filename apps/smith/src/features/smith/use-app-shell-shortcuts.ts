@@ -550,7 +550,7 @@ export function useAppShellShortcuts({
       return
     }
 
-    if (key === "h") {
+    if (key === "o") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
       shortcutActionsRef.current.openOverview()
@@ -619,7 +619,7 @@ export function useAppShellShortcuts({
       return
     }
 
-    if (key === "o") {
+    if (key === "h") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
       shortcutActionsRef.current.toggleHideToolBlocks()

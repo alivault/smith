@@ -545,7 +545,7 @@ function getSettingsCommandGroups({
             "Hide the tool calls in the conversation. Questions for you still show.",
           valueLabel: formatToggleValue(hideToolBlocks),
           toggled: hideToolBlocks,
-          shortcut: formatShortcutLabel(appShortcut("O")),
+          shortcut: formatShortcutLabel(appShortcut("H")),
           keywords: ["tools", "calls", "display", "cards"],
           onSelect: () => onHideToolBlocksChange(!hideToolBlocks),
         },

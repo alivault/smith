@@ -3765,7 +3765,7 @@ function useAppShellAgentWorkspaceView({
         group: "Agents",
         title: "Overview",
         description: "See all active and unread agents on one map",
-        shortcut: formatShortcutLabel(appShortcut("H")),
+        shortcut: formatShortcutLabel(appShortcut("O")),
         keywords: ["home", "map", "diagram", "canvas", "active", "unread"],
         onSelect: openOverview,
       },
