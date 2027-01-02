@@ -8,14 +8,13 @@ struct ConversationChips: View {
   @State private var showSubagents = false
 
   private var subagents: SubagentList {
-    let known = store.panel?.subagents ?? []
-    return SubagentList(known, agents: known.isEmpty ? [] : agents.allAgents)
+    SubagentList(store.panel?.subagents ?? [], tree: agents.tree)
   }
 
   private func waiting(_ subagents: SubagentList) -> String? {
     guard let agent = agents.agent(path: store.api.agentPath), AgentStatus(agent) == .pending,
       let waiting = agent.waiting, !waiting.isEmpty,
-      !SubagentList.parentsOfWork(agents.allAgents).contains(agent.id),
+      (agents.tree.subagentsByKey[agent.pinKey]?.working ?? 0) == 0,
       !(waiting == "subagents" && subagents.active)
     else { return nil }
     return waiting
@@ -133,7 +132,7 @@ struct SubagentsSheet: View {
   @State private var stoppingAll = false
 
   var body: some View {
-    let list = SubagentList(store.panel?.subagents ?? [], agents: agents.allAgents)
+    let list = SubagentList(store.panel?.subagents ?? [], tree: agents.tree)
     let shown = list.shown(older: showsOlder)
     let busy = list.rows.filter(\.subagent.busy).map(\.subagent)
     NavigationStack {

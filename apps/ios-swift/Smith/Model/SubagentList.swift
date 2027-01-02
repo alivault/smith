@@ -12,9 +12,11 @@ nonisolated struct SubagentList {
 
   var rows: [Row]
 
-  init(_ subagents: [Subagent], agents: [AgentSummary]) {
-    let busyParents = Self.parentsOfWork(agents)
-    rows = subagents.map { Row(subagent: $0, status: Self.status($0, working: busyParents.contains($0.id))) }
+  init(_ subagents: [Subagent], tree: AgentTree) {
+    rows = subagents.map { subagent in
+      let below = tree.subagentsByKey[subagent.pinKey]
+      return Row(subagent: subagent, status: Self.status(subagent, working: (below?.working ?? 0) > 0))
+    }
   }
 
   private static func status(_ subagent: Subagent, working: Bool) -> AgentStatus {
@@ -23,17 +25,6 @@ nonisolated struct SubagentList {
     if subagent.waiting != nil { return working ? .working : .pending }
     if subagent.unread { return .done }
     return working ? .working : .idle
-  }
-
-  static func parentsOfWork(_ agents: [AgentSummary]) -> Set<String> {
-    let parents = Dictionary(
-      agents.compactMap { agent in agent.parent.map { (agent.id, $0) } }, uniquingKeysWith: { first, _ in first })
-    var result = Set<String>()
-    for agent in agents where agent.isStreaming && !agent.needsAnswer {
-      var next = parents[agent.id]
-      while let id = next, result.insert(id).inserted { next = parents[id] }
-    }
-    return result
   }
 
   func count(_ status: AgentStatus) -> Int { rows.count { $0.status == status } }

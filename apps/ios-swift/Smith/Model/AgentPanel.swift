@@ -283,4 +283,5 @@ nonisolated struct Subagent: Decodable, Sendable, Equatable, Identifiable {
   }
 
   var path: String { "smith:\(id)" }
+  var pinKey: String { "path:\(path)" }
 }

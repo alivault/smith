@@ -35,7 +35,7 @@ struct ChatSegment {
     if case .steps(let group) = kind { group.live } else { false }
   }
 
-  var waitingCard: ChatJumpState.WaitingCard? {
+  @MainActor var waitingCard: ChatJumpState.WaitingCard? {
     guard case .entry(let entry) = kind, let tool = entry.tool else { return nil }
     if tool.name == "ask_user" { return Question(tool).status == .waiting ? .question : nil }
     return tool.name == "job_start" && JobStartCard.isLive(tool) ? .terminal : nil
