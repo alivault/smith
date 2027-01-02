@@ -1507,7 +1507,9 @@ final class ChatCollectionView: UICollectionView {
     let items = change.items
     let changed = change.changed
     let follows = autoScroll || insetsChanged
-    if hold == .end && !follows { hold = .free }
+    var changesRows = !changed.isEmpty
+    if case .none = items {} else { changesRows = true }
+    if hold == .end && !follows && changesRows { hold = .free }
     if animatesInsets, let animate, case .none = items, changed.isEmpty {
       animateInsets(newInsets, anchor: before, animate: animate)
     } else {
