@@ -43,6 +43,7 @@ export type MachineState =
 
 export type AgentStatusSummary = {
   id: string
+  family?: string
   title: string
   cwd: string
   project: string

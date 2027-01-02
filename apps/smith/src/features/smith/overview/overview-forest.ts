@@ -1,5 +1,7 @@
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { plainWords } from "@/lib/smith/plain-words"
+import { agentListEntryKey } from "@/lib/smith"
+import { pinId } from "@/features/smith/agent-rows"
 import { hasLiveJob } from "@/features/smith/agent-status"
 import type {
   MachineAgentSummary,
@@ -67,7 +69,7 @@ function createdOrder(agentId: string) {
   return Number(/\d+/.exec(agentId)?.[0] ?? 0)
 }
 
-function machineTrees(machine: MachineSource) {
+function machineTrees(machine: MachineSource, pinnedIds: ReadonlySet<string>) {
   const agents = machine.summary?.agents ?? []
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   const childrenOf = new Map<string, Array<MachineAgentSummary>>()
@@ -152,7 +154,14 @@ function machineTrees(machine: MachineSource) {
         ...more,
       ],
     }
-    const isActive = status !== "done" || built.some((child) => child.isActive)
+    const pin = pinId({
+      machineId: machine.id,
+      key: agentListEntryKey({ path: `smith:${agent.id}` }),
+    })
+    const isActive =
+      status !== "done" ||
+      pinnedIds.has(pin) ||
+      built.some((child) => child.isActive)
     return { node, isActive }
   }
 
@@ -171,16 +180,26 @@ const STATUS_ORDER: Record<OverviewStatus, number> = {
   unread: 5,
 }
 
+const RESTING_ORDER = 6
+
+function isResting(node: OverviewNode): boolean {
+  return node.status === "done" && node.children.every(isResting)
+}
+
+function orderOf(node: OverviewNode) {
+  return isResting(node) ? RESTING_ORDER : STATUS_ORDER[node.status]
+}
+
 export function overviewForest(
-  machines: ReadonlyArray<MachineSource>
+  machines: ReadonlyArray<MachineSource>,
+  pinnedIds: ReadonlySet<string> = new Set()
 ): Array<OverviewNode> {
   return machines
     .filter((machine) => machine.enabled && machine.state === "online")
-    .flatMap(machineTrees)
+    .flatMap((machine) => machineTrees(machine, pinnedIds))
     .toSorted(
       (left, right) =>
-        STATUS_ORDER[left.status] - STATUS_ORDER[right.status] ||
-        (right.time ?? 0) - (left.time ?? 0)
+        orderOf(left) - orderOf(right) || (right.time ?? 0) - (left.time ?? 0)
     )
 }
 

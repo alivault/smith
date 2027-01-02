@@ -63,6 +63,7 @@ export function localSummary(
         const question = agents.question(agent.id)
         return {
           id: agent.id,
+          ...(meta.family ? { family: meta.family } : {}),
           title: agent.title,
           cwd: agent.cwd,
           project: meta.group ?? agent.cwd,

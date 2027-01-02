@@ -74,7 +74,11 @@ function NodeProjectIcon({
 }) {
   return (
     <MachineProvider machineId={node.machineId}>
-      <ProjectIcon project={node.project} className={className} />
+      <ProjectIcon
+        project={node.project}
+        agent={node.agent}
+        className={className}
+      />
     </MachineProvider>
   )
 }

@@ -24,12 +24,15 @@ import {
 import { OverviewLayout } from "@/features/smith/overview/overview-layout"
 import { OverviewMenu } from "@/features/smith/overview/overview-menu"
 import { OverviewNodeView } from "@/features/smith/overview/overview-node"
+import { pinId } from "@/features/smith/agent-rows"
+import { useOrderedAgentSources } from "@/features/smith/sidebar"
 import { useMachines } from "@/features/smith/machine-store"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { openMachine } from "@/lib/smith/machine"
 import { cn } from "@/lib/utils"
 
 const CLOCK_MS = 5000
+const PIN_SEPARATOR = "\0"
 const DESKTOP_FRAME = {
   insets: { top: 32, right: 40, bottom: 88, left: 40 },
   minFitZoom: 0.5,
@@ -62,7 +65,16 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
   const worldRef = React.useRef<HTMLDivElement>(null)
   const view = React.useSyncExternalStore(engine.subscribe, engine.view)
   const now = useClock()
-  const forest = overviewForest(machines)
+  const pins = useOrderedAgentSources(machines)
+    .flatMap(({ machineId, pinnedAgentKeys }) =>
+      pinnedAgentKeys.map((key) => pinId({ machineId, key }))
+    )
+    .toSorted()
+    .join(PIN_SEPARATOR)
+  const forest = React.useMemo(
+    () => overviewForest(machines, new Set(pins.split(PIN_SEPARATOR))),
+    [machines, pins]
+  )
   const counts = overviewCounts(forest)
   const [menu, setMenu] = React.useState<{
     isOpen: boolean
@@ -96,12 +108,12 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
     const surface = surfaceRef.current
     if (!surface) return
     engine.setScene(
-      layout.scene(overviewForest(machines), {
+      layout.scene(forest, {
         width: Math.max(1, surface.clientWidth),
         height: Math.max(1, surface.clientHeight),
       })
     )
-  }, [engine, layout, machines])
+  }, [engine, layout, forest])
 
   useSmithEvent("smith:agent-message", ({ machineId, from, to, text }) =>
     engine.addMessage(

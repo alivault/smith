@@ -703,7 +703,11 @@ function SidebarAgentItem({
             >
               {place ? (
                 <>
-                  <ProjectIcon project={project} className="size-3.5" />
+                  <ProjectIcon
+                    project={project}
+                    agent={entry}
+                    className="size-3.5"
+                  />
                   <span className="truncate">{place}</span>
                 </>
               ) : null}
@@ -1593,6 +1597,7 @@ export function machineSummaryEntry(
   return {
     id: agent.id,
     path: `smith:${agent.id}`,
+    ...(agent.family ? { family: agent.family } : {}),
     cwd: agent.project || agent.cwd,
     title: agent.title,
     ...(agent.lastMessageAt

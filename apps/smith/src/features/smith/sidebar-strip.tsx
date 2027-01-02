@@ -134,6 +134,10 @@ function StripAgent({
             >
               <ProjectIcon
                 project={project}
+                agent={entry}
+                fallback={
+                  pinnedAgentKeys.includes(entryKey) ? "avatar" : "initials"
+                }
                 className={cn(
                   "size-5.5 rounded-[5px]",
                   status === "working"

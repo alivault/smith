@@ -166,6 +166,7 @@ export const AgentMetaDoc = defineDoc<AgentMeta>({
 export type AgentListEntry = {
   path: string
   id: string
+  family?: string
   cwd: string
   name?: string
   title: string
@@ -1851,6 +1852,7 @@ export class Agents implements HostAgents {
     return {
       path: agentPath(id),
       id,
+      ...(meta.family ? { family: meta.family } : {}),
       cwd: meta.cwd,
       ...(meta.name ? { name: meta.name } : {}),
       title: this.#title(id),

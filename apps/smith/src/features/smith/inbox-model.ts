@@ -1,4 +1,5 @@
 import type { AgentListEntry } from "@/lib/smith/api"
+import type { AvatarOwner } from "@/features/smith/project-avatar"
 import { agentStatusGroup } from "@/features/smith/agent-status"
 
 export type InboxGroup = "waiting" | "done"
@@ -10,6 +11,7 @@ export type InboxItem = {
   group: InboxGroup
   title: string
   project: string
+  agent: AvatarOwner
   text: string
   time?: string
 }
@@ -72,6 +74,8 @@ function sameItem(left: InboxItem, right: InboxItem) {
     left.group === right.group &&
     left.title === right.title &&
     left.project === right.project &&
+    left.agent.id === right.agent.id &&
+    left.agent.family === right.agent.family &&
     left.text === right.text &&
     left.time === right.time
   )
@@ -98,6 +102,7 @@ export function nextInbox(
         group,
         title: entry.title,
         project: entry.cwd?.trim() ?? "",
+        agent: { id: entry.id, family: entry.family },
         text:
           (group === "waiting" ? entry.question : entry.lastMessagePreview)
             ?.replace(/\*\*|`/g, "")

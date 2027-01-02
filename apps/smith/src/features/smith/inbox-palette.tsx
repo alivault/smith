@@ -326,7 +326,11 @@ function InboxRow({
           <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80">
             <MachineProvider machineId={item.machineId}>
               {item.project ? (
-                <ProjectIcon project={item.project} className="size-3.5" />
+                <ProjectIcon
+                  project={item.project}
+                  agent={item.agent}
+                  className="size-3.5"
+                />
               ) : (
                 <FolderIcon className="size-3.5!" />
               )}

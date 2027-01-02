@@ -913,6 +913,7 @@ export type AgentJob = {
 export type AgentListEntry = {
   path?: string
   id?: string
+  family?: string
   cwd?: string
   name?: string
   title: string

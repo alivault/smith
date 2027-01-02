@@ -107,3 +107,16 @@ export function projectAvatar(seed: string): ProjectAvatarDrawing {
   else layers.push({ d: "M18 22h10v4h-10zM36 22h10v4h-10z", fill: ink })
   return { field, layers }
 }
+
+export type AvatarOwner = { id?: string; family?: string }
+
+export function avatarSeed(
+  machineId: string,
+  project: string,
+  agent?: AvatarOwner
+) {
+  if (!agent) return `${machineId}:${project.replace(/[\\/]+$/, "")}`
+  const id = agent.family ?? agent.id
+  const isTemporary = !id || id.includes(":")
+  return isTemporary ? undefined : `${machineId}:${id}`
+}

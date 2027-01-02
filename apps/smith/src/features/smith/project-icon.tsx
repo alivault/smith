@@ -6,7 +6,12 @@ import {
   formatFolderName,
 } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { projectAvatar } from "@/features/smith/project-avatar"
+import {
+  avatarSeed,
+  projectAvatar,
+  type AvatarOwner,
+} from "@/features/smith/project-avatar"
+import { initials, projectHue } from "@/features/smith/sidebar-strip-model"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import {
   followsColorScheme,
@@ -27,13 +32,13 @@ type ProjectFaviconResponse = {
 const FAVICON_STALE_MS = 5 * 60_000
 
 function ProjectAvatar({
-  project,
+  seed,
   className,
 }: {
-  project: string
+  seed: string
   className?: string
 }) {
-  const { field, layers } = projectAvatar(project.replace(/[\\/]+$/, ""))
+  const { field, layers } = projectAvatar(seed)
   return (
     <span
       aria-hidden="true"
@@ -53,11 +58,39 @@ function ProjectAvatar({
   )
 }
 
-export function ProjectIcon({
+function ProjectInitials({
+  machineId,
   project,
   className,
 }: {
+  machineId: string
   project: string
+  className?: string
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-project-initials=""
+      className={cn(
+        "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[oklch(0.89_0.075_var(--hue))] text-[10px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]",
+        className
+      )}
+      style={{ "--hue": projectHue(machineId, project) } as React.CSSProperties}
+    >
+      {initials(formatFolderName(project))}
+    </span>
+  )
+}
+
+export function ProjectIcon({
+  project,
+  agent,
+  fallback = "avatar",
+  className,
+}: {
+  project: string
+  agent?: AvatarOwner
+  fallback?: "avatar" | "initials"
   className?: string
 }) {
   const machineId = useMachineId()
@@ -110,13 +143,23 @@ export function ProjectIcon({
         )}`
       : fileSrc
 
-  if (!src || src === failedSrc)
+  if (!src || src === failedSrc) {
+    if (fallback === "initials")
+      return (
+        <ProjectInitials
+          machineId={machineId}
+          project={project}
+          className={cn(className, isLoading && "invisible")}
+        />
+      )
+    const seed = avatarSeed(machineId, project, agent)
     return (
       <ProjectAvatar
-        project={project}
-        className={cn(className, isLoading && "invisible")}
+        seed={seed ?? ""}
+        className={cn(className, (isLoading || !seed) && "invisible")}
       />
     )
+  }
   return (
     <img
       src={src}

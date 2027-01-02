@@ -186,6 +186,13 @@ void test("an edit with the client's editor answers with the replacement", async
       `m_x\n${pin(agentId)}`,
       `local\n${pin(answer.agentId)}`,
     ])
+    const { agents } = (await (
+      await fetch(`${url}/api/machine/summary`)
+    ).json()) as { agents: Array<{ id: string; family?: string }> }
+    assert.equal(
+      agents.find(({ id }) => id === answer.agentId)?.family,
+      agentId
+    )
     assert.equal(answer.editorText, "Second")
     assert.deepEqual(answer.editorImages, [
       { mimeType: "image/png", data: IMAGE },

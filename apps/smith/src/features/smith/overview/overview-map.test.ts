@@ -66,6 +66,27 @@ const overlaps = (places: ReadonlyArray<OverviewPlace>) =>
   )
 
 describe("who is on the map", () => {
+  test("a pinned agent is always there, also when it is done and read", () => {
+    const agents = [
+      agent("s1"),
+      agent("s2"),
+      agent("s3", { parent: "s2" }),
+      agent("s4"),
+      agent("s5", { parent: "s4" }),
+    ]
+    const pins = new Set(["local\npath:smith:s1", "local\npath:smith:s5"])
+    expect(titles(overviewForest([machine(agents)]))).toEqual([])
+    expect(titles(overviewForest([machine(agents)], pins))).toEqual([
+      "s1",
+      ["s4", ["s5"]],
+    ])
+    expect(overviewForest([machine(agents, { id: "m_1" })], pins)).toEqual([])
+    const unread = agent("s6", { unread: true })
+    expect(
+      titles(overviewForest([machine([...agents, unread])], pins))
+    ).toEqual(["s6", "s1", ["s4", ["s5"]]])
+  })
+
   test("an agent names its project and its other machine, a subagent only another project", () => {
     const agents = [
       agent("s1", { project: "/code/app", cwd: "/worktrees/app-1" }),
