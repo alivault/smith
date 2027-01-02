@@ -6,6 +6,7 @@ import {
   GIT_COMMIT_DIFF_KIND,
   GIT_HISTORY_TAB,
 } from "./git-tabs"
+import { PROJECT_TAB } from "./project-tab"
 import {
   leadingPluginTabIds,
   phoneHomeTab,
@@ -67,9 +68,13 @@ test("Jobs and Subagents keep their live-work indicators", () => {
 })
 
 test("the Git plugin adds Changes, History and the commit diffs", () => {
-  expect(leadingPluginTabIds()).toEqual([GIT_CHANGES_TAB, GIT_HISTORY_TAB])
+  expect(leadingPluginTabIds()).toEqual([
+    PROJECT_TAB,
+    GIT_CHANGES_TAB,
+    GIT_HISTORY_TAB,
+  ])
   expect(phoneHomeTab()).toBe(GIT_CHANGES_TAB)
-  const [changes, history] = rightSidebarPluginTabs()
+  const [, changes, history] = rightSidebarPluginTabs()
   expect([changes?.title, history?.title]).toEqual(["Changes", "History"])
   const kinds = rightSidebarDocumentKinds()
   expect(kinds.map(({ kind }) => kind)).toEqual([GIT_COMMIT_DIFF_KIND])

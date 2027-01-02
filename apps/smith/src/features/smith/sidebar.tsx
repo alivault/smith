@@ -103,6 +103,7 @@ import {
   useServerUpdateReady,
 } from "@/features/smith/server-restart"
 import { IconAction } from "@/features/smith/agent/shared"
+import { makeMainAgent } from "@/features/smith/main-agent"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { useSidebarAgentNumber } from "@/features/smith/sidebar-agent-numbers"
 import {
@@ -146,11 +147,24 @@ import {
 } from "@/features/smith/sidebar-pin-drag"
 import { agentPromptTime } from "@/features/smith/agent-order"
 import {
+  canBeMainAgent,
+  projectAgentLists,
+  projectOfAgent,
+  projectRows,
+  projectSummaries,
+  type ProjectRow,
+  type ProjectSummary,
+} from "@/features/smith/project-agents"
+import {
+  NO_SHOWN_PROJECT,
+  type ShownProject,
+} from "@/features/smith/shown-project"
+import {
   collapsedSectionStore,
   forgetPinPlace,
   pinOrderStore,
 } from "@/features/smith/sidebar-view-state"
-import { NO_PROJECT } from "@/lib/smith/no-project"
+import { isNoProject, NO_PROJECT } from "@/lib/smith/no-project"
 
 const SIDEBAR_TIME_MIN_DELAY_MS = 1000
 const SIDEBAR_TIME_SECOND_MS = 1000
@@ -451,33 +465,101 @@ function useSidebarAgentSelected(
   )
 }
 
+type RowPlace = {
+  machineId: string
+  store: ProjectAgentsStore
+  entryKey: string
+  pinnedAgentKeys: Array<string>
+}
+
+function agentRowSource(
+  machineId: string,
+  { state }: ProjectAgentsStore,
+  pinnedKeys: Array<string>
+) {
+  return {
+    machineId,
+    entries: state.entriesByKey,
+    tree: state.agentTree,
+    projectByKey: state.projectByKey,
+    pinnedKeys,
+  }
+}
+
+function subscribeAll(
+  stores: Array<{
+    subscribe: (listener: () => void) => { unsubscribe: () => void }
+  }>
+) {
+  return (listener: () => void) => {
+    const subscriptions = stores.map((store) => store.subscribe(listener))
+    return () => {
+      for (const subscription of subscriptions) subscription.unsubscribe()
+    }
+  }
+}
+
 export function useSidebarAgentActive(
   activeStore: ActiveSidebarAgentStore,
-  projectAgentsStore: ProjectAgentsStore,
-  entryKey: string,
-  pinnedAgentKeys: Array<string>
-) {
+  { machineId, store, entryKey, pinnedAgentKeys }: RowPlace
+): "agent" | "project" | "" {
   return React.useSyncExternalStore(
-    (listener) => {
-      const subscriptions = [
-        activeStore.subscribe(listener),
-        projectAgentsStore.subscribe(listener),
-      ]
-      return () => {
-        for (const subscription of subscriptions) subscription.unsubscribe()
-      }
-    },
+    subscribeAll([activeStore, store, pinOrderStore()]),
     () => {
       const { agentId, agentKey } = activeStore.state
-      const { agentTree } = projectAgentsStore.state
+      const { agentTree } = store.state
       const activeKey = agentTree.keyById.get(agentId) ?? agentKey
-      if (!activeKey) return false
-      if (activeKey === entryKey) return true
-      return (
-        agentRowKey(agentTree, activeKey, new Set(pinnedAgentKeys)) === entryKey
-      )
+      if (!activeKey) return ""
+      const pins = new Set(pinnedAgentKeys)
+      const rowKey = agentRowKey(agentTree, activeKey, pins)
+      if (rowKey === entryKey) return "agent"
+      const source = agentRowSource(machineId, store, pinnedAgentKeys)
+      const project = projectOfAgent(source, activeKey)
+      const mainKey =
+        project &&
+        projectSummaries(source, pinOrderStore().state).get(project)?.mainKey
+      if (mainKey !== entryKey) return ""
+      return pins.has(rowKey) ? "project" : "agent"
     }
   )
+}
+
+export function useAgentShownInTab(
+  activeStore: ActiveSidebarAgentStore,
+  store: ProjectAgentsStore,
+  entryKey: string,
+  rowKeys: ReadonlyArray<string>
+) {
+  return React.useSyncExternalStore(subscribeAll([activeStore, store]), () => {
+    const { agentId, agentKey } = activeStore.state
+    const { agentTree } = store.state
+    const activeKey = agentTree.keyById.get(agentId) ?? agentKey
+    return (
+      Boolean(activeKey) &&
+      agentRowKey(agentTree, activeKey, new Set(rowKeys)) === entryKey
+    )
+  })
+}
+
+export function useMainAgentSummary({
+  machineId,
+  store,
+  entryKey,
+  pinnedAgentKeys,
+}: RowPlace) {
+  const snapshot = React.useSyncExternalStore(
+    subscribeAll([store, pinOrderStore()]),
+    () => {
+      const source = agentRowSource(machineId, store, pinnedAgentKeys)
+      const project = source.projectByKey.get(entryKey)
+      const summary =
+        project && projectSummaries(source, pinOrderStore().state).get(project)
+      return summary && summary.mainKey === entryKey
+        ? JSON.stringify(summary)
+        : ""
+    }
+  )
+  return snapshot ? (JSON.parse(snapshot) as ProjectSummary) : undefined
 }
 
 type SidebarAgentItemProps = {
@@ -489,6 +571,7 @@ type SidebarAgentItemProps = {
   machineLabel?: string
   moveTargetProjects: Array<string>
   rowProps?: ReturnType<typeof usePinDragRow>
+  tab?: { isMain: boolean; rowKeys: ReadonlyArray<string> }
 } & SidebarAgentActions
 
 type SidebarAgentActions = AgentMenuActions & {
@@ -500,14 +583,17 @@ export function AgentStatusIcon({
   entry,
   hasJobDot = false,
   subagents,
+  className,
 }: {
   entry: Pick<AgentListEntry, "needsInput" | "streaming" | "waiting" | "unread">
   hasJobDot?: boolean
   subagents?: Pick<SubagentCountState, "working">
+  className?: string
 }) {
   const slotClass = cn(
     AGENT_STATUS_ICON_CLASS,
-    hasJobDot && JOB_DOT_CUTOUT_CLASS
+    hasJobDot && JOB_DOT_CUTOUT_CLASS,
+    className
   )
   switch (agentRowStatus(entry, subagents)) {
     case "waiting":
@@ -566,6 +652,8 @@ export function AgentStatusIcon({
   }
 }
 
+const NO_ROW_KEYS: ReadonlyArray<string> = []
+
 const ARCHIVE_BUTTON_CLASS = "hover:bg-sidebar-foreground/10"
 
 const FADE_UNDER_ARCHIVE =
@@ -580,6 +668,7 @@ function SidebarAgentItem({
   machineLabel,
   moveTargetProjects,
   rowProps,
+  tab,
   ...agentActions
 }: SidebarAgentItemProps) {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -587,12 +676,22 @@ function SidebarAgentItem({
   const subagents = useSubagentCount(projectAgentsStore, entryKey)
   const machineId = useMachineId()
   const isSelected = useSidebarAgentSelected(selectedAgentKeyStore, entryKey)
-  const isActive = useSidebarAgentActive(
+  const place = {
+    machineId,
+    store: projectAgentsStore,
+    entryKey,
+    pinnedAgentKeys,
+  }
+  const shownInSidebar = useSidebarAgentActive(activeAgentStore, place)
+  const shownInTab = useAgentShownInTab(
     activeAgentStore,
     projectAgentsStore,
     entryKey,
-    pinnedAgentKeys
+    tab?.rowKeys ?? NO_ROW_KEYS
   )
+  const isActive = tab ? shownInTab : Boolean(shownInSidebar)
+  const mainSummary = useMainAgentSummary(place)
+  const summary = tab ? undefined : mainSummary
   const showAgentPreviews = useShowAgentPreviews()
   const rowRef = React.useRef<HTMLDivElement | null>(null)
   const agentNumber = useSidebarAgentNumber(rowRef)
@@ -606,14 +705,18 @@ function SidebarAgentItem({
     entry.modified ||
     entry.lastUserMessageAt
   const hasTimestamp = isValidSidebarTimestamp(timestamp)
+  const asker = summary?.asker
   const lastMessagePreview = showAgentPreviews
-    ? entry.lastMessagePreview?.trim() || ""
+    ? (asker?.key !== entryKey && asker?.question) ||
+      entry.lastMessagePreview?.trim() ||
+      ""
     : ""
   const project = entry.cwd?.trim() || entry.path?.trim() || ""
   const isPinned = pinnedAgentKeys.includes(entryKey)
-  const place = [formatFolderName(project), machineLabel]
-    .filter(Boolean)
-    .join(" · ")
+  const hasIcon = tab ? tab.isMain : isPinned
+  const folder =
+    tab || mainSummary || isNoProject(project) ? "" : formatFolderName(project)
+  const placeLabel = [folder, machineLabel].filter(Boolean).join(" · ")
   const subagentsLabel = subagents
     ? [
         subagents.count === 1 ? "1 subagent" : `${subagents.count} subagents`,
@@ -645,10 +748,15 @@ function SidebarAgentItem({
   const agentButton = (
     <SidebarMenuButton
       type="button"
-      data-sidebar-agent-item
-      data-agent-key={entryKey}
-      data-agent-machine={machineId}
-      data-current-agent={isActive ? "" : undefined}
+      {...(tab
+        ? { "data-project-tab-agent": entryKey }
+        : {
+            "data-sidebar-agent-item": true,
+            "data-agent-key": entryKey,
+            "data-agent-machine": machineId,
+            "data-current-agent": shownInSidebar === "agent" ? "" : undefined,
+          })}
+      aria-current={tab && isActive ? "page" : undefined}
       isActive={isActive || isSelected}
       className={cn(
         "relative h-auto min-w-0 items-start gap-2 py-2 pr-(--sidebar-item-pad) pl-(--agent-text-left)",
@@ -658,8 +766,8 @@ function SidebarAgentItem({
       )}
       onClick={(event) => {
         agentActions.onAgentClick?.(entry, {
-          multiSelectKey: isSidebarMultiSelectModifier(event),
-          shiftKey: event.shiftKey,
+          multiSelectKey: !tab && isSidebarMultiSelectModifier(event),
+          shiftKey: !tab && event.shiftKey,
         })
         if (isMobile) {
           setOpenMobile(false)
@@ -667,11 +775,11 @@ function SidebarAgentItem({
       }}
     >
       <AgentStatusIcon
-        entry={entry}
+        entry={summary?.mark ?? entry}
         hasJobDot={shownAgentJobs(entry.jobs).length > 0}
-        subagents={subagents}
+        subagents={summary ? undefined : subagents}
       />
-      {isPinned ? (
+      {hasIcon ? (
         <ProjectIcon
           project={project}
           agent={entry}
@@ -703,29 +811,20 @@ function SidebarAgentItem({
               />
             ) : null}
           </span>
-          {place || entry.worktreeBranch ? (
+          {placeLabel || entry.worktreeBranch ? (
             <span
               className={cn(
                 "flex min-w-0 items-center gap-1 text-[11px] font-normal text-muted-foreground",
                 fadeUnderArchive
               )}
             >
-              {place ? (
-                <>
-                  {isPinned ? null : (
-                    <ProjectIcon
-                      project={project}
-                      fallback="folder"
-                      className="size-3.5"
-                    />
-                  )}
-                  <span className="truncate">{place}</span>
-                </>
+              {placeLabel ? (
+                <span className="truncate">{placeLabel}</span>
               ) : null}
               {entry.worktreeBranch ? (
                 <>
                   <GitForkIcon
-                    className={cn("size-3 shrink-0", place && "ml-1")}
+                    className={cn("size-3 shrink-0", placeLabel && "ml-1")}
                     aria-label="Worktree"
                   />
                   <span className="truncate">{entry.worktreeBranch}</span>
@@ -774,7 +873,7 @@ function SidebarAgentItem({
   )
 
   return (
-    <SidebarMenuItem data-pin-row="">
+    <SidebarMenuItem data-pin-row={tab ? undefined : ""}>
       <AgentContextMenu
         entry={entry}
         pinnedAgentKeys={pinnedAgentKeys}
@@ -794,7 +893,12 @@ function SidebarAgentItem({
           <SidebarAgentJobBadge
             entry={entry}
             corner={Boolean(
-              entry.needsInput || entry.streaming || entry.waiting || showUnread
+              summary
+                ? agentRowStatus(summary.mark, undefined) !== "idle"
+                : entry.needsInput ||
+                    entry.streaming ||
+                    entry.waiting ||
+                    showUnread
             )}
           />
           {agentTrailingControls}
@@ -853,6 +957,7 @@ function SubagentCount({
 
 type ProjectAgentsState = {
   entriesByKey: Map<string, AgentListEntry>
+  projectByKey: Map<string, string>
   agentTree: AgentTree
   lastUseByProject: Record<string, number>
   loading: boolean
@@ -876,6 +981,7 @@ function sameProjectAgentEntry(
     left.path === right.path &&
     left.id === right.id &&
     left.cwd === right.cwd &&
+    Boolean(left.main) === Boolean(right.main) &&
     left.name === right.name &&
     left.title === right.title &&
     left.modified === right.modified &&
@@ -929,17 +1035,20 @@ function buildProjectAgentsState(
   loading: boolean
 ): ProjectAgentsState {
   const entriesByKey = new Map<string, AgentListEntry>()
+  const projectByKey = new Map<string, string>()
   const lastUseByProject: Record<string, number> = {}
   for (const [project, agents] of Object.entries(agentsByProject)) {
     lastUseByProject[project] = Math.max(0, ...agents.map(agentPromptTime))
     for (const entry of agents) {
       const entryKey = agentListEntryKey(entry)
-      if (entryKey && !entriesByKey.has(entryKey))
-        entriesByKey.set(entryKey, entry)
+      if (!entryKey || entriesByKey.has(entryKey)) continue
+      entriesByKey.set(entryKey, entry)
+      projectByKey.set(entryKey, project)
     }
   }
   return {
     entriesByKey,
+    projectByKey,
     agentTree: buildAgentTree(entriesByKey.values()),
     lastUseByProject,
     loading,
@@ -953,7 +1062,10 @@ function sameProjectAgentsState(
   if (left.loading !== right.loading) return false
   if (left.entriesByKey.size !== right.entriesByKey.size) return false
   for (const [entryKey, entry] of left.entriesByKey)
-    if (!sameProjectAgentEntry(entry, right.entriesByKey.get(entryKey)))
+    if (
+      left.projectByKey.get(entryKey) !== right.projectByKey.get(entryKey) ||
+      !sameProjectAgentEntry(entry, right.entriesByKey.get(entryKey))
+    )
       return false
   const projects = Object.keys(left.lastUseByProject)
   return (
@@ -1016,6 +1128,115 @@ type AgentListsView = {
   loading: boolean
 }
 
+export function useProjectRows(sources: Array<SidebarAgentSource>) {
+  const snapshot = React.useSyncExternalStore(
+    subscribeAll([...sources.map(({ store }) => store), pinOrderStore()]),
+    () =>
+      JSON.stringify({
+        rows: projectRows(
+          sources.map((source) => ({
+            ...rowSourceOf(source),
+            projects: source.projects,
+          })),
+          pinOrderStore().state
+        ),
+        loading: sources.some(({ store }) => store.state.loading),
+      })
+  )
+  return JSON.parse(snapshot) as { rows: Array<ProjectRow>; loading: boolean }
+}
+
+export function useProjectAgentLists(
+  source: SidebarAgentSource,
+  project: string,
+  older: number
+) {
+  const snapshot = React.useSyncExternalStore(
+    subscribeAll([source.store, pinOrderStore()]),
+    () => {
+      const rowSource = rowSourceOf(source)
+      const mainKey = projectSummaries(rowSource, pinOrderStore().state).get(
+        project
+      )?.mainKey
+      return JSON.stringify({
+        mainKey,
+        ...projectAgentLists(rowSource, project, { mainKey, older }),
+      })
+    }
+  )
+  return JSON.parse(snapshot) as ReturnType<typeof projectAgentLists> & {
+    mainKey?: string
+  }
+}
+
+export function mainAgentOf(machineId: string, project: string) {
+  const source = sidebarAgentSources.state.get(machineId)
+  if (!source) return undefined
+  const key = projectSummaries(rowSourceOf(source), pinOrderStore().state).get(
+    project
+  )?.mainKey
+  return key ? source.store.state.entriesByKey.get(key) : undefined
+}
+
+export function projectOfAgentId(machineId: string, agentId?: string) {
+  const source = sidebarAgentSources.state.get(machineId)
+  const key = agentId && source?.store.state.agentTree.keyById.get(agentId)
+  const project = source && key && projectOfAgent(rowSourceOf(source), key)
+  return project && !isNoProject(project) ? project : ""
+}
+
+const NO_STORE = {
+  subscribe: (_listener: () => void) => ({ unsubscribe: () => {} }),
+}
+
+export function useShownProject({
+  machineId,
+  agentId,
+  agentProject,
+  startProject,
+}: {
+  machineId: string
+  agentId: string | undefined
+  agentProject: string
+  startProject: string
+}): ShownProject {
+  const source = useSidebarAgentSource(machineId)
+  const snapshot = React.useSyncExternalStore(
+    subscribeAll([source?.store ?? NO_STORE, pinOrderStore()]),
+    () => {
+      const project = agentId
+        ? projectOfAgentId(machineId, agentId) || agentProject
+        : startProject
+      if (!project || isNoProject(project)) return ""
+      const summary =
+        source &&
+        projectSummaries(rowSourceOf(source), pinOrderStore().state).get(
+          project
+        )
+      const tree = source?.store.state.agentTree
+      const key = agentId && tree?.keyById.get(agentId)
+      const entry = key && source?.store.state.entriesByKey.get(key)
+      return JSON.stringify({
+        project,
+        isStart: !agentId && !summary?.mainKey,
+        isMain: Boolean(key) && summary?.mainKey === key,
+        canBecomeMain: Boolean(entry && !entry.main && canBeMainAgent(entry)),
+        hasMain: Boolean(summary?.mainKey),
+        hasAgents: Boolean(summary),
+      } satisfies ShownProject)
+    }
+  )
+  return snapshot ? (JSON.parse(snapshot) as ShownProject) : NO_SHOWN_PROJECT
+}
+
+export function rowSourceOf({
+  machineId,
+  store,
+  pinnedAgentKeys,
+}: SidebarAgentSource) {
+  return agentRowSource(machineId, store, pinnedAgentKeys)
+}
+
 export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
   const snapshot = React.useSyncExternalStore(
     (listener) => {
@@ -1029,19 +1250,11 @@ export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
     },
     () => {
       const view: AgentListsView = {
-        ...agentLists(
-          sources.map(({ machineId, store, pinnedAgentKeys }) => ({
-            machineId,
-            entries: store.state.entriesByKey,
-            tree: store.state.agentTree,
-            pinnedKeys: pinnedAgentKeys,
-          })),
-          {
-            now: Date.now(),
-            older,
-            pinOrder: pinOrderStore().state,
-          }
-        ),
+        ...agentLists(sources.map(rowSourceOf), {
+          now: Date.now(),
+          older,
+          pinOrder: pinOrderStore().state,
+        }),
         loading: sources.some(({ store }) => store.state.loading),
       }
       return JSON.stringify(view)
@@ -1168,6 +1381,31 @@ function FlatAgentRow({
   )
 }
 
+export function ProjectTabAgentRow({
+  entryKey,
+  source,
+  tab,
+}: {
+  entryKey: string
+  source: SidebarAgentSource
+  tab: NonNullable<SidebarAgentItemProps["tab"]>
+}) {
+  return (
+    <SidebarAgentJobsContext value={source.jobActions}>
+      <SidebarAgentItem
+        entryKey={entryKey}
+        projectAgentsStore={source.store}
+        activeAgentStore={source.activeAgentStore}
+        selectedAgentKeyStore={source.selectedAgentKeyStore}
+        pinnedAgentKeys={source.pinnedAgentKeys}
+        moveTargetProjects={source.moveTargetProjects}
+        tab={tab}
+        {...source.agentActions}
+      />
+    </SidebarAgentJobsContext>
+  )
+}
+
 export function SidebarAgentLists({
   machines,
   shownMachineId,
@@ -1184,7 +1422,9 @@ export function SidebarAgentLists({
   if (pinned.length + recent.length === 0) {
     if (sources.length === 0 || loading) return null
     return sources.some((source) => source.projects.length > 0) ? (
-      <p className="p-4 text-sm text-muted-foreground">No agents yet.</p>
+      <p className="p-4 text-sm text-muted-foreground">
+        Agents without a project appear here.
+      </p>
     ) : (
       <AddFirstProjectButton
         onClick={() =>
@@ -1276,6 +1516,11 @@ function AppSidebarHeader({
           ref={sidebarSlotRef("overview", machineId)}
           className="contents"
         />
+        <div
+          key={`projects:${machineId}`}
+          ref={sidebarSlotRef("projects", machineId)}
+          className="contents"
+        />
       </div>
     </>
   )
@@ -1327,6 +1572,11 @@ function SidebarStripButtons({
       <div
         key={`strip-overview:${machineId}`}
         ref={sidebarSlotRef("strip-overview", machineId)}
+        className="contents"
+      />
+      <div
+        key={`strip-projects:${machineId}`}
+        ref={sidebarSlotRef("strip-projects", machineId)}
         className="contents"
       />
       <SearchAgentsButton
@@ -1610,6 +1860,7 @@ export function machineSummaryEntry(
     path: `smith:${agent.id}`,
     ...(agent.family ? { family: agent.family } : {}),
     cwd: agent.project || agent.cwd,
+    ...(agent.main ? { main: true } : {}),
     title: agent.title,
     ...(agent.lastMessageAt
       ? { lastMessageAt: new Date(agent.lastMessageAt).toISOString() }
@@ -1801,6 +2052,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
               : [key, ...current]
           )
         },
+        onMakeMainAgent: (entry) => void makeMainAgent(machine.id, entry),
         onPinAgentBefore: (entry, before) =>
           changePinnedKeys((current) =>
             withPinBefore(current, agentListEntryKey(entry), before)
@@ -1892,6 +2144,7 @@ const AGENT_ACTION_NAMES = [
   "onMoveAgent",
   "onMoveAgentAnyProject",
   "onTogglePinnedAgent",
+  "onMakeMainAgent",
   "onPinAgentBefore",
 ] as const satisfies ReadonlyArray<keyof SidebarAgentActions>
 
@@ -2055,6 +2308,7 @@ function useAppSidebarView({
   onMoveAgent,
   onMoveAgentAnyProject: moveAgentAnyProject,
   onTogglePinnedAgent,
+  onMakeMainAgent,
   onPinAgentBefore,
   onCreateAgent,
   archived,
@@ -2104,6 +2358,7 @@ function useAppSidebarView({
       onMoveAgentAnyProject:
         moveAgentAnyProject && closingSheet(moveAgentAnyProject),
       onTogglePinnedAgent,
+      onMakeMainAgent,
       onPinAgentBefore,
     },
     projectActions,

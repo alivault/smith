@@ -916,6 +916,7 @@ export type AgentListEntry = {
   family?: string
   cwd?: string
   noProject?: boolean
+  main?: boolean
   name?: string
   title: string
   modified?: string

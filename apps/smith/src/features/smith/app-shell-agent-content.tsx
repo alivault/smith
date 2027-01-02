@@ -2,6 +2,9 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 
 import type { HistoryLoadKind } from "@/features/smith/conversation-history-window"
+import { formatFolderName } from "@/features/smith/app-shell-common"
+import { ShownProjectContext } from "@/features/smith/shown-project"
+import { ProjectStart } from "@/features/smith/project-start"
 import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
 import {
   AppShellComposerController,
@@ -66,6 +69,7 @@ export type AppShellAgentContentProps = {
   historyLoad: HistoryLoadKind | null
   isAgentViewLoading: boolean
   isSubmitting: boolean
+  isStartView: boolean
   newAgentProjectOptions: string[]
   onCancelCompaction: () => void
   onCreateAgent: (cwdOverride?: string) => void
@@ -109,6 +113,7 @@ export function AppShellAgentContent({
   historyLoad,
   isAgentViewLoading,
   isSubmitting,
+  isStartView,
   newAgentProjectOptions,
   onCancelCompaction,
   onCreateAgent,
@@ -153,8 +158,45 @@ export function AppShellAgentContent({
   const fileDrop = useConversationFileDrop(composerPanelRef)
   const queueRef = React.useRef<ConversationQueueHandle | null>(null)
   const overviewSlot = useSidebarSlot("overview-composer", useMachineId())
+  const { isMain, project: shownProject } = React.use(ShownProjectContext)
+  const agentName = useSelector(agentStore, (state) => state.agentName?.trim())
+  const mainPlaceholder = isMain
+    ? `Tell ${agentName || formatFolderName(shownProject)} what you want…`
+    : undefined
   const showNewAgentComposer =
     agentState.draft && !hasMessages && !isAgentViewLoading
+
+  if (showNewAgentComposer && isStartView) {
+    const project = agentState.cwd?.trim() ?? ""
+    return (
+      <div
+        {...fileDrop.handlers}
+        className="relative flex min-h-0 flex-1 flex-col overflow-auto px-4 pt-6 pb-[max(1.5rem,var(--safe-bottom))]"
+      >
+        <ProjectStart
+          project={project}
+          onSuggest={(text) => {
+            actionsRef.current.addToComposer(text, [])
+            composerPanelRef.current?.focusPrompt({ preventScroll: true })
+          }}
+          onStartOther={() => onCreateAgent(project)}
+        >
+          <AppShellComposerController
+            actionsRef={actionsRef}
+            composerPanelRef={composerPanelRef}
+            contextUsageStore={contextUsageStore}
+            displaySettingsStore={displaySettingsStore}
+            fileInputRef={fileInputRef}
+            agentStore={agentStore}
+            store={store}
+            isFlush
+            placeholder="What should we do first?"
+          />
+        </ProjectStart>
+        {fileDrop.overlay}
+      </div>
+    )
+  }
 
   if (showNewAgentComposer) {
     const project = agentState.cwd?.trim() || defaultNewAgentProject.trim()
@@ -282,6 +324,7 @@ export function AppShellAgentContent({
           agentStore={agentStore}
           queueRef={queueRef}
           store={store}
+          placeholder={mainPlaceholder}
         />
       </ToolRenderContext.Provider>
       {fileDrop.overlay}

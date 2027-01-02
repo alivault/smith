@@ -24,6 +24,7 @@ export type OfflinePromptQueueItem = {
   thinkingLevel?: string
   draftOwnerKey?: string
   draftCwd?: string
+  mainAgent?: boolean
 }
 
 const dbPromises = new Map<string, Promise<IDBDatabase | null>>()

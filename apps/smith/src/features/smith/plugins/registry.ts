@@ -65,5 +65,8 @@ export function preloadPluginTabs() {
 }
 
 export function phoneHomeTab(): RightSidebarTabValue {
-  return rightSidebarPluginTabs().find((tab) => tab.fixedOnPhone)?.id ?? "files"
+  return (
+    rightSidebarPluginTabs().find((tab) => tab.fixedOnPhone && !tab.forProject)
+      ?.id ?? "files"
+  )
 }

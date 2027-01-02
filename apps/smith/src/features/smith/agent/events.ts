@@ -10,7 +10,14 @@ export type SmithEventMap = {
   "smith:agent-menu": {
     machineId: string
     entry: AgentListEntry
-    action: "pin" | "rename" | "read" | "unread" | "archive" | "removeWorktree"
+    action:
+      | "pin"
+      | "main"
+      | "rename"
+      | "read"
+      | "unread"
+      | "archive"
+      | "removeWorktree"
   }
   "smith:preview-available": {
     machineId: string

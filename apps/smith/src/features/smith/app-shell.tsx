@@ -12,6 +12,7 @@ import {
   NoProjectContext,
   useMachineFeature,
   useMachineFeatureCheck,
+  useOffersMainAgent,
   useOffersNoProject,
 } from "@/features/smith/machine-store"
 import {
@@ -27,6 +28,7 @@ import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import {
   addableSidebarTabs,
   availableSidebarTabs,
+  isPluginTabOffered,
 } from "@/features/smith/right-sidebar-tabs"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import {
@@ -35,8 +37,18 @@ import {
   queueMachineAction,
   takeMachineActions,
   type MachineAction,
+  type WindowView,
 } from "@/lib/smith/machine"
 import { overviewComposer } from "@/lib/smith/overview-composer"
+import {
+  ShownProjectContext,
+  type ShownProject,
+} from "@/features/smith/shown-project"
+import {
+  mainAgentOf,
+  projectOfAgentId,
+  useShownProject,
+} from "@/features/smith/sidebar"
 import { Throttler } from "@tanstack/pacer"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
@@ -398,6 +410,7 @@ function refreshComposerPendingMessagesFrom(
 type AppShellAgentWorkspaceProps = {
   viewerContextId: string
   agentId?: string
+  view?: WindowView
   onSelectAgent?: (
     agentId?: string,
     options?: SelectAgentNavigationOptions
@@ -405,6 +418,12 @@ type AppShellAgentWorkspaceProps = {
   sidebar: React.ReactNode
   sidebarStore: AppShellSidebarStore
   agentSearchInputRef: React.RefObject<HTMLInputElement | null>
+}
+
+function pageOptions(options: CreateAgentOptions | undefined) {
+  return options?.view
+    ? { view: options.view, replace: options.replace }
+    : undefined
 }
 
 function AppShellAgentWorkspace(
@@ -418,6 +437,7 @@ function AppShellAgentWorkspace(
 function useAppShellAgentWorkspaceView({
   viewerContextId,
   agentId,
+  view,
   onSelectAgent,
   sidebar,
   sidebarStore,
@@ -1313,6 +1333,17 @@ function useAppShellAgentWorkspaceView({
   const hasNoProject = isNoProject(shownFolder(agentState))
   const hasFeature = useMachineFeatureCheck(hasNoProject)
   const offersNoProject = useOffersNoProject()
+  const offersMainAgent = useOffersMainAgent()
+  const shownProject = useShownProject({
+    machineId,
+    agentId: agentState.draft ? undefined : agentId,
+    agentProject: (agentState.project ?? agentState.cwd)?.trim() ?? "",
+    startProject:
+      view === "start" && agentState.draft
+        ? (agentState.cwd?.trim() ?? "")
+        : "",
+  })
+  const lastStartProjectRef = React.useRef("")
   const readExternalTabs = () =>
     externalPluginTabs(
       readTabPlugins(queryClient, { machineId, viewerContextId })
@@ -1323,7 +1354,11 @@ function useAppShellAgentWorkspaceView({
       return readExternalTabs().some(({ id }) => id === tab)
     const plugin = rightSidebarPluginTabs().find(({ id }) => id === tab)
     return (
-      plugin !== undefined && hasFeature(plugin.feature, plugin.featureMarker)
+      plugin !== undefined &&
+      isPluginTabOffered(plugin, {
+        hasFeature,
+        hasProject: Boolean(shownProject.project),
+      })
     )
   }
 
@@ -1450,9 +1485,20 @@ function useAppShellAgentWorkspaceView({
     continuedAgentRef,
     cwd: agentIsLoading ? "" : fileEditCwd,
     isMobile,
+    isSameProject: (left, right) => {
+      const projectOf = (id?: string) =>
+        id ? projectOfAgentId(machineId, id) : lastStartProjectRef.current
+      return projectOf(left) !== "" && projectOf(left) === projectOf(right)
+    },
+    shownProject,
     viewerContextId,
     sidebarStore: desktopSidebarStore,
   })
+  React.useLayoutEffect(() => {
+    lastStartProjectRef.current = shownProject.isStart
+      ? shownProject.project
+      : ""
+  }, [shownProject.isStart, shownProject.project])
   useRememberedPhoneSidebar({
     store: phoneSidebarStore,
     machineId,
@@ -1755,6 +1801,9 @@ function useAppShellAgentWorkspaceView({
     openMachinesPalette()
   }
 
+  const openProjects = () => {
+    queueMachineAction(machineId, { type: "open-projects" })
+  }
   const openOverview = () => {
     if (isMobile) setOpenMobile(false)
     queueMachineAction(machineId, { type: "open-overview" })
@@ -2361,7 +2410,9 @@ function useAppShellAgentWorkspaceView({
     onSelectAgent?.(nextAgentId, options)
   }
   const handleSelectAgentRef = useLatestRef(handleSelectAgent)
-  const keepOverviewRef = React.useRef((_startedAgentId: string) => {})
+  const keepPageRef = React.useRef<(startedAgentId: string) => boolean>(
+    () => false
+  )
   useSmithEvent(
     "smith:sidebar-state",
     ({ machineId: changedMachine, changed }) => {
@@ -2412,7 +2463,7 @@ function useAppShellAgentWorkspaceView({
     composerSkillRef,
     replaceComposerDraftRef,
     handleSelectAgentRef,
-    keepOverviewRef,
+    keepPageRef,
     pendingRouteAgentIdRef,
     pendingRouteAgentPathRef,
     setAgentState,
@@ -2560,7 +2611,10 @@ function useAppShellAgentWorkspaceView({
     const entry = {
       id: optimisticId,
       cwd,
-      title: "New agent",
+      title:
+        shownProject.isStart && offersMainAgent
+          ? formatFolderName(cwd)
+          : "New agent",
       modified,
       lastUserMessageAt: modified,
       lastMessageAt: modified,
@@ -2754,6 +2808,7 @@ function useAppShellAgentWorkspaceView({
     viewerContextId,
     activeAgentId,
     defaultNewAgentProject,
+    startsMainAgent: shownProject.isStart && offersMainAgent,
     agentStore,
     agentStateRef,
     draftAgentLoadingOwnerKey,
@@ -2820,9 +2875,21 @@ function useAppShellAgentWorkspaceView({
     })
   }
 
+  const openProject = (project: string) => {
+    const main = mainAgentOf(machineId, project)
+    if (main) handleSelectAgent(main.id, { agentPath: main.path })
+    else void createAgent(project, { view: "start" })
+    showConversation()
+  }
+
+  const choosesProjectForDraft = () =>
+    Boolean(agentStateRef.current.draft) &&
+    (view === undefined || overviewComposer.state().isOpen)
+
   const openProjectOnMachine = (targetMachine: string, project: string) => {
-    if (agentStateRef.current.draft) moveDraftToMachine(targetMachine, project)
-    else openMachine(targetMachine, { action: { type: "new-agent", project } })
+    if (choosesProjectForDraft()) moveDraftToMachine(targetMachine, project)
+    else
+      openMachine(targetMachine, { action: { type: "open-project", project } })
   }
 
   const addProjectPathForDialog = async (
@@ -2831,8 +2898,8 @@ function useAppShellAgentWorkspaceView({
   ) => {
     const result = await addProjectPath(path, options)
     if (typeof result === "string") {
-      if (agentStateRef.current.draft) switchEmptyDraftProject(result)
-      else void createAgent(result)
+      if (choosesProjectForDraft()) switchEmptyDraftProject(result)
+      else openProject(result)
     }
     return result
   }
@@ -2854,10 +2921,7 @@ function useAppShellAgentWorkspaceView({
 
     const createAgentPromise = requestCreateAgent(nextCwd)
 
-    handleSelectAgent(
-      undefined,
-      options?.overview ? { ...options.overview, overview: true } : undefined
-    )
+    handleSelectAgent(undefined, pageOptions(options))
     clearSelectedSidebarSelection()
     setAwaitingFirstTurn(false)
     setPendingMessages((current) => (current.length === 0 ? current : []))
@@ -2905,7 +2969,7 @@ function useAppShellAgentWorkspaceView({
     const images = composerImagesRef.current
     const started = hasDraft
       ? undefined
-      : startDraft(cwdOverride, { ...options, overview: {} })
+      : startDraft(cwdOverride, { ...options, view: "overview" })
     if (hasDraft) replaceComposerDraft(text, undefined, { forceSync: true })
     else {
       const target = agentStateRef.current
@@ -2929,17 +2993,23 @@ function useAppShellAgentWorkspaceView({
     options?: CreateAgentOptions
   ) => {
     const start =
-      overviewComposer.isOverviewShown() && !options?.overview
+      overviewComposer.isOverviewShown() && !options?.view
         ? openDraftInOverview
         : startDraft
     await start(cwdOverride, options)
   }
 
   React.useLayoutEffect(() => {
-    keepOverviewRef.current = (startedAgentId) => {
+    keepPageRef.current = (startedAgentId) => {
+      if (view === "projects") {
+        void startDraft(undefined, { view, replace: true })
+        return true
+      }
+      if (!overviewComposer.isOverviewShown()) return false
       const { launch } = overviewComposer.state()
       overviewComposer.setLaunchedAgent(machineId, startedAgentId)
-      void startDraft(launch?.project, { overview: { replace: true } })
+      void startDraft(launch?.project, { view: "overview", replace: true })
+      return true
     }
   })
 
@@ -2993,16 +3063,23 @@ function useAppShellAgentWorkspaceView({
     }
   }
 
+  const openPage = (page: { view: WindowView; replace?: boolean }) => {
+    if (agentStateRef.current.draft && !agentId && !page.replace)
+      onSelectAgent?.(undefined, page)
+    else void createAgent(undefined, page)
+  }
+
   const runMachineAction = React.useEffectEvent((action: MachineAction) => {
     switch (action.type) {
-      case "open-overview": {
-        const overview = { replace: action.replace }
-        const isStart = action.replace
-        if (agentStateRef.current.draft && !agentId && !isStart)
-          onSelectAgent?.(undefined, { ...overview, overview: true })
-        else void createAgent(undefined, { overview })
+      case "open-overview":
+        openPage({ view: "overview", replace: action.replace })
         return
-      }
+      case "open-projects":
+        openPage({ view: "projects" })
+        return
+      case "open-project":
+        openProject(action.project)
+        return
       case "add-project":
         addProjectDialogRef.current?.open()
         return
@@ -3770,6 +3847,7 @@ function useAppShellAgentWorkspaceView({
         externalTabs: readExternalTabs(),
         hasFeature,
         hasGitHubRepo: repo?.available !== false,
+        hasProject: Boolean(shownProject.project),
       }),
       () => false
     )
@@ -3872,6 +3950,15 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(appShortcut("O")),
         keywords: ["home", "map", "diagram", "canvas", "active", "unread"],
         onSelect: openOverview,
+      },
+      {
+        id: "projects",
+        group: "Agents",
+        title: "Projects",
+        description: "Open a project and its main agent",
+        shortcut: formatShortcutLabel(appShortcut("G")),
+        keywords: ["folder", "repository", "main agent", "list"],
+        onSelect: openProjects,
       },
       ...tabCommands(),
       {
@@ -4293,6 +4380,7 @@ function useAppShellAgentWorkspaceView({
     openAgentsDialog,
     openMachines,
     openOverview,
+    openProjects,
     openInbox,
     openSettingsDialog,
     openTreeDialog,
@@ -4447,6 +4535,11 @@ function useAppShellAgentWorkspaceView({
     createAgent,
     onDeleteCurrentAgent: archiveCurrentAgent,
     onForkAgent: openForkDialog,
+    onMakeMainAgent: () => {
+      const entry = currentAgentListEntry()
+      if (entry)
+        emitSmithEvent("smith:agent-menu", { machineId, entry, action: "main" })
+    },
     onSearchHit: showSearchHit,
     onOpenRightSidebarTab: openRightSidebarTab,
     onRenameAgent: openRenameDialog,
@@ -4522,6 +4615,7 @@ function useAppShellAgentWorkspaceView({
       conversationItemsStore={conversationItemsStore}
       fileLineComments={fileLineComments}
       hasNoProject={hasNoProject}
+      shownProject={shownProject}
       sidebarStore={sidebarStore}
     >
       <AppShellWindowEffectsHost
@@ -4566,6 +4660,7 @@ function useAppShellAgentWorkspaceView({
             isAgentViewLoading={isAgentViewLoading}
             isSubmitting={isSubmitting}
             isMobile={isMobile}
+            isStartView={shownProject.isStart}
             newAgentProjectOptions={newAgentProjectOptions}
             onCancelCompaction={abortCompact}
             onCreateAgent={(cwdOverride) => {
@@ -4674,12 +4769,14 @@ function ShellContextProviders({
   conversationItemsStore,
   fileLineComments,
   hasNoProject,
+  shownProject,
   sidebarStore,
   children,
 }: {
   conversationItemsStore: ConversationItemsStore
   fileLineComments: FileLineCommentsValue
   hasNoProject: boolean
+  shownProject: ShownProject
   sidebarStore: AppShellSidebarStore
   children: React.ReactNode
 }) {
@@ -4687,7 +4784,11 @@ function ShellContextProviders({
     <FileLineCommentsProvider value={fileLineComments}>
       <SidebarStoreProvider value={sidebarStore}>
         <ConversationItemsProvider value={conversationItemsStore}>
-          <NoProjectContext value={hasNoProject}>{children}</NoProjectContext>
+          <NoProjectContext value={hasNoProject}>
+            <ShownProjectContext value={shownProject}>
+              {children}
+            </ShownProjectContext>
+          </NoProjectContext>
         </ConversationItemsProvider>
       </SidebarStoreProvider>
     </FileLineCommentsProvider>
@@ -4696,9 +4797,11 @@ function ShellContextProviders({
 
 export function SmithAppShell({
   agentId,
+  view,
   onSelectAgent,
 }: {
   agentId?: string
+  view?: WindowView
   onSelectAgent?: (
     agentId?: string,
     options?: SelectAgentNavigationOptions
@@ -4756,6 +4859,7 @@ export function SmithAppShell({
       ref={agentWorkspaceRef}
       viewerContextId={viewerContextId}
       agentId={agentId}
+      view={view}
       onSelectAgent={onSelectAgent}
       sidebar={
         <AppShellSidebarController

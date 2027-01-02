@@ -138,6 +138,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-right-sidebar-agents",
   "smith-right-sidebar-layouts",
   "smith-right-sidebar-agent-widths",
+  "smith-project-tab-shown",
 ])
 
 export function isMachineScopedStorageKey(key: string) {
@@ -185,10 +186,14 @@ export function machinePageUrl(machineId: string, agentId?: string) {
   return search ? `/?${search}` : "/"
 }
 
+export const WINDOW_VIEWS = ["overview", "projects", "start"] as const
+
+export type WindowView = (typeof WINDOW_VIEWS)[number]
+
 type MachineNavigator = (
   machineId: string,
   agentId?: string,
-  options?: { overview?: boolean }
+  options?: { view?: WindowView }
 ) => void
 
 let machineNavigator: MachineNavigator | undefined
@@ -206,12 +211,21 @@ export type MachineAction =
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }
   | { type: "open-overview"; replace?: boolean }
+  | { type: "open-projects" }
+  | { type: "open-project"; project: string }
   | { type: "open-settings" }
   | { type: "open-commands" }
   | { type: "open-terminal" }
   | { type: "open-job-terminal"; jobId: string }
   | { type: "open-resources" }
   | { type: "open-archived-agents" }
+
+const DRAFT_ACTIONS: ReadonlySet<MachineAction["type"]> = new Set([
+  "new-agent",
+  "open-overview",
+  "open-projects",
+  "open-project",
+])
 
 const pendingActions = new Map<string, Array<MachineAction>>()
 const actionListeners = new Map<string, Set<() => void>>()
@@ -230,8 +244,8 @@ export function takeMachineActions(machineId: string) {
 }
 
 export function hasPendingNewAgentAction(machineId: string) {
-  return (pendingActions.get(machineId) ?? []).some(
-    (action) => action.type === "new-agent" || action.type === "open-overview"
+  return (pendingActions.get(machineId) ?? []).some(({ type }) =>
+    DRAFT_ACTIONS.has(type)
   )
 }
 
@@ -258,7 +272,11 @@ export function openMachine(
       options.action?.type === "add-project")
   if (options.action) queueMachineAction(machineId, options.action)
   if (machineNavigator) {
-    machineNavigator(machineId, options.agentId, { overview })
+    machineNavigator(
+      machineId,
+      options.agentId,
+      overview ? { view: "overview" } : {}
+    )
     return
   }
   window.location.assign(machinePageUrl(machineId, options.agentId))

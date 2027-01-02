@@ -45,6 +45,7 @@ type ShortcutActions = {
   openAgentsDialog: () => void
   openMachines: () => void
   openOverview: () => void
+  openProjects: () => void
   openInbox: () => void
   openSettingsDialog: () => void
   openTreeDialog: () => void | Promise<unknown>
@@ -557,6 +558,13 @@ export function useAppShellShortcuts({
       return
     }
 
+    if (key === "g") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openProjects()
+      return
+    }
+
     if (key === "i") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
@@ -824,6 +832,7 @@ export function useAppShellShortcuts({
         { key: "R", shift: true },
         { key: "V" },
         { key: "O" },
+        { key: "G" },
         { key: "C" },
         { key: "X" },
         { key: "J" },

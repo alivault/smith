@@ -12,6 +12,7 @@ import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
 import { CustomThemesLoader } from "@/features/smith/custom-themes"
 import { OverviewPage } from "@/features/smith/overview/overview-page"
 import { useOverviewAtStart } from "@/features/smith/overview/use-overview-at-start"
+import { ProjectsPage } from "@/features/smith/projects-page"
 import { InboxController } from "@/features/smith/inbox"
 import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
@@ -22,6 +23,8 @@ import {
   LOCAL_MACHINE_ID,
   normalizeMachineId,
   setMachineNavigator,
+  WINDOW_VIEWS,
+  type WindowView,
 } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { queryClientForMachine } from "@/lib/smith/query-client"
@@ -30,7 +33,7 @@ import { cn } from "@/lib/utils"
 const indexSearchSchema = z.object({
   agent: z.string().optional(),
   machine: z.string().optional(),
-  view: z.literal("overview").optional().catch(undefined),
+  view: z.enum(WINDOW_VIEWS).optional().catch(undefined),
 })
 
 type IndexSearch = z.infer<typeof indexSearchSchema>
@@ -45,21 +48,18 @@ type MachineWorkspaces = Record<string, { agentId?: string }>
 type WindowPlace = {
   machineId: string
   agentId?: string
-  isOverview: boolean
+  view?: WindowView
 }
 
 function placeOfSearch({ agent, machine, view }: IndexSearch): WindowPlace {
   return {
     machineId: normalizeMachineId(machine),
     agentId: agent,
-    isOverview: view === "overview" && !agent,
+    view: agent ? undefined : view,
   }
 }
 
-type ShowAgentOptions = Pick<
-  SelectAgentNavigationOptions,
-  "replace" | "overview"
->
+type ShowAgentOptions = Pick<SelectAgentNavigationOptions, "replace" | "view">
 
 function useWindowNavigation() {
   const navigate = Route.useNavigate()
@@ -74,19 +74,20 @@ function useWindowNavigation() {
     const showAgent = (
       machineId: string,
       agentId: string | undefined,
-      { replace = false, overview = false }: ShowAgentOptions = {}
+      { replace = false, view: nextView }: ShowAgentOptions = {}
     ) => {
       const current = place()
       const isSamePlace =
         current.machineId === machineId && current.agentId === agentId
-      const isOverview =
-        !agentId && (overview || (isSamePlace && replace && current.isOverview))
-      if (isSamePlace && current.isOverview === isOverview) return
+      const view = agentId
+        ? undefined
+        : (nextView ?? (isSamePlace && replace ? current.view : undefined))
+      if (isSamePlace && current.view === view) return
       void navigate({
         search: {
           ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
           ...(agentId ? { agent: agentId } : {}),
-          ...(isOverview ? { view: "overview" as const } : {}),
+          ...(view ? { view } : {}),
         },
         replace,
       })
@@ -100,7 +101,7 @@ function App() {
   const {
     machineId: shownMachine,
     agentId: agent,
-    isOverview,
+    view,
   } = placeOfSearch(Route.useSearch())
   const { place, showAgent } = useWindowNavigation()
 
@@ -163,21 +164,21 @@ function App() {
         }
         showAgent(machineId, nextRouteAgentId, {
           replace: options?.replace,
-          overview: options?.overview,
+          view: options?.view,
         })
       }
   )
 
   const isDeciding = useOverviewAtStart({
     machineId: shownMachine,
-    hasPlace: Boolean(agent) || isOverview,
+    hasPlace: Boolean(agent || view),
   })
-  const coversShell = isOverview || isDeciding
+  const coversShell = view === "overview" || view === "projects" || isDeciding
 
   return (
     <SidebarProvider className="h-full flex-col overflow-hidden bg-background [--header-height:calc(3rem+env(safe-area-inset-top))]">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <WindowSidebar shownMachineId={shownMachine} isOverview={isOverview} />
+        <WindowSidebar shownMachineId={shownMachine} view={view} />
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div
             inert={coversShell}
@@ -196,12 +197,18 @@ function App() {
                   agentId={
                     machineId === shownMachine ? agent : workspace.agentId
                   }
+                  view={machineId === shownMachine ? view : undefined}
                   onSelectAgent={selectAgent}
                 />
               </React.Activity>
             ))}
           </div>
-          {isOverview ? <OverviewPage shownMachineId={shownMachine} /> : null}
+          {view === "overview" ? (
+            <OverviewPage shownMachineId={shownMachine} />
+          ) : null}
+          {view === "projects" ? (
+            <ProjectsPage shownMachineId={shownMachine} />
+          ) : null}
         </div>
       </div>
       <InboxController shownMachineId={shownMachine} />
@@ -222,10 +229,12 @@ function App() {
 function MachineShell({
   machineId,
   agentId,
+  view,
   onSelectAgent,
 }: {
   machineId: string
   agentId: string | undefined
+  view: WindowView | undefined
   onSelectAgent: (
     machineId: string,
     agentId: string | undefined,
@@ -246,6 +255,7 @@ function MachineShell({
             <PortalContainerProvider value={portalContainer}>
               <SmithAppShell
                 agentId={agentId}
+                view={view}
                 onSelectAgent={(nextAgentId, options) =>
                   onSelectAgent(machineId, nextAgentId, options)
                 }

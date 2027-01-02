@@ -1,11 +1,14 @@
 import * as React from "react"
 
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { PROJECT_TAB } from "@/features/smith/plugins/project-tab"
 import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import {
   closeTabs,
   layoutFilePaths,
+  isShownBeside,
   layoutForFolder,
+  showBeside,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import {
@@ -13,9 +16,13 @@ import {
   type DesktopSidebarStore,
 } from "@/features/smith/right-sidebar-layout-state"
 import {
+  hasStoredSidebar,
   rememberAgentSidebar,
+  rememberProjectTabShown,
   visitAgentSidebar,
+  wasProjectTabShown,
 } from "@/features/smith/right-sidebar-layout-storage"
+import type { ShownProject } from "@/features/smith/shown-project"
 import { fileTabRowItem } from "@/features/smith/tab-row"
 import { batch, setStoreState } from "@/features/smith/tanstack-store-utils"
 
@@ -47,11 +54,16 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
   }
 
   return {
-    setTarget: (next: Target | null, continues: boolean) => {
+    setTarget: (
+      next: Target | null,
+      continues: boolean,
+      isSameProject: (left?: string, right?: string) => boolean
+    ) => {
       const before = target
+      const shown = sidebarStore.state.layout
       target = next
       if (!next) return
-      const layout = visitAgentSidebar(
+      const visited = visitAgentSidebar(
         next.machineId,
         next.agentId,
         rightSidebarPluginTabs()
@@ -64,6 +76,14 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
             before !== null && !continues && before.agentId !== next.agentId,
         }
       )
+      const keepsProjectTab =
+        before !== null &&
+        !continues &&
+        isShownBeside(shown, PROJECT_TAB) &&
+        isSameProject(before.agentId, next.agentId)
+      const layout = keepsProjectTab
+        ? showBeside(visited, PROJECT_TAB, shown)
+        : visited
       withoutRecord(() => {
         setStoreState(sidebarStore, (state) => ({
           ...state,
@@ -72,7 +92,8 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
           terminalReturn: null,
         }))
       })
-      seen = layout
+      seen = visited
+      keep(false)
     },
     quietly: (change: () => void) => {
       withoutRecord(change)
@@ -90,6 +111,8 @@ export function useAgentSidebarLayout({
   continuedAgentRef,
   cwd,
   isMobile,
+  isSameProject,
+  shownProject: { project, isStart, isMain, hasAgents },
   viewerContextId,
   sidebarStore,
 }: {
@@ -98,15 +121,23 @@ export function useAgentSidebarLayout({
   continuedAgentRef: React.RefObject<string | undefined>
   cwd: string
   isMobile: boolean
+  isSameProject: (left?: string, right?: string) => boolean
+  shownProject: Pick<
+    ShownProject,
+    "project" | "isStart" | "isMain" | "hasAgents"
+  >
   viewerContextId: string
   sidebarStore: DesktopSidebarStore
 }) {
   const [memory] = React.useState(() => createMemory(sidebarStore))
 
+  const inSameProject = React.useEffectEvent(isSameProject)
+
   React.useLayoutEffect(() => {
     memory.setTarget(
       isMobile ? null : { agentId, machineId },
-      Boolean(agentId) && continuedAgentRef.current === agentId
+      Boolean(agentId) && continuedAgentRef.current === agentId,
+      (left, right) => inSameProject(left, right)
     )
     continuedAgentRef.current = undefined
   }, [agentId, continuedAgentRef, isMobile, machineId, memory])
@@ -155,6 +186,29 @@ export function useAgentSidebarLayout({
       cancelled = true
     }
   }, [agentId, cwd, isMobile, machineId, memory, sidebarStore, viewerContextId])
+
+  React.useLayoutEffect(() => {
+    if (isMobile || !project) return
+    const isWanted = isStart
+      ? hasAgents
+      : !hasStoredSidebar() ||
+        (isMain && !wasProjectTabShown(machineId, project))
+    if (!isWanted) return
+    memory.quietly(() =>
+      changeLayout(sidebarStore, (layout) => showBeside(layout, PROJECT_TAB))
+    )
+    if (isMain) rememberProjectTabShown(machineId, project)
+  }, [
+    agentId,
+    hasAgents,
+    isMain,
+    isMobile,
+    isStart,
+    machineId,
+    memory,
+    project,
+    sidebarStore,
+  ])
 
   return memory.quietly
 }

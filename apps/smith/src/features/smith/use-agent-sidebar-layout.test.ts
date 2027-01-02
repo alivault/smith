@@ -22,6 +22,8 @@ import {
   showPanes,
   toggleTerminalTab,
 } from "./right-sidebar-layout-state"
+import { PROJECT_TAB } from "./plugins/project-tab"
+import { NO_SHOWN_PROJECT, type ShownProject } from "./shown-project"
 import { createSmithStore } from "./tanstack-store-utils"
 import { updateShellLayout } from "@/hooks/use-shell-layout"
 import { useAgentSidebarLayout } from "./use-agent-sidebar-layout"
@@ -31,6 +33,19 @@ vi.hoisted(() => {
     ({ matches: false, addEventListener: () => {} }) as never
 })
 
+installSmithWebPlugin({
+  id: "project",
+  contribute: (contributions) =>
+    contributions.rightSidebarTab({
+      id: PROJECT_TAB,
+      title: "Project",
+      icon: null,
+      leading: true,
+      onDemand: true,
+      forProject: true,
+      Component: () => null,
+    }),
+})
 installSmithWebPlugin({
   id: "git",
   contribute: (contributions) =>
@@ -58,12 +73,14 @@ function mount() {
     cwd?: string
     isMobile?: boolean
     viewerContextId?: string
+    shownProject?: Partial<ShownProject>
   }
   function Sidebar({
     agentId,
     cwd = folder,
     isMobile = false,
     viewerContextId = "",
+    shownProject = {},
   }: Props) {
     quietly = useAgentSidebarLayout({
       machineId: "local",
@@ -71,6 +88,9 @@ function mount() {
       continuedAgentRef,
       cwd,
       isMobile,
+      isSameProject: (left, right) =>
+        Boolean(left && right) && left![0] === right![0],
+      shownProject: { ...NO_SHOWN_PROJECT, ...shownProject },
       viewerContextId,
       sidebarStore: store,
     })
@@ -218,4 +238,54 @@ test("the terminal shortcut hides only what it showed", () => {
   expect(show()).toEqual(["conversation", GIT_CHANGES_TAB])
   toggleTerminalTab(store)
   expect(show()).toEqual(all)
+})
+
+const inProject = (agentId: string, isMain = false) => ({
+  agentId,
+  shownProject: { project: folder, isMain },
+})
+
+test("the Project tab is open beside the first agent of a new user", async () => {
+  const page = mount()
+  await page.visit(inProject("s-other"))
+  expect(shown(page.store.state.layout)).toEqual(["conversation", PROJECT_TAB])
+  await page.visit({ agentId: "x-free" })
+  expect(shown(page.store.state.layout)).toEqual(["conversation"])
+  page.unmount()
+})
+
+test("the Project tab comes once for the main agent, then stays closed", async () => {
+  const page = mount()
+  await page.visit({ agentId: "x-free" })
+  changeLayout(page.store, (layout) => openTab(layout, "file:a.ts"))
+  changeLayout(page.store, showConversationAlone)
+  await page.visit(inProject("s-other"))
+  expect(shown(page.store.state.layout)).toEqual(["conversation"])
+  await page.visit(inProject("s-main", true))
+  expect(shown(page.store.state.layout)).toEqual(["conversation", PROJECT_TAB])
+  changeLayout(page.store, showConversationAlone)
+  await page.visit(inProject("s-other"))
+  await page.visit(inProject("s-main", true))
+  expect(shown(page.store.state.layout)).toEqual(["conversation"])
+  page.unmount()
+})
+
+test("an open Project tab stays beside the next agent of the project", async () => {
+  const page = mount()
+  await page.visit({ agentId: "s-other" })
+  changeLayout(page.store, (layout) => openTab(layout, "file:a.ts"))
+  await page.visit(inProject("s-main", true))
+  await page.visit(inProject("s-other"))
+  expect(shown(page.store.state.layout)).toEqual(["conversation", PROJECT_TAB])
+  page.unmount()
+})
+
+test("the start view shows the Project tab only when there are agents", async () => {
+  const page = mount()
+  const start = { project: folder, isStart: true }
+  await page.visit({ shownProject: start })
+  expect(shown(page.store.state.layout)).toEqual(["conversation"])
+  await page.visit({ shownProject: { ...start, hasAgents: true } })
+  expect(shown(page.store.state.layout)).toEqual(["conversation", PROJECT_TAB])
+  page.unmount()
 })

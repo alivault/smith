@@ -30,6 +30,7 @@ import {
   createProjectAgentsStore,
   summaryAgentsByProject,
 } from "@/features/smith/sidebar"
+import { makeMainAgent, withMainAgent } from "@/features/smith/main-agent"
 import { useActiveMachine } from "@/features/smith/machine-store"
 import {
   normalizeAgentSelectionKeys,
@@ -767,10 +768,19 @@ function useAppShellSidebarControllerView({
     if (key) changePinnedKeys((current) => withPinBefore(current, key, before))
   }
 
+  const changeMainAgent = async (entry: AgentListEntry) => {
+    const { path } = entry
+    if (!path || !(await makeMainAgent(machineId, entry))) return
+    sidebarStore.setProjectIndexDataByPath((current) =>
+      withMainAgent(current, path)
+    )
+  }
+
   useSmithEvent("smith:agent-menu", ({ action, entry, machineId: machine }) => {
     const workspace = agentWorkspaceRef.current
     if (machine !== machineId || !workspace) return
     if (action === "pin") togglePinnedAgent(entry)
+    else if (action === "main") void changeMainAgent(entry)
     else if (action === "rename") workspace.openRenameDialogForEntry(entry)
     else if (action === "archive") workspace.archiveAgents([entry])
     else if (action === "removeWorktree")
@@ -898,6 +908,7 @@ function useAppShellSidebarControllerView({
           agentWorkspaceRef.current?.openMoveAgentProjectDialogForEntry(entry)
         }}
         onTogglePinnedAgent={togglePinnedAgent}
+        onMakeMainAgent={(entry) => void changeMainAgent(entry)}
         onPinAgentBefore={pinAgentBefore}
         onCreateAgent={() => {
           void agentWorkspaceRef.current?.createAgent(undefined, {

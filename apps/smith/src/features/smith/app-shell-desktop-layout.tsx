@@ -23,6 +23,8 @@ import type { PhoneSidebarState } from "@/features/smith/phone-sidebar-state"
 import { PaneArea, type PaneAreaHandle } from "@/features/smith/pane-area"
 import type { DesktopSidebarStore } from "@/features/smith/right-sidebar-layout-state"
 import type { OpenProjectFileOptions } from "@/features/smith/right-sidebar-types"
+import { isPluginTabOffered } from "@/features/smith/right-sidebar-tabs"
+import { ShownProjectContext } from "@/features/smith/shown-project"
 import { MachineConnectionBanner } from "@/features/smith/machines"
 import { JobFocusWatcher } from "@/features/smith/agent/job-state"
 import {
@@ -182,8 +184,10 @@ function AppShellMobileTabRow({
   const [scrolled, setScrolled] = React.useState(false)
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
   const hasFeature = useMachineFeatureCheck()
+  const hasProject = Boolean(React.use(ShownProjectContext).project)
   const fixedTabs = rightSidebarPluginTabs().filter(
-    (tab) => tab.fixedOnPhone && hasFeature(tab.feature, tab.featureMarker)
+    (tab) =>
+      tab.fixedOnPhone && isPluginTabOffered(tab, { hasFeature, hasProject })
   )
   const selected = useSelector(phoneSidebarStore, (state) =>
     selectedTabRowItem({
@@ -330,6 +334,7 @@ function useAppShellTabsControllerView({
   isAgentViewLoading,
   isSubmitting,
   isMobile,
+  isStartView,
   newAgentButton,
   newAgentProjectOptions,
   onCancelCompaction,
@@ -422,6 +427,7 @@ function useAppShellTabsControllerView({
           historyLoad={historyLoad}
           isAgentViewLoading={isAgentViewLoading}
           isSubmitting={isSubmitting}
+          isStartView={isStartView}
           newAgentProjectOptions={newAgentProjectOptions}
           onCancelCompaction={onCancelCompaction}
           onCreateAgent={onCreateAgent}

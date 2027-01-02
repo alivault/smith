@@ -98,6 +98,7 @@ type ComposerPanelProps = ModelPickerActions & {
   awaitingFirstTurn: boolean
   disabled?: boolean
   flush?: boolean
+  placeholder?: string
   isInCard?: boolean
   topContent?: React.ReactNode
   notice?: React.ReactNode
@@ -126,6 +127,7 @@ type ComposerAttachmentsProps = {
 
 type ComposerPromptEditorProps = {
   isInCard: boolean
+  placeholder?: string
   composerLineComments: Array<ComposerLineComment>
   composerImages: Array<PromptImage>
   composerText: string
@@ -302,6 +304,7 @@ export function ComposerPanel({
   awaitingFirstTurn,
   disabled = false,
   flush = false,
+  placeholder,
   isInCard = false,
   topContent,
   notice,
@@ -408,6 +411,7 @@ export function ComposerPanel({
         >
           <ComposerPromptEditor
             isInCard={isInCard}
+            placeholder={placeholder}
             composerLineComments={composerLineComments}
             composerImages={composerImages}
             composerText={composerText}
@@ -508,6 +512,7 @@ const ComposerAttachments = React.memo(function ComposerAttachments({
 
 const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   isInCard,
+  placeholder,
   composerLineComments,
   composerImages,
   composerText,
@@ -1113,7 +1118,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                   ? "Add a message to the queue…"
                   : draftSkill
                     ? `Ask with ${formatComposerSkillName(draftSkill)}…`
-                    : "Ask anything…"
+                    : (placeholder ?? "Ask anything…")
             }
             className={cn(
               "max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent",

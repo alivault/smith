@@ -38,6 +38,7 @@ export type MachineAgentSummary = {
   title: string
   cwd: string
   project: string
+  main?: boolean
   busy: boolean
   needsInput: boolean
   question?: string
@@ -105,6 +106,8 @@ type MachinesSnapshot = {
 
 export const GIT_FEATURE = "git"
 export const GIT_FEATURE_MARKER = "git-plugin"
+const MAIN_AGENT_FEATURE = "main-agent"
+
 const REPOSITORY_FEATURES = new Set([GIT_FEATURE, "github-issues"])
 
 export const NoProjectContext = React.createContext(false)
@@ -289,6 +292,14 @@ export function useMachineFeatureCheck(
 
 export function useMachineFeature(feature: string, marker?: string) {
   return useMachineFeatureCheck()(feature, marker)
+}
+
+export function useOffersMainAgent() {
+  return Boolean(
+    featuresOf(useMachines(), lastFeatures, useMachineId())?.includes(
+      MAIN_AGENT_FEATURE
+    )
+  )
 }
 
 export function offersNoProject(

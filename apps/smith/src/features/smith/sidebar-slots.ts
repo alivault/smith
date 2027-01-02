@@ -4,11 +4,13 @@ export type SidebarSlotKind =
   | "top"
   | "overview"
   | "overview-composer"
+  | "projects"
   | "inbox"
   | "bottom"
   | "portals"
   | "strip-top"
   | "strip-overview"
+  | "strip-projects"
   | "strip-inbox"
   | "strip-bottom"
 

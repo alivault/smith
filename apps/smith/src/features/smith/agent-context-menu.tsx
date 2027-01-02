@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/context-menu"
 import { formatDisplayPath } from "@/features/smith/app-shell-common"
 import { copyAgentId, copyBranchName } from "@/features/smith/copy-agent-id"
+import { useOffersMainAgent } from "@/features/smith/machine-store"
+import { canBeMainAgent } from "@/features/smith/project-agents"
 import { agentListEntryKey } from "@/lib/smith"
 import type { AgentListEntry } from "@/lib/smith/api"
 
@@ -26,6 +28,7 @@ export type AgentMenuActions = {
   onMoveAgent?: (entry: AgentListEntry, project: string) => void
   onMoveAgentAnyProject?: (entry: AgentListEntry) => void
   onTogglePinnedAgent?: (entry: AgentListEntry) => void
+  onMakeMainAgent?: (entry: AgentListEntry) => void
   onStopAgent?: (entry: AgentListEntry) => void
 }
 
@@ -64,6 +67,7 @@ export function AgentMenuItems({
     onMoveAgent,
     onMoveAgentAnyProject,
     onTogglePinnedAgent,
+    onMakeMainAgent,
     onStopAgent,
   },
 }: {
@@ -73,6 +77,7 @@ export function AgentMenuItems({
   moveTargetProjects?: Array<string>
   actions: AgentMenuActions
 }) {
+  const offersMainAgent = useOffersMainAgent()
   const isPinned = pinnedAgentKeys.includes(agentListEntryKey(entry))
   const isOptimisticAgent = isOptimistic(entry)
   const availableMoveTargetProjects = moveTargetProjects.filter(
@@ -96,6 +101,15 @@ export function AgentMenuItems({
       {onTogglePinnedAgent && !isOptimisticAgent ? (
         <ContextMenuItem onClick={() => onTogglePinnedAgent(entry)}>
           {isPinned ? "Unpin" : "Pin to sidebar"}
+        </ContextMenuItem>
+      ) : null}
+      {offersMainAgent &&
+      onMakeMainAgent &&
+      entry.path &&
+      !entry.main &&
+      canBeMainAgent(entry) ? (
+        <ContextMenuItem onClick={() => onMakeMainAgent(entry)}>
+          Make main agent
         </ContextMenuItem>
       ) : null}
       {onSetAgentUnread && entry.path ? (

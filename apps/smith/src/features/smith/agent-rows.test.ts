@@ -12,6 +12,7 @@ import {
   withPinBefore,
 } from "@/features/smith/agent-rows"
 import type { AgentListEntry } from "@/lib/smith/api"
+import { NO_PROJECT } from "@/lib/smith/no-project"
 import { agentListEntryKey } from "@/lib/smith/storage"
 
 const DAY = 24 * 60 * 60 * 1000
@@ -42,6 +43,9 @@ function source(
     machineId,
     entries: new Map(agents.map((entry) => [agentListEntryKey(entry), entry])),
     tree: buildAgentTree(agents),
+    projectByKey: new Map(
+      agents.map((entry) => [agentListEntryKey(entry), entry.cwd ?? NO_PROJECT])
+    ),
     pinnedKeys: pins.map(keyOf),
   }
 }
@@ -272,4 +276,23 @@ test("Pinned mixes the machines, with new pins on top", () => {
     "mac/c",
     "hub/a",
   ])
+})
+
+test("Recent has only agents without a project, Pinned has both", () => {
+  const view = lists([
+    source(
+      "hub",
+      [
+        agent("free", 1),
+        agent("shop", 1, { cwd: "/shop", needsInput: true }),
+        agent("pinned", 1, { cwd: "/shop" }),
+      ],
+      ["pinned"]
+    ),
+  ])
+  expect(view).toEqual({
+    pinned: ["hub/pinned"],
+    recent: ["hub/free"],
+    olderCount: 0,
+  })
 })

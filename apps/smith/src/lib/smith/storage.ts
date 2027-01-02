@@ -31,6 +31,7 @@ export const HIDE_TOOL_BLOCKS_STORAGE_KEY = "smith-hide-tools"
 export const CENTER_MESSAGES_STORAGE_KEY = "smith-center-messages"
 export const AUTO_SCROLL_ENABLED_STORAGE_KEY = "smith-auto-scroll"
 export const RIGHT_SIDEBAR_OPEN_STORAGE_KEY = "smith-right-sidebar-open"
+export const PROJECT_TAB_SHOWN_STORAGE_KEY = "smith-project-tab-shown"
 export const RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY =
   "smith-right-sidebar-active-tab"
 export const RIGHT_SIDEBAR_AGENTS_STORAGE_KEY = "smith-right-sidebar-agents"

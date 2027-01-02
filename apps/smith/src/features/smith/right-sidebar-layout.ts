@@ -789,6 +789,50 @@ export function arriveTab(
   )
 }
 
+function sideColumn({ root }: SidebarLayout, item: string) {
+  if (root.type === "pane" || root.direction === "column") return undefined
+  const index = root.children.findIndex((child) =>
+    layoutPanes(child).some((pane) =>
+      (pane.tabs as Array<string>).includes(item)
+    )
+  )
+  const column = root.children[index]
+  return column && !hasConversation(column)
+    ? { index, width: root.sizes[index] }
+    : undefined
+}
+
+export function isShownBeside(layout: SidebarLayout, item: TabRowItem) {
+  const pane = paneOfItem(layout, item)
+  return (
+    !layout.expanded &&
+    pane !== undefined &&
+    pane.shown === item &&
+    !isConversation(pane)
+  )
+}
+
+export function showBeside(
+  layout: SidebarLayout,
+  item: SidebarTabItem,
+  widthOf?: SidebarLayout
+): SidebarLayout {
+  const opened = shrinkPane(openTab(layout, item))
+  const pane = paneOfItem(opened, item)
+  if (!pane || isConversation(pane)) return layout
+  const next = selectTab(opened, "conversation")
+  const width = widthOf && sideColumn(widthOf, item)?.width
+  const column = sideColumn(next, item)
+  if (!width || !column || next.root.type === "pane") return next
+  return {
+    ...next,
+    root: {
+      ...next.root,
+      sizes: next.root.sizes.with(column.index, width),
+    },
+  }
+}
+
 export function closeTabs(
   layout: SidebarLayout,
   items: ReadonlyArray<TabRowItem>

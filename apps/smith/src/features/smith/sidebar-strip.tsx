@@ -9,6 +9,7 @@ import type { MachineInfo } from "@/features/smith/machine-store"
 import { useSidebarMachines } from "@/features/smith/machines"
 import {
   useAgentLists,
+  useMainAgentSummary,
   useOrderedAgentSources,
   useProjectAgentEntry,
   useSidebarAgentActive,
@@ -21,6 +22,7 @@ import { STRIP_STATUS_TEXT } from "@/features/smith/sidebar-strip-model"
 import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
+import { isNoProject } from "@/lib/smith/no-project"
 import { cn } from "@/lib/utils"
 
 export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
@@ -82,21 +84,20 @@ function StripAgent({
   const { machineId, store, agentActions, pinnedAgentKeys } = source
   const entry = useProjectAgentEntry(store, entryKey)
   const subagents = useSubagentCount(store, entryKey)
-  const active = useSidebarAgentActive(
-    source.activeAgentStore,
-    store,
-    entryKey,
-    pinnedAgentKeys
-  )
+  const row = { machineId, store, entryKey, pinnedAgentKeys }
+  const active = Boolean(useSidebarAgentActive(source.activeAgentStore, row))
+  const summary = useMainAgentSummary(row)
   if (!entry) return null
   const project = entry.cwd?.trim() ?? ""
   const place = [
-    formatFolderName(project),
+    summary || isNoProject(project) ? "" : formatFolderName(project),
     machineId === LOCAL_MACHINE_ID ? "" : machine?.label,
   ]
     .filter(Boolean)
     .join(" · ")
-  const status = subagents?.asks ? "waiting" : agentRowStatus(entry, subagents)
+  const status = subagents?.asks
+    ? "waiting"
+    : agentRowStatus(summary?.mark ?? entry, summary ? undefined : subagents)
   const statusText = STRIP_STATUS_TEXT[status]
   const title = entry.title || "Agent"
   return (

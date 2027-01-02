@@ -1,3 +1,4 @@
+import * as React from "react"
 import { FolderTreeIcon, GlobeIcon, SquareTerminalIcon } from "lucide-react"
 
 import "@/features/smith/agent/register"
@@ -15,6 +16,7 @@ import {
   rightSidebarPluginTabs,
 } from "@/features/smith/plugins/registry"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
+import { ShownProjectContext } from "@/features/smith/shown-project"
 import { LinearMarkIcon } from "@/features/smith/linear-icons"
 import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
 import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
@@ -90,18 +92,33 @@ type AvailableSidebarTabs = {
   plugins: Array<RightSidebarPluginTab>
 }
 
+export function isPluginTabOffered(
+  { feature, featureMarker, forProject }: RightSidebarPluginTab,
+  {
+    hasFeature,
+    hasProject,
+  }: {
+    hasFeature: ReturnType<typeof useMachineFeatureCheck>
+    hasProject: boolean
+  }
+) {
+  return forProject ? hasProject : hasFeature(feature, featureMarker)
+}
+
 export function availableSidebarTabs({
   agentId,
   cwd,
   externalTabs,
   hasFeature,
   hasGitHubRepo,
+  hasProject,
 }: {
   agentId: string | undefined
   cwd: string
   externalTabs: ReadonlyArray<RightSidebarPluginTab>
   hasFeature: ReturnType<typeof useMachineFeatureCheck>
   hasGitHubRepo: boolean
+  hasProject: boolean
 }): AvailableSidebarTabs {
   return {
     tools: {
@@ -115,7 +132,7 @@ export function availableSidebarTabs({
       (tab) =>
         (!tab.requiresAgent || Boolean(agentId)) &&
         (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
-        hasFeature(tab.feature, tab.featureMarker)
+        isPluginTabOffered(tab, { hasFeature, hasProject })
     ),
   }
 }
@@ -138,6 +155,7 @@ export function useSidebarTabSupport({
   viewerContextId: string
 }): SidebarTabSupport {
   const hasFeature = useMachineFeatureCheck()
+  const hasProject = Boolean(React.use(ShownProjectContext).project)
   const githubRepo = useGitHubRepo({
     viewerContextId,
     cwd,
@@ -156,6 +174,7 @@ export function useSidebarTabSupport({
     externalTabs,
     hasFeature,
     hasGitHubRepo: githubRepo.data?.available === true,
+    hasProject,
   })
   return {
     ...available,

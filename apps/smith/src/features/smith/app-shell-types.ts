@@ -1,15 +1,17 @@
+import type { WindowView } from "@/lib/smith/machine"
 import type { DesktopNotificationPermission } from "@/features/smith/agent-done-notifications"
 import type { AgentDoneEvent, AgentListEntry } from "@/lib/smith/api"
 import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
 
 export type SelectAgentNavigationOptions = {
   replace?: boolean
-  overview?: boolean
+  view?: WindowView
   agentPath?: string
 }
 
 export type CreateAgentOptions = {
-  overview?: { replace?: boolean }
+  view?: WindowView
+  replace?: boolean
   closeMobileSidebar?: boolean
 }
 

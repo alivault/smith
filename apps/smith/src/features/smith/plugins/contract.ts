@@ -42,6 +42,7 @@ export type RightSidebarPluginTab = RequiredFeature & {
   onDemand?: boolean
   leading?: boolean
   fixedOnPhone?: boolean
+  forProject?: boolean
   indicator?(state: AgentExtensionState): TabIndicator | undefined
   Extra?: React.ComponentType<{ cwd: string; viewerContextId: string }>
   preload?(): Promise<unknown>

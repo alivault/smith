@@ -76,6 +76,7 @@ type NewAgentPromptTarget = {
 type PromptDraftTargetContext = {
   ownerKey?: string
   cwd?: string
+  mainAgent?: boolean
 }
 
 type PendingDraftPrompt = {
@@ -160,6 +161,7 @@ type UseAppShellPromptMutationsOptions = {
   viewerContextId: string
   activeAgentId?: string
   defaultNewAgentProject?: string
+  startsMainAgent: boolean
   agentStore: AgentStateStore
   agentStateRef: React.RefObject<AgentState>
   draftAgentLoadingOwnerKey: string | null
@@ -409,6 +411,7 @@ function buildOfflinePromptBody(item: OfflinePromptQueueItem) {
     thinkingLevel: item.thinkingLevel,
     draftOwnerKey: item.draftOwnerKey,
     draftCwd: item.draftCwd,
+    mainAgent: item.mainAgent,
   }
 }
 
@@ -416,6 +419,7 @@ export function useAppShellPromptMutations({
   viewerContextId,
   activeAgentId,
   defaultNewAgentProject,
+  startsMainAgent,
   agentStore,
   agentStateRef,
   draftAgentLoadingOwnerKey,
@@ -825,6 +829,7 @@ export function useAppShellPromptMutations({
             thinkingLevel,
             draftOwnerKey: draftTarget?.ownerKey,
             draftCwd: draftTarget?.cwd,
+            mainAgent: draftTarget?.mainAgent,
             editsQueue: editsQueueRef.current,
           }),
         }
@@ -942,6 +947,7 @@ export function useAppShellPromptMutations({
             pendingNewAgentPromptTarget?.agentKey === targetAgentKey
               ? pendingNewAgentPromptTarget.cwd || currentAgentState.cwd
               : currentAgentState.cwd),
+          ...(startsMainAgent ? { mainAgent: true } : {}),
         }
       : undefined
 
@@ -1141,6 +1147,7 @@ export function useAppShellPromptMutations({
         thinkingLevel: currentAgentState.thinkingLevel,
         draftOwnerKey: targetDraft?.ownerKey,
         draftCwd: targetDraft?.cwd,
+        mainAgent: targetDraft?.mainAgent,
       })
       if (queuedPendingId) {
         removePendingMessage(queuedPendingId)

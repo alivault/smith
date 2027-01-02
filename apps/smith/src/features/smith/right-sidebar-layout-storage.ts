@@ -26,6 +26,7 @@ import {
 } from "@/features/smith/tab-row"
 import { cleanFileTreeHistory } from "@/lib/smith/file-tree-nav"
 import {
+  PROJECT_TAB_SHOWN_STORAGE_KEY,
   RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_AGENTS_STORAGE_KEY,
   RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY,
@@ -146,6 +147,36 @@ function readLast(): { layout: SidebarLayout; draftMachine?: unknown } {
         ? legacy
         : showConversationAlone(legacy),
   }
+}
+
+export function hasStoredSidebar() {
+  return [
+    RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
+    RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
+    RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
+  ].some((key) => safeLocalStorageGetItem(key) !== null)
+}
+
+function shownProjectTabs(machineId: string): Array<string> {
+  const stored = parseJson(
+    machineLocalStorageGetItem(machineId, PROJECT_TAB_SHOWN_STORAGE_KEY)
+  )
+  return Array.isArray(stored)
+    ? stored.filter((project) => typeof project === "string")
+    : []
+}
+
+export function wasProjectTabShown(machineId: string, project: string) {
+  return shownProjectTabs(machineId).includes(project)
+}
+
+export function rememberProjectTabShown(machineId: string, project: string) {
+  if (wasProjectTabShown(machineId, project)) return
+  machineLocalStorageSetItem(
+    machineId,
+    PROJECT_TAB_SHOWN_STORAGE_KEY,
+    JSON.stringify([...shownProjectTabs(machineId), project])
+  )
 }
 
 export function visitAgentSidebar(

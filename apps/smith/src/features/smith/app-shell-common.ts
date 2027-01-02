@@ -66,11 +66,9 @@ export function startProject(options: {
   storedProject: string
   canHaveNoProject: boolean
 }) {
+  if (options.canHaveNoProject) return NO_PROJECT
   return (
-    options.agentProject ||
-    options.sidebarProjects[0] ||
-    options.storedProject ||
-    (options.canHaveNoProject ? NO_PROJECT : "")
+    options.agentProject || options.sidebarProjects[0] || options.storedProject
   )
 }
 

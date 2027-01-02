@@ -12,6 +12,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { OverviewButton } from "@/features/smith/overview/overview-button"
+import { ProjectsButton } from "@/features/smith/projects-button"
 import { InboxButton } from "@/features/smith/inbox"
 import { InboxFeed } from "@/features/smith/inbox-feed"
 import { useSidebarMachines } from "@/features/smith/machines"
@@ -22,21 +23,24 @@ import {
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { SidebarStrip } from "@/features/smith/sidebar-strip"
+import type { WindowView } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
 export function WindowSidebar({
   shownMachineId,
-  isOverview,
+  view,
 }: {
   shownMachineId: string
-  isOverview: boolean
+  view: WindowView | undefined
 }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const machines = useSidebarMachines(shownMachineId)
   const overviewSlot = useSidebarSlot("overview", shownMachineId)
   const stripOverviewSlot = useSidebarSlot("strip-overview", shownMachineId)
+  const projectsSlot = useSidebarSlot("projects", shownMachineId)
+  const stripProjectsSlot = useSidebarSlot("strip-projects", shownMachineId)
   const inboxSlot = useSidebarSlot("inbox", shownMachineId)
   const stripInboxSlot = useSidebarSlot("strip-inbox", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
@@ -69,7 +73,7 @@ export function WindowSidebar({
             ? createPortal(
                 <OverviewButton
                   shownMachineId={shownMachineId}
-                  isShown={isOverview}
+                  isShown={view === "overview"}
                 />,
                 overviewSlot
               )
@@ -78,10 +82,29 @@ export function WindowSidebar({
             ? createPortal(
                 <OverviewButton
                   shownMachineId={shownMachineId}
-                  isShown={isOverview}
+                  isShown={view === "overview"}
                   iconOnly
                 />,
                 stripOverviewSlot
+              )
+            : null}
+          {projectsSlot
+            ? createPortal(
+                <ProjectsButton
+                  shownMachineId={shownMachineId}
+                  isShown={view === "projects"}
+                />,
+                projectsSlot
+              )
+            : null}
+          {stripProjectsSlot
+            ? createPortal(
+                <ProjectsButton
+                  shownMachineId={shownMachineId}
+                  isShown={view === "projects"}
+                  iconOnly
+                />,
+                stripProjectsSlot
               )
             : null}
           {inboxSlot ? createPortal(<InboxButton />, inboxSlot) : null}

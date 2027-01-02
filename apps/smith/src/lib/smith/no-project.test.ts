@@ -29,21 +29,22 @@ describe("the start choice of the New agent page", () => {
       ...options,
     })
 
-  test("is No project without any project", () => {
+  test("is No project, also when an agent of a project is shown", () => {
     expect(start({})).toBe(NO_PROJECT)
-    expect(start({ canHaveNoProject: false })).toBe("")
+    expect(
+      start({ agentProject: "/code/a", sidebarProjects: ["/code/shop"] })
+    ).toBe(NO_PROJECT)
   })
 
-  test("follows the shown agent, then the sidebar, then the last choice", () => {
+  test("on an older machine follows the agent, the sidebar, the last choice", () => {
+    const old = { canHaveNoProject: false }
     const sidebarProjects = ["/code/shop"]
-    expect(start({ sidebarProjects })).toBe("/code/shop")
-    expect(start({ sidebarProjects, agentProject: NO_PROJECT })).toBe(
-      NO_PROJECT
-    )
-    expect(start({ agentProject: "/code/a", storedProject: NO_PROJECT })).toBe(
+    expect(start(old)).toBe("")
+    expect(start({ ...old, sidebarProjects })).toBe("/code/shop")
+    expect(start({ ...old, sidebarProjects, agentProject: "/code/a" })).toBe(
       "/code/a"
     )
-    expect(start({ storedProject: "/code/b" })).toBe("/code/b")
+    expect(start({ ...old, storedProject: "/code/b" })).toBe("/code/b")
   })
 
   test("needs a machine that knows it", () => {

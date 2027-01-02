@@ -35,6 +35,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { projectsByLastUse } from "@/features/smith/agent-rows"
 import { ProjectIcon, ProjectLabel } from "@/features/smith/project-icon"
+import { removeProjectWithUndo } from "@/features/smith/remove-project"
 import { useSidebarAgentSource } from "@/features/smith/sidebar"
 import {
   formatFolderName,
@@ -179,18 +180,13 @@ function ProjectPickerItems({
 }) {
   const source = useSidebarAgentSource(machineId)
   const [lastUse] = React.useState(() => source?.store.state.lastUseByProject)
-  const { onAddProject, onRemoveProject } = source?.projectActions ?? {}
+  const { onRemoveProject } = source?.projectActions ?? {}
   const paths = projectsByLastUse(
     normalizeStoredProjectList([selected, ...(source?.projects ?? projects)]),
     lastUse
   )
-  const remove = (project: string) => {
-    onRemoveProject?.(project)
-    toast.success(`Removed ${formatFolderName(project)} from the sidebar`, {
-      description: "Its files and agents are not deleted.",
-      action: { label: "Undo", onClick: () => onAddProject?.(project) },
-    })
-  }
+  const remove = (project: string) =>
+    removeProjectWithUndo(project, source?.projectActions ?? {})
   return (
     <MachineProvider machineId={machineId}>
       <NoProjectItem
@@ -641,6 +637,8 @@ export const AppShellComposerController = React.memo(
     store,
     topContent,
     isInCard,
+    isFlush = false,
+    placeholder,
   }: {
     actionsRef: React.RefObject<AppShellComposerActions>
     composerPanelRef: React.RefObject<ComposerPanelHandle | null>
@@ -652,6 +650,8 @@ export const AppShellComposerController = React.memo(
     store: SmithStore<AppShellComposerSnapshot>
     topContent?: React.ReactNode
     isInCard?: boolean
+    isFlush?: boolean
+    placeholder?: string
   }) {
     const machineId = useMachineId()
     const snapshot = useAppShellComposerSnapshot(store)
@@ -788,7 +788,8 @@ export const AppShellComposerController = React.memo(
             />
           ) : undefined
         }
-        flush={Boolean(topContent)}
+        flush={isFlush || Boolean(topContent)}
+        placeholder={placeholder}
         isInCard={isInCard}
         topContent={topContent}
         viewerContextId={snapshot.viewerContextId}

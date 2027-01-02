@@ -1,6 +1,7 @@
 import { agentPromptTime } from "@/features/smith/agent-order"
 import { agentStatusGroup } from "@/features/smith/agent-status"
 import type { AgentListEntry } from "@/lib/smith/api"
+import { NO_PROJECT } from "@/lib/smith/no-project"
 import { agentListEntryKey } from "@/lib/smith/storage"
 
 export type SubagentCount = {
@@ -109,6 +110,7 @@ export type AgentRowSource = {
   entries: ReadonlyMap<string, AgentListEntry>
   tree: AgentTree
   pinnedKeys: ReadonlyArray<string>
+  projectByKey: ReadonlyMap<string, string>
 }
 
 export type AgentRow = { machineId: string; key: string }
@@ -121,7 +123,7 @@ export function pinId({ machineId, key }: AgentRow) {
   return `${machineId}\n${key}`
 }
 
-function orderPins(pins: Array<AgentRow>, order: ReadonlyArray<string>) {
+export function orderPins(pins: Array<AgentRow>, order: ReadonlyArray<string>) {
   const places = new Map(order.map((id, index) => [id, index]))
   const place = (row: AgentRow) => places.get(pinId(row)) ?? -1
   return pins.sort((left, right) => place(left) - place(right))
@@ -172,7 +174,8 @@ export function agentLists(
 ) {
   const pinned: Array<AgentRow> = []
   const others: Array<AgentRow & { time: number; busy: boolean }> = []
-  for (const { machineId, entries, tree, pinnedKeys } of sources) {
+  for (const source of sources) {
+    const { machineId, entries, tree, pinnedKeys, projectByKey } = source
     const pins = new Set(pinnedKeys)
     for (const key of pins)
       if (entries.has(key)) pinned.push({ machineId, key })
@@ -181,6 +184,7 @@ export function agentLists(
       if (isBusyAgent(entry)) busyRows.add(agentRowKey(tree, key, pins))
     for (const [key, entry] of entries) {
       if (pins.has(key) || tree.parentByKey.has(key)) continue
+      if (projectByKey.get(key) !== NO_PROJECT) continue
       others.push({
         machineId,
         key,

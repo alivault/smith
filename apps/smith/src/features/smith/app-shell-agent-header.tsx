@@ -51,7 +51,13 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import { cn } from "@/lib/utils"
-import { useActiveMachine, useMachines } from "@/features/smith/machine-store"
+import {
+  useActiveMachine,
+  useMachines,
+  useOffersMainAgent,
+} from "@/features/smith/machine-store"
+import { ProjectIcon } from "@/features/smith/project-icon"
+import { ShownProjectContext } from "@/features/smith/shown-project"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
 import {
   machineHasBusyAgents,
@@ -63,6 +69,7 @@ export type AppShellAgentHeaderActions = {
   createAgent: (cwdOverride?: string) => void | Promise<unknown>
   onDeleteCurrentAgent: (options?: { removeWorktree?: boolean }) => void
   onForkAgent: () => void | Promise<unknown>
+  onMakeMainAgent: () => void
   onSearchHit: (
     hit: SearchHit,
     query: string,
@@ -155,11 +162,19 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     displaySettingsStore,
     (settings) => settings.hideToolBlocks
   )
+  const shownProject = React.use(ShownProjectContext)
   const displayAgentTitle = isAgentViewLoading
     ? loadingDisplayAgentTitle
-    : getCurrentAgentTitleFromState(agentHeaderState)
+    : shownProject.isStart
+      ? formatFolderName(shownProject.project)
+      : getCurrentAgentTitleFromState(agentHeaderState)
   const agentInfo = useAgentInfo(viewerContextId, agentHeaderState.agentId)
-  const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
+  const hasMainTitle =
+    !isAgentViewLoading && (shownProject.isMain || shownProject.isStart)
+  const offersMainAgent = useOffersMainAgent()
+  const showFolderName = Boolean(
+    displayAgentCwd && !agentInfo?.worktree && !hasMainTitle
+  )
   const elsewhere = activeMachine && activeMachine.id !== LOCAL_MACHINE_ID
   const locationLabel = [
     elsewhere ? activeMachine.label : "",
@@ -277,6 +292,15 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
             {formatShortcutLabel(appShortcut("E"))}
           </DropdownMenuShortcut>
         </DropdownMenuItem>
+        {offersMainAgent &&
+        shownProject.canBecomeMain &&
+        !agentHeaderState.archived ? (
+          <DropdownMenuItem
+            onClick={() => actionsRef.current.onMakeMainAgent()}
+          >
+            <span>Make main agent</span>
+          </DropdownMenuItem>
+        ) : null}
         {agentHeaderState.agentId ? (
           <DropdownMenuItem
             onClick={() => {
@@ -352,6 +376,13 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         ) : null}
         {agentInfo?.parent && !isAgentViewLoading ? (
           <ParentAgentButton parent={agentInfo.parent} />
+        ) : null}
+        {hasMainTitle ? (
+          <ProjectIcon
+            key={shownProject.project}
+            project={shownProject.project}
+            className="ml-1 size-7 rounded-[6px]"
+          />
         ) : null}
         <TitleBox
           className={cn(
