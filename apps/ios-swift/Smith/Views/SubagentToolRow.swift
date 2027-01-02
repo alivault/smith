@@ -187,8 +187,6 @@ struct ChildQuestionCard: View {
       } else if let error = store.childQuestionErrors[id] {
         Text(error).font(.footnote).foregroundStyle(.red)
         Button("Retry Question") { store.refreshQuestion(child) }
-      } else if store.questionTasks[id] != nil {
-        ProgressView("Loading question…").font(.caption)
       }
     }
   }

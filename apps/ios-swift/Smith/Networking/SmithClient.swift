@@ -320,6 +320,12 @@ nonisolated struct AgentAPI: Sendable {
     try await client.post("/api/pending-message/remove", ["pendingId": .string(pendingId)], query: query)
   }
 
+  func answerWithPending(_ pendingId: String, questionId: String) async throws {
+    try await client.post(
+      "/api/pending-message/answer", ["pendingId": .string(pendingId), "questionId": .string(questionId)],
+      query: query)
+  }
+
   func startQueue() async throws { try await client.post("/api/pending-messages/start", query: query) }
 
   func holdQueue() async throws -> Bool {

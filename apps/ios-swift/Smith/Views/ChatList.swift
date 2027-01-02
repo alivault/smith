@@ -637,6 +637,7 @@ struct CollectionConversationList<Bar: View>: View {
   let headRowCount: Int
   let autoScroll: Bool
   let controller: ChatController
+  let openPanel: () -> Void
   @ViewBuilder let bar: () -> Bar
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -666,8 +667,8 @@ struct CollectionConversationList<Bar: View>: View {
       VStack(spacing: 0) {
         let jump = controller.jumpState
         let streaming = store.state.streaming
-        if jump.any {
-          HStack(spacing: 8) {
+        HStack(spacing: 0) {
+          if jump.first || jump.previous {
             ChatJumpButton(
               icon: .jumpFirst, label: jump.loadingFirst ? "Jump to first message, loading" : "Jump to first message",
               shown: jump.first, spinning: jump.loadingFirst
@@ -675,7 +676,11 @@ struct CollectionConversationList<Bar: View>: View {
             ChatJumpButton(icon: .jumpPrevious, label: "Jump to your previous message", shown: jump.previous) {
               controller.jump(previous: true)
             }
-            Spacer(minLength: 0)
+          }
+          ConversationChips(controller: controller, openPanel: openPanel)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+          if jump.next || !jump.atBottom {
             ChatJumpButton(icon: .jumpNext, label: "Jump to your next message", shown: jump.next) {
               controller.jump(previous: false)
             }
@@ -686,15 +691,13 @@ struct CollectionConversationList<Bar: View>: View {
               shown: !jump.atBottom, spinning: streaming && !jump.atBottom
             ) { controller.jumpLatest() }
           }
-          .padding(.horizontal, 10)
-          .padding(.top, 4)
-          .frame(maxWidth: centerMessages ? 760 : .infinity)
-          .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
-          .animation(.easeInOut(duration: 0.2), value: jump.values)
         }
+        .frame(height: 48)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: centerMessages ? 760 : .infinity)
+        .animation(.easeInOut(duration: 0.2), value: jump.values)
         bar()
       }
-      .animation(.easeInOut(duration: 0.2), value: controller.jumpState.any)
     }
     .onChange(of: ConversationView.lastUserRowKey(store.state.shown)) { old, new in
       guard let new, new != old, let sent = store.lastSendAt, Date.now.timeIntervalSince(sent) < 5 else { return }
@@ -1304,8 +1307,8 @@ final class ChatCollectionView: UICollectionView {
     let start = CACurrentMediaTime()
     defer { StreamProbe.shared.add("build", since: start) }
     let headReady = state.head.isEmpty || headRowCount > 0
-    let message = state.compacting ? "Compacting…" : state.workingMessage
-    let shows = state.streaming && (message != nil || !state.waitsForAnswer)
+    let message = state.compacting ? "Compacting…" : state.specialWorkingMessage
+    let shows = state.streaming && (state.compacting || !state.waitsForAnswer)
     var built = ChatSegments.build(
       rows, headRowCount: headRowCount, hasGap: headReady && state.hasGap, atStart: headReady && state.atStart,
       hideThinking: environment.hideThinking, models: state.availableModels, streaming: state.streaming,
@@ -2084,7 +2087,6 @@ final class ChatLayout: UICollectionViewLayout {
     if self.waiting != waiting { self.waiting = waiting }
   }
 
-  var any: Bool { first || previous || next || !atBottom }
   var values: [Bool] { [first, previous, next, atBottom, loadingFirst] }
 
   func set(first: Bool, previous: Bool, next: Bool, atBottom: Bool, loadingFirst: Bool) {

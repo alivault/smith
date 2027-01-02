@@ -2,12 +2,14 @@ import SwiftUI
 
 struct QueueView: View {
   @Environment(ConversationStore.self) private var store
+  @Environment(MachinesStore.self) private var machines
   @Binding var open: Bool
   @State private var resumed = 0
 
   var body: some View {
     let rows = store.queue
     let paused = Queue.isPaused(rows)
+    let answer = machines.canAnswerFromQueue(store) ? store.answerable(rows).first : nil
     HStack(spacing: 10) {
       Button {
         open = true
@@ -23,7 +25,7 @@ struct QueueView: View {
               .font(.caption.weight(.semibold))
               .foregroundStyle(.secondary)
               .monospacedDigit()
-            if let first = rows.first {
+            if let first = answer ?? rows.first {
               first.summaryText
                 .font(.subheadline)
                 .lineLimit(1)
@@ -40,10 +42,13 @@ struct QueueView: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(
         "\(paused ? "Paused queue" : "Queue"), \(rows.count) \(rows.count == 1 ? "message" : "messages")")
-      .accessibilityValue(rows.first.map { "Next: \($0.summary)" } ?? "")
+      .accessibilityValue((answer ?? rows.first).map { "Next: \($0.summary)" } ?? "")
       .accessibilityHint("Opens the queue")
       .accessibilityIdentifier("queue-bar")
-      if paused {
+      if let answer {
+        AnswerButton { Task { await store.answerWithPending(id: answer.id) } }
+      }
+      if paused && answer == nil {
         Button("Resume") {
           resumed += 1
           Task { await store.resumeQueue() }
@@ -59,6 +64,30 @@ struct QueueView: View {
     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
     .animation(.snappy(duration: 0.25), value: rows)
     .sensoryFeedback(.impact(weight: .medium), trigger: resumed)
+  }
+}
+
+private struct AnswerButton: View {
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 5) {
+        Image(icon: .answer)
+        Text("Answer")
+      }
+    }
+    .buttonStyle(.borderedProminent)
+    .buttonBorderShape(.capsule)
+    .controlSize(.small)
+    .accessibilityLabel("Send as the answer to the question")
+    .accessibilityIdentifier("queue-answer")
+  }
+}
+
+extension MachinesStore {
+  func canAnswerFromQueue(_ store: ConversationStore) -> Bool {
+    machine(store.client.machine)?.features?.contains("queue-answer") == true
   }
 }
 
@@ -91,6 +120,7 @@ extension QueueRow {
 
 struct QueueDrawer: View {
   @Environment(ConversationStore.self) private var store
+  @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
   @State private var feedback = 0
   @State private var steered = 0
@@ -99,6 +129,7 @@ struct QueueDrawer: View {
   var body: some View {
     let rows = store.queue
     let paused = Queue.isPaused(rows)
+    let answerable = machines.canAnswerFromQueue(store) ? store.answerable(rows) : []
     NavigationStack(path: $path) {
       List {
         ForEach(Queue.items(rows)) { item in
@@ -114,13 +145,18 @@ struct QueueDrawer: View {
               .listRowSeparator(.hidden)
               .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
           case .row(let row):
-            QueueRowView(row: row)
+            QueueRowView(row: row, answer: row == answerable.first ? { answer(row) } : nil)
               .contentShape(.rect)
               .onTapGesture { edit(row) }
               .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button("Remove", icon: .delete, role: .destructive) { remove(row) }
               }
-              .swipeActions(edge: .leading, allowsFullSwipe: true) { laneButton(row) }
+              .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                laneButton(row)
+                if answerable.contains(row) {
+                  Button("Answer", icon: .answer) { answer(row) }.tint(.green)
+                }
+              }
               .accessibilityActions { moveActions(row) }
           }
         }
@@ -236,6 +272,12 @@ struct QueueDrawer: View {
     }
   }
 
+  private func answer(_ row: QueueRow) {
+    steered += 1
+    dismiss()
+    Task { await store.answerWithPending(id: row.id) }
+  }
+
   private func edit(_ row: QueueRow) {
     guard row.notice == nil else { return }
     path = [row.id]
@@ -290,8 +332,17 @@ private struct EmptyLane: View {
 
 private struct QueueRowView: View {
   let row: QueueRow
+  var answer: (() -> Void)?
 
   var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      message
+      if let answer { AnswerButton(action: answer) }
+    }
+    .padding(.vertical, 2)
+  }
+
+  private var message: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       VStack(alignment: .leading, spacing: 6) {
         row.summaryText
@@ -308,7 +359,6 @@ private struct QueueRowView: View {
         }
       }
     }
-    .padding(.vertical, 2)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
       row.notice == nil ? "\(row.lane.title): \(row.text)" : row.summary

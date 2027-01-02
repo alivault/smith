@@ -45,17 +45,25 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var atStart: Bool { firstLoadedIndex == 0 || (!head.isEmpty && headOffset == 0) }
   var hasGap: Bool { !head.isEmpty && headEnd < firstLoadedIndex }
   var olderToLoad: Int { max(0, firstLoadedIndex - headEnd) }
-  var waitsForAnswer: Bool {
-    guard streaming else { return false }
+  var waitsForAnswer: Bool { openQuestion != nil }
+  var openQuestion: Question? {
+    guard streaming else { return nil }
     for item in items.reversed() {
       guard case .assistant(let assistant) = item else { continue }
       for case .tool(let tool) in assistant.blocks.reversed() where tool.name == "ask_user" {
-        if Question(tool).status == .waiting { return true }
+        let question = Question(tool)
+        if question.status == .waiting { return question }
       }
     }
-    return false
+    return nil
   }
   var workingMessage: String?
+  var specialWorkingMessage: String? {
+    guard let message = workingMessage?.trimmingCharacters(in: .whitespaces), !message.isEmpty,
+      message != "Working…", message != "Working..."
+    else { return nil }
+    return message
+  }
   var contextUsage: ContextUsage?
 
   enum Outcome: Equatable {

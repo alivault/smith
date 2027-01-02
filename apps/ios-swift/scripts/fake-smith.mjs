@@ -153,10 +153,10 @@ function pictureQuestion(count, shape = "wide", kind = "choice") {
       ...(shape === "missing" && index === 1
         ? {}
         : {
-            image: `mockups/${shape === "tall" ? "tall" : "wide"}-${index + 1}.svg`,
+            image: `mockups/${shape === "tall" ? "tall" : "wide"}-${index + 1}.png`,
           }),
     })),
-    ...(count === 1 ? { images: ["mockups/wide-4.svg"] } : {}),
+    ...(count === 1 ? { images: ["mockups/wide-4.png"] } : {}),
   }
 }
 
@@ -173,9 +173,15 @@ function writeMockups(dir) {
         (_, row) =>
           `<rect x="40" y="${200 + row * 70}" width="${width - 80}" height="46" rx="12" fill="${color}" opacity="0.25"/>`
       ).join("")
+      const file = join(dir, `mockups/${shape}-${index + 1}`)
       writeFileSync(
-        join(dir, `mockups/${shape}-${index + 1}.svg`),
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#fff"/><rect width="100%" height="140" fill="${color}"/><text x="40" y="95" font-family="Helvetica" font-size="64" fill="#fff">Version ${index + 1}</text>${rows}</svg>`
+        `${file}.svg`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#fff"/><rect width="${width}" height="140" fill="${color}"/><text x="40" y="95" font-family="Helvetica" font-size="64" fill="#fff">Version ${index + 1}</text>${rows}</svg>`
+      )
+      execFileSync(
+        "sips",
+        ["-s", "format", "png", `${file}.svg`, "--out", `${file}.png`],
+        { stdio: "ignore" }
       )
     })
 }

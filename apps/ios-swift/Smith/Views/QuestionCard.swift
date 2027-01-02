@@ -15,14 +15,29 @@ struct QuestionCard: View {
   let block: ToolBlock
   var child: Subagent?
   @State private var photos: [PhotosPickerItem] = []
-  @State private var images: [PromptImage] = []
   @State private var importing = false
   @State private var sending = false
   @State private var error: String?
   @State private var sent = 0
 
+  private var questionID: String { Question(block).id }
+  private var draft: Binding<QuestionDraft> {
+    let id = questionID
+    return Binding(
+      get: { store.questionDrafts[id] ?? QuestionDraft() }, set: { store.questionDrafts[id] = $0 })
+  }
+  private var images: [PromptImage] { draft.wrappedValue.images }
+
+  private func shownQuestion() -> Question {
+    var question = Question(block)
+    if question.status == .waiting, let text = store.chatAnswers[question.id] {
+      question.status = .answered(text: text, via: .chat)
+    }
+    return question
+  }
+
   var body: some View {
-    let question = Question(block)
+    let question = shownQuestion()
     let waiting = question.status == .waiting
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 6) {
@@ -31,7 +46,7 @@ struct QuestionCard: View {
         Spacer()
       }
       .overlay(alignment: .trailing) {
-        if sending { SmithSpinner(size: .sm, label: "Sending") }
+        if sending || (!waiting && block.running) { SmithSpinner(size: .sm, label: "Sending") }
       }
       .font(.subheadline.weight(.semibold))
       .foregroundStyle(waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
@@ -39,20 +54,23 @@ struct QuestionCard: View {
       if !question.prompt.isEmpty {
         MarkdownView(text: question.prompt)
       }
+      QuestionPictures(question: question)
 
       switch question.status {
       case .waiting where !question.id.isEmpty:
-        QuestionForm(question: question, disabled: sending || importing, hasImages: !images.isEmpty) {
+        QuestionForm(question: question, disabled: sending || importing, draft: draft) {
+          attachments.disabled(sending || importing)
+        } onAnswer: {
           answer($0, question: question)
         }
-        attachments.disabled(sending || importing)
-      case .answered(_, _)
-      where (question.kind == .choice || question.kind == .multi) && !question.options.isEmpty
-        && question.answerValues != nil:
-        AnsweredChoices(question: question, values: question.answerValues ?? [])
-      case .answered(let text, let viaChat):
+        pastedImages.disabled(sending || importing)
+      case .answered where question.answered != nil:
+        if let answered = question.answered {
+          AnsweredChoices(question: question, options: answered.options, values: answered.values)
+        }
+      case .answered(let text, let via):
         VStack(alignment: .leading, spacing: 2) {
-          Text(viaChat ? "You answered in chat" : "Your answer")
+          Text(Self.title(via))
             .font(.caption)
             .foregroundStyle(.secondary)
           Text(text).textSelection(.enabled)
@@ -84,41 +102,51 @@ struct QuestionCard: View {
     .accessibilityIdentifier("question-card")
   }
 
-  private var attachments: some View {
-    VStack(alignment: .leading) {
-      if !images.isEmpty {
-        ScrollView(.horizontal) {
-          HStack {
-            ForEach(images) { attachment in
-              if let image = UIImage(data: attachment.data) {
-                Button { images.removeAll { $0.id == attachment.id } } label: {
-                  Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
-                    .clipShape(.rect(cornerRadius: 10))
-                    .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
-                }
-                .accessibilityLabel("Remove image")
-              }
-            }
-          }
-        }
-      }
-      if images.count < ImageProcessing.maxImages {
+  private static func title(_ via: Question.Via) -> String {
+    switch via {
+    case .chat: "You answered in chat"
+    case .agent: "Another agent answered"
+    case .card: "Your answer"
+    }
+  }
+
+  @ViewBuilder private var pastedImages: some View {
+    if !images.isEmpty {
+      ScrollView(.horizontal) {
         HStack {
-          PhotosPicker(selection: $photos, maxSelectionCount: ImageProcessing.maxImages - images.count, matching: .images) {
-            Label("Add Images", systemImage: "photo")
-          }
-          PasteButton(payloadType: AnswerImage.self) { pasted in
-            Task {
-              importing = true
-              for image in pasted.prefix(ImageProcessing.maxImages - images.count) { await attach(image.data) }
-              importing = false
+          ForEach(images) { attachment in
+            if let image = UIImage(data: attachment.data) {
+              Button { draft.wrappedValue.images.removeAll { $0.id == attachment.id } } label: {
+                Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
+                  .clipShape(.rect(cornerRadius: 10))
+                  .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
+              }
+              .accessibilityLabel("Remove image")
             }
-          }.labelStyle(.iconOnly)
-          if importing { ProgressView() }
+          }
         }
-        .font(.subheadline)
       }
     }
+  }
+
+  private var attachments: some View {
+    HStack {
+      if images.count < ImageProcessing.maxImages {
+        PhotosPicker(selection: $photos, maxSelectionCount: ImageProcessing.maxImages - images.count, matching: .images) {
+          Label("Add Images", systemImage: "photo").labelStyle(.iconOnly).frame(width: 36, height: 36)
+        }
+        PasteButton(payloadType: AnswerImage.self) { pasted in
+          Task {
+            importing = true
+            for image in pasted.prefix(ImageProcessing.maxImages - images.count) { await attach(image.data) }
+            importing = false
+          }
+        }.labelStyle(.iconOnly).controlSize(.small)
+        if importing { ProgressView() }
+      }
+    }
+    .font(.body)
+    .frame(height: 36)
     .onChange(of: photos) { _, selection in
       guard !selection.isEmpty else { return }
       importing = true
@@ -135,7 +163,7 @@ struct QuestionCard: View {
       error = "Could not load this image."
       return
     }
-    images.append(image)
+    draft.wrappedValue.images.append(image)
   }
 
   private func answer(_ value: JSONValue, question: Question) {
@@ -149,7 +177,7 @@ struct QuestionCard: View {
           store.childQuestions[child.id] = nil
           store.refreshPanel()
         }
-        images = []
+        store.questionDrafts[question.id] = nil
         sent += 1
       } catch {
         self.error = error.localizedDescription
@@ -161,78 +189,244 @@ struct QuestionCard: View {
 
 private struct AnsweredChoices: View {
   let question: Question
+  let options: [Question.Option]
   let values: [String]
 
   var body: some View {
-    let labels = Set(question.options.map(\.label))
-    let chosen = Set(values.filter { labels.contains($0) })
+    let labels = Set(options.map(\.label))
     let other = values.filter { !$0.isEmpty && !labels.contains($0) }
     VStack(alignment: .leading, spacing: 8) {
-      ForEach(question.options, id: \.self) { option in
-        row(option.label, description: option.description, checked: chosen.contains(option.label))
+      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil) {
+        ForEach(options, id: \.self) { option in
+          row(option, checked: values.contains(option.label))
+        }
       }
       ForEach(other, id: \.self) { text in
-        row(text, description: nil, checked: true)
+        row(Question.Option(label: text), checked: true)
       }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Choices")
   }
 
-  private func row(_ label: String, description: String?, checked: Bool) -> some View {
-    ChoiceRow(
-      label: label, description: description, multi: question.kind == .multi, checked: checked, dimmed: !checked
-    )
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(description.map { "\(label), \($0)" } ?? label)
-    .accessibilityValue(checked ? "selected" : "not selected")
+  private func row(_ option: Question.Option, checked: Bool) -> some View {
+    ChoiceTile(
+      option: option, question: question, picture: question.picture(option), checked: checked, dimmed: !checked)
   }
 }
 
-private struct ChoiceRow: View {
-  let label: String
-  let description: String?
-  let multi: Bool
+private struct ChoiceTile: View {
+  let option: Question.Option
+  let question: Question
+  let picture: Question.Picture?
   let checked: Bool
-  let dimmed: Bool
+  var dimmed = false
+  var choose: (() -> Void)?
 
   var body: some View {
-    let symbol: Icon =
-      multi
-      ? (checked ? .checkboxOn : .checkbox)
-      : (checked ? .radioOn : .radio)
+    VStack(spacing: 0) {
+      if let picture {
+        QuestionPictureView(picture: picture, question: question)
+          .aspectRatio(question.optionRatio, contentMode: .fit)
+          .opacity(dimmed ? 0.6 : 1)
+      }
+      if let choose {
+        Button(action: choose) { label }.buttonStyle(.plain).accessibilityLabel(spoken)
+          .accessibilityValue(checked ? "selected" : "not selected")
+      } else {
+        label
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(spoken)
+          .accessibilityValue(checked ? "selected" : "not selected")
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: picture == nil ? nil : .infinity, alignment: .top)
+    .background(Color(.tertiarySystemBackground).opacity(dimmed ? 0.5 : 1))
+    .clipShape(.rect(cornerRadius: 12))
+    .overlay {
+      RoundedRectangle(cornerRadius: 12).strokeBorder(.tint.opacity(checked ? 0.8 : 0), lineWidth: 1.5)
+    }
+    .layoutValue(key: HasPicture.self, value: picture != nil)
+    .sensoryFeedback(.selection, trigger: checked)
+  }
+
+  private var spoken: String { option.description.map { "\(option.label), \($0)" } ?? option.label }
+
+  private var symbol: Icon {
+    question.kind == .multi ? (checked ? .checkboxOn : .checkbox) : (checked ? .radioOn : .radio)
+  }
+
+  private var label: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       Image(icon: symbol)
         .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
         .contentTransition(.symbolEffect(.replace))
       VStack(alignment: .leading, spacing: 2) {
-        Text(label).foregroundStyle(dimmed ? .secondary : .primary)
-        if let description {
+        Text(option.label).foregroundStyle(dimmed ? .secondary : .primary)
+        if let description = option.description {
           Text(description).font(.footnote).foregroundStyle(dimmed ? .tertiary : .secondary)
         }
       }
       Spacer(minLength: 0)
     }
     .padding(12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.tertiarySystemBackground).opacity(dimmed ? 0.5 : 1), in: .rect(cornerRadius: 12))
-    .overlay {
-      RoundedRectangle(cornerRadius: 12).stroke(.tint.opacity(checked ? 0.4 : 0), lineWidth: 1)
-    }
+    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     .contentShape(.rect)
   }
 }
 
-private struct QuestionForm: View {
+private nonisolated struct HasPicture: LayoutValueKey {
+  static let defaultValue = false
+}
+
+private struct OptionGrid: Layout {
+  let ratio: Double?
+  private let gap: CGFloat = 8
+
+  private struct Line {
+    var items: [Int]
+    var width: CGFloat
+    var height: CGFloat
+  }
+
+  private func columns(_ width: CGFloat, pictures: Int) -> Int {
+    guard let ratio, pictures > 1 else { return 1 }
+    let smallest: CGFloat = ratio > 1.4 ? 260 : 150
+    let fit = max(1, Int((width + gap) / (smallest + gap)))
+    return min(fit, pictures == 2 || pictures == 4 ? 2 : 3)
+  }
+
+  private func lines(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
+    let count = columns(width, pictures: subviews.count { $0[HasPicture.self] })
+    let column = (width - gap * CGFloat(count - 1)) / CGFloat(count)
+    var groups: [[Int]] = []
+    var open = false
+    for index in subviews.indices {
+      let picture = subviews[index][HasPicture.self]
+      if picture, open, let last = groups.last, last.count < count {
+        groups[groups.count - 1].append(index)
+      } else {
+        groups.append([index])
+      }
+      open = picture
+    }
+    return groups.map { items in
+      let width = subviews[items[0]][HasPicture.self] ? column : width
+      let height = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+      return Line(items: items, width: width, height: height)
+    }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
+    let lines = lines(width, subviews)
+    return CGSize(
+      width: width, height: lines.map(\.height).reduce(0, +) + gap * CGFloat(max(0, lines.count - 1)))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+    var y = bounds.minY
+    for line in lines(bounds.width, subviews) {
+      for (column, index) in line.items.enumerated() {
+        subviews[index].place(
+          at: CGPoint(x: bounds.minX + CGFloat(column) * (line.width + gap), y: y),
+          proposal: ProposedViewSize(width: line.width, height: line.height))
+      }
+      y += line.height + gap
+    }
+  }
+}
+
+private struct QuestionPictureView: View {
+  @Environment(ConversationStore.self) private var store
+  @Environment(Lightbox.self) private var lightbox: Lightbox?
+  let picture: Question.Picture
+  let question: Question
+
+  private func url(_ picture: Question.Picture) -> URL? {
+    store.client.resource(picture.path).flatMap { URL(string: "\($0.absoluteString)#\(question.id)-\(picture.id)") }
+  }
+
+  var body: some View {
+    let url = url(picture)
+    Button(action: open) {
+      Color(.quaternarySystemFill)
+        .overlay {
+          RemoteImage(url: url, fill: false) { failed in
+            if failed { Image(icon: .imageError).foregroundStyle(.secondary) } else { SmithSpinner(size: .sm) }
+          }
+        }
+        .clipped()
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .modifier(ZoomSource(url: url, namespace: lightbox?.namespace))
+    .accessibilityLabel("View \(picture.label)")
+    .accessibilityAddTraits(.isImage)
+    .accessibilityIdentifier("question-picture")
+  }
+
+  private func open() {
+    guard let lightbox, let start = url(picture) else { return }
+    let shown = question.pictures.compactMap { picture in url(picture).map { (url: $0, picture: picture) } }
+    let options = Dictionary(
+      shown.compactMap { item in item.picture.option.map { (item.url, $0) } }, uniquingKeysWith: { first, _ in first })
+    let multi = question.kind == .multi
+    let id = question.id
+    let canChoose = question.status == .waiting
+    lightbox.open(
+      start, in: shown.map(\.url),
+      gallery: Lightbox.Gallery(
+        labels: Dictionary(shown.map { ($0.url, $0.picture.label) }, uniquingKeysWith: { first, _ in first }),
+        options: Set(options.keys),
+        isChosen: { [store] in
+          guard let option = options[$0] else { return false }
+          return store.questionDrafts[id]?.selected.contains(option) == true
+        },
+        choose: canChoose
+          ? { [store] in
+            guard let option = options[$0] else { return false }
+            store.questionDrafts[id, default: QuestionDraft()].choose(option, multi: multi)
+            return !multi
+          } : nil))
+  }
+}
+
+private struct ZoomSource: ViewModifier {
+  let url: URL?
+  let namespace: Namespace.ID?
+
+  func body(content: Content) -> some View {
+    if let url, let namespace { content.matchedTransitionSource(id: url, in: namespace) } else { content }
+  }
+}
+
+private struct QuestionPictures: View {
+  let question: Question
+
+  var body: some View {
+    let pictures = question.questionPictures
+    if !pictures.isEmpty {
+      OptionGrid(ratio: pictures[0].ratio) {
+        ForEach(pictures) { picture in
+          QuestionPictureView(picture: picture, question: question)
+            .aspectRatio(min(2.4, max(0.75, pictures[0].ratio)), contentMode: .fit)
+            .clipShape(.rect(cornerRadius: 12))
+            .layoutValue(key: HasPicture.self, value: true)
+        }
+      }
+    }
+  }
+}
+
+private struct QuestionForm<Attachments: View>: View {
   let question: Question
   let disabled: Bool
-  let hasImages: Bool
+  @Binding var draft: QuestionDraft
+  @ViewBuilder let attachments: () -> Attachments
   let onAnswer: (JSONValue) -> Void
 
-  @State private var selected: [String] = []
-  @State private var other = ""
-  @State private var text = ""
-  @State private var form: [String: String] = [:]
+  private var hasImages: Bool { !draft.images.isEmpty }
 
   var body: some View {
     Group {
@@ -249,11 +443,12 @@ private struct QuestionForm: View {
         options
       case .text:
         HStack(alignment: .bottom) {
-          TextField(question.placeholder ?? "Your answer", text: $text, axis: .vertical)
+          TextField(question.placeholder ?? "Your answer", text: $draft.text, axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .lineLimit(1...6)
-          sendButton(enabled: hasImages || !trimmed(text).isEmpty) { onAnswer(.string(trimmed(text))) }
+          sendButton(enabled: hasImages || !trimmed(draft.text).isEmpty) { onAnswer(.string(trimmed(draft.text))) }
         }
+        attachments()
       case .form:
         fieldsView
       }
@@ -263,59 +458,42 @@ private struct QuestionForm: View {
 
   private var options: some View {
     let multi = question.kind == .multi
+    let value = question.value(draft)
     return VStack(alignment: .leading, spacing: 8) {
-      ForEach(question.options, id: \.self) { option in
-        let on = selected.contains(option.label)
-        Button {
-          if multi {
-            if on { selected.removeAll { $0 == option.label } } else { selected.append(option.label) }
-          } else {
-            selected = [option.label]
-            onAnswer(.string(option.label))
+      OptionGrid(ratio: question.hasOptionPictures ? question.optionRatio : nil) {
+        ForEach(question.options, id: \.self) { option in
+          ChoiceTile(
+            option: option, question: question, picture: question.picture(option),
+            checked: draft.selected.contains(option.label)
+          ) {
+            draft.choose(option.label, multi: multi)
           }
-        } label: {
-          ChoiceRow(label: option.label, description: option.description, multi: multi, checked: on, dimmed: false)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(option.description.map { "\(option.label), \($0)" } ?? option.label)
-        .accessibilityValue(on ? "selected" : "not selected")
-        .sensoryFeedback(.selection, trigger: on)
       }
       if question.allowOther {
-        TextField("Other answer", text: $other)
+        TextField("Other answer", text: Binding(get: { draft.other }, set: { draft.type($0, multi: multi) }))
           .textFieldStyle(.roundedBorder)
           .submitLabel(.send)
-          .onSubmit { sendChoice(multi: multi) }
+          .onSubmit { if let value = question.value(draft) { onAnswer(value) } }
       }
-      if multi || hasImages || !trimmed(other).isEmpty {
-        HStack {
-          Spacer()
-          Button("Send") { sendChoice(multi: multi) }
-            .buttonStyle(.borderedProminent)
-            .disabled(!hasImages && selected.isEmpty && trimmed(other).isEmpty)
-        }
+      HStack {
+        attachments()
+        Spacer()
+        Button("Send") { if let value { onAnswer(value) } }
+          .buttonStyle(.borderedProminent)
+          .disabled(value == nil)
+          .accessibilityIdentifier("send-choice")
       }
-    }
-  }
-
-  private func sendChoice(multi: Bool) {
-    let extra = trimmed(other)
-    if multi {
-      let values = selected + (extra.isEmpty ? [] : [extra])
-      guard hasImages || !values.isEmpty else { return }
-      onAnswer(.array(values.map { .string($0) }))
-    } else if hasImages || !extra.isEmpty {
-      onAnswer(.string(extra))
     }
   }
 
   private var fieldsView: some View {
-    let missing = question.fields.contains { $0.required && $0.type != "boolean" && trimmed(form[$0.name] ?? "").isEmpty }
+    let missing = question.fields.contains { $0.required && $0.type != "boolean" && trimmed(draft.form[$0.name] ?? "").isEmpty }
     return VStack(alignment: .leading, spacing: 12) {
       ForEach(question.fields, id: \.self) { field in
         let binding = Binding(
-          get: { form[field.name] ?? (field.type == "boolean" ? "false" : "") },
-          set: { form[field.name] = $0 })
+          get: { draft.form[field.name] ?? (field.type == "boolean" ? "false" : "") },
+          set: { draft.form[field.name] = $0 })
         switch field.type {
         case "boolean":
           Toggle(field.label, isOn: Binding(get: { binding.wrappedValue == "true" }, set: { binding.wrappedValue = $0 ? "true" : "false" }))
@@ -343,11 +521,12 @@ private struct QuestionForm: View {
         }
       }
       HStack {
+        attachments()
         Spacer()
         Button("Send") {
           var values: [String: JSONValue] = [:]
           for field in question.fields {
-            values[field.name] = .string(form[field.name] ?? (field.type == "boolean" ? "false" : ""))
+            values[field.name] = .string(draft.form[field.name] ?? (field.type == "boolean" ? "false" : ""))
           }
           onAnswer(.object(values))
         }

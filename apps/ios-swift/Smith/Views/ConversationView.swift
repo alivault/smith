@@ -131,7 +131,7 @@ struct ConversationView: View {
             ConversationSearch(store: store) { tab = .conversation }.id(store.api.agentPath)
           }
           .fullScreenCover(item: $lightbox.request) { request in
-            LightboxView(images: request.images, namespace: imageSpace, current: request.start) { url in
+            LightboxView(images: request.images, namespace: imageSpace, current: request.start, gallery: request.gallery) { url in
               tab = .conversation
               lightbox.reveal = Lightbox.Reveal(url: url)
             }
@@ -692,7 +692,8 @@ struct ConversationView: View {
     let headRows = Self.rows(state.head, base: state.headOffset)
     let rows = headRows + Self.rows(state.tail, base: state.firstLoadedIndex)
     return CollectionConversationList(
-      store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll, controller: chat
+      store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll, controller: chat,
+      openPanel: { tab = .agent }
     ) {
       ComposerView()
     }

@@ -29,6 +29,18 @@ final class Lightbox {
     let id = UUID()
     var images: [URL]
     var start: URL
+    var gallery: Gallery?
+  }
+
+  struct Gallery {
+    var labels: [URL: String]
+    var options: Set<URL> = []
+    var isChosen: (URL) -> Bool = { _ in false }
+    var choose: ((URL) -> Bool)?
+  }
+
+  func open(_ url: URL, in images: [URL], gallery: Gallery) {
+    request = Request(images: images, start: url, gallery: gallery)
   }
 
   func open(_ url: URL) {
@@ -69,6 +81,7 @@ struct LightboxView: View {
   let images: [URL]
   let namespace: Namespace.ID?
   @State var current: URL
+  var gallery: Lightbox.Gallery?
   let showInChat: (URL) -> Void
   @State private var barHidden = false
   @State private var loaded: [URL: UIImage] = [:]
@@ -84,7 +97,9 @@ struct LightboxView: View {
           loaded[url] = $0
         }
         .tag(url)
-        .accessibilityLabel("Image \((images.firstIndex(of: url) ?? 0) + 1) of \(images.count)")
+        .accessibilityLabel(
+          [gallery?.labels[url], "Image \((images.firstIndex(of: url) ?? 0) + 1) of \(images.count)"]
+            .compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isImage)
       }
     }
@@ -94,10 +109,45 @@ struct LightboxView: View {
     .overlay(alignment: .top) {
       if !barHidden { bar.transition(.opacity) }
     }
+    .overlay(alignment: .bottom) {
+      if !barHidden, let gallery { choice(gallery).transition(.opacity) }
+    }
     .statusBarHidden(true)
     .environment(\.colorScheme, .dark)
     .accessibilityAction(.escape) { dismiss() }
     .modifier(ZoomTransition(sourceID: current, namespace: reduceMotion ? nil : namespace))
+  }
+
+  private func choice(_ gallery: Lightbox.Gallery) -> some View {
+    let chosen = gallery.isChosen(current)
+    return HStack(spacing: 12) {
+      Text(gallery.labels[current] ?? "")
+        .font(.headline)
+        .foregroundStyle(.white)
+        .lineLimit(2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if let choose = gallery.choose, gallery.options.contains(current) {
+        Button {
+          if choose(current) { dismiss() }
+        } label: {
+          HStack(spacing: 6) {
+            if chosen { Image(icon: .check) }
+            Text(chosen ? "Chosen" : "Choose")
+          }
+          .font(.body.weight(.semibold))
+          .frame(minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .accessibilityValue(chosen ? "selected" : "")
+        .accessibilityIdentifier("choose-image")
+        .sensoryFeedback(.selection, trigger: chosen)
+      }
+    }
+    .padding(.horizontal, 20)
+    .padding(.vertical, 12)
+    .frame(minHeight: 56)
+    .background(.black.opacity(0.55))
   }
 
   private var bar: some View {
@@ -118,17 +168,22 @@ struct LightboxView: View {
           .font(.subheadline.weight(.semibold))
           .monospacedDigit()
           .foregroundStyle(.white)
+          .padding(.horizontal, 12)
+          .frame(height: 32)
+          .glassEffect(.regular, in: .capsule)
       }
       Spacer()
-      Button {
-        showInChat(current)
-        dismiss()
-      } label: {
-        Image(systemName: "text.bubble").frame(width: 44, height: 44)
+      if gallery == nil {
+        Button {
+          showInChat(current)
+          dismiss()
+        } label: {
+          Image(systemName: "text.bubble").frame(width: 44, height: 44)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Show in Chat")
       }
-      .buttonStyle(.glass)
-      .buttonBorderShape(.circle)
-      .accessibilityLabel("Show in Chat")
       if let image = loaded[current] {
         let picture = Image(uiImage: image)
         ShareLink(item: picture, preview: SharePreview("Image", image: picture)) {

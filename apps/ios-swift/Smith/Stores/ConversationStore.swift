@@ -61,6 +61,8 @@ final class ConversationStore {
   var extensionRequests: [ExtensionRequest] = []
   var extensionNotice: ExtensionRequest?
   var childQuestions: [String: ToolBlock] = [:]
+  private(set) var chatAnswers: [String: String] = [:]
+  var questionDrafts: [String: QuestionDraft] = [:]
   var childQuestionErrors: [String: String] = [:]
   private(set) var questionTasks: [String: Task<Void, Never>] = [:]
 
@@ -707,6 +709,34 @@ final class ConversationStore {
     do {
       try await api.removePending(row.pendingId)
     } catch {
+      state.pending = before
+      self.error = error.localizedDescription
+    }
+  }
+
+  var openQuestion: Question? {
+    guard let question = state.openQuestion, chatAnswers[question.id] == nil else { return nil }
+    return question
+  }
+
+  func answerable(_ rows: [QueueRow]) -> [QueueRow] {
+    guard !editingMessage, !changingQueue, state.archived != true, openQuestion != nil else { return [] }
+    return rows.filter { $0.notice == nil && !$0.pendingId.hasPrefix("optimistic:") }
+  }
+
+  func answerWithPending(id: String) async {
+    guard !changingQueue, let question = openQuestion, let row = serverQueue.first(where: { $0.id == id }) else {
+      return
+    }
+    changingQueue = true
+    defer { changingQueue = false }
+    let before = state.pending
+    chatAnswers[question.id] = row.text
+    state.pending.removeAll { $0.pendingId == row.pendingId }
+    do {
+      try await api.answerWithPending(row.pendingId, questionId: question.id)
+    } catch {
+      chatAnswers[question.id] = nil
       state.pending = before
       self.error = error.localizedDescription
     }
