@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { createRegistry, Harness } from "@earendil-works/pi-durable"
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
 
+import { LocalAgentOps } from "../src/control/agent-ops.ts"
 import {
   AgentMetaDoc,
   Agents,
@@ -210,25 +211,40 @@ void test("a chat message answers an open question once, with its images", async
   }
 })
 
-void test("a follow-up from another agent answers an open question; one from the user waits", async () => {
+void test("only the parent answers an open question; notices and other agents wait", async () => {
   const { harness, agents, id } = await asker()
+  const send = (
+    message: string,
+    streamingBehavior: "followUp" | "steer",
+    from?: { answersQuestion: boolean }
+  ) =>
+    agents.prompt(id, {
+      message,
+      images: [],
+      streamingBehavior,
+      ...(from ? { from: "s2", fromAgent: true, ...from } : {}),
+    })
   try {
     await agents.prompt(id, { message: "Ask me", images: [] })
     await eventually(() => agents.needsInput(id))
-    const queued = await agents.prompt(id, {
-      message: "Later, from the user",
-      images: [],
-      streamingBehavior: "followUp",
-    })
-    assert.equal(queued.queued, true)
+    const waiting = [
+      await send("Later, from the user", "followUp"),
+      await send("[Message from agent s2] Hi", "followUp", {
+        answersQuestion: false,
+      }),
+      await send("[Message from agent s2] Now", "steer", {
+        answersQuestion: false,
+      }),
+    ]
+    for (const sent of waiting) {
+      assert.equal(sent.queued, true)
+      assert.equal(sent.answered, undefined)
+      assert.equal(agents.needsInput(id), true)
+    }
+    for (const { pendingId } of waiting) await agents.unqueue(id, pendingId!)
     assert.equal(agents.needsInput(id), true)
-    await agents.unqueue(id, queued.pendingId!)
-    const sent = await agents.prompt(id, {
-      message: "[Message from agent s2] This one",
-      images: [],
-      streamingBehavior: "followUp",
-      from: "s2",
-      fromAgent: true,
+    const sent = await send("[Message from agent s2] This one", "followUp", {
+      answersQuestion: true,
     })
     assert.deepEqual(sent, {
       queued: false,
@@ -241,6 +257,32 @@ void test("a follow-up from another agent answers an open question; one from the
       content[0]?.text,
       "Another agent answered your question with a message: [Message from agent s2] This one"
     )
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("the question stays open until the user answers; then the other agent's message follows", async () => {
+  const { harness, agents, id } = await asker()
+  try {
+    await agents.prompt(id, { message: "Ask me", images: [] })
+    await eventually(() => agents.needsInput(id))
+    for (const streamingBehavior of ["steer", "followUp"] as const)
+      await agents.prompt(id, {
+        message: `[Message from agent s2] ${streamingBehavior}`,
+        images: [],
+        streamingBehavior,
+        from: "s2",
+        fromAgent: true,
+      })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.equal(agents.needsInput(id), true)
+    await agents.prompt(id, { message: "This one", images: [] })
+    await eventually(() => !agents.isBusy(id))
+    const { users, content } = await transcript(harness, id)
+    assert.equal(users.length, 3)
+    assert.equal(content[0]?.text, "The user answered in chat: This one")
     await agents.flushMeta()
   } finally {
     await harness.close(ctx)
@@ -313,3 +355,22 @@ for (const held of [false, true]) {
     }
   })
 }
+
+void test("an agent of another machine answers only the agents that it started, also after an edit", () => {
+  const calls: Record<string, string | undefined> = {
+    s5: "hub:12:call-1",
+    s6: undefined,
+    s7: undefined,
+  }
+  const ops = new LocalAgentOps({
+    agents: {
+      meta: (id: string) => ({ spawnedByCall: calls[id] }),
+      familyIds: (id: string) => (id === "s7" ? [id] : ["s5", "s6"]),
+    },
+  } as unknown as ConstructorParameters<typeof LocalAgentOps>[0])
+  assert.equal(ops.wasStartedBy("s5", ["s12"]), true)
+  assert.equal(ops.wasStartedBy("s6", ["s30", "s12"]), true)
+  assert.equal(ops.wasStartedBy("s5", ["s1"]), false)
+  assert.equal(ops.wasStartedBy("s7", ["s12"]), false)
+  assert.equal(ops.wasStartedBy("s5", []), false)
+})

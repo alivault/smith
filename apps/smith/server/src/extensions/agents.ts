@@ -17,7 +17,10 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable"
 
-import { NO_REPLY_NOTE } from "../../../src/lib/smith/agent-notice.ts"
+import {
+  NO_REPLY_NOTE,
+  QUESTION_FOR_USER,
+} from "../../../src/lib/smith/agent-notice.ts"
 import {
   aroundText,
   formatSearchResult,
@@ -343,9 +346,13 @@ export function questionGuidance(name: string) {
   return `Answer it with agents send (id ${name}): your message answers its question. Answer it yourself only when the user's instructions already give the answer. Otherwise ask the user with your own ask_user (the same question and options), then send the answer on. The user can also answer it in Smith.`
 }
 
-function openQuestionBlock(name: string, questions: readonly QuestionView[]) {
+function openQuestionBlock(
+  name: string,
+  questions: readonly QuestionView[],
+  canAnswer: boolean
+) {
   if (questions.length === 0) return ""
-  return `${questionText(questions)}\n${questionGuidance(name)}`
+  return `${questionText(questions)}\n${canAnswer ? questionGuidance(name) : QUESTION_FOR_USER}`
 }
 
 export function reportMessage(input: {
@@ -355,8 +362,10 @@ export function reportMessage(input: {
   needsInput: boolean
   questions?: readonly QuestionView[]
   subagent: boolean
+  canAnswer?: boolean
   archiveHint?: boolean
 }) {
+  const canAnswer = input.canAnswer ?? input.subagent
   const who = `${input.subagent ? "Subagent" : "Agent"} ${input.name}`
   const questions = input.needsInput ? (input.questions ?? []) : []
   const question = isQuestion(input.answer, input.needsInput)
@@ -369,13 +378,15 @@ export function reportMessage(input: {
       ? ""
       : clip(input.answer, questions.length > 0 ? 4000 : 12_000),
     questions.length > 0
-      ? `It waits for the user in ask_user.\n\n${questionText(questions)}\n\n${questionGuidance(input.name)}`
+      ? `It waits for the user in ask_user.\n\n${questionText(questions)}\n\n${canAnswer ? questionGuidance(input.name) : QUESTION_FOR_USER}`
       : "",
     question
       ? questions.length > 0
         ? ""
         : input.needsInput
-          ? `It waits for the user in its ask_user question. You can also answer with agents send (id ${input.name}).`
+          ? canAnswer
+            ? `It waits for the user in its ask_user question. You can also answer with agents send (id ${input.name}).`
+            : QUESTION_FOR_USER
           : `Answer it with agents send (id ${input.name}). To give it a tool, use agents send with add.`
       : input.archiveHint
         ? `(When its work is merged or you no longer need it, archive it: agents archive ${input.name}.)`
@@ -726,6 +737,13 @@ export function runningToolLines(
 }
 
 const ANSWERED_NOTE = " Your message answered its open ask_user question."
+const QUESTION_OPEN_NOTE =
+  " It waits for the user's answer to a question, so your message waits in its queue until then."
+
+function questionNote(sent: { answered?: boolean }, needsInput?: boolean) {
+  if (sent.answered) return ANSWERED_NOTE
+  return needsInput ? QUESTION_OPEN_NOTE : ""
+}
 
 const WAITING_POLL_MS = 3000
 
@@ -945,6 +963,7 @@ function createRemoteReportTask(host: HostBridge) {
                 needsInput: checkpoint.needsInput,
                 questions: remoteQuestion(checkpoint.question),
                 subagent: false,
+                canAnswer: input.key.startsWith("spawn"),
                 archiveHint: input.key.startsWith("spawn"),
               }),
           },
@@ -1376,6 +1395,9 @@ export function createAgentsExtension(host: HostBridge) {
             mode: args.mode ?? "followUp",
             requestId: callRequestId(api),
             fromAgent: true,
+            ...(args.noReply
+              ? {}
+              : { answersAs: services.agents.familyIds(from) }),
           },
         })) as RemoteAgent & { answered?: boolean }
       } catch (error) {
@@ -1411,7 +1433,7 @@ export function createAgentsExtension(host: HostBridge) {
         context
       )
       return textResult(
-        `Sent to agent ${name}.${sent.answered ? ANSWERED_NOTE : ""} Its answer comes to you as a message.`,
+        `Sent to agent ${name}.${questionNote(sent, sent.needsInput)} Its answer comes to you as a message.`,
         {
           details: {
             agentId: id,
@@ -1475,12 +1497,13 @@ export function createAgentsExtension(host: HostBridge) {
       requestId: `send:${api.callId}`,
       from,
       fromAgent: true,
+      answersQuestion:
+        !args.noReply && services.agents.meta(target).parent === from,
     })
     services.messages?.note({ from, to: target, text: message })
-    const answered = sent.answered ? ANSWERED_NOTE : ""
-    const title =
-      services.agents.list({}).find((item) => item.id === target)?.title ??
-      target
+    const summary = services.agents.list({}).find((item) => item.id === target)
+    const answered = questionNote(sent, summary?.needsInput)
+    const title = summary?.title ?? target
     if (args.noReply)
       return textResult(
         `Delivered to agent ${target}.${answered} Its answer stays in its own conversation.`,
@@ -1522,8 +1545,12 @@ export function createAgentsExtension(host: HostBridge) {
       try {
         const result = (await connection.request(
           "GET",
-          `/api/machine/agent/read?id=${encodeURIComponent(id)}&last=${last}${args.include_tools ? "&includeTools=1" : ""}`
-        )) as RemoteAgent & { text: string; answerKeys?: string[] }
+          `/api/machine/agent/read?id=${encodeURIComponent(id)}&last=${last}${args.include_tools ? "&includeTools=1" : ""}&reader=${services.agents.familyIds(agentIdOf(api.conversationId)).join(",")}`
+        )) as RemoteAgent & {
+          text: string
+          answerKeys?: string[]
+          canAnswer?: boolean
+        }
         const keys = [...(result.answerKeys ?? [])]
         if (result.needsInput && result.question)
           keys.push(`q${result.question.id}`)
@@ -1545,7 +1572,8 @@ export function createAgentsExtension(host: HostBridge) {
                   "",
                   openQuestionBlock(
                     remoteName(connection, id),
-                    remoteQuestion(result.question)
+                    remoteQuestion(result.question),
+                    result.canAnswer !== false
                   ),
                 ]
               : []),
@@ -1596,7 +1624,16 @@ export function createAgentsExtension(host: HostBridge) {
         ...running.map((line) => `Now: ${line}`),
         "",
         clip(transcript?.text || "(no messages)", READ_LIMIT),
-        ...(asks.length > 0 ? ["", openQuestionBlock(target, asks)] : []),
+        ...(asks.length > 0
+          ? [
+              "",
+              openQuestionBlock(
+                target,
+                asks,
+                meta.parent === agentIdOf(api.conversationId)
+              ),
+            ]
+          : []),
       ].join("\n")
     )
   }
@@ -2200,7 +2237,7 @@ export function createAgentsExtension(host: HostBridge) {
       "list (scope: subagents (default), project, all, archived);",
       "search (the messages of all agents, also archived, that match query; scope project: this project only; use it before work that may be done already);",
       "read (the last messages of id; last (default 6), include_tools; entry: the messages around a search hit);",
-      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. Replies come as messages. Finish independent work, then end your turn. You resume automatically on a reply; do not poll. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to an agent that waits in ask_user answers its question, in both modes. A message to your parent always goes into its follow-up queue);",
+      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. Replies come as messages. Finish independent work, then end your turn. You resume automatically on a reply; do not poll. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. Your message answers the open ask_user question of your own subagent, in both modes, but not with noReply; to any other agent that waits for the user, it waits in the queue until the user has answered. A message to your parent always goes into its follow-up queue);",
       "queue (the messages that wait in the follow-up queue of id, with item IDs: all for your subagents, else only yours);",
       "unsend (take item out of the queue of id before the agent gets it: any item of your subagents, else only yours);",
       "edit (change the message or mode of item in the queue of id; same rule as unsend); move (put item at position in the queue of your subagent id). Edit and move give the items new IDs;",

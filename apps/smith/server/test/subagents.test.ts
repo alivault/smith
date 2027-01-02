@@ -187,6 +187,7 @@ void test("a report of an ask_user question has the question, its fields, and ho
       },
     ],
     subagent: false,
+    canAnswer: true,
   })
   assert.match(text, /^\[Agent workbox:s7: question\] Deployer\n/)
   assert.doesNotMatch(text, /\(no answer\)/)

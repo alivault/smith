@@ -54,6 +54,7 @@ function parseAgentReport(text: string): AgentNotice | null {
     const hints = [
       `It waits for the user in its ask_user question. You can also answer with agents send (id ${agentId}).`,
       `Answer it with agents send (id ${agentId}). To give it a tool, use agents send with add.`,
+      QUESTION_FOR_USER,
     ]
     const lines = body.split("\n")
     const last = lines.at(-1) ?? ""
@@ -82,6 +83,9 @@ function parseAgentReport(text: string): AgentNotice | null {
 }
 
 export const NO_REPLY_NOTE = ", a notice: no reply expected"
+
+export const QUESTION_FOR_USER =
+  "Only the user or its parent agent can answer. A message from you waits in its queue until then."
 
 const MESSAGE_HEAD = new RegExp(
   `^\\[Message from agent ([^\\s,\\]]+)( on the hub)?(${NO_REPLY_NOTE})?\\] `

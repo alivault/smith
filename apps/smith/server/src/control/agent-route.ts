@@ -62,6 +62,7 @@ export type PromptInput = {
   requestId: string
   mode?: "followUp" | "steer"
   fromAgent?: boolean
+  answersAs?: string[]
 }
 
 export type RunInfo = AgentInfo & { request?: string; answered?: boolean }

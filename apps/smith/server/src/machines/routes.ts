@@ -1,5 +1,6 @@
 import { hostname } from "node:os"
 
+import { isLocalAgentId } from "../../../src/lib/smith/agent-notice.ts"
 import { serverFeatures } from "../core/server-features.ts"
 import { VERSION } from "../config.ts"
 import type { LocalAgentOps } from "../control/agent-ops.ts"
@@ -118,6 +119,12 @@ function onSummaryChange(
   }
 }
 
+function agentIds(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((id) => typeof id === "string" && isLocalAgentId(id))
+    : []
+}
+
 export function addMachineServerRoutes(
   router: Router,
   context: {
@@ -233,6 +240,7 @@ export function addMachineServerRoutes(
       mode?: unknown
       requestId?: unknown
       fromAgent?: unknown
+      answersAs?: unknown
     }>()
     const message = stringField(body.message)
     const requestId = stringField(body.requestId)
@@ -245,19 +253,26 @@ export function addMachineServerRoutes(
         message,
         requestId,
         mode: body.mode === "steer" ? "steer" : "followUp",
-        ...(body.fromAgent === true ? { fromAgent: true } : {}),
+        ...(body.fromAgent === true
+          ? { fromAgent: true, answersAs: agentIds(body.answersAs) }
+          : {}),
       })),
     }
   })
 
-  router.get("/api/machine/agent/read", async (request) => ({
-    ok: true,
-    ...(await ops.read({
+  router.get("/api/machine/agent/read", async (request) => {
+    const result = await ops.read({
       id: request.query.get("id") ?? "",
       last: Number(request.query.get("last") ?? 6) || 6,
       includeTools: request.query.get("includeTools") === "1",
-    })),
-  }))
+    })
+    const readers = agentIds(request.query.get("reader")?.split(","))
+    return {
+      ok: true,
+      ...result,
+      canAnswer: ops.wasStartedBy(result.agentId, readers),
+    }
+  })
 
   router.get("/api/machine/agent/wait", async (request, response) => {
     const id = request.query.get("id") ?? ""

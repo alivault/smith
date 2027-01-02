@@ -24,6 +24,7 @@ export type HostAgents = {
   has(id: string | undefined): id is string
   current(id: string | undefined): string | undefined
   meta(id: string): HostAgentMeta
+  familyIds(id: string): string[]
   isBusy(id: string): boolean
   runningTools(
     id: string
@@ -38,6 +39,7 @@ export type HostAgents = {
       requestId?: string
       from?: string
       fromAgent?: boolean
+      answersQuestion?: boolean
     }
   ): Promise<{ queued: boolean; answered?: boolean }>
   abort(id: string): Promise<void>

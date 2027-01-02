@@ -261,13 +261,27 @@ export class LocalAgentOps implements AgentBackend {
       streamingBehavior: input.mode === "steer" ? "steer" : "followUp",
       requestId: request,
       from: "external",
-      ...(input.fromAgent ? { fromAgent: true } : {}),
+      ...(input.fromAgent
+        ? {
+            fromAgent: true,
+            answersQuestion: this.wasStartedBy(id, input.answersAs ?? []),
+          }
+        : {}),
     })
     return {
       ...this.info(id),
       request,
       ...(sent.answered ? { answered: true } : {}),
     }
+  }
+
+  wasStartedBy(id: string, starters: readonly string[]) {
+    const calls = this.#agents
+      .familyIds(id)
+      .flatMap((member) => this.#agents.meta(member).spawnedByCall ?? [])
+    return starters.some((starter) =>
+      calls.some((call) => call.startsWith(`hub:${conversationIdOf(starter)}:`))
+    )
   }
 
   async read(input: { id: string; last?: number; includeTools?: boolean }) {

@@ -70,6 +70,7 @@ function lastUser(messages: readonly Message[]) {
 function fakeAgents(harness: Harness) {
   const metas = new Map<string, HostAgentMeta & { createdAt: number }>()
   const unread = new Set<string>()
+  const prompts: Array<{ id: string; answersQuestion?: boolean }> = []
   const busy = new Set<string>()
   const submit = async (
     id: string,
@@ -160,8 +161,10 @@ function fakeAgents(harness: Harness) {
         streamingBehavior?: "steer" | "followUp"
         from?: string
         fromAgent?: boolean
+        answersQuestion?: boolean
       }
     ) {
+      prompts.push({ id, answersQuestion: input.answersQuestion })
       const questions = await harness.snapshot(
         QuestionsDoc,
         conversationOf(id),
@@ -169,6 +172,7 @@ function fakeAgents(harness: Harness) {
       )
       if (
         input.fromAgent &&
+        input.answersQuestion &&
         pendingQuestions(questions as QuestionsState | undefined).length > 0 &&
         (await answerQuestion(
           harness,
@@ -253,7 +257,7 @@ function fakeAgents(harness: Harness) {
     extensionStateChanged: () => undefined,
     availableModels: () => [{ id: "test", provider: "test" }],
   }
-  return { agents, metas, unread, busy }
+  return { agents, metas, unread, busy, prompts }
 }
 
 function bind(host: HostBridge, harness: Harness, dataDir: string) {
@@ -965,6 +969,52 @@ void test("the builder profile refuses the agents send action", async () => {
       ).length,
       0
     )
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("agents send answers a question only as the parent, and not with a notice", async () => {
+  const dir = await tempDir()
+  const host = new HostBridge()
+  let targets: string[] = []
+  const script: Script = (messages) =>
+    lastUser(messages) !== "go" || lastToolResult(messages)
+      ? { text: "done" }
+      : {
+          tools: targets.flatMap((id) =>
+            [false, true].map((noReply) => ({
+              name: "agents",
+              arguments: { action: "send", id, message: "Postgres", noReply },
+            }))
+          ),
+        }
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [createAgentsExtension(host)],
+    script,
+    dir
+  )
+  const fake = bind(host, harness, dir)
+  try {
+    const self = await fake.agents.create(dir)
+    const child = await fake.agents.create(dir, { parent: self })
+    const other = await fake.agents.create(dir)
+    targets = [child, other]
+    const conversation = (await harness.conversation(
+      conversationOf(self),
+      ctx
+    ))!
+    await (
+      await conversation.submit({ type: "input", content: "go" }, ctx)
+    ).wait(ctx)
+    const answers = (id: string) =>
+      fake.prompts
+        .filter((prompt) => prompt.id === id)
+        .map(({ answersQuestion }) => answersQuestion)
+        .toSorted()
+    assert.deepEqual(answers(child), [false, true])
+    assert.deepEqual(answers(other), [false, false])
   } finally {
     await harness.close(ctx)
   }

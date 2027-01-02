@@ -2448,6 +2448,7 @@ export class Agents implements HostAgents {
       requestId?: string
       from?: string
       fromAgent?: boolean
+      answersQuestion?: boolean
       heldQueue?: "resume" | "wait"
     }
   ) {
@@ -2467,12 +2468,10 @@ export class Agents implements HostAgents {
     )
     const busy = this.isBusy(id)
     const fromAgent = Boolean(input.fromAgent)
-    if (
-      busy &&
-      (fromAgent || input.streamingBehavior !== "followUp") &&
-      this.#needsInput.has(id) &&
-      expanded.trim()
-    ) {
+    const mayAnswer = fromAgent
+      ? input.answersQuestion === true
+      : input.streamingBehavior !== "followUp"
+    if (busy && mayAnswer && this.#needsInput.has(id) && expanded.trim()) {
       const answered = await this.#answerFeatures(id, {
         value: expanded.trim(),
         via: fromAgent ? "agent" : "chat",
@@ -3323,6 +3322,10 @@ export class Agents implements HostAgents {
       labels[entryId] = { label: label.trim(), timestamp: Date.now() }
     else delete labels[entryId]
     this.#updateMeta(id, { labels })
+  }
+
+  familyIds(id: string) {
+    return this.#family(id)
   }
 
   #family(id: string) {
