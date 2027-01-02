@@ -32,6 +32,20 @@ type ProjectFaviconResponse = {
 
 const FAVICON_STALE_MS = 5 * 60_000
 
+const EYE_GLOW = [
+  { width: 10, opacity: 0.035 },
+  { width: 8.4, opacity: 0.048 },
+  { width: 6.8, opacity: 0.061 },
+  { width: 5.2, opacity: 0.074 },
+  { width: 3.8, opacity: 0.087 },
+  { width: 2.4, opacity: 0.1 },
+  { width: 1.2, opacity: 0.113 },
+]
+
+const SCAN_LINES = [24, 27, 30, 33, 36, 39]
+  .map((y) => `M12 ${y}h40v.9h-40z`)
+  .join("")
+
 function ProjectAvatar({
   seed,
   className,
@@ -39,21 +53,49 @@ function ProjectAvatar({
   seed: string
   className?: string
 }) {
-  const { field, layers } = projectAvatar(seed)
+  const gradientId = React.useId()
+  const { field, quilt, screen, eyes } = React.useMemo(
+    () => projectAvatar(seed),
+    [seed]
+  )
+  const [glow, middle, edge] = screen.colors
   return (
     <span
       aria-hidden="true"
       data-project-avatar=""
       className={cn(
-        "relative block size-4 shrink-0 overflow-hidden rounded-[22%] after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-foreground/10 after:ring-inset",
+        "@container relative block size-4 shrink-0 overflow-hidden rounded-[22%] after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-foreground/10 after:ring-inset",
         className
       )}
     >
       <svg viewBox="0 0 64 64" className="block size-full">
+        <radialGradient id={gradientId} cx="0.5" cy="0.45" r="0.62">
+          <stop offset="0" stopColor={glow} />
+          <stop offset="0.6" stopColor={middle} />
+          <stop offset="1" stopColor={edge} />
+        </radialGradient>
         <rect width="64" height="64" fill={field} />
-        {layers.map(({ d, fill }) => (
+        {quilt.map(({ d, fill }) => (
           <path key={d} d={d} fill={fill} />
         ))}
+        <path d={screen.d} fill={`url(#${gradientId})`} />
+        <g fill="none" stroke={eyes.fill} strokeLinejoin="round">
+          {EYE_GLOW.map(({ width, opacity }) => (
+            <path
+              key={width}
+              d={eyes.d}
+              strokeWidth={width}
+              strokeOpacity={opacity}
+            />
+          ))}
+        </g>
+        <path d={eyes.d} fill={eyes.fill} />
+        <path
+          d={SCAN_LINES}
+          fill={edge}
+          opacity="0.1"
+          className="hidden @min-[2rem]:block"
+        />
       </svg>
     </span>
   )

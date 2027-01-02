@@ -12,12 +12,22 @@ test("a project always gets the same face, and another project another one", () 
   expect(faces.size).toBe(projects.length)
 })
 
-test("faces use many colors, and every path of a face is its own", () => {
+test("faces use every palette, and every path of a quilt is its own", () => {
   const drawings = projects.map(projectAvatar)
-  expect(new Set(drawings.map(({ field }) => field)).size).toBeGreaterThan(10)
-  for (const { layers } of drawings) {
-    const paths = layers.map(({ d }) => d)
+  expect(new Set(drawings.map(({ field }) => field)).size).toBe(13)
+  for (const { quilt } of drawings) {
+    const paths = quilt.map(({ d }) => d)
     expect(new Set(paths).size).toBe(paths.length)
+  }
+})
+
+test("a face has two eyes with the same space on both sides", () => {
+  for (const { eyes } of projects.map(projectAvatar)) {
+    const [left, right] = eyes.d
+      .split("z")
+      .filter(Boolean)
+      .map((eye) => Number.parseFloat(eye.slice(1)))
+    expect([10, 11, 12]).toContain(Math.round((right! - left!) / 2))
   }
 })
 
