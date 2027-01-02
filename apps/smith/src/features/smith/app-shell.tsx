@@ -2057,7 +2057,7 @@ function useAppShellAgentWorkspaceView({
     return {
       path: currentState.agentFile,
       id: currentState.agentId,
-      cwd: currentState.cwd,
+      cwd: shownFolder(currentState),
       title: getCurrentAgentTitleFromState(currentState),
       name: currentState.agentName,
       modified: currentState.modified,
@@ -2553,7 +2553,7 @@ function useAppShellAgentWorkspaceView({
     ).trim()
     const cwd = (
       options?.cwd ||
-      currentState.cwd ||
+      shownFolder(currentState) ||
       defaultNewAgentProject
     ).trim()
     if (!optimisticId || !cwd) return undefined
@@ -2847,7 +2847,7 @@ function useAppShellAgentWorkspaceView({
     const nextCwd = resolveNewAgentCwd({
       cwdOverride,
       defaultProject: defaultNewAgentProject,
-      currentCwd: previousState.cwd,
+      currentCwd: shownFolder(previousState),
     })
     const ownerKey = promptDraftKey({ cwd: nextCwd })
     const optimisticAgentKey = `optimistic:${ownerKey}`
@@ -2922,7 +2922,7 @@ function useAppShellAgentWorkspaceView({
     }
     showConversation()
     if (options?.closeMobileSidebar && isMobile) setOpenMobile(false)
-    overviewComposer.open(agentStateRef.current.cwd)
+    overviewComposer.open(shownFolder(agentStateRef.current))
     await started
   }
 
@@ -3300,7 +3300,7 @@ function useAppShellAgentWorkspaceView({
       handleSelectAgent(undefined, { replace: true })
       const nextState = createOptimisticDraftAgentState({
         previous: previousState,
-        cwd: previousState.cwd,
+        cwd: shownFolder(previousState),
         ownerKey,
       })
       agentStateRef.current = nextState

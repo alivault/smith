@@ -261,7 +261,11 @@ function NoProjectItem({
         disabled={disabled}
         onClick={() => onSelect(NO_PROJECT)}
       >
-        <ProjectIcon project={NO_PROJECT} fallback="folder" />
+        <ProjectIcon
+          project={NO_PROJECT}
+          fallback="folder"
+          className="text-current"
+        />
         <span className="min-w-0 flex-1 truncate">{NO_PROJECT_LABEL}</span>
         {isSelected ? <CheckIcon className="size-4 shrink-0" /> : null}
       </DropdownMenuItem>
@@ -449,7 +453,7 @@ export function NewAgentComposerSelectors({
               key={selectedProject}
               project={selectedProject}
               fallback={hasNoProject ? "folder" : undefined}
-              className={hasNoProject ? undefined : "size-5 rounded-[5px]"}
+              className={hasNoProject ? "text-current" : "size-5 rounded-[5px]"}
             />
           ) : (
             <FolderIcon className="size-4 shrink-0" aria-hidden="true" />

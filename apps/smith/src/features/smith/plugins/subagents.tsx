@@ -82,12 +82,14 @@ import {
   ROWS_IN_CHUNK,
   shownSubagents,
 } from "./subagents-model"
+import { shownFolder } from "@/lib/smith/no-project"
 import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 
 export type Subagent = {
   id: string
   title: string
   cwd: string
+  noProject?: boolean
   busy: boolean
   needsInput: boolean
   unread?: boolean
@@ -164,7 +166,7 @@ function useSubagentActions(subagent: Subagent) {
     ...known,
     path,
     id: subagent.id,
-    cwd: subagent.cwd,
+    cwd: shownFolder(subagent),
     title: subagent.title,
     streaming: subagent.busy,
     unread: subagent.unread,
