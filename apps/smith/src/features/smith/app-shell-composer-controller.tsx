@@ -45,6 +45,7 @@ import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-ty
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
+  useMachineFeature,
   useMachineReadOnly,
   useMachines,
   type MachineInfo,
@@ -81,6 +82,12 @@ import type {
   PathCompletionsResponse,
 } from "@/lib/smith/api"
 import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
+import {
+  isNoProject,
+  NO_PROJECT,
+  NO_PROJECT_FEATURE,
+  NO_PROJECT_LABEL,
+} from "@/lib/smith/no-project"
 
 type GitStatusData = Extract<GitStatusResponse, { ok: true }>
 type GitChangesData = Extract<GitChangesResponse, { ok: true }>
@@ -187,6 +194,12 @@ function ProjectPickerItems({
   }
   return (
     <MachineProvider machineId={machineId}>
+      <NoProjectItem
+        isSelected={isNoProject(selected)}
+        isLast={paths.length === 0}
+        disabled={disabled}
+        onSelect={onSelect}
+      />
       {paths.map((project) => {
         const canRemove = project !== selected && Boolean(onRemoveProject)
         return (
@@ -227,6 +240,33 @@ function ProjectPickerItems({
         )
       })}
     </MachineProvider>
+  )
+}
+
+function NoProjectItem({
+  isSelected,
+  isLast,
+  disabled,
+  onSelect,
+}: {
+  isSelected: boolean
+  isLast: boolean
+  disabled?: boolean
+  onSelect: (project: string) => void
+}) {
+  if (!useMachineFeature(NO_PROJECT_FEATURE)) return null
+  return (
+    <>
+      <DropdownMenuItem
+        disabled={disabled}
+        onClick={() => onSelect(NO_PROJECT)}
+      >
+        <ProjectIcon project={NO_PROJECT} fallback="folder" />
+        <span className="min-w-0 flex-1 truncate">{NO_PROJECT_LABEL}</span>
+        {isSelected ? <CheckIcon className="size-4 shrink-0" /> : null}
+      </DropdownMenuItem>
+      {isLast ? null : <DropdownMenuSeparator />}
+    </>
   )
 }
 
@@ -303,6 +343,7 @@ export function NewAgentComposerSelectors({
   const [createBranchOpen, setCreateBranchOpen] = React.useState(false)
   const [createBranchName, setCreateBranchName] = React.useState("")
   const selectedProject = cwd?.trim() || defaultNewAgentProject.trim()
+  const hasNoProject = isNoProject(selectedProject)
   const selectedProjectLabel =
     formatFolderName(selectedProject) || "Select project"
   const gitStatusQuery = useQuery({
@@ -311,7 +352,7 @@ export function NewAgentComposerSelectors({
       cwd: selectedProject,
       viewerContextId,
     }),
-    enabled: Boolean(selectedProject && viewerContextId),
+    enabled: Boolean(selectedProject && viewerContextId && !hasNoProject),
     select: (data) => data.gitStatus,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
@@ -403,11 +444,12 @@ export function NewAgentComposerSelectors({
             />
           }
         >
-          {showsProjectIcon && selectedProject ? (
+          {hasNoProject || (showsProjectIcon && selectedProject) ? (
             <ProjectIcon
               key={selectedProject}
               project={selectedProject}
-              className="size-5 rounded-[5px]"
+              fallback={hasNoProject ? "folder" : undefined}
+              className={hasNoProject ? undefined : "size-5 rounded-[5px]"}
             />
           ) : (
             <FolderIcon className="size-4 shrink-0" aria-hidden="true" />

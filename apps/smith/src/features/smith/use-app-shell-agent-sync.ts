@@ -71,6 +71,14 @@ import {
   onServerReconnect,
   SERVER_RESTARTING_EVENT,
 } from "@/lib/smith/server-connection"
+import { useLatestRef } from "@/features/smith/app-shell-common"
+import { useMachineFeature } from "@/features/smith/machine-store"
+import {
+  NO_PROJECT,
+  NO_PROJECT_FEATURE,
+  shownFolder,
+  withShownFolders,
+} from "@/lib/smith/no-project"
 
 const RESUME_RECONNECT_AFTER_MS = 30_000
 const EVENTS_RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10_000]
@@ -666,6 +674,9 @@ export function useAppShellAgentSync({
     initialEventsAgentIdRef.current = agentId
   }, [agentId])
 
+  const canHaveNoProjectRef = useLatestRef(
+    useMachineFeature(NO_PROJECT_FEATURE)
+  )
   const syncedAgentId = useSelector(
     agentStore,
     (agentState) => agentState.agentId
@@ -1046,7 +1057,7 @@ export function useAppShellAgentSync({
 
         if (previousState.draft && !nextState.draft && nextState.agentId) {
           bindOptimisticSidebarAgentRef.current({
-            cwd: nextState.cwd,
+            cwd: shownFolder(nextState),
             agentId: nextState.agentId,
             agentPath: nextState.agentFile,
           })
@@ -1095,8 +1106,14 @@ export function useAppShellAgentSync({
     }
 
     if (isAgentsEvent(payload)) {
+      const agentsEvent = payload.projectIndexes
+        ? {
+            ...payload,
+            projectIndexes: withShownFolders(payload.projectIndexes),
+          }
+        : payload
       setAgentsEvent((current) =>
-        sameAgentsEvent(current, payload) ? current : payload
+        sameAgentsEvent(current, agentsEvent) ? current : agentsEvent
       )
       return
     }
@@ -1355,7 +1372,9 @@ export function useAppShellAgentSync({
         agentId: initialEventsAgentIdRef.current,
         searchParams: {
           lastEventId: eventsLastIdRef.current,
-          sidebarProject: bootstrapSidebarProjects,
+          sidebarProject: canHaveNoProjectRef.current
+            ? [...bootstrapSidebarProjects, NO_PROJECT]
+            : bootstrapSidebarProjects,
         },
       })
     )

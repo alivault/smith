@@ -53,6 +53,7 @@ import {
   hubVersion,
   machineVersion,
 } from "@/features/smith/machine-update"
+import { NO_PROJECT } from "@/lib/smith/no-project"
 
 const updatesStartedHere = new Map<string, number>()
 
@@ -190,8 +191,12 @@ export function isMachineAgentUnread(agent: MachineAgentSummary) {
   )
 }
 
+function shownProjects(machine: MachineInfo) {
+  return new Set([NO_PROJECT, ...(machine.summary?.projects ?? [])])
+}
+
 export function agentCounts(machine: MachineInfo) {
-  const projects = new Set(machine.summary?.projects ?? [])
+  const projects = shownProjects(machine)
   const agents = (machine.summary?.agents ?? []).filter((agent) =>
     projects.has(agent.project || agent.cwd)
   )
@@ -214,7 +219,7 @@ export function machineHasUnreadAgents(machine: MachineInfo) {
 }
 
 export function machineHasBusyAgents(machine: MachineInfo) {
-  const projects = new Set(machine.summary?.projects ?? [])
+  const projects = shownProjects(machine)
   return (machine.summary?.agents ?? []).some(
     (agent) =>
       projects.has(agent.project || agent.cwd) &&

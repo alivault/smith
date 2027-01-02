@@ -7,6 +7,7 @@ import {
   isMachineScopedStorageKey,
   machineStorageKey,
 } from "@/lib/smith/machine"
+import { isNoProject, NO_PROJECT } from "@/lib/smith/no-project"
 
 export const MACHINE_FEATURES_STORAGE_KEY = "smith-machine-features"
 
@@ -167,7 +168,7 @@ export function normalizeStoredProjectList(value: unknown) {
 
   for (const entry of value) {
     const normalized = typeof entry === "string" ? entry.trim() : ""
-    if (!normalized || seen.has(normalized)) continue
+    if (!normalized || isNoProject(normalized) || seen.has(normalized)) continue
     seen.add(normalized)
     nextProjects.push(normalized)
   }
@@ -370,7 +371,8 @@ const NEW_AGENT_DRAFT_PREFIX = "draft:/"
 export function storedNewAgentDrafts(machineId: string) {
   return Object.entries(loadStoredPromptDrafts(machineId)).flatMap(
     ([key, text]) =>
-      key.startsWith(NEW_AGENT_DRAFT_PREFIX) &&
+      (key.startsWith(NEW_AGENT_DRAFT_PREFIX) ||
+        key === promptDraftKey({ cwd: NO_PROJECT })) &&
       typeof text === "string" &&
       text.trim()
         ? [{ project: key.slice("draft:".length), text: text.trim() }]

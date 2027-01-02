@@ -4,6 +4,11 @@ import type { AgentState } from "@/lib/smith"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { getAgentTitle, agentListEntryKey } from "@/lib/smith"
 import { smithAgentScopeKey } from "@/features/smith/query-keys"
+import {
+  isNoProject,
+  NO_PROJECT,
+  NO_PROJECT_LABEL,
+} from "@/lib/smith/no-project"
 
 export function agentNotificationKey(agentLike: {
   agentFile?: string | undefined
@@ -29,6 +34,7 @@ export function agentNotificationKey(agentLike: {
 export function formatDisplayPath(value: string | undefined) {
   const path = value?.trim() || ""
   if (!path) return ""
+  if (isNoProject(path)) return NO_PROJECT_LABEL
 
   return path
     .replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
@@ -39,6 +45,7 @@ export function formatFolderName(value: string | undefined) {
   const path = value?.trim().replace(/\/+$/, "") || ""
   if (!path) return ""
   if (path === "/") return "/"
+  if (isNoProject(path)) return NO_PROJECT_LABEL
 
   const parts = path.split("/").filter(Boolean)
   return parts[parts.length - 1] || path
@@ -51,6 +58,20 @@ export function agentScrollKey(agentState: {
   cwd?: string
 }) {
   return smithAgentScopeKey(agentState)
+}
+
+export function startProject(options: {
+  agentProject: string | undefined
+  sidebarProjects: ReadonlyArray<string>
+  storedProject: string
+  canHaveNoProject: boolean
+}) {
+  return (
+    options.agentProject ||
+    options.sidebarProjects[0] ||
+    options.storedProject ||
+    (options.canHaveNoProject ? NO_PROJECT : "")
+  )
 }
 
 export function resolveNewAgentCwd(options: {

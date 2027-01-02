@@ -42,6 +42,7 @@ import {
 } from "@/features/smith/archive-agents"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { settle } from "@/lib/settle"
+import { isNoProject } from "@/lib/smith/no-project"
 
 type RestoreAgentData = Extract<RestoreAgentResponse, { ok: true }>
 
@@ -163,6 +164,14 @@ function agentEntryMatchesMoveTarget(
         entry.path === options.nextPath)) ||
     (options.agentId && entry.id === options.agentId)
   )
+}
+
+function movedTo(state: AgentState, cwd: string): AgentState {
+  return {
+    ...state,
+    cwd,
+    project: isNoProject(state.project) ? undefined : state.project,
+  }
 }
 
 function applyProjectIndexMove(
@@ -869,7 +878,8 @@ export function useAppShellAgentMutations({
         ? [nextProject]
         : []),
     ])
-    const previousAgentCwd = agentStateRef.current.cwd
+    const { cwd: previousAgentCwd, project: previousAgentProject } =
+      agentStateRef.current
     const activeAgentMatches = agentStateRef.current.agentFile === targetPath
 
     setAgentsEvent((current) =>
@@ -891,7 +901,7 @@ export function useAppShellAgentMutations({
     if (activeAgentMatches) {
       setAgentState((current) =>
         current.agentFile === targetPath
-          ? { ...current, cwd: nextProject }
+          ? movedTo(current, nextProject)
           : current
       )
     }
@@ -923,7 +933,11 @@ export function useAppShellAgentMutations({
         )
         setAgentState((current) =>
           current.agentFile === targetPath && current.cwd === nextProject
-            ? { ...current, cwd: previousAgentCwd }
+            ? {
+                ...current,
+                cwd: previousAgentCwd,
+                project: previousAgentProject,
+              }
             : current
         )
         toast.error(
@@ -991,7 +1005,7 @@ export function useAppShellAgentMutations({
       setAgentState((current) =>
         current.agentFile === response.previousPath ||
         current.agentFile === targetPath
-          ? { ...current, cwd: response.cwd, agentFile: response.path }
+          ? { ...movedTo(current, response.cwd), agentFile: response.path }
           : current
       )
 

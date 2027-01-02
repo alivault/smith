@@ -150,6 +150,7 @@ import {
   forgetPinPlace,
   pinOrderStore,
 } from "@/features/smith/sidebar-view-state"
+import { NO_PROJECT } from "@/lib/smith/no-project"
 
 const SIDEBAR_TIME_MIN_DELAY_MS = 1000
 const SIDEBAR_TIME_SECOND_MS = 1000
@@ -1641,7 +1642,7 @@ function groupMachineAgents(
 ) {
   const summary = machine.summary
   const agentsByProject: Record<string, Array<AgentListEntry>> = {}
-  for (const project of projects) agentsByProject[project] = []
+  for (const project of [...projects, NO_PROJECT]) agentsByProject[project] = []
   for (const agent of summary?.agents ?? []) {
     const project = agent.project || agent.cwd
     agentsByProject[project]?.push(machineSummaryEntry(agent))

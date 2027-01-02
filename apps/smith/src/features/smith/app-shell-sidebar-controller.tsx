@@ -115,6 +115,11 @@ function useAppShellSidebarControllerView({
     (snapshot) => snapshot.derived.baseSidebarProjects,
     sameStringArray
   )
+  const indexedProjects = useAppShellSidebarValue(
+    sidebarStore,
+    (snapshot) => snapshot.derived.indexedProjects,
+    sameStringArray
+  )
   const projectStateByPath = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) => snapshot.derived.projectStateByPath,
@@ -136,7 +141,7 @@ function useAppShellSidebarControllerView({
   const unloadedProjects = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) =>
-      snapshot.derived.baseSidebarProjects.filter(
+      snapshot.derived.indexedProjects.filter(
         (project) => !snapshot.state.projectIndexDataByPath[project]
       ),
     sameStringArray
@@ -323,7 +328,7 @@ function useAppShellSidebarControllerView({
   }, [sidebarStore])
 
   React.useEffect(() => {
-    const sidebarProjectSet = new Set(baseSidebarProjects)
+    const sidebarProjectSet = new Set(indexedProjects)
 
     sidebarStore.setProjectIndexDataByPath((current) => {
       const projects = Object.entries(current)
@@ -354,7 +359,7 @@ function useAppShellSidebarControllerView({
       nextRequestIdsByPath[project] = requestId
     }
     projectIndexRequestIdsByPathRef.current = nextRequestIdsByPath
-  }, [baseSidebarProjects, sidebarStore])
+  }, [indexedProjects, sidebarStore])
 
   React.useEffect(() => {
     if (!viewerContextId || !agentsEvent) return
@@ -411,7 +416,7 @@ function useAppShellSidebarControllerView({
     const nextCounts: Record<string, number> = {}
     const projectsToRefresh: Array<string> = []
 
-    for (const project of baseSidebarProjects) {
+    for (const project of indexedProjects) {
       const projectState = projectStateByPath.get(project)
       const nextRevision = projectState?.revision || ""
       const previousRevision = previousSnapshot?.revisions[project] || ""
@@ -530,7 +535,7 @@ function useAppShellSidebarControllerView({
         )
       })
   }, [
-    baseSidebarProjects,
+    indexedProjects,
     projectIndexDataByPath,
     projectIndexLoading,
     activeAgentId,
@@ -605,7 +610,7 @@ function useAppShellSidebarControllerView({
   React.useEffect(() => {
     if (!viewerContextId || !sidebarDeferredProjectLoadingReady) return
 
-    const missingProjects = baseSidebarProjects.filter(
+    const missingProjects = indexedProjects.filter(
       (project) =>
         !Object.prototype.hasOwnProperty.call(
           projectIndexDataByPath,
@@ -694,7 +699,7 @@ function useAppShellSidebarControllerView({
         )
       })
   }, [
-    baseSidebarProjects,
+    indexedProjects,
     projectIndexDataByPath,
     projectIndexLoading,
     projectIndexRetryNonce,

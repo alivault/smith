@@ -7,6 +7,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import type { AgentSearchMatch, AgentSearchResponse } from "@/lib/smith/api"
+import { formatDisplayPath } from "@/features/smith/app-shell-common"
+import { shownFolder } from "@/lib/smith/no-project"
 
 const SEARCH_DELAY_MS = 250
 const MIN_QUERY_LENGTH = 3
@@ -112,12 +114,6 @@ function Snippet({ text }: { text: string }) {
   )
 }
 
-function tildePath(value: string) {
-  return value
-    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
-    .replace(/^\/home\/[^/]+(?=\/|$)/, "~")
-}
-
 export function AgentMessageSearchGroup({
   items,
   loading,
@@ -175,7 +171,7 @@ export function AgentMessageSearchGroup({
               ) : null}
               <span className="line-clamp-1 text-[11px] text-muted-foreground/70">
                 {showMachine ? `${label(item.machineId)} · ` : ""}
-                {tildePath(match.cwd)}
+                {formatDisplayPath(shownFolder(match))}
               </span>
             </div>
           </CommandItem>

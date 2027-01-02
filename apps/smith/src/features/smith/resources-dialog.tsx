@@ -17,6 +17,7 @@ import {
 import { errorText } from "@/features/smith/agent/shared"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { formatFolderName } from "@/features/smith/app-shell-common"
 
 export type MachineResources = {
   ok: true
@@ -112,12 +113,8 @@ function Section({
 
 type ResourceJob = MachineResources["jobs"][number]
 
-function projectName(project: string | undefined) {
-  return project?.replace(/\/+$/, "").split("/").pop() || undefined
-}
-
 function jobLabel(job: ResourceJob) {
-  const project = projectName(job.project)
+  const project = formatFolderName(job.project)
   return [
     job.name,
     `${job.agentTitle || job.agentId}${job.archived ? " (archived)" : ""}`,

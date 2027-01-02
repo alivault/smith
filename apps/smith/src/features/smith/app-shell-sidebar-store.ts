@@ -23,6 +23,11 @@ import {
   type TrackedAgents,
 } from "@/lib/smith/list-changes"
 import { isInShownMachineShell } from "@/lib/smith/machine-context"
+import {
+  NO_PROJECT,
+  withShownFolder,
+  withShownFolders,
+} from "@/lib/smith/no-project"
 
 export type ProjectAgentsIndexData = ProjectAgentsIndexSnapshot
 type ProjectAgentsIndexesData = Extract<
@@ -46,6 +51,7 @@ export function trackProjectIndexes(
 
 type AppShellSidebarSnapshot = {
   baseSidebarProjects: Array<string>
+  indexedProjects: Array<string>
   projectStateByPath: Map<string, ProjectState>
   projectIndexes: Record<string, Array<AgentListEntry>>
   sidebarAgents: Array<AgentListEntry>
@@ -142,7 +148,7 @@ export async function fetchProjectAgentsIndexes({
   projects: Array<string>
   tracked: TrackedProjectAgents
 }): Promise<Record<string, ProjectAgentsIndexData>> {
-  const projects = normalizeStoredProjectList(options.projects)
+  const projects = [...new Set(options.projects)]
   if (projects.length === 0) return {}
 
   const response = await fetchJson<ProjectAgentsIndexesData>(
@@ -155,10 +161,15 @@ export async function fetchProjectAgentsIndexes({
       },
     })
   )
-  if (!response.lists) return response.projectIndexes
+  if (!response.lists) return withShownFolders(response.projectIndexes)
   return Object.fromEntries(
     Object.entries(response.lists).map(([project, update]) => {
-      const list = applyListUpdate(tracked.get(project), update)
+      const list = applyListUpdate(
+        tracked.get(project),
+        "agents" in update
+          ? { ...update, agents: update.agents.map(withShownFolder) }
+          : { ...update, changed: update.changed.map(withShownFolder) }
+      )
       tracked.set(project, list)
       const { totalCount, revision } = update
       return [project, { project, totalCount, revision, ...list }]
@@ -797,11 +808,11 @@ function createInitialSidebarState(): AppShellSidebarState {
 
 function listedAgents(
   state: AppShellSidebarState,
-  baseSidebarProjects: Array<string>
+  indexedProjects: Array<string>
 ) {
   const projectIndexes: Record<string, Array<AgentListEntry>> = {}
 
-  for (const project of baseSidebarProjects) {
+  for (const project of indexedProjects) {
     projectIndexes[project] =
       state.projectIndexDataByPath[project]?.agents || []
   }
@@ -835,12 +846,13 @@ function computeAppShellSidebarDerived(
     projectStates.map((projectState) => [projectState.path, projectState])
   )
   const baseSidebarProjects = normalizeStoredProjectList(state.sidebarProjects)
+  const indexedProjects = [...baseSidebarProjects, NO_PROJECT]
   const sameAgents =
     previous?.state.sidebarProjects === state.sidebarProjects &&
     previous.state.projectIndexDataByPath === state.projectIndexDataByPath &&
     previous.state.sidebarAgentStatusByKey === state.sidebarAgentStatusByKey
   const { sidebarProjectIndexes, sidebarAgentEntriesByKey, sidebarAgents } =
-    sameAgents ? previous.derived : listedAgents(state, baseSidebarProjects)
+    sameAgents ? previous.derived : listedAgents(state, indexedProjects)
 
   const pinnedSidebarAgents = state.pinnedSidebarAgentKeys.flatMap((key) => {
     const entry = sidebarAgentEntriesByKey.get(key)
@@ -864,6 +876,7 @@ function computeAppShellSidebarDerived(
 
   return {
     baseSidebarProjects,
+    indexedProjects,
     projectStateByPath,
     projectIndexes: sidebarProjectIndexes,
     sidebarProjectIndexes,

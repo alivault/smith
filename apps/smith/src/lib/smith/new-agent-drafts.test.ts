@@ -34,3 +34,10 @@ test("only unsent text for a new agent in a project is a draft, per machine", ()
   rememberStoredPromptDraft("local", { cwd: "/code/app" }, "")
   expect(storedNewAgentDrafts("local")).toEqual([])
 })
+
+test("a draft without a project is a draft too", () => {
+  rememberStoredPromptDraft("local", { cwd: "no-project" }, "Why?")
+  expect(storedNewAgentDrafts("local")).toEqual([
+    { project: "no-project", text: "Why?" },
+  ])
+})

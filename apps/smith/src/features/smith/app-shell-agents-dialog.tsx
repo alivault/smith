@@ -63,6 +63,8 @@ import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { settle } from "@/lib/settle"
 import type { ArchiveAgentsResult } from "@/features/smith/archive-agents"
+import { formatDisplayPath } from "@/features/smith/app-shell-common"
+import { shownFolder, withShownFolders } from "@/lib/smith/no-project"
 
 const NO_AGENTS: Record<string, Array<AgentListEntry>> = {}
 const NO_STATUSES: AgentStatusByKey = {}
@@ -116,12 +118,6 @@ export type AppShellAgentsDialogHandle = {
   open: () => void
   close: () => void
   isOpen: () => boolean
-}
-
-function tildePath(value: string) {
-  return value
-    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
-    .replace(/^\/home\/[^/]+(?=\/|$)/, "~")
 }
 
 type OtherMachineAgentItem = {
@@ -620,7 +616,10 @@ function useAppShellAgentsDialogView({
     ({ entry, project }) =>
       agentMatchScore(words, {
         title: entry.title,
-        folders: [tildePath(entry.cwd || ""), tildePath(project)],
+        folders: [
+          formatDisplayPath(entry.cwd || ""),
+          formatDisplayPath(project),
+        ],
       }),
     ({ entry }) => agentActivityTime(entry)
   )
@@ -637,7 +636,10 @@ function useAppShellAgentsDialogView({
       ({ agent, machine }) =>
         agentMatchScore(words, {
           title: agent.title,
-          folders: [tildePath(agent.cwd), tildePath(agent.project)],
+          folders: [
+            formatDisplayPath(shownFolder(agent)),
+            formatDisplayPath(agent.project),
+          ],
           machine: machine.label,
         }),
       ({ agent }) => agent.lastMessageAt ?? 0
@@ -710,7 +712,10 @@ function useAppShellAgentsDialogView({
         dispatch({
           type: "projectsLoadingFinished",
           projects: missingProjects,
-          projectIndexes: response.ok ? response.projectIndexes : undefined,
+          projectIndexes:
+            response.ok && response.projectIndexes
+              ? withShownFolders(response.projectIndexes)
+              : undefined,
         })
       })
       .catch((error: unknown) => {
@@ -892,7 +897,7 @@ function useAppShellAgentsDialogView({
               suffix={loading ? " · loading" : undefined}
             />
           ) : (
-            `${scope === "all" ? "All agents" : `Current project: ${tildePath(currentProjects[0] || "")}`}${loading ? " · loading" : ""}`
+            `${scope === "all" ? "All agents" : `Current project: ${formatDisplayPath(currentProjects[0] || "")}`}${loading ? " · loading" : ""}`
           )
         }
       >
@@ -932,7 +937,7 @@ function useAppShellAgentsDialogView({
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate font-medium">{entry.title}</span>
                 <span className="line-clamp-1 text-xs text-muted-foreground">
-                  {tildePath(entry.cwd || project)}
+                  {formatDisplayPath(entry.cwd || project)}
                 </span>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
@@ -1001,7 +1006,7 @@ function useAppShellAgentsDialogView({
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate font-medium">{agent.title}</span>
                 <span className="line-clamp-1 text-xs text-muted-foreground">
-                  {tildePath(agent.cwd || project)}
+                  {formatDisplayPath(shownFolder(agent) || project)}
                 </span>
               </div>
               {agentTime ? (

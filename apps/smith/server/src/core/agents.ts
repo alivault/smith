@@ -3571,7 +3571,10 @@ export class Agents implements HostAgents {
       ...meta,
     }
     const { privateFolders } = this.#runtime
-    const ownFolder = !meta.cwd && privateFolders.owns(sourceMeta.cwd)
+    const ownFolder =
+      hasNoProject(sourceMeta) &&
+      !meta.cwd &&
+      privateFolders.owns(sourceMeta.cwd)
     const initMeta = async (tx: Tx, id: ConversationId) => {
       if (ownFolder) {
         base.cwd = privateFolders.create(id)

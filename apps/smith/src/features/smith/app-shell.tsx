@@ -7,7 +7,9 @@ import {
   useSmithEvent,
 } from "@/features/smith/agent/events"
 import {
-  useGitAvailable,
+  GIT_FEATURE,
+  GIT_FEATURE_MARKER,
+  NoProjectContext,
   useMachineFeature,
   useMachineFeatureCheck,
 } from "@/features/smith/machine-store"
@@ -87,6 +89,7 @@ import {
   findSidebarAgentSelectionKey,
   getCurrentAgentTitleFromState,
   resolveNewAgentCwd,
+  startProject,
   sameStringArray,
   agentNotificationKey,
   agentScrollKey,
@@ -356,6 +359,11 @@ import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
 import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
+import {
+  isNoProject,
+  NO_PROJECT_FEATURE,
+  shownFolder,
+} from "@/lib/smith/no-project"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
 function afterNextPaint(task: () => void) {
@@ -1305,7 +1313,8 @@ function useAppShellAgentWorkspaceView({
       setStoreField(phoneSidebarStore, "fileActivePath", path),
   }
 
-  const hasFeature = useMachineFeatureCheck()
+  const hasNoProject = isNoProject(shownFolder(agentState))
+  const hasFeature = useMachineFeatureCheck(hasNoProject)
   const readExternalTabs = () =>
     externalPluginTabs(
       readTabPlugins(queryClient, { machineId, viewerContextId })
@@ -1606,7 +1615,7 @@ function useAppShellAgentWorkspaceView({
     loadingAgentTitle !== "New agent" ? loadingAgentTitle : "Loading agent…"
   const displayAgentCwd = isAgentViewLoading
     ? loadingAgentSummary?.cwd
-    : agentState.cwd
+    : shownFolder(agentState)
   React.useEffect(() => {
     const previousAgentId = previousRouteAgentIdRef.current
     previousRouteAgentIdRef.current = agentId
@@ -1770,7 +1779,7 @@ function useAppShellAgentWorkspaceView({
     settingsDialogRef.current?.open()
   }
 
-  const gitAvailable = useGitAvailable()
+  const gitAvailable = hasFeature(GIT_FEATURE, GIT_FEATURE_MARKER)
 
   const openCommitDialog = () => {
     if (!gitAvailable) return
@@ -2441,7 +2450,13 @@ function useAppShellAgentWorkspaceView({
   React.useEffect(() => {
     const nextProject = agentProject
     const nextAgentId = agentState.agentId?.trim()
-    if (!agentId || !nextAgentId || agentState.draft || !nextProject) {
+    if (
+      !agentId ||
+      !nextAgentId ||
+      agentState.draft ||
+      !nextProject ||
+      isNoProject(nextProject)
+    ) {
       return
     }
     if (nextAgentId !== agentId) return
@@ -2473,8 +2488,12 @@ function useAppShellAgentWorkspaceView({
     sidebarStore,
   ])
 
-  const defaultNewAgentProject =
-    agentProject || baseSidebarProjects[0] || storedDraftProject || ""
+  const defaultNewAgentProject = startProject({
+    agentProject,
+    sidebarProjects: baseSidebarProjects,
+    storedProject: storedDraftProject,
+    canHaveNoProject: hasFeature(NO_PROJECT_FEATURE),
+  })
   const newAgentProjectOptions = Array.from(
     new Set(
       [agentProject, storedDraftProject, ...baseSidebarProjects]
@@ -2486,7 +2505,7 @@ function useAppShellAgentWorkspaceView({
   const knownProjects = normalizeStoredProjectList([
     ...baseSidebarProjects,
     ...agentsEventProjects,
-    agentState.cwd || "",
+    shownFolder(agentState) || "",
     storedDraftProject,
     ...Array.from(projectStateByPath.keys()),
     ...Object.values(projectIndexes).flatMap((entries) =>
@@ -2495,7 +2514,7 @@ function useAppShellAgentWorkspaceView({
   ])
 
   const agentsDialogProject =
-    agentState.cwd?.trim() ||
+    shownFolder(agentState)?.trim() ||
     (baseSidebarProjects.length > 0
       ? (baseSidebarProjects[0] ?? "")
       : storedDraftProject) ||
@@ -2503,7 +2522,7 @@ function useAppShellAgentWorkspaceView({
 
   const rememberRecentProject = (project: string) => {
     const normalizedProject = project.trim()
-    if (!normalizedProject) return
+    if (!normalizedProject || isNoProject(normalizedProject)) return
 
     setRecentProjects((current) => {
       const next = normalizeStoredProjectList([
@@ -2558,7 +2577,7 @@ function useAppShellAgentWorkspaceView({
 
     sidebarStore.setSidebarProjects((current) => {
       const normalizedCurrent = normalizeStoredProjectList(current)
-      if (normalizedCurrent.includes(cwd)) return current
+      if (isNoProject(cwd) || normalizedCurrent.includes(cwd)) return current
 
       const nextProjects = normalizeStoredProjectList([
         cwd,
@@ -3797,27 +3816,28 @@ function useAppShellAgentWorkspaceView({
       project = cwd,
       thinkingLevel: currentThinkingLevel,
     } = agentStateRef.current
-    const projectCommands: Array<AppCommand> = project
-      ? [
-          {
-            id: "move-project",
-            group: "Sidebar",
-            title: `Move ${formatFolderName(project)}…`,
-            description: "Move the project folder to a new path",
-            keywords: ["project", "directory", "folder", "rename", "path"],
-            onSelect: () =>
-              emitSmithEvent("smith:move-project", { machineId, project }),
-          },
-          {
-            id: "archive-old-agents",
-            group: "Sidebar",
-            title: `Archive old agents of ${formatFolderName(project)}…`,
-            description: "Archive the agents that you did not use for a time",
-            keywords: ["project", "delete", "clean", "agents"],
-            onSelect: () => openDeleteOldProjectAgentsDialog(project),
-          },
-        ]
-      : []
+    const projectCommands: Array<AppCommand> =
+      project && !isNoProject(project)
+        ? [
+            {
+              id: "move-project",
+              group: "Sidebar",
+              title: `Move ${formatFolderName(project)}…`,
+              description: "Move the project folder to a new path",
+              keywords: ["project", "directory", "folder", "rename", "path"],
+              onSelect: () =>
+                emitSmithEvent("smith:move-project", { machineId, project }),
+            },
+            {
+              id: "archive-old-agents",
+              group: "Sidebar",
+              title: `Archive old agents of ${formatFolderName(project)}…`,
+              description: "Archive the agents that you did not use for a time",
+              keywords: ["project", "delete", "clean", "agents"],
+              onSelect: () => openDeleteOldProjectAgentsDialog(project),
+            },
+          ]
+        : []
     const commands: Array<AppCommand> = [
       {
         id: "new-agent",
@@ -4503,6 +4523,7 @@ function useAppShellAgentWorkspaceView({
     <ShellContextProviders
       conversationItemsStore={conversationItemsStore}
       fileLineComments={fileLineComments}
+      hasNoProject={hasNoProject}
       sidebarStore={sidebarStore}
     >
       <AppShellWindowEffectsHost
@@ -4633,7 +4654,7 @@ function useAppShellAgentWorkspaceView({
         renameDialogRef={renameDialogRef}
         renameOpenRef={renameOpenRef}
         renameAgentPath={renameAgentPath}
-        agentCwd={agentState.cwd}
+        agentCwd={shownFolder(agentState)}
         agentsDialogProject={agentsDialogProject}
         agentsDialogRef={agentsDialogRef}
         agentsOpenRef={agentsOpenRef}
@@ -4654,11 +4675,13 @@ function useAppShellAgentWorkspaceView({
 function ShellContextProviders({
   conversationItemsStore,
   fileLineComments,
+  hasNoProject,
   sidebarStore,
   children,
 }: {
   conversationItemsStore: ConversationItemsStore
   fileLineComments: FileLineCommentsValue
+  hasNoProject: boolean
   sidebarStore: AppShellSidebarStore
   children: React.ReactNode
 }) {
@@ -4666,7 +4689,7 @@ function ShellContextProviders({
     <FileLineCommentsProvider value={fileLineComments}>
       <SidebarStoreProvider value={sidebarStore}>
         <ConversationItemsProvider value={conversationItemsStore}>
-          {children}
+          <NoProjectContext value={hasNoProject}>{children}</NoProjectContext>
         </ConversationItemsProvider>
       </SidebarStoreProvider>
     </FileLineCommentsProvider>

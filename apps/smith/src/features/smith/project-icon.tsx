@@ -1,5 +1,5 @@
 import * as React from "react"
-import { FolderIcon } from "lucide-react"
+import { FolderIcon, MessageCircleIcon } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 
 import {
@@ -21,6 +21,7 @@ import {
 import { useThemeColorScheme } from "@/features/smith/use-smith-theme"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
+import { isNoProject } from "@/lib/smith/no-project"
 
 type FaviconFile = { path: string; version: string }
 
@@ -125,17 +126,61 @@ function ProjectInitials({
   )
 }
 
-export function ProjectIcon({
-  project,
-  agent,
-  fallback = "avatar",
+function NoProjectIcon({
+  isPlain,
   className,
 }: {
+  isPlain: boolean
+  className?: string
+}) {
+  if (isPlain)
+    return (
+      <MessageCircleIcon
+        aria-hidden="true"
+        data-no-project=""
+        className={cn("size-4 shrink-0 text-muted-foreground", className)}
+      />
+    )
+  return (
+    <span
+      aria-hidden="true"
+      data-no-project=""
+      className={cn(
+        "@container block size-4 shrink-0 text-muted-foreground",
+        className
+      )}
+    >
+      <span className="flex size-full items-center justify-center rounded-[inherit] @min-[1.25rem]:bg-foreground/10">
+        <MessageCircleIcon className="size-full @min-[1.25rem]:size-[60%]" />
+      </span>
+    </span>
+  )
+}
+
+type ProjectIconProps = {
   project: string
   agent?: AvatarOwner
   fallback?: "avatar" | "initials" | "folder"
   className?: string
-}) {
+}
+
+export function ProjectIcon(props: ProjectIconProps) {
+  return isNoProject(props.project) ? (
+    <NoProjectIcon
+      isPlain={props.fallback === "folder"}
+      className={props.className}
+    />
+  ) : (
+    <ProjectFolderIcon {...props} />
+  )
+}
+
+function ProjectFolderIcon({
+  project,
+  agent,
+  fallback = "avatar",
+  className,
+}: ProjectIconProps) {
   const machineId = useMachineId()
   const contextId = viewerContextIdForSummaries()
   const [failedSrc, setFailedSrc] = React.useState("")

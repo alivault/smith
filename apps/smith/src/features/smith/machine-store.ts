@@ -104,6 +104,9 @@ type MachinesSnapshot = {
 
 export const GIT_FEATURE = "git"
 export const GIT_FEATURE_MARKER = "git-plugin"
+const REPOSITORY_FEATURES = new Set([GIT_FEATURE, "github-issues"])
+
+export const NoProjectContext = React.createContext(false)
 
 let snapshot: MachinesSnapshot = { loaded: false, machines: [] }
 const listeners = new Set<() => void>()
@@ -273,10 +276,13 @@ export function hasServerFeature(
   )
 }
 
-export function useMachineFeatureCheck() {
+export function useMachineFeatureCheck(
+  hasNoProject = React.use(NoProjectContext)
+) {
   const machinesSnapshot = useMachines()
   const features = featuresOf(machinesSnapshot, lastFeatures, useMachineId())
   return (feature: string | undefined, marker?: string) =>
+    !(hasNoProject && feature && REPOSITORY_FEATURES.has(feature)) &&
     hasServerFeature(features, feature, marker)
 }
 
