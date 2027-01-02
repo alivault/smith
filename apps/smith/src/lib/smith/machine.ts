@@ -1,4 +1,5 @@
 import type { PromptImage } from "@/lib/smith"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 
 export const LOCAL_MACHINE_ID = "local"
 
@@ -184,7 +185,11 @@ export function machinePageUrl(machineId: string, agentId?: string) {
   return search ? `/?${search}` : "/"
 }
 
-type MachineNavigator = (machineId: string, agentId?: string) => void
+type MachineNavigator = (
+  machineId: string,
+  agentId?: string,
+  options?: { overview?: boolean }
+) => void
 
 let machineNavigator: MachineNavigator | undefined
 
@@ -246,9 +251,14 @@ export function openMachine(
   machineId: string,
   options: { agentId?: string; action?: MachineAction } = {}
 ) {
+  const overview =
+    !options.agentId &&
+    overviewComposer.isOverviewShown() &&
+    (options.action?.type === "new-agent" ||
+      options.action?.type === "add-project")
   if (options.action) queueMachineAction(machineId, options.action)
   if (machineNavigator) {
-    machineNavigator(machineId, options.agentId)
+    machineNavigator(machineId, options.agentId, { overview })
     return
   }
   window.location.assign(machinePageUrl(machineId, options.agentId))

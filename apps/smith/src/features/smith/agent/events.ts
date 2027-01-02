@@ -76,6 +76,7 @@ export type SmithEventMap = {
       "projects" | "pinnedAgentKeys" | "collapsedProjects" | "pinOrder"
     >
   }
+  "smith:discard-draft": { machineId: string; project: string }
   "smith:ui-show": {
     id: string
     machineId: string

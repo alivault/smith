@@ -365,6 +365,19 @@ export function readStoredPromptDraft(
   return typeof value === "string" ? value : undefined
 }
 
+const NEW_AGENT_DRAFT_PREFIX = "draft:/"
+
+export function storedNewAgentDrafts(machineId: string) {
+  return Object.entries(loadStoredPromptDrafts(machineId)).flatMap(
+    ([key, text]) =>
+      key.startsWith(NEW_AGENT_DRAFT_PREFIX) &&
+      typeof text === "string" &&
+      text.trim()
+        ? [{ project: key.slice("draft:".length), text: text.trim() }]
+        : []
+  )
+}
+
 export function rememberStoredPromptDraft(
   machineId: string,
   target: PromptDraftTarget = {},

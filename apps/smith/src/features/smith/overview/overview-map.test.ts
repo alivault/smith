@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test"
 
 import {
   overviewCounts,
+  overviewDraftNode,
   overviewForest,
   overviewNodeKeyOfReference,
   MAX_FINISHED_SUBAGENTS,
@@ -109,6 +110,27 @@ describe("who is on the map", () => {
       machine(agents, { id: "m_1", label: "server" }),
     ])
     expect(facts(there!)).toEqual(["/code/app", "server", false])
+  })
+
+  test("an unsent draft is a quiet card that no count includes", () => {
+    const draft = overviewDraftNode({
+      machineId: "m_1",
+      machineLabel: "server",
+      project: "/code/app",
+      text: "Fix the **login**",
+    })
+    expect(draft).toMatchObject({
+      kind: "draft",
+      key: "m_1/draft//code/app",
+      title: "Fix the login",
+      project: "/code/app",
+    })
+    expect(overviewCounts([draft])).toEqual({
+      working: 0,
+      asks: 0,
+      unread: 0,
+      jobs: 0,
+    })
   })
 
   test("agents that work, ask, are unread or run a job, and no quiet ones", () => {

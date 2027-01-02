@@ -12,16 +12,21 @@ import { Spinner } from "@/components/ui/spinner"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useSmithEvent } from "@/features/smith/agent/events"
+import { OverviewComposerCard } from "@/features/smith/overview/overview-composer-card"
 import { OverviewEngine } from "@/features/smith/overview/overview-engine"
 import {
   nodesWithStatus,
   overviewCounts,
+  overviewDraftKey,
+  overviewDraftNode,
   overviewForest,
+  overviewNodeKey,
   overviewNodeKeyOfReference,
   type OverviewNode,
   type OverviewStatus,
 } from "@/features/smith/overview/overview-forest"
 import { OverviewLayout } from "@/features/smith/overview/overview-layout"
+import { useNewAgentDrafts } from "@/features/smith/overview/use-new-agent-drafts"
 import { OverviewMenu } from "@/features/smith/overview/overview-menu"
 import { OverviewNodeView } from "@/features/smith/overview/overview-node"
 import { pinId } from "@/features/smith/agent-rows"
@@ -29,9 +34,12 @@ import { useOrderedAgentSources } from "@/features/smith/sidebar"
 import { useMachines } from "@/features/smith/machine-store"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { openMachine } from "@/lib/smith/machine"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 import { cn } from "@/lib/utils"
 
 const CLOCK_MS = 5000
+const LAUNCH_PATIENCE_MS = 10_000
+const POINTER_TO_CORNER = 28
 const PIN_SEPARATOR = "\0"
 const DESKTOP_FRAME = {
   insets: { top: 32, right: 40, bottom: 88, left: 40 },
@@ -46,6 +54,12 @@ function phoneFrame(bar: HTMLElement | null) {
   const barBottom = bar ? bar.offsetTop + bar.offsetHeight : 0
   const { insets, minFitZoom } = PHONE_FRAME
   return { insets: { ...insets, top: insets.top + barBottom }, minFitZoom }
+}
+
+function isOnNode(target: EventTarget) {
+  return (
+    target instanceof Element && target.closest("[data-overview-node]") !== null
+  )
 }
 
 function useClock() {
@@ -78,9 +92,23 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
     )
     .toSorted()
     .join(PIN_SEPARATOR)
+  const composer = React.useSyncExternalStore(
+    overviewComposer.subscribe,
+    overviewComposer.state
+  )
+  const { launch } = composer
+  const drafts = useNewAgentDrafts(machines)
+  const openDraftKey = composer.isOpen
+    ? overviewDraftKey(shownMachineId, composer.project ?? "")
+    : ""
   const forest = React.useMemo(
-    () => overviewForest(machines, new Set(pins.split(PIN_SEPARATOR))),
-    [machines, pins]
+    () => [
+      ...overviewForest(machines, new Set(pins.split(PIN_SEPARATOR))),
+      ...drafts
+        .map(overviewDraftNode)
+        .filter(({ key }) => key !== openDraftKey),
+    ],
+    [machines, pins, drafts, openDraftKey]
   )
   const counts = overviewCounts(forest)
   const [menu, setMenu] = React.useState<{
@@ -97,9 +125,13 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
     }))
   }
 
+  const holdsCard = composer.isOpen || Boolean(launch)
+
+  React.useLayoutEffect(() => overviewComposer.showOverview(), [])
+
   React.useLayoutEffect(() => {
-    pageRef.current?.focus({ preventScroll: true })
-  }, [])
+    if (!composer.isOpen) pageRef.current?.focus({ preventScroll: true })
+  }, [composer.isOpen])
 
   React.useLayoutEffect(() => {
     if (!surfaceRef.current || !canvasRef.current || !worldRef.current) return
@@ -122,6 +154,24 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
     )
   }, [engine, layout, forest])
 
+  const launchedKey = launch?.agentId
+    ? overviewNodeKey(launch.machineId, launch.agentId)
+    : undefined
+  const hasLanded = view.places.some(({ node }) => node.key === launchedKey)
+  React.useLayoutEffect(() => {
+    if (!launch) return
+    if (hasLanded && launchedKey) {
+      engine.flyFromCard(launchedKey)
+      overviewComposer.endLaunch(launch)
+      return
+    }
+    const timer = setTimeout(
+      () => overviewComposer.endLaunch(launch),
+      LAUNCH_PATIENCE_MS
+    )
+    return () => clearTimeout(timer)
+  }, [engine, launch, launchedKey, hasLanded])
+
   useSmithEvent("smith:agent-message", ({ machineId, from, to, text }) =>
     engine.addMessage(
       overviewNodeKeyOfReference(machineId, from),
@@ -141,7 +191,27 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
   }
   const startNewAgent = () =>
     openMachine(shownMachineId, { action: { type: "new-agent" } })
-  const isEmpty = loaded && view.places.length === 0 && forest.length === 0
+  const isEmpty =
+    loaded && !holdsCard && view.places.length === 0 && forest.length === 0
+
+  const onKey = React.useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target !== document.body && !pageRef.current?.contains(target)) return
+    if (event.key === "Escape") {
+      overviewComposer.close()
+      return
+    }
+    if (event.key.toLowerCase() !== "n") return
+    if (target?.closest("input, textarea, [contenteditable]")) return
+    event.preventDefault()
+    startNewAgent()
+  })
+  React.useEffect(() => {
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   return (
     <div
@@ -162,12 +232,32 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
         <div
           ref={surfaceRef}
           className="absolute inset-0 cursor-grab touch-none select-none data-dragging:cursor-grabbing data-dragging:[&_*]:cursor-grabbing"
+          onClick={(event) => {
+            if (!isOnNode(event.target)) overviewComposer.close()
+          }}
+          onDoubleClick={(event) => {
+            if (isOnNode(event.target)) return
+            overviewComposer.aim({
+              x: event.clientX - POINTER_TO_CORNER,
+              y: event.clientY - POINTER_TO_CORNER,
+            })
+            startNewAgent()
+          }}
         >
-          <canvas ref={canvasRef} className="absolute inset-0 size-full" />
+          <canvas
+            ref={canvasRef}
+            className={cn(
+              "absolute inset-0 size-full transition-opacity duration-300",
+              composer.isOpen && "opacity-45"
+            )}
+          />
           <div
             ref={worldRef}
             data-far={view.isFar ? "" : undefined}
-            className="group/overview absolute top-0 left-0 size-0 origin-top-left"
+            className={cn(
+              "group/overview absolute top-0 left-0 size-0 origin-top-left transition-opacity duration-300",
+              composer.isOpen && "pointer-events-none opacity-45"
+            )}
           >
             {view.places.map((place) => (
               <OverviewNodeView
@@ -183,6 +273,17 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
           </div>
         </div>
       </OverviewMenu>
+      {holdsCard ? (
+        <OverviewComposerCard
+          engine={engine}
+          shownMachineId={shownMachineId}
+          isMobile={isMobile}
+          zoom={view.zoom}
+          opening={composer.opening}
+          corner={composer.corner}
+          launch={composer.isOpen ? undefined : launch}
+        />
+      ) : null}
       {isMobile ? (
         <div
           ref={phoneBarRef}
@@ -222,7 +323,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
           <div
             className={cn(
               BAR_CLASS,
-              "min-w-0 [scrollbar-width:none] overflow-x-auto"
+              "min-w-0 [scrollbar-width:none] overflow-x-auto empty:hidden"
             )}
           >
             <Count
@@ -252,7 +353,7 @@ export function OverviewPage({ shownMachineId }: { shownMachineId: string }) {
               onClick={() => showNext("job")}
             />
           </div>
-          <div className={BAR_CLASS}>
+          <div className={cn(BAR_CLASS, "ml-auto")}>
             {isMobile ? null : (
               <>
                 <TitleTooltip title="Zoom out">

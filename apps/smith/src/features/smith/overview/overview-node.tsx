@@ -4,6 +4,7 @@ import {
   CheckIcon,
   ClockIcon,
   MessageCircleQuestionIcon,
+  PencilLineIcon,
   SquareTerminalIcon,
 } from "lucide-react"
 
@@ -17,6 +18,7 @@ import { formatFolderName } from "@/features/smith/app-shell-common"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { formatSidebarAgentTime } from "@/features/smith/sidebar"
 import { MachineProvider } from "@/lib/smith/machine-context"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 import { cn } from "@/lib/utils"
 
 const ICON_CLASS = "size-3.5 shrink-0"
@@ -45,6 +47,8 @@ function StatusIcon({ node, isRoot }: { node: OverviewNode; isRoot: boolean }) {
         aria-label={label}
       />
     )
+  if (node.kind === "draft")
+    return <PencilLineIcon className={ICON_CLASS} aria-label="Draft" />
   if (node.status === "working") return <Spinner size="sm" aria-label={label} />
   if (node.status === "unread")
     return (
@@ -76,7 +80,7 @@ function NodeProjectIcon({
     <MachineProvider machineId={node.machineId}>
       <ProjectIcon
         project={node.project}
-        agent={node.agent}
+        agent={node.kind === "draft" ? undefined : node.agent}
         className={className}
       />
     </MachineProvider>
@@ -174,13 +178,20 @@ export const OverviewNodeView = React.memo(function OverviewNodeView({
         isRoot
           ? "flex-col rounded-xl px-3 py-2.5 shadow-sm"
           : "items-center rounded-lg px-2.5",
+        node.kind === "draft" && "border-dashed border-muted-foreground/50",
         node.status === "working" && "border-(--primary-text)/70",
         node.status === "asks" && "border-warning",
         node.kind === "job" && node.status === "job" && "text-success",
         isQuiet && !isRoot && "text-muted-foreground",
         hasMenu && "bg-hover"
       )}
-      onClick={() => openOverviewNode(node)}
+      onClick={(event) => {
+        if (node.kind === "draft") {
+          const { left, top } = event.currentTarget.getBoundingClientRect()
+          overviewComposer.aim({ x: left, y: top })
+        }
+        openOverviewNode(node)
+      }}
       onFocus={(event) => {
         if (event.currentTarget.matches(":focus-visible")) onFocus(node.key)
       }}

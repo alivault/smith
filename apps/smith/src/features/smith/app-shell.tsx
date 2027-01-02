@@ -33,6 +33,7 @@ import {
   takeMachineActions,
   type MachineAction,
 } from "@/lib/smith/machine"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 import { Throttler } from "@tanstack/pacer"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
@@ -312,6 +313,7 @@ import {
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
   readStoredSidebarProjects,
+  readStoredPromptDraft,
   rememberStoredPromptDraft,
   safeLocalStorageSetItem,
   machineLocalStorageSetItem,
@@ -2352,6 +2354,7 @@ function useAppShellAgentWorkspaceView({
     onSelectAgent?.(nextAgentId, options)
   }
   const handleSelectAgentRef = useLatestRef(handleSelectAgent)
+  const keepOverviewRef = React.useRef((_startedAgentId: string) => {})
   useSmithEvent(
     "smith:sidebar-state",
     ({ machineId: changedMachine, changed }) => {
@@ -2402,6 +2405,7 @@ function useAppShellAgentWorkspaceView({
     composerSkillRef,
     replaceComposerDraftRef,
     handleSelectAgentRef,
+    keepOverviewRef,
     pendingRouteAgentIdRef,
     pendingRouteAgentPathRef,
     setAgentState,
@@ -2816,7 +2820,7 @@ function useAppShellAgentWorkspaceView({
     return result
   }
 
-  const createAgent = async (
+  const startDraft = async (
     cwdOverride?: string,
     options?: CreateAgentOptions
   ) => {
@@ -2869,6 +2873,88 @@ function useAppShellAgentWorkspaceView({
     conversationItemsStore.setItems(previousState.items)
     setAgentState(previousState)
   }
+
+  const openDraftInOverview = async (
+    cwdOverride?: string,
+    options?: CreateAgentOptions
+  ) => {
+    const { draft, cwd } = agentStateRef.current
+    const hasDraft = draft && (!cwdOverride || cwdOverride === cwd)
+    const movesText = draft && overviewComposer.state().isOpen
+    const text = serializeComposerDraft({
+      text: composerTextRef.current,
+      skillName: composerSkillRef.current,
+    })
+    const images = composerImagesRef.current
+    const started = hasDraft
+      ? undefined
+      : startDraft(cwdOverride, { ...options, overview: {} })
+    if (hasDraft) replaceComposerDraft(text, undefined, { forceSync: true })
+    else {
+      const target = agentStateRef.current
+      const stored = readStoredPromptDraft(machineId, target) ?? ""
+      if (movesText) rememberStoredPromptDraft(machineId, { cwd }, "")
+      replaceComposerDraft(
+        movesText ? [stored, text].filter(Boolean).join("\n\n") : stored,
+        target,
+        { forceSync: true }
+      )
+      setComposerImages(movesText ? images : [])
+    }
+    showConversation()
+    if (options?.closeMobileSidebar && isMobile) setOpenMobile(false)
+    overviewComposer.open(agentStateRef.current.cwd)
+    await started
+  }
+
+  const createAgent = async (
+    cwdOverride?: string,
+    options?: CreateAgentOptions
+  ) => {
+    const start =
+      overviewComposer.isOverviewShown() && !options?.overview
+        ? openDraftInOverview
+        : startDraft
+    await start(cwdOverride, options)
+  }
+
+  React.useLayoutEffect(() => {
+    keepOverviewRef.current = (startedAgentId) => {
+      const { launch } = overviewComposer.state()
+      overviewComposer.setLaunchedAgent(machineId, startedAgentId)
+      void startDraft(launch?.project, { overview: { replace: true } })
+    }
+  })
+
+  const submitComposerPrompt = async (
+    streamingBehavior?: StreamingBehavior
+  ) => {
+    const { draft, project, cwd } = agentStateRef.current
+    const title =
+      composerTextRef.current.trim() || composerSkillRef.current || "New agent"
+    const hasPrompt =
+      Boolean(composerTextRef.current.trim() || composerSkillRef.current) ||
+      composerImagesRef.current.length > 0 ||
+      composerLineCommentsRef.current.length > 0
+    if (!draft || !hasPrompt || !overviewComposer.state().isOpen)
+      return await submitPrompt(streamingBehavior)
+    overviewComposer.launch({
+      machineId,
+      project: project || cwd || defaultNewAgentProject,
+      title,
+    })
+    const isSent = await submitPrompt(streamingBehavior)
+    if (!isSent) overviewComposer.returnLaunch()
+    return isSent
+  }
+
+  useSmithEvent("smith:discard-draft", (discarded) => {
+    const { draft, cwd } = agentStateRef.current
+    if (discarded.machineId !== machineId || !draft) return
+    if (cwd !== discarded.project) return
+    replaceComposerDraft("", agentStateRef.current, { forceSync: true })
+    setComposerImages([])
+  })
 
   const addToComposer = (
     text: string,
@@ -3635,7 +3721,7 @@ function useAppShellAgentWorkspaceView({
     setModel,
     restoreCurrentAgent,
     setThinkingLevel,
-    submitPrompt,
+    submitPrompt: submitComposerPrompt,
     syncComposerDraft,
     editUserMessage: userMessageEdit.editUserMessage,
     moveDraftToMachine,

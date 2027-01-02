@@ -51,6 +51,7 @@ import {
   rememberStoredPromptDraft,
 } from "@/lib/smith"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 import { applyConversationDelta, sameContextUsage } from "@/lib/smith/sync"
 import {
   isConversationDeltaEvent,
@@ -116,6 +117,7 @@ type UseAppShellAgentSyncOptions = {
       }
     ) => void
   >
+  keepOverviewRef: React.RefObject<(startedAgentId: string) => void>
   handleSelectAgentRef: React.RefObject<
     (nextAgentId?: string, options?: SelectAgentNavigationOptions) => void
   >
@@ -606,6 +608,7 @@ export function useAppShellAgentSync({
   composerSkillRef,
   replaceComposerDraftRef,
   handleSelectAgentRef,
+  keepOverviewRef,
   pendingRouteAgentIdRef,
   pendingRouteAgentPathRef,
   setAgentState,
@@ -1471,10 +1474,15 @@ export function useAppShellAgentSync({
 
     if (syncedAgentId !== agentId) {
       if (hasPendingNewAgentAction(machineId)) return
+      if (!agentId && overviewComposer.isOverviewShown()) {
+        keepOverviewRef.current(syncedAgentId)
+        return
+      }
       handleSelectAgentRef.current(syncedAgentId, { replace: true })
     }
   }, [
     handleSelectAgentRef,
+    keepOverviewRef,
     machineId,
     pendingRouteAgentIdRef,
     pendingRouteAgentPathRef,

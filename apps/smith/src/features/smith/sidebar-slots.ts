@@ -3,6 +3,7 @@ import * as React from "react"
 export type SidebarSlotKind =
   | "top"
   | "overview"
+  | "overview-composer"
   | "inbox"
   | "bottom"
   | "portals"

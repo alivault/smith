@@ -20,7 +20,10 @@ import {
   useOrderedAgentSources,
   useSidebarAgentSource,
 } from "@/features/smith/sidebar"
+import { emitSmithEvent } from "@/features/smith/agent/events"
 import { openMachine } from "@/lib/smith/machine"
+import { overviewComposer } from "@/lib/smith/overview-composer"
+import { rememberStoredPromptDraft } from "@/lib/smith/storage"
 
 function workOwner({ machineId, agentId }: OverviewNode) {
   return { machineId, agentId, viewerContextId: viewerContextIdForSummaries() }
@@ -68,6 +71,25 @@ function JobItems({ node, jobId }: { node: OverviewNode; jobId: string }) {
       <ContextMenuItem onClick={() => stopJob(workOwner(node), jobId)}>
         Stop job
       </ContextMenuItem>
+    </ContextMenuGroup>
+  )
+}
+
+function DraftItems({ node }: { node: OverviewNode }) {
+  const discard = () => {
+    rememberStoredPromptDraft(node.machineId, { cwd: node.project }, "")
+    emitSmithEvent("smith:discard-draft", {
+      machineId: node.machineId,
+      project: node.project,
+    })
+    overviewComposer.noteDraftsChanged()
+  }
+  return (
+    <ContextMenuGroup>
+      <ContextMenuItem onClick={() => openOverviewNode(node)}>
+        Continue writing
+      </ContextMenuItem>
+      <ContextMenuItem onClick={discard}>Discard draft</ContextMenuItem>
     </ContextMenuGroup>
   )
 }
@@ -136,6 +158,11 @@ export function OverviewMenu({
           event.target instanceof Element
             ? event.target.closest<HTMLElement>("[data-overview-node]")
             : null
+        overviewComposer.aim(
+          open && event instanceof MouseEvent
+            ? { x: event.clientX, y: event.clientY }
+            : undefined
+        )
         onOpenChange(open, card?.dataset.overviewNode)
       }}
     >
@@ -147,6 +174,8 @@ export function OverviewMenu({
             shownMachineId={shownMachineId}
             onFit={onFit}
           />
+        ) : target.kind === "draft" ? (
+          <DraftItems node={target} />
         ) : target.kind === "agent" ? (
           <AgentItems node={target} onZoom={() => onZoom(target.key)} />
         ) : target.jobId ? (

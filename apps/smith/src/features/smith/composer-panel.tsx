@@ -98,6 +98,7 @@ type ComposerPanelProps = ModelPickerActions & {
   awaitingFirstTurn: boolean
   disabled?: boolean
   flush?: boolean
+  isInCard?: boolean
   topContent?: React.ReactNode
   notice?: React.ReactNode
   viewerContextId: string
@@ -124,6 +125,7 @@ type ComposerAttachmentsProps = {
 }
 
 type ComposerPromptEditorProps = {
+  isInCard: boolean
   composerLineComments: Array<ComposerLineComment>
   composerImages: Array<PromptImage>
   composerText: string
@@ -300,6 +302,7 @@ export function ComposerPanel({
   awaitingFirstTurn,
   disabled = false,
   flush = false,
+  isInCard = false,
   topContent,
   notice,
   viewerContextId,
@@ -395,11 +398,16 @@ export function ComposerPanel({
 
         <div
           className={`overflow-visible rounded-[calc(18px*var(--corner-scale,1))] border bg-card transition-colors ${
-            isDraggingImage ? "border-primary ring-2 ring-primary/30" : ""
+            isDraggingImage
+              ? "border-primary ring-2 ring-primary/30"
+              : isInCard
+                ? "border-transparent"
+                : ""
           }`}
           {...dropHandlers}
         >
           <ComposerPromptEditor
+            isInCard={isInCard}
             composerLineComments={composerLineComments}
             composerImages={composerImages}
             composerText={composerText}
@@ -499,6 +507,7 @@ const ComposerAttachments = React.memo(function ComposerAttachments({
 })
 
 const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
+  isInCard,
   composerLineComments,
   composerImages,
   composerText,
@@ -1004,7 +1013,8 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   const hasChips = Boolean(draftSkill)
   const hasComments = composerLineComments.length > 0
   const hasImages = composerImages.length > 0
-  const expanded = isMobile || multiline || hasChips || hasComments || hasImages
+  const expanded =
+    isInCard || isMobile || multiline || hasChips || hasComments || hasImages
   const gridTemplateAreas = expanded
     ? [
         hasImages ? '"attachments attachments attachments"' : null,
@@ -1114,7 +1124,8 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                 !hasChips &&
                 !hasImages &&
                 !hasComments &&
-                "-mt-3 min-h-[42px] rounded-t-[calc(18px*var(--corner-scale,1)-1px)] pt-3"
+                "-mt-3 min-h-[42px] rounded-t-[calc(18px*var(--corner-scale,1)-1px)] pt-3",
+              isInCard && "min-h-20"
             )}
           />
         </div>

@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { projectsByLastUse } from "@/features/smith/agent-rows"
-import { ProjectLabel } from "@/features/smith/project-icon"
+import { ProjectIcon, ProjectLabel } from "@/features/smith/project-icon"
 import { useSidebarAgentSource } from "@/features/smith/sidebar"
 import {
   formatFolderName,
@@ -280,6 +280,7 @@ export function NewAgentComposerSelectors({
   onCreateAgent,
   onMoveDraftToMachine,
   onOpenAddProjectDialog,
+  showsProjectIcon = false,
   viewerContextId,
 }: {
   cwd?: string
@@ -288,6 +289,7 @@ export function NewAgentComposerSelectors({
   onCreateAgent: (cwdOverride?: string) => void
   onMoveDraftToMachine: (machineId: string, project: string) => void
   onOpenAddProjectDialog: () => void
+  showsProjectIcon?: boolean
   viewerContextId: string
 }) {
   const machineId = useMachineId()
@@ -401,7 +403,15 @@ export function NewAgentComposerSelectors({
             />
           }
         >
-          <FolderIcon className="size-4 shrink-0" aria-hidden="true" />
+          {showsProjectIcon && selectedProject ? (
+            <ProjectIcon
+              key={selectedProject}
+              project={selectedProject}
+              className="size-5 rounded-[5px]"
+            />
+          ) : (
+            <FolderIcon className="size-4 shrink-0" aria-hidden="true" />
+          )}
           <span className="truncate">
             {hasMachineGroups ? (
               <span className="opacity-70">
@@ -585,6 +595,7 @@ export const AppShellComposerController = React.memo(
     queueRef,
     store,
     topContent,
+    isInCard,
   }: {
     actionsRef: React.RefObject<AppShellComposerActions>
     composerPanelRef: React.RefObject<ComposerPanelHandle | null>
@@ -595,6 +606,7 @@ export const AppShellComposerController = React.memo(
     queueRef?: React.RefObject<ConversationQueueHandle | null>
     store: SmithStore<AppShellComposerSnapshot>
     topContent?: React.ReactNode
+    isInCard?: boolean
   }) {
     const machineId = useMachineId()
     const snapshot = useAppShellComposerSnapshot(store)
@@ -732,6 +744,7 @@ export const AppShellComposerController = React.memo(
           ) : undefined
         }
         flush={Boolean(topContent)}
+        isInCard={isInCard}
         topContent={topContent}
         viewerContextId={snapshot.viewerContextId}
         fileInputRef={fileInputRef}

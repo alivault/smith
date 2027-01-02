@@ -18,7 +18,7 @@ export type OverviewStatus =
 
 export type OverviewNode = {
   key: string
-  kind: "agent" | "job" | "more"
+  kind: "agent" | "job" | "more" | "draft"
   machineId: string
   agentId: string
   jobId?: string
@@ -201,6 +201,47 @@ export function overviewForest(
       (left, right) =>
         orderOf(left) - orderOf(right) || (right.time ?? 0) - (left.time ?? 0)
     )
+}
+
+export type NewAgentDraft = {
+  machineId: string
+  machineLabel: string
+  project: string
+  text: string
+}
+
+export function overviewDraftKey(machineId: string, project: string) {
+  return `${machineId}/draft/${project}`
+}
+
+export function overviewDraftNode({
+  machineId,
+  machineLabel,
+  project,
+  text,
+}: NewAgentDraft): OverviewNode {
+  const title = plainWords(text)
+  return {
+    key: overviewDraftKey(machineId, project),
+    kind: "draft",
+    machineId,
+    agentId: "",
+    title,
+    text: "Draft. Not sent yet.",
+    status: "done",
+    agent: {
+      id: "",
+      title,
+      cwd: project,
+      project,
+      busy: false,
+      needsInput: false,
+    },
+    project,
+    machineLabel,
+    isInOtherProject: false,
+    children: [],
+  }
 }
 
 export function nodesWithStatus(

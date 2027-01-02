@@ -1,4 +1,5 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
 
 import type { HistoryLoadKind } from "@/features/smith/conversation-history-window"
 import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
@@ -37,6 +38,7 @@ import {
   UserMessageActionsContext,
   type UserMessageActions,
 } from "@/features/smith/conversation-view"
+import { useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import {
   useShownWaiting,
@@ -47,6 +49,8 @@ import {
   SubagentsButton,
   useHasSubagents,
 } from "@/features/smith/plugins/subagents"
+import { useMachineId } from "@/lib/smith/machine-context"
+import { overviewComposer } from "@/lib/smith/overview-composer"
 import { cn } from "@/lib/utils"
 
 export type AppShellAgentContentProps = {
@@ -148,27 +152,24 @@ export function AppShellAgentContent({
   }
   const fileDrop = useConversationFileDrop(composerPanelRef)
   const queueRef = React.useRef<ConversationQueueHandle | null>(null)
+  const overviewSlot = useSidebarSlot("overview-composer", useMachineId())
   const showNewAgentComposer =
     agentState.draft && !hasMessages && !isAgentViewLoading
 
   if (showNewAgentComposer) {
-    return (
-      <div
-        {...fileDrop.handlers}
-        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
-      >
-        <NewAgentGreeting
-          project={agentState.cwd?.trim() || defaultNewAgentProject.trim()}
-        />
-        <AppShellComposerController
-          actionsRef={actionsRef}
-          composerPanelRef={composerPanelRef}
-          contextUsageStore={contextUsageStore}
-          displaySettingsStore={displaySettingsStore}
-          fileInputRef={fileInputRef}
-          agentStore={agentStore}
-          store={store}
-          topContent={
+    const project = agentState.cwd?.trim() || defaultNewAgentProject.trim()
+    const composer = (
+      <AppShellComposerController
+        actionsRef={actionsRef}
+        composerPanelRef={composerPanelRef}
+        contextUsageStore={contextUsageStore}
+        displaySettingsStore={displaySettingsStore}
+        fileInputRef={fileInputRef}
+        agentStore={agentStore}
+        store={store}
+        isInCard={Boolean(overviewSlot)}
+        topContent={
+          <div className={cn(overviewSlot && "pr-9")}>
             <NewAgentComposerSelectors
               cwd={agentState.cwd}
               defaultNewAgentProject={defaultNewAgentProject}
@@ -178,10 +179,32 @@ export function AppShellAgentContent({
                 actionsRef.current.moveDraftToMachine(targetMachine, project)
               }
               onOpenAddProjectDialog={onOpenAddProjectDialog}
+              showsProjectIcon={Boolean(overviewSlot)}
               viewerContextId={viewerContextId}
             />
-          }
-        />
+          </div>
+        }
+      />
+    )
+    if (overviewSlot)
+      return createPortal(
+        <div {...fileDrop.handlers} className="relative">
+          <OverviewComposerStart
+            composerPanelRef={composerPanelRef}
+            project={project}
+          />
+          {composer}
+          {fileDrop.overlay}
+        </div>,
+        overviewSlot
+      )
+    return (
+      <div
+        {...fileDrop.handlers}
+        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
+      >
+        <NewAgentGreeting project={project} />
+        {composer}
         {fileDrop.overlay}
       </div>
     )
@@ -264,6 +287,23 @@ export function AppShellAgentContent({
       {fileDrop.overlay}
     </div>
   )
+}
+
+function OverviewComposerStart({
+  composerPanelRef,
+  project,
+}: {
+  composerPanelRef: React.RefObject<ComposerPanelHandle | null>
+  project: string
+}) {
+  React.useEffect(() => {
+    composerPanelRef.current?.focusPrompt({ preventScroll: true })
+    const field = document.activeElement
+    if (field instanceof HTMLTextAreaElement)
+      field.setSelectionRange(field.value.length, field.value.length)
+  }, [composerPanelRef])
+  React.useEffect(() => overviewComposer.setProject(project), [project])
+  return null
 }
 
 function useConversationFileDrop(

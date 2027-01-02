@@ -36,6 +36,9 @@ const FAR_ZOOM = 0.5
 const GRID = 40
 const INERTIA_MS = 320
 const DRAG_SLOP = 4
+const CARD_MARGIN = 12
+const CLOSED_CARD_MS = 200
+const CARD_BOTTOM_MARGIN = 64
 
 export type ShownPlace = OverviewPlace & { isLeaving: boolean }
 
@@ -60,6 +63,8 @@ type Item = {
   element?: HTMLElement
   isLeaving: boolean
 }
+
+type HeldCard = { element: HTMLElement; at: Point; isPinned: boolean }
 
 type Message = {
   from: string
@@ -116,6 +121,8 @@ export class OverviewEngine {
   #cameraMove: { from: Camera; to: Camera; start: number } | undefined
   #velocity: Point = { x: 0, y: 0 }
   #follows = true
+  #card: HeldCard | undefined
+  #closedCard: { at: Point; time: number } | undefined
   #isStarted = false
   #hovered: string | undefined
   #letGoOfPointers: (() => void) | undefined
@@ -215,7 +222,8 @@ export class OverviewEngine {
     this.#bounds = bounds
     if (places.length > 0) {
       this.#isStarted = true
-      if (this.#follows) this.#moveToFit(isFirst, this.#minFitZoom)
+      if (this.#follows && !this.#card)
+        this.#moveToFit(isFirst, this.#minFitZoom)
     }
     this.#publish(true)
     this.#wake()
@@ -226,6 +234,61 @@ export class OverviewEngine {
     this.#messages.push({ from, to, text, askedAt: performance.now() })
     if (this.#messages.length > MAX_MESSAGES)
       this.#messages.shift()?.chip?.remove()
+    this.#wake()
+  }
+
+  holdCard(
+    element: HTMLElement,
+    { corner, isPinned }: { corner: Point | undefined; isPinned: boolean }
+  ) {
+    const surface = this.#surface?.getBoundingClientRect()
+    const at =
+      corner && surface
+        ? { x: corner.x - surface.left, y: corner.y - surface.top }
+        : {
+            x: (this.#size.width - element.offsetWidth) / 2,
+            y: (this.#size.height - element.offsetHeight) * 0.4,
+          }
+    const card = { element, at: this.#toWorld(at), isPinned }
+    this.#card = card
+    this.#cameraMove = undefined
+    this.#velocity = { x: 0, y: 0 }
+    this.#keepCardInView()
+    const resize = new ResizeObserver(() => {
+      if (!element.hasAttribute("data-launched")) this.#keepCardInView()
+    })
+    resize.observe(element)
+    return () => {
+      resize.disconnect()
+      if (this.#card !== card) return
+      this.#card = undefined
+      if (!isPinned) this.#closedCard = { at: card.at, time: performance.now() }
+      if (this.#isStarted && this.#follows)
+        this.#moveToFit(false, this.#minFitZoom)
+    }
+  }
+
+  flyFromCard(key: string) {
+    const item = this.#items.get(key)
+    const card = this.#card
+    if (!item || !card || prefersReducedMotion()) return
+    const surface = this.#surface!.getBoundingClientRect()
+    const box = card.element.getBoundingClientRect()
+    const now = performance.now()
+    item.from = card.isPinned
+      ? this.#toWorld({
+          x:
+            box.left -
+            surface.left +
+            (box.width - item.place.width * this.#camera.zoom) / 2,
+          y: box.bottom - surface.top - item.place.height * this.#camera.zoom,
+        })
+      : card.at
+    item.position = { ...item.from }
+    item.movedAt = now
+    item.appear = { from: 1, to: 1, start: now, duration: 1 }
+    item.shown = 1
+    item.ripple = { start: now + MOVE_MS, color: "primary" }
     this.#wake()
   }
 
@@ -297,9 +360,61 @@ export class OverviewEngine {
     if (!isInside) this.show(key)
   }
 
+  #toWorld({ x, y }: Point): Point {
+    const { zoom } = this.#camera
+    return { x: (x - this.#camera.x) / zoom, y: (y - this.#camera.y) / zoom }
+  }
+
+  #keepCardInView() {
+    const card = this.#card
+    if (!card || card.isPinned) return
+    const { x, y, zoom } = this.#camera
+    const within = (start: number, size: number, room: number) =>
+      Math.max(CARD_MARGIN, Math.min(start, room - size))
+    card.at = this.#toWorld({
+      x: within(
+        card.at.x * zoom + x,
+        card.element.offsetWidth,
+        this.#size.width - CARD_MARGIN
+      ),
+      y: within(
+        card.at.y * zoom + y,
+        card.element.offsetHeight,
+        this.#size.height - CARD_BOTTOM_MARGIN
+      ),
+    })
+    this.#placeCard()
+  }
+
+  #placeCard() {
+    const card = this.#card
+    if (!card || card.isPinned) return
+    const { x, y, zoom } = this.#camera
+    card.element.style.transform = `translate(${Math.round(card.at.x * zoom + x)}px, ${Math.round(card.at.y * zoom + y)}px)`
+  }
+
   #add(place: OverviewPlace, now: number, isFirst: boolean) {
     const at = { x: place.x, y: place.y }
     const isCalm = isFirst || prefersReducedMotion()
+    const closed = this.#closedCard
+    if (
+      place.node.kind === "draft" &&
+      !isCalm &&
+      closed &&
+      now - closed.time < CLOSED_CARD_MS
+    ) {
+      this.#items.set(place.node.key, {
+        place,
+        from: closed.at,
+        to: at,
+        movedAt: now,
+        position: closed.at,
+        appear: { from: 1, to: 1, start: now, duration: 1 },
+        shown: 1,
+        isLeaving: false,
+      })
+      return
+    }
     const duration = isCalm ? 260 : APPEAR_MS
     this.#items.set(place.node.key, {
       place,
@@ -365,7 +480,8 @@ export class OverviewEngine {
     this.#size = { width, height }
     canvas.width = Math.round(width * ratio)
     canvas.height = Math.round(height * ratio)
-    if (this.#isStarted && this.#follows)
+    if (this.#card) this.#keepCardInView()
+    else if (this.#isStarted && this.#follows)
       this.#moveToFit(true, this.#minFitZoom)
     this.#isDirty = true
     this.#render(performance.now())
@@ -645,6 +761,7 @@ export class OverviewEngine {
     const { x, y, zoom } = this.#camera
     world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`
     for (const item of this.#items.values()) this.#placeElement(item)
+    this.#placeCard()
 
     const ratio = this.#canvas!.width / Math.max(1, this.#size.width)
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
