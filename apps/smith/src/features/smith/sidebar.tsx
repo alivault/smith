@@ -609,6 +609,7 @@ function SidebarAgentItem({
     ? entry.lastMessagePreview?.trim() || ""
     : ""
   const project = entry.cwd?.trim() || entry.path?.trim() || ""
+  const isPinned = pinnedAgentKeys.includes(entryKey)
   const place = [formatFolderName(project), machineLabel]
     .filter(Boolean)
     .join(" · ")
@@ -669,6 +670,13 @@ function SidebarAgentItem({
         hasJobDot={shownAgentJobs(entry.jobs).length > 0}
         subagents={subagents}
       />
+      {isPinned ? (
+        <ProjectIcon
+          project={project}
+          agent={entry}
+          className="mt-0.5 size-8.5 rounded-[7px]"
+        />
+      ) : null}
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -703,14 +711,13 @@ function SidebarAgentItem({
             >
               {place ? (
                 <>
-                  <ProjectIcon
-                    project={project}
-                    agent={entry}
-                    fallback={
-                      pinnedAgentKeys.includes(entryKey) ? "avatar" : "folder"
-                    }
-                    className="size-3.5"
-                  />
+                  {isPinned ? null : (
+                    <ProjectIcon
+                      project={project}
+                      fallback="folder"
+                      className="size-3.5"
+                    />
+                  )}
                   <span className="truncate">{place}</span>
                 </>
               ) : null}
