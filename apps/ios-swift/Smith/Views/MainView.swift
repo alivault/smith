@@ -46,6 +46,7 @@ struct MainView: View {
             settingsPath = ["machines"] + (id.map { ["machine:" + $0] } ?? [])
             showSettings = true
           }))
+        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
     } detail: {
       if let selection, !machines.hasStore(selection.machine) {
         SmithLoader()

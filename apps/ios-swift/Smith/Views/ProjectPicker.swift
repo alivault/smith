@@ -12,6 +12,7 @@ struct ProjectPicker: View {
   @State private var searching = false
   @State private var busy = false
   @State private var error: String?
+  @FocusState private var searchFocused: Bool
 
   private var adds: Bool { onlyMachine == nil }
 
@@ -71,10 +72,18 @@ struct ProjectPicker: View {
     }
     .disabled(busy)
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search or Paste a Path")
+    .searchFocused($searchFocused)
     .textInputAutocapitalization(.never)
     .autocorrectionDisabled()
     .navigationTitle(adds ? "Project" : "Move Agent")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if adds {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Add Project", icon: .add) { searchFocused = true }
+        }
+      }
+    }
     .task(id: query) { await search() }
     .alert("Could Not Use This Folder", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) {}

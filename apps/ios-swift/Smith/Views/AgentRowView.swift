@@ -4,6 +4,7 @@ struct AgentRowView: View {
   @Environment(MachinesStore.self) private var machines
   let row: AgentRow
   var showPreview = false
+  @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var gap: CGFloat = 12
 
   private var agent: AgentSummary { row.agent }
@@ -14,7 +15,7 @@ struct AgentRowView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(agent.displayTitle)
           .font(.body.weight(.medium))
-          .lineLimit(1)
+          .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
         Text(place)
           .font(.subheadline)
           .foregroundStyle(.secondary)
@@ -82,6 +83,7 @@ private struct SubagentCountLabel: View {
 private struct AgentStateLabel: View {
   let status: AgentStatus
   let activity: Date?
+  @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 30
 
   var body: some View {
     Group {
@@ -97,6 +99,7 @@ private struct AgentStateLabel: View {
       }
     }
     .fixedSize()
+    .frame(minWidth: width, alignment: .trailing)
   }
 }
 

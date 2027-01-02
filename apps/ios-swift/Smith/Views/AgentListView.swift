@@ -8,6 +8,7 @@ struct AgentListView: View {
   @AppStorage("showMessagePreviews") private var showPreviews = false
   @State private var search = ""
   @State private var older = 0
+  @State private var draggedPin: AgentRef?
   @State private var renaming: AgentRow?
   @State private var newName = ""
   @State private var actionError: String?
@@ -54,11 +55,16 @@ struct AgentListView: View {
         hints
         if !lists.pinned.isEmpty {
           Section("Pinned") {
-            ForEach(lists.pinned, content: agentRow)
-              .onMove { from, gap in
-                guard let index = from.first else { return }
-                machines.movePin(lists.pinned[index], to: gap, in: lists.pinned)
+            ForEach(lists.pinned) { row in
+              agentRow(row).itemProvider {
+                draggedPin = row.id
+                return NSItemProvider()
               }
+            }
+            .onMove { _, gap in
+              guard let row = lists.pinned.first(where: { $0.id == draggedPin }) else { return }
+              machines.movePin(row, to: gap, in: lists.pinned)
+            }
           }
         }
         if !lists.recent.isEmpty {
@@ -120,12 +126,14 @@ struct AgentListView: View {
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
+      .listRowBackground(Color.clear)
       .accessibilityIdentifier("machine-hint")
     }
     if let error = machines.firstError {
       Label(error, icon: .warning)
         .font(.subheadline)
         .foregroundStyle(.secondary)
+        .listRowBackground(Color.clear)
     }
   }
 
@@ -197,11 +205,12 @@ struct AgentListView: View {
   private func agentRow(_ row: AgentRow) -> some View {
     let store = machines.store(row.machine)
     let isReachable = machines.machine(row.machine)?.reachable == true
-    let isParentOfShown = selection.map { $0 != row.id && machines.rowRef($0) == row.id } ?? false
+    let isShown = selection.map(machines.rowRef) == row.id
     return AgentRowView(row: row, showPreview: showPreviews)
       .environment(store)
       .tag(row.id)
-      .simultaneousGesture(TapGesture().onEnded { selection = row.id }, isEnabled: isParentOfShown)
+      .simultaneousGesture(TapGesture().onEnded { selection = row.id }, isEnabled: isShown && selection != row.id)
+      .modifier(ShownRowBackground(isShown: isShown && Self.isPad))
       .swipeActions(edge: .trailing) {
         if isReachable {
           Button("Archive", icon: .archive) { archive(row) }.tint(.red)
@@ -296,5 +305,16 @@ struct AgentListView: View {
         actionError = error.localizedDescription
       }
     }
+  }
+}
+
+private struct ShownRowBackground: ViewModifier {
+  let isShown: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.backgroundProminence, .standard)
+      .listRowBackground(
+        isShown ? RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.tertiarySystemFill)) : nil)
   }
 }

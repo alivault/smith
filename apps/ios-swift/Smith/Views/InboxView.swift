@@ -28,16 +28,17 @@ struct InboxView: View {
       .navigationBarTitleDisplayMode(.inline)
       .scrollEdgeEffectStyle(.soft, for: .all)
       .toolbar {
-        if done.count > 1 {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Mark All as Read") { done.forEach(markRead) }
-          }
+        ToolbarItem(placement: .cancellationAction) {
+          Button(role: .close) { dismiss() }
         }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { dismiss() }
+        if done.count > 1 {
+          ToolbarItem(placement: .primaryAction) {
+            Button("Read All") { done.forEach(markRead) }
+          }
         }
       }
     }
+    .presentationDetents([.medium, .large])
   }
 
   private func row(_ item: InboxItem) -> some View {

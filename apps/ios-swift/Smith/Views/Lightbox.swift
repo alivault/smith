@@ -170,6 +170,7 @@ enum ImageCache {
   }()
 
   private static var svgs: [URL: Data] = [:]
+  private static var renders: [NSURL: Task<UIImage?, Never>] = [:]
 
   private static func svgKey(_ url: URL, dark: Bool) -> NSURL {
     URL(string: url.absoluteString + (dark ? "#smith-svg-dark" : "#smith-svg-light"))! as NSURL
@@ -196,9 +197,14 @@ enum ImageCache {
   }
 
   private static func renderSVG(_ data: Data, url: URL, dark: Bool) async throws -> UIImage {
-    guard let image = await SVGSnapshot.render(data, dark: dark) else { throw URLError(.cannotDecodeContentData) }
+    let key = svgKey(url, dark: dark)
+    let render = renders[key] ?? Task { await SVGSnapshot.render(data, dark: dark) }
+    renders[key] = render
+    let result = await render.value
+    renders[key] = nil
+    guard let image = result else { throw URLError(.cannotDecodeContentData) }
     let pixels = Int(image.size.width * image.scale * image.size.height * image.scale) * 4
-    cache.setObject(image, forKey: svgKey(url, dark: dark), cost: pixels)
+    cache.setObject(image, forKey: key, cost: pixels)
     return image
   }
 }
@@ -235,6 +241,7 @@ struct RemoteImage<Placeholder: View>: View {
       do {
         image = try await ImageCache.load(url, dark: dark)
         imageDark = dark
+        failed = false
       } catch {
         if !Task.isCancelled { failed = true }
       }

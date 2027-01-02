@@ -11,7 +11,9 @@ nonisolated enum Format {
     if hours < 24 { return "\(hours)h" }
     let days = Int((Double(hours) / 24).rounded())
     if days < 7 { return "\(days)d" }
-    return date.formatted(.dateTime.month(.abbreviated).day())
+    if days < 35 { return "\(days / 7)w" }
+    if days < 365 { return "\(days / 30)mo" }
+    return "\(days / 365)y"
   }
 
   static func projectName(_ path: String) -> String {
