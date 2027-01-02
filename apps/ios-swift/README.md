@@ -74,8 +74,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Agents**: one list over all machines and projects: Pinned, then Recent
   (agents that work, wait or finished, the newest 5, and the last 7 days),
   then Show Older, in the order of the web sidebar. A row has the project's
-  favicon (else the same robot avatar as the web), the title, the project,
-  and the state or the time of the last activity. Rows do not move while an
+  favicon, the title, the project,
+  and the state or the time of the last activity. Without a favicon, a pinned
+  agent has its robot avatar, and the others have the initials of the project
+  on its color, as in the collapsed sidebar of the web. Rows do not move while an
   agent works. Touch and hold, then drag to reorder pinned agents; the order
   is shared with the web. Swipe or touch and hold a row to pin, mark as read
   or unread, rename, or archive. Search finds all agents, also subagents and

@@ -24,6 +24,8 @@ Only decisions of the user that someone would undo, and traps that cost time. Wh
 ## Traps of the iPhone app
 
 - **The conversation list** (`ChatList.swift`) has only exact, measured heights. An estimate, an animated layout change, or a layout pass inside another one moves the view to a wrong place or crashes UIKit.
+- **The agents list** keeps what it shows while the conversation covers it, but its selection must always be the live value: with a kept one, a tap opens nothing.
+- The first view of each kind in the conversation costs up to 30 ms in SwiftUI, so `SegmentWarmUp` measures each kind once after the first open. Add new kinds there.
 - Reading a `traitOverrides` value that is not set stops the app.
 - The notification delegate needs the completion-handler methods: the `async` ones finish off the main thread, and UIKit stops the app.
 - `WKWebView.takeSnapshot` gives a black background since the iOS 27 SDK.

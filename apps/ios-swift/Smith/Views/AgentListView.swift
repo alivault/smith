@@ -14,6 +14,7 @@ struct AgentListView: View {
   @State private var actionError: String?
   @State private var feedback = 0
   @State private var managed: ManagedAgent?
+  @State private var frozen: Shown?
 
   struct Actions {
     var newAgent: () -> Void
@@ -41,18 +42,51 @@ struct AgentListView: View {
 
   private var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+  private struct Shown {
+    var lists: AgentLists
+    var found: [AgentRow]
+    var inboxCount: Int
+    var needing: [MachineInfo]
+    var error: String?
+    var isLoaded: Bool
+    var reachable: Set<String>
+    var selection: AgentRef?
+    var row: AgentRef?
+  }
+
+  private var current: Shown {
+    Shown(
+      lists: machines.lists(older: older), found: isSearching ? machines.search(search) : [],
+      inboxCount: machines.inbox(shown: selection).count, needing: machines.needingAttention,
+      error: machines.firstError, isLoaded: machines.local.loaded, reachable: Set(machines.reachable.map(\.id)),
+      selection: selection, row: selectedRow)
+  }
+
+  private var shown: Shown {
+    guard var kept = frozen else { return current }
+    kept.row = selectedRow
+    return kept
+  }
+
+  private var selectedRow: AgentRef? {
+    guard let frozen else { return selection.map(machines.rowRef) }
+    return selection == frozen.selection ? frozen.row : selection
+  }
+
   private var shownRow: Binding<AgentRef?> {
-    Binding(get: { selection.map(machines.rowRef) }, set: { selection = $0 })
+    Binding(get: { selectedRow }, set: { selection = $0 })
   }
 
   var body: some View {
-    let lists = machines.lists(older: older)
+    let shown = shown
+    let lists = shown.lists
+    let agentRow = { (row: AgentRow) in listRow(row, shown) }
     List(selection: shownRow) {
       if isSearching {
         AgentSearchResults(
-          search: search, searchesMessages: !app.isDemo && search.count >= 3, selection: $selection, row: agentRow)
+          search: search, found: shown.found, searchesMessages: !app.isDemo && search.count >= 3, selection: $selection, row: agentRow)
       } else {
-        hints
+        hints(shown)
         if !lists.pinned.isEmpty {
           Section("Pinned") {
             ForEach(lists.pinned) { row in
@@ -82,9 +116,10 @@ struct AgentListView: View {
     .searchable(text: $search, prompt: "Search Agents and Messages")
     .refreshable { await machines.refresh() }
     .overlay {
-      if lists.isEmpty && !isSearching { empty }
+      if lists.isEmpty && !isSearching { empty(shown) }
     }
-    .toolbar { toolbar }
+    .toolbar { toolbar(shown) }
+    .background { WindowWatcher { frozen = $0 ? nil : current } }
     .alert("Rename Agent", isPresented: isPresent($renaming)) {
       TextField("Name", text: $newName)
       Button("Cancel", role: .cancel) {}
@@ -108,8 +143,8 @@ struct AgentListView: View {
     Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
   }
 
-  @ViewBuilder private var hints: some View {
-    let needing = machines.needingAttention
+  @ViewBuilder private func hints(_ shown: Shown) -> some View {
+    let needing = shown.needing
     if let first = needing.first {
       Button {
         actions.machines(needing.count == 1 ? first.id : nil)
@@ -129,7 +164,7 @@ struct AgentListView: View {
       .listRowBackground(Color.clear)
       .accessibilityIdentifier("machine-hint")
     }
-    if let error = machines.firstError {
+    if let error = shown.error {
       Label(error, icon: .warning)
         .font(.subheadline)
         .foregroundStyle(.secondary)
@@ -148,8 +183,8 @@ struct AgentListView: View {
     }
   }
 
-  @ViewBuilder private var empty: some View {
-    if !machines.local.loaded {
+  @ViewBuilder private func empty(_ shown: Shown) -> some View {
+    if !shown.isLoaded {
       SmithLoader(text: "Loading agents…")
     } else {
       ContentUnavailableView {
@@ -160,7 +195,7 @@ struct AgentListView: View {
     }
   }
 
-  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+  @ToolbarContentBuilder private func toolbar(_ shown: Shown) -> some ToolbarContent {
     if app.isDemo && Self.showsDemoBadge && !Self.isPad {
       ToolbarItem(placement: .largeTitle) { demoTitle }
     }
@@ -173,7 +208,7 @@ struct AgentListView: View {
       }
     }
     ToolbarItem(placement: .primaryAction) {
-      let count = machines.inbox(shown: selection).count
+      let count = shown.inboxCount
       Button("Inbox", icon: .inbox, action: actions.inbox)
         .badge(count)
         .accessibilityLabel(InboxItem.label(count))
@@ -202,15 +237,24 @@ struct AgentListView: View {
     .accessibilityIdentifier("demo-label")
   }
 
-  private func agentRow(_ row: AgentRow) -> some View {
+  private func listRow(_ row: AgentRow, _ shown: Shown) -> some View {
+    SameRow(
+      value: RowValue(
+        row: row, isReachable: shown.reachable.contains(row.machine), isShown: shown.row == row.id,
+        opensAgain: shown.row == row.id && selection != row.id, showsPreview: showPreviews)
+    ) { rowContent($0) }
+    .equatable()
+  }
+
+  private func rowContent(_ value: RowValue) -> some View {
+    let row = value.row
     let store = machines.store(row.machine)
-    let isReachable = machines.machine(row.machine)?.reachable == true
-    let isShown = selection.map(machines.rowRef) == row.id
-    return AgentRowView(row: row, showPreview: showPreviews)
+    let isReachable = value.isReachable
+    return AgentRowView(row: row, showPreview: value.showsPreview)
       .environment(store)
       .tag(row.id)
-      .simultaneousGesture(TapGesture().onEnded { selection = row.id }, isEnabled: isShown && selection != row.id)
-      .modifier(ShownRowBackground(isShown: isShown && Self.isPad))
+      .simultaneousGesture(TapGesture().onEnded { selection = row.id }, isEnabled: value.opensAgain)
+      .modifier(ShownRowBackground(isShown: value.isShown && Self.isPad))
       .swipeActions(edge: .trailing) {
         if isReachable {
           Button("Archive", icon: .archive) { archive(row) }.tint(.red)
@@ -256,8 +300,7 @@ struct AgentListView: View {
   }
 
   private func pinButton(_ row: AgentRow, _ store: AgentsStore) -> some View {
-    let isPinned = store.isPinned(row.agent)
-    return Button(isPinned ? "Unpin" : "Pin", icon: isPinned ? .unpin : .pin) {
+    Button(row.isPinned ? "Unpin" : "Pin", icon: row.isPinned ? .unpin : .pin) {
       feedback += 1
       Task { await store.togglePin(row.agent) }
     }
@@ -306,6 +349,45 @@ struct AgentListView: View {
       }
     }
   }
+}
+
+private struct RowValue: Equatable {
+  var row: AgentRow
+  var isReachable: Bool
+  var isShown: Bool
+  var opensAgain: Bool
+  var showsPreview: Bool
+}
+
+private struct SameRow<Content: View>: View, Equatable {
+  let value: RowValue
+  @ViewBuilder let content: (RowValue) -> Content
+
+  var body: some View { content(value) }
+
+  nonisolated static func == (left: Self, right: Self) -> Bool { left.value == right.value }
+}
+
+private struct WindowWatcher: UIViewRepresentable {
+  let changed: (Bool) -> Void
+
+  final class Watcher: UIView {
+    var changed: (Bool) -> Void = { _ in }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      changed(window != nil)
+    }
+  }
+
+  func makeUIView(context: Context) -> Watcher {
+    let view = Watcher()
+    view.isUserInteractionEnabled = false
+    view.changed = changed
+    return view
+  }
+
+  func updateUIView(_ view: Watcher, context: Context) { view.changed = changed }
 }
 
 private struct ShownRowBackground: ViewModifier {

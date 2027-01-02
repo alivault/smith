@@ -197,7 +197,7 @@ nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
 
   private static func timer(_ text: String) -> AgentNotice? {
     guard let head = text.prefixMatch(of: #/\[Timer(?:, run (\d+))?\] /#),
-      let line = text.firstMatch(of: #/\n\(timer (\S+?)(?:: [^\n]*)?\)$/#), head.range.upperBound <= line.range.lowerBound
+      let line = text.firstMatch(of: #/\n\(timer (\S+?)(?:[:;] [^\n]*)?\)$/#), head.range.upperBound <= line.range.lowerBound
     else { return nil }
     let body = String(text[head.range.upperBound..<line.range.lowerBound])
     return AgentNotice(

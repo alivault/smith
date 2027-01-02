@@ -11,7 +11,7 @@ struct AgentRowView: View {
 
   var body: some View {
     HStack(spacing: gap) {
-      AgentIcon(agent: agent)
+      AgentIcon(agent: agent, fallback: row.isPinned ? .avatar : .initials)
       VStack(alignment: .leading, spacing: 2) {
         Text(agent.displayTitle)
           .font(.body.weight(.medium))
@@ -28,6 +28,7 @@ struct AgentRowView: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
       if let subagents = row.subagents { SubagentCountLabel(subagents: subagents) }
       AgentStateLabel(status: row.status, activity: agent.activity)
     }

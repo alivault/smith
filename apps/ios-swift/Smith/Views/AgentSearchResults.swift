@@ -3,13 +3,13 @@ import SwiftUI
 struct AgentSearchResults<RowContent: View>: View {
   @Environment(MachinesStore.self) private var machines
   let search: String
+  let found: [AgentRow]
   let searchesMessages: Bool
   @Binding var selection: AgentRef?
   @ViewBuilder let row: (AgentRow) -> RowContent
   @State private var messages: MessageSearch?
 
   var body: some View {
-    let found = machines.search(search)
     Group {
       if !found.isEmpty {
         Section("Agents") { ForEach(found, content: row) }
@@ -70,7 +70,11 @@ extension MachinesStore {
       store(machine.id).allAgents.filter { agent in
         [agent.id, agent.displayTitle, agent.lastMessagePreview ?? "", Format.projectName(agent.cwd ?? "")]
           .contains { $0.lowercased().contains(needle) }
-      }.map { AgentRow(machine: machine.id, agent: $0, subagents: store(machine.id).tree.subagentsByKey[$0.pinKey]) }
+      }.map {
+        AgentRow(
+          machine: machine.id, agent: $0, subagents: store(machine.id).tree.subagentsByKey[$0.pinKey],
+          isPinned: store(machine.id).isPinned($0))
+      }
     }.map { (row: $0, time: $0.agent.promptTime) }.sorted { $0.time > $1.time }.map(\.row)
   }
 

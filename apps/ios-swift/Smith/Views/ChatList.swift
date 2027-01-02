@@ -1576,6 +1576,17 @@ final class ChatCollectionView: UICollectionView {
             self.segments.count, self.heights.count, self.heights.measureTime * 1000, self.heights.longest * 1000,
             (CACurrentMediaTime() - self.openedAt) * 1000))
       }
+      await self?.warmUp()
+    }
+  }
+
+  private func warmUp() async {
+    guard !Task.isCancelled else { return }
+    for (number, kind) in SegmentWarmUp.takeKinds().enumerated() {
+      try? await Task.sleep(for: .milliseconds(60))
+      let segment = ChatSegment(
+        id: "warm-up-\(number)", rowID: "warm-up", kind: kind, spacing: 0, version: 0)
+      _ = heights.measure(segment, width: width, size: sizeKey, state: state, environment: environment)
     }
   }
 

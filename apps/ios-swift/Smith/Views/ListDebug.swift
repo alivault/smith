@@ -82,6 +82,7 @@ enum EngineLog {
       let frame = link.targetTimestamp - link.timestamp
       if gap > max(frame, 1.0 / 120) * 1.5 { dropped += Int((gap / max(frame, 1.0 / 120)).rounded()) - 1 }
       longest = max(longest, gap)
+      if gap > 0.034 { EngineLog.write(String(format: "slow frame %.0fms t=%.2f", gap * 1000, now - start)) }
     }
     frames += 1
     last = now

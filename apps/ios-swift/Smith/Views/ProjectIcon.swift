@@ -1,15 +1,19 @@
 import SwiftUI
 import WebKit
 
+enum IconFallback { case avatar, initials }
+
 struct AgentIcon: View {
   @Environment(AgentsStore.self) private var agents
   let agent: AgentSummary
+  var fallback = IconFallback.avatar
   var size: CGFloat = 32
 
   var body: some View {
     FaviconOrAvatar(
       project: agent.cwd ?? "",
-      seed: ProjectAvatar.seed(machine: agents.machine, agent: agent.id, family: agent.family), size: size)
+      seed: ProjectAvatar.seed(machine: agents.machine, agent: agent.id, family: agent.family), fallback: fallback,
+      size: size)
   }
 }
 
@@ -28,6 +32,7 @@ private struct FaviconOrAvatar: View {
   @Environment(\.colorScheme) private var colorScheme
   let project: String
   let seed: String?
+  var fallback = IconFallback.avatar
   let size: CGFloat
   @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -37,12 +42,12 @@ private struct FaviconOrAvatar: View {
     Group {
       if let url = (colorScheme == .dark ? favicon?.darkURL : nil) ?? favicon?.url {
         RemoteImage(url: url, fill: false) { failed in
-          if failed { avatar } else { Color.clear }
+          if failed { drawn(side) } else { Color.clear }
         }
         .id(url)
         .clipShape(.rect(cornerRadius: side * 0.19))
       } else if favicon != nil {
-        avatar
+        drawn(side)
       } else {
         Color.clear
       }
@@ -52,6 +57,13 @@ private struct FaviconOrAvatar: View {
     .task(id: project) { await agents.loadFavicon(project) }
   }
 
+  @ViewBuilder private func drawn(_ side: CGFloat) -> some View {
+    switch fallback {
+    case .avatar: avatar
+    case .initials: InitialsTile(machine: agents.machine, project: project, side: side)
+    }
+  }
+
   @ViewBuilder private var avatar: some View {
     if let seed {
       Image(uiImage: AvatarImages.image(seed))
@@ -59,6 +71,32 @@ private struct FaviconOrAvatar: View {
         .clipShape(.rect(cornerRadius: size * 0.22))
         .overlay { RoundedRectangle(cornerRadius: size * 0.22).strokeBorder(.primary.opacity(0.1)) }
     }
+  }
+}
+
+private struct InitialsTile: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let machine: String
+  let project: String
+  let side: CGFloat
+
+  var body: some View {
+    let hue = Double(ProjectInitials.hue(machine: machine, project: project))
+    let isDark = colorScheme == .dark
+    Text(ProjectInitials.letters(Format.projectName(project)))
+      .font(.system(size: side / 2, weight: .semibold))
+      .minimumScaleFactor(0.6)
+      .lineLimit(1)
+      .padding(.horizontal, side / 10)
+      .foregroundStyle(isDark ? Self.color(0.93, 0.06, hue) : Self.color(0.4, 0.12, hue))
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(isDark ? Self.color(0.4, 0.09, hue) : Self.color(0.89, 0.075, hue))
+      .clipShape(.rect(cornerRadius: side / 4))
+  }
+
+  private static func color(_ lightness: Double, _ chroma: Double, _ hue: Double) -> Color {
+    let rgb = OKLCH(lightness: lightness, chroma: chroma, hue: hue).rgb
+    return Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue)
   }
 }
 

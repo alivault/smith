@@ -18,6 +18,7 @@ nonisolated struct AgentRow: Identifiable, Equatable, Sendable {
   var machine: String
   var agent: AgentSummary
   var subagents: SubagentCount?
+  var isPinned = false
 
   var id: AgentRef { AgentRef(machine, agent.path) }
 
@@ -73,8 +74,8 @@ nonisolated struct AgentTree: Equatable, Sendable {
     return row
   }
 
-  func row(_ key: String, machine: String) -> AgentRow? {
-    byKey[key].map { AgentRow(machine: machine, agent: $0, subagents: subagentsByKey[key]) }
+  func row(_ key: String, machine: String, isPinned: Bool = false) -> AgentRow? {
+    byKey[key].map { AgentRow(machine: machine, agent: $0, subagents: subagentsByKey[key], isPinned: isPinned) }
   }
 }
 
@@ -97,7 +98,7 @@ nonisolated struct AgentLists: Equatable, Sendable {
     var others: [(row: AgentRow, time: Double, busy: Bool)] = []
     for source in sources {
       let pins = Set(source.pinnedKeys)
-      pinned += source.pinnedKeys.compactMap { source.tree.row($0, machine: source.machine) }
+      pinned += source.pinnedKeys.compactMap { source.tree.row($0, machine: source.machine, isPinned: true) }
       var busyRows = Set<String>()
       for entry in source.tree.entries {
         let status = AgentStatus(entry.agent)
