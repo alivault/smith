@@ -202,6 +202,10 @@ export class ClientItems {
     this.#stale = false
   }
 
+  expectFull() {
+    this.#stale = true
+  }
+
   sync(payload: Record<string, unknown>) {
     const items = payload.items as unknown[]
     const agent =

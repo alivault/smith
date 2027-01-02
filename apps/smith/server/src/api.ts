@@ -538,7 +538,7 @@ export function createApi(api: ApiContext) {
     const { contextId } = target(request)
     const id = requireAgent(request)
     viewers.selectAgent(contextId, id)
-    await agents.publishState(id)
+    await agents.publishFullState(contextId, id)
     return { ok: true }
   })
 
@@ -3107,6 +3107,7 @@ function streamEvents(
         )
         return
       }
+      if (event.contextId) clientItems.expectFull()
       stream.send(clientItems.sync(payload), event.sequence)
       bindWatch(clientItems.agent)
       return

@@ -2326,6 +2326,10 @@ export class Agents implements HostAgents {
     this.#hub.push(await this.stateSync(id, options), { agentId: id })
   }
 
+  async publishFullState(contextId: string, id: string) {
+    this.#hub.push(await this.stateSync(id), { agentId: id, contextId })
+  }
+
   async history(
     id: string,
     page: { before?: number; after?: number },

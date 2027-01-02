@@ -146,6 +146,14 @@ void test("an open event stream follows agent selection and moves its live watch
       }
     }
     assert.equal((await nextState()).agentId, ids[0])
+    const selectedAgain = await fetch(
+      `${url}/api/agent/select?context=browser&agent=${ids[0]}`,
+      { method: "POST" }
+    )
+    assert.equal(selectedAgain.status, 200)
+    const again = await nextState()
+    assert.equal(again.agentId, ids[0])
+    assert.ok(Array.isArray(again.items))
     const selection = await fetch(
       `${url}/api/agent/select?context=browser&agent=${ids[1]}`,
       { method: "POST" }
