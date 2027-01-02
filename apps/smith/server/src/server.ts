@@ -18,7 +18,6 @@ import { openRuntime, type Runtime } from "./core/runtime.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 
 import { conversationIdOf, parseAgentId, Agents } from "./core/agents.ts"
-import { conversationIds } from "./plugins/host.ts"
 import { BrowserDoc } from "./plugins/builtin/browser.ts"
 import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
@@ -298,11 +297,6 @@ export async function startServer(options: {
     machines,
   })
   await agents.load()
-  void conversationIds(runtime.harness)
-    .then((ids) => runtime.privateFolders.sweep(ids))
-    .catch((error: unknown) =>
-      console.warn("[smith] could not clean the private folders:", error)
-    )
   const followReplacedAgents = () =>
     sidebar.followReplacedAgents((id) => agents.current(id))
   agents.onReplaced(followReplacedAgents)

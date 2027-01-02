@@ -6,7 +6,6 @@ import {
   readFile,
   realpath,
   stat,
-  utimes,
   writeFile,
 } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -14,7 +13,6 @@ import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { PrivateFolders } from "../src/core/no-project.ts"
 import { SidebarState } from "../src/core/sidebar-state.ts"
 import { tempDir } from "./support.ts"
 
@@ -424,13 +422,6 @@ void test("an agent without a project lives in its own folder", async () => {
     await prompt("RUN: echo here > moved.txt", { agent: cloned })
     assert.equal(await readFile(join(project, "moved.txt"), "utf8"), "here\n")
 
-    const orphan = join(data, NONE, "999999")
-    const fresh = join(data, NONE, "999998")
-    await mkdir(orphan)
-    await mkdir(fresh)
-    await writeFile(join(orphan, "old.txt"), "old")
-    const hourAgo = new Date(Date.now() - 3_600_000)
-    await utimes(orphan, hourAgo, hourAgo)
     await smith.stop()
     smith = await startSmith(data)
     const after = await smith.index()
@@ -449,28 +440,11 @@ void test("an agent without a project lives in its own folder", async () => {
       "again\n"
     )
     const left = await readdir(join(data, NONE))
-    assert.ok(!left.includes("999999"))
-    assert.ok(left.includes("999998"))
     assert.ok(left.includes(cloned.slice(1)))
   } finally {
     await smith.stop()
     model.close()
   }
-})
-
-void test("the sweep removes only old folders of deleted agents", async () => {
-  const data = await realpath(await tempDir("smith-private-folders-"))
-  const folders = new PrivateFolders(data)
-  const kept = folders.create(1)
-  const gone = folders.create(2)
-  const draft = folders.folderOf(NONE)
-  const old = Date.now() + 3_600_000
-  assert.deepEqual(await folders.sweep(new Set(["1"])), [])
-  assert.deepEqual(await folders.sweep(new Set(["1"]), old), [gone])
-  assert.deepEqual((await readdir(join(data, NONE))).sort(), ["1", "draft"])
-  assert.ok(folders.owns(kept) && folders.owns(draft))
-  assert.ok(!folders.owns(data) && !folders.owns(`${data}/${NONE}-2/1`))
-  assert.equal(folders.folderOf("/code/shop"), "/code/shop")
 })
 
 void test("the sidebar file never keeps a project for agents without one", async () => {

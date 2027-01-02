@@ -165,13 +165,15 @@ type ProjectIconProps = {
 }
 
 export function ProjectIcon(props: ProjectIconProps) {
-  return isNoProject(props.project) ? (
-    <NoProjectIcon
-      isPlain={props.fallback === "folder"}
-      className={props.className}
-    />
+  const { project, agent, fallback = "avatar", className } = props
+  const machineId = useMachineId()
+  if (!isNoProject(project)) return <ProjectFolderIcon {...props} />
+  const seed =
+    agent && fallback === "avatar" && avatarSeed(machineId, project, agent)
+  return seed ? (
+    <ProjectAvatar seed={seed} className={className} />
   ) : (
-    <ProjectFolderIcon {...props} />
+    <NoProjectIcon isPlain={fallback === "folder"} className={className} />
   )
 }
 
